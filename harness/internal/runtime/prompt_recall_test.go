@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -118,5 +119,34 @@ func TestPromptRecall_ARecallThatIsNotReadyNeverDelaysTheTurn(t *testing.T) {
 	}
 	if lc.recalled[0] != "" {
 		t.Fatal("nothing may be recalled from a memory that is still being built")
+	}
+}
+
+func TestPromptRecall_TheRecalledBlockStaysTheSameForTheWholeTurn(t *testing.T) {
+	sid := "sess-recall-stable"
+	sess := newProjectingSessions(sid)
+	ask := "what is the door code?"
+	seedLongConversation(t, sess, sid, 300, ask)
+	lc := &recallLLM{ceilingLLM: ceilingLLM{lastAsk: ask}}
+	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e.ModelWindowLookup = func(string) int { return 40_000 }
+	e.RecallMaxHits, e.RecallShare, e.RecallMaxBytes = 8, 0.1, 8000
+	calls := 0
+	e.Recall = func(string, string, int) ([]runtime.RecallHit, bool) {
+		calls++
+		return []runtime.RecallHit{{Seq: uint64(calls), Role: "user", Text: fmt.Sprintf("version %d of the ranking", calls)}}, true
+	}
+	for range 3 {
+		if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("the memory was searched %d times for the same user message", calls)
+	}
+	for i, b := range lc.recalled {
+		if b != lc.recalled[0] || !strings.Contains(b, "version 1") {
+			t.Fatalf("call %d sent a different recalled block, which breaks the provider's prompt cache:\n%s", i, b)
+		}
 	}
 }

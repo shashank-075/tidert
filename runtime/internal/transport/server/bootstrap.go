@@ -1001,6 +1001,7 @@ func (d *Daemon) buildEngine() {
 	host.Compactor = compactor
 	host.PromptCounter = promptCounter{d: d}
 	host.MessageFramePrior = envPositiveInt("TIDE_CONTEXT_MESSAGE_FRAME", 0)
+	host.SessionCacheSize = envPositiveInt("TIDE_CONTEXT_SESSION_CACHE", 0)
 	if envOn("TIDE_CONTEXT_HISTORY_TOOLS") {
 		host.History = &harness.HistoryRecall{
 			Transcript:  d.sessionStore.Transcript,

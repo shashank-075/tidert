@@ -93,7 +93,9 @@ type Engine struct {
 	RecallMaxHits      int
 	RecallShare        float64
 	RecallMaxBytes     int
-	promptLedgers      sync.Map
+	recallMemo         sessionCache[recallMemo]
+	promptLedgers      sessionCache[*promptLedger]
+	SessionCacheSize   int
 	ContextTouch       func(sessionID string)
 	ContextRecordParts func(sessionID string, system []string, tools []llm.ToolSpec)
 	PrepareSummary     func(sessionID, jwt string)

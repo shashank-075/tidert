@@ -39,12 +39,24 @@ func (e *Engine) withRecall(sessionID string, view []sessionstore.Message, room 
 	if last < 0 {
 		return view, 0
 	}
+	if pm, ok := e.recallMemo.load(sessionID); ok {
+		if pm.seq == view[last].Seq {
+			if pm.n == 0 || len(pm.block) > room {
+				return view, 0
+			}
+			return injectRecall(view, last, pm.block), pm.n
+		}
+	}
 	query := strings.TrimSpace(userText(view[last]))
 	if query == "" {
 		return view, 0
 	}
 	hits, ready := e.Recall(sessionID, query, e.RecallMaxHits*4)
-	if !ready || len(hits) == 0 {
+	if !ready {
+		return view, 0
+	}
+	if len(hits) == 0 {
+		e.recallMemo.store(sessionID, recallMemo{seq: view[last].Seq}, e.SessionCacheSize)
 		return view, 0
 	}
 	inView := make(map[uint64]struct{}, len(view))
@@ -70,6 +82,7 @@ func (e *Engine) withRecall(sessionID string, view []sessionstore.Message, room 
 		picked = append(picked, h)
 	}
 	if len(picked) == 0 {
+		e.recallMemo.store(sessionID, recallMemo{seq: view[last].Seq}, e.SessionCacheSize)
 		return view, 0
 	}
 	sort.Slice(picked, func(i, j int) bool {
@@ -84,20 +97,31 @@ func (e *Engine) withRecall(sessionID string, view []sessionstore.Message, room 
 		b.WriteString(recallLine(h))
 	}
 	b.WriteString(recallClose)
+	e.recallMemo.store(sessionID, recallMemo{seq: view[last].Seq, block: b.String(), n: len(picked)}, e.SessionCacheSize)
+	return injectRecall(view, last, b.String()), len(picked)
+}
+
+type recallMemo struct {
+	seq   uint64
+	block string
+	n     int
+}
+
+func injectRecall(view []sessionstore.Message, last int, block string) []sessionstore.Message {
 	out := make([]sessionstore.Message, len(view))
 	copy(out, view)
 	m := out[last]
 	parts := make([]sessionstore.MessagePart, 0, len(m.Parts)+2)
-	parts = append(parts, sessionstore.MessagePart{Type: sessionstore.PartTypeText, Text: b.String()})
+	parts = append(parts, sessionstore.MessagePart{Type: sessionstore.PartTypeText, Text: block})
 	if len(m.Parts) > 0 {
 		parts = append(parts, m.Parts...)
 	} else if m.Content != "" {
 		parts = append(parts, sessionstore.MessagePart{Type: sessionstore.PartTypeText, Text: m.Content})
 	}
 	m.Parts = parts
-	m.Content = b.String() + m.Content
+	m.Content = block + m.Content
 	out[last] = m
-	return out, len(picked)
+	return out
 }
 
 func recallLine(h RecallHit) string {

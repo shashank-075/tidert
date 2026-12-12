@@ -140,6 +140,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 		eng.PromptCounter = h.PromptCounter
 	}
 	eng.MessageFramePrior = h.MessageFramePrior
+	eng.SessionCacheSize = h.SessionCacheSize
 	if hr := h.History; hr != nil && hr.Transcript != nil {
 		eng.HistoryRecall = true
 		if md, ok := eng.Dispatcher.(*meta.MetaDispatcher); ok {
