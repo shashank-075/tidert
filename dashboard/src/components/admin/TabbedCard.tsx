@@ -11,8 +11,25 @@ export type CardTab = {
   content: ReactNode;
 };
 
-export function TabbedCard({ label, tabs, className }: { label: string; tabs: CardTab[]; className?: string }) {
-  const [value, setValue] = useState(tabs[0]?.value ?? "");
+export function TabbedCard({
+  label,
+  tabs,
+  className,
+  value: controlled,
+  onValueChange,
+}: {
+  label: string;
+  tabs: CardTab[];
+  className?: string;
+  value?: string;
+  onValueChange?: (value: string) => void;
+}) {
+  const [own, setOwn] = useState(tabs[0]?.value ?? "");
+  const value = controlled ?? own;
+  const setValue = (v: string) => {
+    setOwn(v);
+    onValueChange?.(v);
+  };
   const current = tabs.find((t) => t.value === value) ?? tabs[0];
   if (!current) return null;
   return (

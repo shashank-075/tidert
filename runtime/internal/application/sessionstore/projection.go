@@ -489,7 +489,11 @@ func applyLocked(s *SessionState, ev *Event) {
 		s.TokensIn += ev.Cost.TokensIn
 		s.TokensOut += ev.Cost.TokensOut
 		s.UsdTotal += ev.Cost.UsdTotal
-		if ctxTok := int(ev.Cost.TokensIn + ev.Cost.TokensOut); ctxTok > 0 {
+		ctxTok := int(ev.Cost.ContextTokens)
+		if ctxTok == 0 {
+			ctxTok = int(ev.Cost.TokensIn + ev.Cost.TokensOut)
+		}
+		if ctxTok > 0 {
 			s.ContextTokens = ctxTok
 			s.ContextProviderTokens = ctxTok
 		}
