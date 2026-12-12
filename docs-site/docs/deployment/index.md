@@ -32,6 +32,27 @@ cloud preview, and production hardening tips for the app file.
 - Keep secrets in `{{secret.X}}`, never inline in git
 - See [YAML building blocks](../concepts/yaml-surface.md)
 
+## Context and memory
+
+How the daemon keeps long conversations within the model's window, and
+what it brings back from earlier, is set in its config file under
+`runtime.context`, for every app:
+
+```yaml
+runtime:
+  context:
+    recall: true
+    tree: true
+```
+
+`recall` quotes earlier passages of the conversation word for word when
+they are relevant. `tree` lets a compaction take a summary written in
+the background, with no model call. Both are off by default. Every
+setting, its environment variable and its default are listed in
+[Daemon settings](../language/06-context-management.md#daemon-settings-config-file-or-environment).
+An app's own `runtime.context`, in its `app.yaml`, sets its budget,
+strategy and whether its memory is shared across a user's conversations.
+
 ## Traces of agent turns
 
 `tided` sends each agent turn as an OpenTelemetry trace when the

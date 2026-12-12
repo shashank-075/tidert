@@ -77,6 +77,15 @@ runtime:
   # max_agent_depth: 8
   # max_agents_per_session: 100000
 
+  # --- Context and memory, for every app ---
+  # Each TIDE_CONTEXT_<NAME> setting, in lower case without the prefix; a
+  # variable set in the environment wins. An unknown name stops the daemon.
+  # Full list: docs, Context management > Daemon settings.
+  # context:
+  #   recall: true          # quote earlier passages of the log, word for word
+  #   tree: true            # compaction from a background summary tree, no model call
+  #   summary_max_tokens: 2048
+
 workers:
   llm:
     # count=1 is sufficient: the worker multiplexes all gRPC streams over HTTP/2.

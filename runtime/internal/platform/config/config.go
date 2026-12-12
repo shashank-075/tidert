@@ -503,20 +503,40 @@ type Modules struct {
 }
 
 type Runtime struct {
-	MaxTurns                  int           `koanf:"max_turns"`
-	MaxConsecutiveFailures    int           `koanf:"max_consecutive_failures"`
-	ToolTimeout               time.Duration `koanf:"tool_timeout"`
-	TurnIdleTimeout           time.Duration `koanf:"turn_idle_timeout"`
-	MaxConcurrentTurnsGlobal  int           `koanf:"max_concurrent_turns_global"`
-	MaxConcurrentTurnsPerApp  int           `koanf:"max_concurrent_turns_per_app"`
-	MaxConcurrentTurnsPerUser int           `koanf:"max_concurrent_turns_per_user"`
-	MaxConcurrentLLMCalls     int           `koanf:"max_concurrent_llm_calls"`
-	MaxAgentDepth             int           `koanf:"max_agent_depth"`
-	MaxAgentsPerSession       int           `koanf:"max_agents_per_session"`
-	MaxCallAppDepth           int           `koanf:"max_call_app_depth"`
-	Streaming                 bool          `koanf:"streaming"`
-	TitleProvider             string        `koanf:"title_provider"`
-	TitleModel                string        `koanf:"title_model"`
+	MaxTurns                  int               `koanf:"max_turns"`
+	MaxConsecutiveFailures    int               `koanf:"max_consecutive_failures"`
+	ToolTimeout               time.Duration     `koanf:"tool_timeout"`
+	TurnIdleTimeout           time.Duration     `koanf:"turn_idle_timeout"`
+	MaxConcurrentTurnsGlobal  int               `koanf:"max_concurrent_turns_global"`
+	MaxConcurrentTurnsPerApp  int               `koanf:"max_concurrent_turns_per_app"`
+	MaxConcurrentTurnsPerUser int               `koanf:"max_concurrent_turns_per_user"`
+	MaxConcurrentLLMCalls     int               `koanf:"max_concurrent_llm_calls"`
+	MaxAgentDepth             int               `koanf:"max_agent_depth"`
+	MaxAgentsPerSession       int               `koanf:"max_agents_per_session"`
+	MaxCallAppDepth           int               `koanf:"max_call_app_depth"`
+	Streaming                 bool              `koanf:"streaming"`
+	TitleProvider             string            `koanf:"title_provider"`
+	TitleModel                string            `koanf:"title_model"`
+	Context                   map[string]string `koanf:"context"`
+}
+
+var ContextSettings = []string{
+	"bg_summary", "history_max_hits", "history_read_chars", "history_snippet_chars", "history_tools",
+	"hot_path", "message_frame", "pin_instruction",
+	"recall", "recall_across_sessions", "recall_across_sessions_index", "recall_across_sessions_max",
+	"recall_context_bytes", "recall_max_bytes", "recall_max_hits", "recall_passage_bytes",
+	"recall_query_bytes", "recall_sessions", "recall_share", "recall_tool_max_bytes", "recall_tools",
+	"recall_workers", "session_cache",
+	"slide_estimate_ms", "slide_keep", "slide_min_messages", "slide_passes", "slide_start",
+	"summary_max_tokens",
+	"tree", "tree_block_bytes", "tree_block_messages", "tree_fanout", "tree_input_bytes",
+	"tree_jobs_per_run", "tree_sessions", "tree_share", "tree_timeout_s", "tree_words",
+	"tree_words_step", "tree_workers",
+	"user_reserve",
+}
+
+func ContextSettingEnv(key string) string {
+	return "TIDE_CONTEXT_" + strings.ToUpper(key)
 }
 
 type Logging struct {
@@ -755,6 +775,11 @@ func (c *Config) Validate() error {
 	}
 	if c.Database.Driver == "" {
 		return fmt.Errorf("config: database.driver is required")
+	}
+	for k := range c.Runtime.Context {
+		if !slices.Contains(ContextSettings, k) {
+			return fmt.Errorf("config: runtime.context.%s is not a context setting; known settings: %s", k, strings.Join(ContextSettings, ", "))
+		}
 	}
 	return nil
 }
