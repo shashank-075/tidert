@@ -15,10 +15,14 @@ chats under the limit with **compaction** settings in YAML.
 | System prompt | Your `system_prompt` and related injects |
 | Tool schemas | Larger when many modules are granted |
 | Conversation history | Grows every turn |
-| Memory snapshot | Goals / facts when memory is enabled |
+| Working memory | The goal, tasks and facts the agent saved with the [`memory` module](../reference/modules/memory.md), when the app declares it |
+| Recalled passages | Earlier messages brought back by [recall](#recall-memory-beyond-the-visible-context), when it is on |
 
 When **token pressure** (used / max) crosses your threshold,
-compaction rewrites older history so recent messages stay intact.
+compaction takes older history out of the model's view so recent
+messages stay intact. It changes only what the model sees: the session
+log keeps every message, and [recall](#recall-memory-beyond-the-visible-context)
+can bring them back.
 
 ## Configure under `runtime.context` or `brain.context`
 
@@ -28,9 +32,10 @@ runtime:
     max_tokens: 200000          # 0 = auto from the provider when possible
     output_reserved: 4096       # room left for the model reply
     strategy: summarize         # truncate | summarize
-    keep_recent: 10             # recent messages kept verbatim
-    compression_trigger: 0.75   # pressure that starts compaction
-    summary_max_tokens: 1024
+    keep_recent: 6              # default: recent messages kept verbatim
+    compression_trigger: 0.97   # default: pressure that starts compaction
+    compaction_target: 0.30     # default: share of the window compaction aims for
+    summary_max_tokens: 2048    # default
     auto_compact: true          # inject a default compact hook
     summary_brain:              # optional - a cheaper/faster brain just for summarizing
       provider: deepseek
@@ -177,8 +182,8 @@ the one that fires first.
 
 | Strategy | Behaviour |
 |----------|-----------|
-| `summarize` | Older turns become a short summary; recent turns stay |
-| `truncate` | Drops oldest turns until pressure is acceptable |
+| `summarize` | Older turns are replaced by a summary in the model's view; recent turns stay |
+| `truncate` | Takes the oldest turns out of the model's view until pressure is acceptable |
 
 ## Recall: memory beyond the visible context
 
@@ -293,6 +298,7 @@ for one: until it is ready, the turn runs without recall.
 ## Related
 
 - [Project memory](33-rules.md) - `memory_index` and the context builtins
+- [`memory` module](../reference/modules/memory.md) - goal, tasks and facts the agent saves itself
 - [App config - context](02-app-config.md)
 - [Hooks](31-tool-hooks.md)
 - [YAML building blocks](../concepts/yaml-surface.md)
