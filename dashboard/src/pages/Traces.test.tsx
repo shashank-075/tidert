@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import TracesList from "./TracesList";
 import TraceDetail from "./TraceDetail";
 import { GatewayApiError } from "@/lib/api/client";
@@ -121,5 +121,23 @@ describe("Traces filters", () => {
     fireEvent.click(screen.getByRole("combobox", { name: /session/i }));
     expect(screen.getByText(/ada@example.com · .* · \$1.50 · s1-main-/)).toBeInTheDocument();
     expect(screen.queryByText(/::agent::/)).not.toBeInTheDocument();
+  });
+
+  it("shows whose message each trace is, and narrows the list to one user", () => {
+    let seen = "";
+    const Probe = () => {
+      seen = useLocation().search;
+      return null;
+    };
+    state.list = {
+      isLoading: false, error: null, isFetching: false, refetch: vi.fn(),
+      data: { has_more: false, items: [{ trace_id: T, name: "agent turn", service: "tide", app_id: "support", session_id: "s1", user_id: "u1", start_ns: ms(0), end_ns: ms(9000), spans: 5, errors: 0, cost_usd: 0.1 }] },
+    };
+    render(<MemoryRouter><TracesList /><Probe /></MemoryRouter>);
+    expect(screen.getByRole("columnheader", { name: "User" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "ada@example.com" }));
+    expect(seen).toContain("user_id=u1");
+    fireEvent.click(screen.getByRole("combobox", { name: /user/i }));
+    expect(screen.getAllByText("ada@example.com").length).toBeGreaterThan(0);
   });
 });

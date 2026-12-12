@@ -15,6 +15,7 @@ export type TraceSpan = {
   cost_usd: number;
   app_id?: string;
   session_id?: string;
+  user_id?: string;
   attributes: Record<string, unknown>;
 };
 
@@ -24,6 +25,7 @@ export type TraceSummary = {
   service: string;
   app_id?: string;
   session_id?: string;
+  user_id?: string;
   start_ns: number;
   end_ns: number;
   spans: number;
@@ -34,6 +36,7 @@ export type TraceSummary = {
 export type TraceFilters = {
   appId?: string;
   sessionId?: string;
+  userId?: string;
   errorsOnly?: boolean;
   hours?: number;
   limit?: number;
@@ -48,6 +51,7 @@ export function useTraces(f: TraceFilters, before?: string) {
   const qs = new URLSearchParams();
   if (f.appId) qs.set("app_id", f.appId);
   if (f.sessionId) qs.set("session_id", f.sessionId);
+  if (f.userId) qs.set("user_id", f.userId);
   if (f.errorsOnly) qs.set("errors", "true");
   if (f.hours) qs.set("hours", String(f.hours));
   qs.set("limit", String(f.limit ?? 50));

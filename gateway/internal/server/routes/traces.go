@@ -101,6 +101,7 @@ func (h *TracesHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	f := traces.Filter{
 		AppID:      strings.TrimSpace(q.Get("app_id")),
+		UserID:     strings.TrimSpace(q.Get("user_id")),
 		SessionID:  strings.TrimSpace(q.Get("session_id")),
 		ErrorsOnly: q.Get("errors") == "true",
 		SinceNs:    time.Now().Add(-time.Duration(hours) * time.Hour).UnixNano(),

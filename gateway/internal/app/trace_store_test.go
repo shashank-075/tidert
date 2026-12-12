@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func runtimeExport(t *testing.T) []byte {
 		ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{{
 			TraceId: tid, SpanId: []byte{0, 0xf0, 0x67, 0xaa, 0x0b, 0xa9, 0x02, 0xb7}, Name: "agent turn",
 			StartTimeUnixNano: uint64(now.Add(-3 * time.Second).UnixNano()), EndTimeUnixNano: uint64(now.UnixNano()),
-			Attributes: []*commonpb.KeyValue{sv("tide.app_id", "support"), sv("tide.session_id", "s1"), sv("tide.agent_id", "assistant")},
+			Attributes: []*commonpb.KeyValue{sv("tide.app_id", "support"), sv("tide.session_id", "s1"), sv("tide.agent_id", "assistant"), sv("tide.user_id", "acme:ada")},
 		}}}},
 	}}})
 	if err != nil {
@@ -83,6 +84,7 @@ func TestTraceStore_ATurnAndItsModelCallsAreOneStoredTraceForTheDashboard(t *tes
 			Spans   int     `json:"spans"`
 			CostUSD float64 `json:"cost_usd"`
 			AppID   string  `json:"app_id"`
+			UserID  string  `json:"user_id"`
 		} `json:"items"`
 	}
 	eventually(t, "the trace with its model call", func() bool {
@@ -90,8 +92,13 @@ func TestTraceStore_ATurnAndItsModelCallsAreOneStoredTraceForTheDashboard(t *tes
 		_ = json.Unmarshal(out, &list)
 		return len(list.Items) == 1 && list.Items[0].Spans == 2
 	})
-	if it := list.Items[0]; it.TraceID != storedTrace || it.Name != "agent turn" || it.CostUSD <= 0 || it.AppID != "support" {
+	if it := list.Items[0]; it.TraceID != storedTrace || it.Name != "agent turn" || it.CostUSD <= 0 || it.AppID != "support" || it.UserID != "acme:ada" {
 		t.Fatalf("%+v", it)
+	}
+	_, mine := g.do("GET", "/admin/traces?user_id=acme:ada", nil, g.adminAuth...)
+	_, others := g.do("GET", "/admin/traces?user_id=acme:bob", nil, g.adminAuth...)
+	if !strings.Contains(string(mine), storedTrace) || strings.Contains(string(others), storedTrace) {
+		t.Fatalf("the user filter: mine %s, others %s", mine, others)
 	}
 
 	var detail struct {

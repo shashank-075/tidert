@@ -25,15 +25,27 @@ export default function TracesList() {
   const [params, setParams] = useSearchParams();
   const appId = params.get("app_id") ?? "";
   const sessionId = params.get("session_id") ?? "";
+  const userId = params.get("user_id") ?? "";
   const errorsOnly = params.get("errors") === "true";
   const hours = Number(params.get("hours") ?? 24);
   const [cursors, setCursors] = useState<string[]>([""]);
-  const q = useTraces({ appId, sessionId, errorsOnly, hours }, cursors[cursors.length - 1] || undefined);
+  const q = useTraces({ appId, sessionId, userId, errorsOnly, hours }, cursors[cursors.length - 1] || undefined);
   const days = Math.max(1, Math.ceil(hours / 24));
   const apps = useUsageByApp(days, 200);
-  const sessions = useUsageSessionsList(days, 200, undefined, appId || undefined);
+  const sessions = useUsageSessionsList(days, 200, userId || undefined, appId || undefined);
   const users = useUserDirectory();
   const appOptions = (apps.data?.apps ?? []).map((a) => ({ value: a.app_id, label: a.app_id }));
+  const userOptions = Array.from(users.data?.entries() ?? [])
+    .map(([id, u]) => ({ value: id, label: u.email || u.display_name || id }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const pick = (k: string, v: string, clears: string[] = []) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set(k, v);
+    else next.delete(k);
+    for (const c of clears) next.delete(c);
+    setParams(next, { replace: true });
+    setCursors([""]);
+  };
   const sessionOptions = (sessions.data?.sessions ?? [])
     .filter((x) => !x.session_id.includes("::"))
     .map((x) => {
@@ -54,7 +66,8 @@ export default function TracesList() {
     <PageContainer>
       <SectionHeader title="Traces" description="One per user message." />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <SearchPicker label="app" placeholder="Any app" options={appOptions} value={appId} onSelect={(v) => { const next = new URLSearchParams(params); if (v) next.set("app_id", v); else next.delete("app_id"); next.delete("session_id"); setParams(next, { replace: true }); setCursors([""]); }} />
+        <SearchPicker label="user" placeholder="Any user" options={userOptions} value={userId} onSelect={(v) => pick("user_id", v, ["session_id"])} />
+        <SearchPicker label="app" placeholder="Any app" options={appOptions} value={appId} onSelect={(v) => pick("app_id", v, ["session_id"])} />
         <SearchPicker label="session" placeholder="Any session" options={sessionOptions} value={sessionId} onSelect={(v) => set("session_id", v)} />
         <select aria-label="Time window" value={hours} onChange={(e) => set("hours", e.target.value)} className="h-9 rounded-md border border-border bg-background px-2 text-sm">
           {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
@@ -83,6 +96,7 @@ export default function TracesList() {
                 <tr>
                   <th className="px-3 py-2 font-normal">Started</th>
                   <th className="px-3 py-2 font-normal">Trace</th>
+                  <th className="px-3 py-2 font-normal">User</th>
                   <th className="px-3 py-2 font-normal">App</th>
                   <th className="px-3 py-2 font-normal">Session</th>
                   <th className="px-3 py-2 text-right font-normal">Duration</th>
@@ -99,6 +113,7 @@ export default function TracesList() {
                       <Link to={`/traces/${t.trace_id}`} className="text-primary hover:underline">{t.name}</Link>
                       <span className="ml-2 font-mono text-[11px] text-muted-foreground">{t.trace_id.slice(0, 8)}</span>
                     </td>
+                    <td className="px-3 py-2">{t.user_id ? <button type="button" onClick={() => pick("user_id", t.user_id!, ["session_id"])} className="max-w-[220px] truncate text-left hover:underline" title="Show only this user's traces">{users.data?.get(t.user_id)?.email || users.data?.get(t.user_id)?.display_name || t.user_id}</button> : "—"}</td>
                     <td className="px-3 py-2">{t.app_id ? <Link to={`/apps/${encodeURIComponent(t.app_id)}`} className="hover:underline">{t.app_id}</Link> : "—"}</td>
                     <td className="px-3 py-2 font-mono text-xs">{t.session_id ? <Link to={`/sessions/${encodeURIComponent(t.session_id)}`} className="hover:underline">{t.session_id.slice(0, 12)}</Link> : "—"}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{dur((t.end_ns - t.start_ns) / 1e6)}</td>

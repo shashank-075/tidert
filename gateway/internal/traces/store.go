@@ -36,7 +36,7 @@ type Store struct {
 	written atomic.Int64
 }
 
-const spanColumns = 15
+const spanColumns = 16
 
 func NewStore(pool *db.Pool, opt Options) *Store {
 	if opt.QueueSize <= 0 {
@@ -163,7 +163,7 @@ func (s *Store) write(batch []Span) {
 
 func (s *Store) insert(ctx context.Context, batch []Span) error {
 	var b strings.Builder
-	b.WriteString(`INSERT INTO gateway_trace_spans (trace_id, span_id, parent_span_id, owner_id, service, name, start_ns, end_ns, status_code, status_message, is_error, cost_usd, app_id, session_id, attributes) VALUES `)
+	b.WriteString(`INSERT INTO gateway_trace_spans (trace_id, span_id, parent_span_id, owner_id, service, name, start_ns, end_ns, status_code, status_message, is_error, cost_usd, app_id, session_id, user_id, attributes) VALUES `)
 	args := make([]any, 0, len(batch)*spanColumns)
 	for i, sp := range batch {
 		if i > 0 {
@@ -185,7 +185,7 @@ func (s *Store) insert(ctx context.Context, batch []Span) error {
 			attrs = []byte("{}")
 		}
 		args = append(args, sp.TraceID, sp.SpanID, nullable(sp.ParentSpanID), sp.OwnerID, sp.Service, sp.Name, sp.StartNs, sp.EndNs,
-			sp.StatusCode, nullable(sp.StatusMessage), sp.IsError, sp.CostUSD, nullable(sp.AppID), nullable(sp.SessionID), string(attrs))
+			sp.StatusCode, nullable(sp.StatusMessage), sp.IsError, sp.CostUSD, nullable(sp.AppID), nullable(sp.SessionID), nullable(sp.UserID), string(attrs))
 	}
 	b.WriteString(" ON CONFLICT DO NOTHING")
 	_, err := s.pool.Exec(ctx, b.String(), args...)
@@ -202,6 +202,7 @@ func nullable(v string) *string {
 type Filter struct {
 	AppID      string
 	SessionID  string
+	UserID     string
 	ErrorsOnly bool
 	SinceNs    int64
 	BeforeNs   int64
@@ -215,6 +216,7 @@ type Summary struct {
 	Service   string  `json:"service"`
 	AppID     string  `json:"app_id,omitempty"`
 	SessionID string  `json:"session_id,omitempty"`
+	UserID    string  `json:"user_id,omitempty"`
 	StartNs   int64   `json:"start_ns"`
 	EndNs     int64   `json:"end_ns"`
 	Spans     int     `json:"spans"`
@@ -238,6 +240,9 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Summary, bool, error) {
 	if f.SessionID != "" {
 		add("r.session_id = ?", f.SessionID)
 	}
+	if f.UserID != "" {
+		add("r.user_id = ?", f.UserID)
+	}
 	if f.BeforeNs > 0 {
 		args = append(args, f.BeforeNs, f.BeforeID)
 		n := len(args)
@@ -247,7 +252,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Summary, bool, error) {
 		where = append(where, "EXISTS (SELECT 1 FROM gateway_trace_spans e WHERE e.trace_id = r.trace_id AND e.is_error)")
 	}
 	args = append(args, f.Limit+1)
-	rows, err := s.pool.Query(ctx, `SELECT r.trace_id, r.name, r.service, COALESCE(r.app_id, ''), COALESCE(r.session_id, ''), r.start_ns, r.end_ns
+	rows, err := s.pool.Query(ctx, `SELECT r.trace_id, r.name, r.service, COALESCE(r.app_id, ''), COALESCE(r.session_id, ''), COALESCE(r.user_id, ''), r.start_ns, r.end_ns
 		FROM gateway_trace_spans r WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY r.start_ns DESC, r.trace_id DESC LIMIT $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
@@ -257,7 +262,7 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Summary, bool, error) {
 	seen := map[string]bool{}
 	for rows.Next() {
 		var sm Summary
-		if err := rows.Scan(&sm.TraceID, &sm.Name, &sm.Service, &sm.AppID, &sm.SessionID, &sm.StartNs, &sm.EndNs); err != nil {
+		if err := rows.Scan(&sm.TraceID, &sm.Name, &sm.Service, &sm.AppID, &sm.SessionID, &sm.UserID, &sm.StartNs, &sm.EndNs); err != nil {
 			rows.Close()
 			return nil, false, err
 		}
@@ -311,7 +316,7 @@ func (s *Store) Get(ctx context.Context, traceID string) ([]Span, bool, error) {
 	if limit <= 0 {
 		limit = 10000
 	}
-	rows, err := s.pool.Query(ctx, `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), service, name, start_ns, end_ns, status_code, COALESCE(status_message, ''), is_error, cost_usd, COALESCE(app_id, ''), COALESCE(session_id, ''), attributes
+	rows, err := s.pool.Query(ctx, `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), service, name, start_ns, end_ns, status_code, COALESCE(status_message, ''), is_error, cost_usd, COALESCE(app_id, ''), COALESCE(session_id, ''), COALESCE(user_id, ''), attributes
 		FROM gateway_trace_spans WHERE trace_id = $1 ORDER BY start_ns, span_id LIMIT $2`, traceID, limit+1)
 	if err != nil {
 		return nil, false, err
@@ -321,7 +326,7 @@ func (s *Store) Get(ctx context.Context, traceID string) ([]Span, bool, error) {
 	for rows.Next() {
 		var sp Span
 		var attrs []byte
-		if err := rows.Scan(&sp.TraceID, &sp.SpanID, &sp.ParentSpanID, &sp.Service, &sp.Name, &sp.StartNs, &sp.EndNs, &sp.StatusCode, &sp.StatusMessage, &sp.IsError, &sp.CostUSD, &sp.AppID, &sp.SessionID, &attrs); err != nil {
+		if err := rows.Scan(&sp.TraceID, &sp.SpanID, &sp.ParentSpanID, &sp.Service, &sp.Name, &sp.StartNs, &sp.EndNs, &sp.StatusCode, &sp.StatusMessage, &sp.IsError, &sp.CostUSD, &sp.AppID, &sp.SessionID, &sp.UserID, &attrs); err != nil {
 			return nil, false, err
 		}
 		if json.Unmarshal(attrs, &sp.Attributes) != nil || sp.Attributes == nil {

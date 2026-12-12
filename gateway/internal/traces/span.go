@@ -30,6 +30,7 @@ type Span struct {
 	CostUSD       float64        `json:"cost_usd"`
 	AppID         string         `json:"app_id,omitempty"`
 	SessionID     string         `json:"session_id,omitempty"`
+	UserID        string         `json:"user_id,omitempty"`
 	Attributes    map[string]any `json:"attributes"`
 }
 
@@ -46,6 +47,8 @@ func (s *Span) derive() {
 			s.AppID, _ = v.(string)
 		case s.SessionID == "" && strings.HasSuffix(k, ".session_id"):
 			s.SessionID, _ = v.(string)
+		case s.UserID == "" && (k == "enduser.id" || strings.HasSuffix(k, ".user_id")):
+			s.UserID, _ = v.(string)
 		case k == "gateway.cost.usd":
 			if f, ok := v.(float64); ok {
 				s.CostUSD = f
@@ -99,6 +102,9 @@ func FromUsage(e db.UsageEvent) Span {
 		if v != nil && *v != "" {
 			s.Attributes[k] = *v
 		}
+	}
+	if e.UserID != "" {
+		s.Attributes["gateway.user_id"] = e.UserID
 	}
 	put("gateway.app_id", e.AppID)
 	put("gateway.session_id", e.ExternalSID)
