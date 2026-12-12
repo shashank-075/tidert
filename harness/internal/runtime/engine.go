@@ -1491,7 +1491,7 @@ func (e *Engine) runPhases(
 		slog.Int("cache_read", turnUsage.CacheReadTokens),
 		slog.Uint64("seq", lastSeq),
 	)
-	e.emitTokenUsage(ctx, in, tr.ID, turnUsage)
+	e.emitTokenUsage(ctx, in, tr.ID, turnUsage, usage)
 	e.touchContext(in.SessionID)
 	if e.PrepareSummary != nil {
 		e.PrepareSummary(in.SessionID, llm.UserJWTFromContext(ctx))
@@ -1847,7 +1847,7 @@ func (e *Engine) guardContextPressure(
 	return true
 }
 
-func (e *Engine) emitTokenUsage(ctx context.Context, in TurnInput, turnID string, usage llm.Usage) {
+func (e *Engine) emitTokenUsage(ctx context.Context, in TurnInput, turnID string, usage, lastCall llm.Usage) {
 	if usage.PromptTokens <= 0 && usage.CompletionTokens <= 0 {
 		return
 	}
@@ -1866,6 +1866,7 @@ func (e *Engine) emitTokenUsage(ctx context.Context, in TurnInput, turnID string
 			ReasoningTokens:  int64(usage.ReasoningTokens),
 			CacheReadTokens:  int64(usage.CacheReadTokens),
 			CacheWriteTokens: int64(usage.CacheWriteTokens),
+			ContextTokens:    int64(lastCall.PromptTokens + lastCall.CompletionTokens),
 		},
 	})
 	if err != nil {
