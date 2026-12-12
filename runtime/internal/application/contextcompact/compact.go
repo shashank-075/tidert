@@ -117,7 +117,7 @@ func SummarizeAt(ctx context.Context, msgs []sessionstore.Message, cut int, s Su
 	if prior := strings.TrimSpace(unframeHandoff(priorSummary)); prior != "" {
 		_, lost := summaryDroppedFact(prior, summary)
 		if lost || len(strings.TrimSpace(summary)) < len(prior)/2 {
-			summary = prior + "\n\n" + strings.TrimSpace(summary)
+			summary = prior
 		}
 	}
 	summary = appendMissingSourceFacts(summary, dropped)
