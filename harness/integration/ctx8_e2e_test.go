@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -50,6 +51,18 @@ func ctx8App() *fakeApps {
 func seedOverPressure(t *testing.T, bus *sessionstore.Bus, sid string) {
 	t.Helper()
 	seedWithApp(t, bus, sid, "ctx8app", 8)
+	for i := 0; i < 6; i++ {
+		role := "user"
+		if i%2 == 1 {
+			role = "assistant"
+		}
+		if _, err := bus.AppendDurable(context.Background(), sessionstore.Event{
+			Type: sessionstore.EventUserMessage, SessionID: sid, AppID: "ctx8app",
+			Message: &sessionstore.MessagePayload{Role: role, Content: strings.Repeat("an earlier exchange that fills the window ", 2)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := bus.AppendDurable(context.Background(), sessionstore.Event{
 		Type: sessionstore.EventTokenUsage, SessionID: sid, AppID: "ctx8app",
 		Cost: &sessionstore.CostPayload{TokensIn: 700, TokensOut: 200},
