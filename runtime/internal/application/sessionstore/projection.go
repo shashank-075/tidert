@@ -149,28 +149,7 @@ func applyLocked(s *SessionState, ev *Event) {
 		if tc.DurationMs == 0 && tc.StartedAt > 0 && tc.CompletedAt > 0 {
 			tc.DurationMs = (tc.CompletedAt - tc.StartedAt) / int64(time.Millisecond)
 		}
-		resultParts := ev.Tool.Parts
-		if len(resultParts) == 0 && ev.Tool.Output != nil {
-			resultParts = []MessagePart{{Type: PartTypeText, Text: formatOutput(ev.Tool.Output)}}
-		}
-		toolMsg := Message{
-			Seq:        ev.Seq,
-			StepID:     ev.StepID,
-			Role:       "tool",
-			TsUnixNano: ev.TsUnixNano,
-			Parts: []MessagePart{{
-				Type: PartTypeToolResult,
-				ToolResult: &ToolResultSpec{
-					ToolCallID: ev.Tool.CallID,
-					Parts:      resultParts,
-					Error:      ev.Tool.Error,
-				},
-			}},
-		}
-		if len(resultParts) > 0 && resultParts[0].Type == PartTypeText {
-			toolMsg.Content = resultParts[0].Text
-		}
-		s.Messages = append(s.Messages, toolMsg)
+		s.Messages = append(s.Messages, toolResultMessage(ev))
 
 	case EventApprovalRequest:
 		if ev.Approval == nil || ev.Approval.ID == "" {
@@ -815,4 +794,29 @@ func childEnded(status string) bool {
 		return true
 	}
 	return false
+}
+
+func toolResultMessage(ev *Event) Message {
+	resultParts := ev.Tool.Parts
+	if len(resultParts) == 0 && ev.Tool.Output != nil {
+		resultParts = []MessagePart{{Type: PartTypeText, Text: formatOutput(ev.Tool.Output)}}
+	}
+	m := Message{
+		Seq:        ev.Seq,
+		StepID:     ev.StepID,
+		Role:       "tool",
+		TsUnixNano: ev.TsUnixNano,
+		Parts: []MessagePart{{
+			Type: PartTypeToolResult,
+			ToolResult: &ToolResultSpec{
+				ToolCallID: ev.Tool.CallID,
+				Parts:      resultParts,
+				Error:      ev.Tool.Error,
+			},
+		}},
+	}
+	if len(resultParts) > 0 && resultParts[0].Type == PartTypeText {
+		m.Content = resultParts[0].Text
+	}
+	return m
 }
