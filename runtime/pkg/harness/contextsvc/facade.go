@@ -10,6 +10,7 @@ var CompactionTriggerPoint = contextsvc.CompactionTriggerPoint
 type ContextView = contextsvc.ContextView
 
 const DefaultCompactionThreshold = contextsvc.DefaultCompactionThreshold
+const DefaultOutputReserved = contextsvc.DefaultOutputReserved
 
 var PickWindow = contextsvc.PickWindow
 var Resolve = contextsvc.Resolve

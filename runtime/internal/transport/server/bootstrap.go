@@ -998,6 +998,8 @@ func (d *Daemon) buildEngine() {
 			slog.Int("workers", workers))
 	}
 	host.Compactor = compactor
+	host.PromptCounter = promptCounter{d: d}
+	host.MessageFramePrior = envPositiveInt("TIDE_CONTEXT_MESSAGE_FRAME", 0)
 	host.Hooks = func(caller harness.ToolDispatcher) harness.HookSource {
 		d.hookSrc = newHookSource(d.appMgr, hooks.ActionDeps{
 			Logger:    d.logger,

@@ -53,6 +53,10 @@ type EmergencyCompactor interface {
 	CompactSession(ctx context.Context, sessionID, strategy string, keepLast int) error
 }
 
+type PromptCounter interface {
+	CountTexts(ctx context.Context, sessionID, provider, model string, texts []string) ([]int, error)
+}
+
 type CredentialResolver interface {
 	Lookup(ctx context.Context, userID, provider string) (apiKey, baseURL string, ok bool)
 }
