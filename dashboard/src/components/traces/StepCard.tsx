@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bot, Check, ChevronRight, Copy, GitFork, Link2, Sparkles, Wrench, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Step, Trace } from "@/lib/traces/tree";
-import { dur, tok, usd } from "@/lib/traces/format";
+import { dur, markOf, tok, usd } from "@/lib/traces/format";
 import { freshInput, parseToolError } from "@/lib/traces/insights";
 
 function useCopy(): [string | null, (key: string, text: string) => void] {
@@ -132,6 +132,31 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose }: Pr
             {err.code && <span className="mb-1 inline-block rounded border border-destructive/40 px-1.5 font-mono text-[11px] text-destructive">{err.code}</span>}
             <p className="whitespace-pre-wrap text-[13px] text-destructive">{err.message}</p>
           </div>
+        </Section>
+      )}
+      {s.events.length > 0 && (
+        <Section title="Runtime events">
+          <ul className="space-y-1">
+            {s.events.map((e, n) => {
+              const m = markOf(e.name, e.attributes);
+              const num = (suffix: string) => Object.entries(e.attributes).find(([k]) => k.endsWith(suffix))?.[1];
+              const facts =
+                e.name === "context measured"
+                  ? `${tok(Number(num("context.tokens") ?? 0))} of ${tok(Number(num("context.limit") ?? 0))} · ${Math.round(Number(num("context.pressure") ?? 0) * 100)}%`
+                  : e.name === "context compacted"
+                    ? `${tok(Number(num("compact.tokens_before") ?? 0))} → ${tok(Number(num("compact.tokens_after") ?? 0))}, ${num("compact.messages_dropped") ?? 0} messages dropped`
+                    : e.name === "summary prepared" || e.name === "segment summarized"
+                      ? `${tok(Number(num("summary.input_tokens") ?? 0))} tokens read`
+                      : String(num("retry.code") ?? num("exception.message") ?? "");
+              return (
+                <li key={n} className="flex items-baseline gap-2 text-[12.5px]">
+                  <i className="inline-block h-2 w-2 flex-none translate-y-[-1px] rotate-45 rounded-[1px]" style={{ background: m?.color ?? "hsl(var(--muted-foreground))" }} />
+                  <span className="flex-none font-mono text-[11px] text-muted-foreground">+{dur(e.at)}</span>
+                  <span className="min-w-0"><span className="font-medium">{m?.label ?? e.name.charAt(0).toUpperCase() + e.name.slice(1)}</span>{facts && <span className="text-muted-foreground"> · {facts}</span>}</span>
+                </li>
+              );
+            })}
+          </ul>
         </Section>
       )}
       {s.kind === "model" && <Section title="Input and output" muted>Not stored: content capture is off for this gateway.</Section>}

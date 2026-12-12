@@ -23,8 +23,11 @@ export type Step = {
   cacheWrite: number;
   provider: string;
   attributes: Record<string, unknown>;
+  events: StepEvent[];
   children: Step[];
 };
+
+export type StepEvent = { name: string; at: number; attributes: Record<string, unknown> };
 
 export type Trace = {
   roots: Step[];
@@ -96,6 +99,7 @@ export function buildTrace(spans: TraceSpan[]): Trace {
       cacheWrite: num(a["gateway.usage.cache_write_tokens"]),
       provider: str(a["gateway.served_by"]) || str(a["gen_ai.system"]),
       attributes: a,
+      events: (s.events ?? []).map((e) => ({ name: e.name, at: (e.time_ns - t0) / 1e6, attributes: e.attributes ?? {} })).sort((x, y) => x.at - y.at),
       children: [],
     });
   }

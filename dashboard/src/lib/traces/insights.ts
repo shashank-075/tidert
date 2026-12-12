@@ -126,6 +126,66 @@ const money = (v: number) => (v >= 0.1 ? `$${v.toFixed(2)}` : v >= 0.01 ? `$${v.
 const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 const ms = (v: number) => (v >= 10000 ? `${Math.round(v / 1000)} s` : v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${Math.round(v)} ms`);
 
+export function eventValue(attrs: Record<string, unknown>, suffix: string): number | undefined {
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === suffix || k.endsWith("." + suffix)) {
+      const n = typeof v === "number" ? v : typeof v === "string" && v !== "" ? Number(v) : NaN;
+      return Number.isFinite(n) ? n : undefined;
+    }
+  }
+  return undefined;
+}
+
+export type RuntimeEvent = { stepId: string; agent: string; name: string; at: number; attributes: Record<string, unknown> };
+
+export function runtimeEvents(t: Trace): RuntimeEvent[] {
+  const out: RuntimeEvent[] = [];
+  for (const s of t.steps.values()) for (const e of s.events) out.push({ stepId: s.id, agent: agentOf(s, t.steps), name: e.name, at: e.at, attributes: e.attributes });
+  return out.sort((a, b) => a.at - b.at);
+}
+
+export function detect(t: Trace): Insight[] {
+  const out: Insight[] = [];
+  const events = runtimeEvents(t);
+  const compactions = events.filter((e) => e.name === "context compacted");
+  const empty = compactions.filter((e) => (eventValue(e.attributes, "compact.tokens_freed") ?? 1) === 0);
+  if (empty.length) {
+    out.push({ tone: "bad", title: `Compaction freed nothing${empty.length > 1 ? ` ×${empty.length}` : ""}`, detail: "The runtime compacted the context but removed no message: the context stays as full, and the next calls stay as expensive. Check the compaction settings and what the agent keeps.", stepId: empty[0].stepId });
+  } else if (compactions.length >= 2) {
+    out.push({ tone: "warn", title: `${compactions.length} compactions in one message`, detail: "The context filled up several times within one message: a tool probably returns very large results.", stepId: compactions[0].stepId });
+  }
+  const pressure = events.filter((e) => e.name === "context measured").map((e) => ({ e, p: eventValue(e.attributes, "context.pressure") ?? 0 }));
+  const high = pressure.reduce<{ e: RuntimeEvent; p: number } | null>((m, x) => (!m || x.p > m.p ? x : m), null);
+  if (high && high.p >= 0.9) {
+    out.push({ tone: "bad", title: `Context at ${Math.round(high.p * 100)}% of the limit`, detail: "Near the limit the runtime compacts and shortens tool results, and the model may repeat work it can no longer see.", stepId: high.e.stepId });
+  }
+  const retries = events.filter((e) => e.name === "model call retried");
+  if (retries.length) {
+    out.push({ tone: "warn", title: `${retries.length} model call${retries.length > 1 ? "s" : ""} retried`, detail: retries.map((r) => String(Object.entries(r.attributes).find(([k]) => k.endsWith("retry.code"))?.[1] ?? "")).filter(Boolean).join(", "), stepId: retries[0].stepId });
+  }
+  for (const agent of t.steps.values()) {
+    if (agent.kind !== "agent") continue;
+    const counts = new Map<string, number>();
+    for (const c of agent.children) if (c.kind === "tool") counts.set(c.label, (counts.get(c.label) ?? 0) + 1);
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    const models = agent.children.filter((c) => c.kind === "model").length;
+    if (top && top[1] >= 8 && models >= 8) {
+      out.push({ tone: "warn", title: `${agent.label} called ${top[0]} ${top[1]}×`, detail: `${models} model calls in one turn: the agent may be looping. Open its steps to see whether each call returned what it needed.`, stepId: agent.id });
+      break;
+    }
+  }
+  const firstCalls = new Set<string>();
+  for (const a of t.steps.values()) {
+    const first = a.kind === "agent" ? a.children.find((c) => c.kind === "model") : undefined;
+    if (first) firstCalls.add(first.id);
+  }
+  const churn = [...t.steps.values()].filter((s) => s.kind === "model" && !firstCalls.has(s.id) && s.tokensIn > 2000 && s.cacheWrite / s.tokensIn > 0.5);
+  if (churn.length >= 3) {
+    out.push({ tone: "warn", title: `Cache rewritten on ${churn.length} calls`, detail: "After an agent's first call, more than half of the input was written to the cache again on each of these calls: something early in the prompt changes between calls.", stepId: churn[0].id });
+  }
+  return out;
+}
+
 export function insights(t: Trace, prices: PriceBook, windows: Windows): Insight[] {
   const out: Insight[] = [];
   const errs = errorGroups(t);
@@ -169,6 +229,7 @@ export function insights(t: Trace, prices: PriceBook, windows: Windows): Insight
       stepId: peak.stepId,
     });
   }
+  out.splice(errs.length ? 1 : 0, 0, ...detect(t));
   const slow = waitTime(t);
   if (slow && t.duration > 0) {
     const s = t.steps.get(slow.id)!;

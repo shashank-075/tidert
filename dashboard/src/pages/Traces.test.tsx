@@ -180,3 +180,39 @@ describe("Trace detail, what happened", () => {
     expect(await screen.findByRole("dialog", { name: "Step gmail_create_draft" })).toBeInTheDocument();
   });
 });
+
+describe("Trace detail, runtime events", () => {
+  it("marks a compaction that freed nothing on the waterfall, flags it, and lists it in the turn's card", async () => {
+    const withEvents: TraceSpan[] = spans.map((x) =>
+      x.span_id === "root"
+        ? {
+            ...x,
+            events: [
+              { name: "context measured", time_ns: ms(1000), attributes: { "tide.context.tokens": 240000, "tide.context.limit": 251904, "tide.context.pressure": 0.95 } },
+              { name: "context compacted", time_ns: ms(1500), attributes: { "tide.compact.tokens_before": 240000, "tide.compact.tokens_freed": 0, "tide.compact.tokens_after": 240000, "tide.compact.messages_dropped": 0 } },
+              { name: "summary prepared", time_ns: ms(8500), attributes: { "tide.summary.input_tokens": 180000 } },
+            ],
+          }
+        : x,
+    );
+    state.list = { data: { items: [], has_more: false } };
+    state.detail = { isLoading: false, error: null, data: { trace_id: T, spans: withEvents, truncated: false }, refetch: vi.fn() };
+    render(
+      <MemoryRouter initialEntries={[`/traces/${T}`]}>
+        <Routes><Route path="/traces/:traceId" element={<TraceDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    const said = screen.getByRole("list", { name: "What happened" });
+    expect(within(said).getByText("Compaction freed nothing")).toBeInTheDocument();
+    expect(within(said).getByText("Context at 95% of the limit")).toBeInTheDocument();
+    const tree = screen.getByRole("tree", { name: "Trace steps" });
+    expect(within(tree).getByLabelText("Compaction freed nothing")).toBeInTheDocument();
+    expect(within(tree).getByLabelText("Summary prepared")).toBeInTheDocument();
+
+    fireEvent.click(within(said).getByText("Compaction freed nothing"));
+    const card = await screen.findByRole("dialog", { name: "Step assistant" });
+    expect(within(card).getByText("Runtime events")).toBeInTheDocument();
+    expect(within(card).getByText(/240k → 240k, 0 messages dropped/)).toBeInTheDocument();
+  });
+});
+
