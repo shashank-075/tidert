@@ -523,6 +523,31 @@ export type UsageLive = {
   top_users: { user_id: string; requests: number; cost_usd: number }[];
 };
 
+export type LiveSession = {
+  session_id: string;
+  user_id: string;
+  app_id: string;
+  model: string;
+  calls: number;
+  agents: number;
+  tokens: number;
+  cost_usd: number;
+  errors: number;
+  first_call_at: string;
+  last_call_at: string;
+};
+
+export type LiveSessions = { window_seconds: number; now: string; total: number; sessions: LiveSession[] };
+
+/** Conversations with a model call in the window, sub-agents folded in; refreshes every 3s. */
+export function useLiveSessions(windowSeconds = 300, limit = 20) {
+  return useQuery({
+    queryKey: ["usage", "live", "sessions", windowSeconds, limit],
+    queryFn: () => api<LiveSessions>(`/admin/usage/live/sessions?window_seconds=${windowSeconds}&limit=${limit}`),
+    refetchInterval: 3_000,
+  });
+}
+
 /** Real-time activity, refreshes every 5s. */
 export function useUsageLive(windowSeconds: number = 60) {
   return useQuery({
@@ -689,32 +714,8 @@ export function useUsageAnomalies(
 // ── /v1/usage/me/* (caller's own usage, no admin role required) ───
 
 
-export function useMyUsageApps(days: number = 30, limit: number = 50) {
-  return useQuery({
-    queryKey: ["my-usage", "apps", days, limit],
-    queryFn: () =>
-      api<UsageUserApps>(`/v1/usage/me/apps?days=${days}&limit=${limit}`),
-    refetchInterval: 60_000,
-  });
-}
 
-export function useMyUsageForecast(daysLookback: number = 7) {
-  return useQuery({
-    queryKey: ["my-usage", "forecast", daysLookback],
-    queryFn: () =>
-      api<UsageForecast>(`/v1/usage/me/forecast?days_lookback=${daysLookback}`),
-    refetchInterval: 60_000,
-  });
-}
 
-export function useMyUsageSessions(days: number = 7, limit: number = 50) {
-  return useQuery({
-    queryKey: ["my-usage", "sessions", days, limit],
-    queryFn: () =>
-      api<UsageSessionsList>(`/v1/usage/me/sessions?days=${days}&limit=${limit}`),
-    refetchInterval: 30_000,
-  });
-}
 
 // One row of a request event - every event, not aggregated. session_id
 // is null for a request made directly with an API key (no daemon
@@ -765,41 +766,7 @@ export function errorLabel(e: WithErrorInfo): { label: string; detail: string } 
   return { label, detail: (e.error_detail ?? "").trim() };
 }
 
-export type UsageRequestsPage = {
-  user_id: string;
-  items: UsageRequestRow[];
-  has_more: boolean;
-  next_cursor?: string;
-};
 
-/**
- * The caller's own full request history (self-service, e.g. an
- * external client auditing its own spend via API key - `/v1/usage/me/*`
- * scope, not the admin console). Keyset-paginated via `cursor` (opaque,
- * from the previous page's `next_cursor`) so paging stays fast no
- * matter how far back the account's history goes.
- */
-export function useMyUsageRequests(opts: {
-  limit?: number;
-  cursor?: string;
-  model?: string;
-  appId?: string;
-  sessionId?: string;
-}) {
-  const { limit = 50, cursor, model, appId, sessionId } = opts;
-  return useQuery({
-    queryKey: ["my-usage", "requests", limit, cursor ?? null, model ?? null, appId ?? null, sessionId ?? null],
-    queryFn: () => {
-      const qs = new URLSearchParams({ limit: String(limit) });
-      if (cursor) qs.set("before", cursor);
-      if (model) qs.set("model", model);
-      if (appId) qs.set("app_id", appId);
-      if (sessionId) qs.set("session_id", sessionId);
-      return api<UsageRequestsPage>(`/v1/usage/me/requests?${qs.toString()}`);
-    },
-    placeholderData: (prev) => prev,
-  });
-}
 
 // Admin-wide row: same shape as UsageRequestRow plus which user made the
 // request - the whole point of the admin console is seeing everyone,

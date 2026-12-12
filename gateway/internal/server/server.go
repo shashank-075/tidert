@@ -415,12 +415,11 @@ func New(cfg config.Config, deps Deps) *Server {
 			pr.Get("/admin/usage/compare-aliases", adminRoutes.UsageCompareAliases)
 			pr.Get("/admin/usage/top-users-month", adminRoutes.UsageTopUsersMonth)
 			pr.Get("/admin/audit/timeline", adminRoutes.AuditTimeline)
-			pr.Get("/admin/agents/running", adminRoutes.AgentsRunning)
+			pr.Get("/admin/usage/live/sessions", adminRoutes.UsageLiveSessions)
 			// Live dispatch state, straight from memory. No database, nothing
 			// added to the hot path - see admin_live.go.
 			pr.Get("/admin/live", adminRoutes.LiveStream)
 			pr.Get("/admin/live/snapshot", adminRoutes.LiveSnapshot)
-			pr.Get("/admin/agents/top-cost-7d", adminRoutes.AgentsTopCost7d)
 			pr.Get("/admin/users/{user_id}/quota-state", adminRoutes.UsersQuotaState)
 			pr.Get("/admin/users", adminRoutes.ListUsers)
 			pr.Get("/admin/users/{user_id}", adminRoutes.GetUser)
