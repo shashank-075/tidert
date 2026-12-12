@@ -32,8 +32,24 @@ tools:
 {"name": "Remember", "arguments": {"content": "Prefer go test ./..."}}
 ```
 
-Project-level durable notes are a separate feature - see
-[Project memory](33-rules.md).
+## What the agent sees
+
+The goal, the tasks and the saved facts are shown to the agent at the
+start of every turn, under "Working memory". Compaction never removes
+them. When there are many, only the 20 most recent facts are shown.
+
+This memory belongs to one conversation: a new conversation starts with
+an empty one. To let an agent remember what a user said in earlier
+conversations, use [recall with `memory: shared`](06-context-management.md#memory-shared-across-a-users-conversations).
+
+## Other kinds of memory
+
+| Need | Feature |
+|------|---------|
+| Facts the agent decides to keep, in this conversation | This module |
+| Anything said earlier in this conversation, brought back when it matters | [Recall](06-context-management.md#recall-memory-beyond-the-visible-context) |
+| What the same user said in earlier conversations with the app | [`memory: shared`](06-context-management.md#memory-shared-across-a-users-conversations) |
+| Notes kept in files of the project, across sessions | [Project memory](33-rules.md) |
 
 ## Cross-references
 

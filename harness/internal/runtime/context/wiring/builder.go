@@ -100,6 +100,7 @@ type cacheKey struct {
 	// the true-flag build lives under its own key and always wins once wiring is
 	// ready; the transient false-flag entry is simply never looked up again.
 	Memory   bool
+	History  bool
 	Agent    bool
 	CallApp  bool
 	AskUser  bool
@@ -373,6 +374,9 @@ func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest)
 	if in.MemoryEnabled {
 		tools = append(tools, injection.MemoryToolSpecs()...)
 	}
+	if in.HistoryEnabled {
+		tools = append(tools, injection.HistoryToolSpecs()...)
+	}
 	if in.AgentEnabled {
 		tools = append(tools, injection.AgentToolSpec()...)
 	}
@@ -448,6 +452,7 @@ func buildCacheKey(in runtime.ContextRequest) cacheKey {
 		k.AgentID = in.Agent.ID
 	}
 	k.Memory = in.MemoryEnabled
+	k.History = in.HistoryEnabled
 	k.Agent = in.AgentEnabled
 	k.CallApp = in.CallAppEnabled
 	k.AskUser = in.AskUserEnabled

@@ -66,6 +66,10 @@ const (
 
 	EventContextSegmentSummarized EventType = "context_segment_summarized"
 
+	EventContextRecalled EventType = "context_recalled"
+
+	EventContextNodeSummarized EventType = "context_node_summarized"
+
 	EventTurnStarted      EventType = "turn_started"
 	EventTurnPhaseChanged EventType = "turn_phase_changed"
 	EventTurnEnded        EventType = "turn_ended"
@@ -126,6 +130,8 @@ type Event struct {
 	Compact          *CompactPayload          `json:"compact,omitempty"`
 	CtxCompact       *ContextCompactPayload   `json:"ctx_compact,omitempty"`
 	CtxSummary       *ContextSummaryPayload   `json:"ctx_summary,omitempty"`
+	Recall           *RecallPayload           `json:"recall,omitempty"`
+	TreeNode         *TreeNodePayload         `json:"tree_node,omitempty"`
 	Meta             *MetaPayload             `json:"meta,omitempty"`
 	Error            *ErrorPayload            `json:"error,omitempty"`
 	Turn             *TurnPayload             `json:"turn,omitempty"`
@@ -547,7 +553,7 @@ func (e Event) systemSource() string {
 
 func (e Event) HiddenFromClient() bool {
 	switch e.Type {
-	case EventMessageTokens:
+	case EventMessageTokens, EventContextRecalled, EventContextNodeSummarized:
 		return true
 	case EventSessionStarted:
 		_, _, isSub := SubAgentSession(e.SessionID)
@@ -742,4 +748,22 @@ type FlowPayload struct {
 	Output    string `json:"output,omitempty"`
 	Error     string `json:"error,omitempty"`
 	Iteration int    `json:"iteration,omitempty"`
+}
+
+type RecallPayload struct {
+	TargetSeq uint64   `json:"target_seq"`
+	Text      string   `json:"text"`
+	Seqs      []uint64 `json:"seqs,omitempty"`
+	Quoted    []string `json:"quoted,omitempty"`
+}
+
+type TreeNodePayload struct {
+	Level    int    `json:"level"`
+	FromSeq  uint64 `json:"from_seq"`
+	ToSeq    uint64 `json:"to_seq"`
+	Messages int    `json:"messages"`
+	Text     string `json:"text"`
+	Model    string `json:"model,omitempty"`
+	Source   string `json:"source"`
+	Version  int    `json:"version"`
 }

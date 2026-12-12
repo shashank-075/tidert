@@ -149,7 +149,7 @@ func applyLocked(s *SessionState, ev *Event) {
 		if tc.DurationMs == 0 && tc.StartedAt > 0 && tc.CompletedAt > 0 {
 			tc.DurationMs = (tc.CompletedAt - tc.StartedAt) / int64(time.Millisecond)
 		}
-		s.Messages = append(s.Messages, toolResultMessage(ev))
+		s.Messages = append(s.Messages, ToolResultMessage(ev))
 
 	case EventApprovalRequest:
 		if ev.Approval == nil || ev.Approval.ID == "" {
@@ -633,6 +633,31 @@ func applyLocked(s *SessionState, ev *Event) {
 		copy(s.SummarySegments[i+1:], s.SummarySegments[i:])
 		s.SummarySegments[i] = seg
 
+	case EventContextNodeSummarized:
+		n := ev.TreeNode
+		if n == nil || n.Level < 1 || n.FromSeq == 0 || n.ToSeq < n.FromSeq || strings.TrimSpace(n.Text) == "" {
+			return
+		}
+		for i := len(s.TreeNodes) - 1; i >= 0; i-- {
+			if o := s.TreeNodes[i]; o.Level == n.Level && o.Covers(n.FromSeq, n.ToSeq) && o.Version >= n.Version {
+				return
+			}
+		}
+		s.TreeNodes = append(s.TreeNodes, TreeNode{Level: n.Level, FromSeq: n.FromSeq, ToSeq: n.ToSeq, Messages: n.Messages,
+			Text: n.Text, Model: n.Model, Source: n.Source, Version: n.Version, AtSeq: ev.Seq})
+
+	case EventContextRecalled:
+		if ev.Recall == nil || ev.Recall.TargetSeq == 0 || strings.TrimSpace(ev.Recall.Text) == "" {
+			return
+		}
+		i := sort.Search(len(s.Recalls), func(i int) bool { return s.Recalls[i].TargetSeq >= ev.Recall.TargetSeq })
+		if i < len(s.Recalls) && s.Recalls[i].TargetSeq == ev.Recall.TargetSeq {
+			return
+		}
+		s.Recalls = append(s.Recalls, RecallBlock{})
+		copy(s.Recalls[i+1:], s.Recalls[i:])
+		s.Recalls[i] = RecallBlock{TargetSeq: ev.Recall.TargetSeq, Text: ev.Recall.Text, Seqs: append([]uint64(nil), ev.Recall.Seqs...), Quoted: append([]string(nil), ev.Recall.Quoted...), AtSeq: ev.Seq}
+
 	case EventContextSummaryPrepared:
 		if ev.CtxSummary == nil || ev.CtxSummary.CoversSeq == 0 || strings.TrimSpace(ev.CtxSummary.Summary) == "" {
 			return
@@ -685,6 +710,7 @@ func applyLocked(s *SessionState, ev *Event) {
 				s.SummarySegments = kept
 			}
 			s.Messages = MessagesAfterCutoffPinned(s.Messages, ev.CtxCompact.CutoffSeq, pins)
+			s.Recalls = keepRecallsInView(s.Recalls, s.Messages)
 			// The compactor already computed the exact token size of the
 			// shortened transcript (system + tools + kept messages) and put it
 			// on the event. Apply it so the used-total drops immediately -
@@ -796,7 +822,7 @@ func childEnded(status string) bool {
 	return false
 }
 
-func toolResultMessage(ev *Event) Message {
+func ToolResultMessage(ev *Event) Message {
 	resultParts := ev.Tool.Parts
 	if len(resultParts) == 0 && ev.Tool.Output != nil {
 		resultParts = []MessagePart{{Type: PartTypeText, Text: formatOutput(ev.Tool.Output)}}

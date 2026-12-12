@@ -10,7 +10,7 @@ import (
 func TestBuildChatRequest_AOneShotRequestCarriesNoCacheMarker(t *testing.T) {
 	transcript := strings.Repeat("[seq 4 · 2026-12-02 09:41] user: the warehouse door code is 7319\n", 2000)
 	for _, oneShot := range []bool{false, true} {
-		s := &Service{}
+		s := &Service{cfg: Config{CacheLastMessage: true}}
 		req := &llm.ChatRequest{
 			Provider: "openai", Model: "anthropic/claude-sonnet-5.5", OneShot: oneShot,
 			Messages: []llm.ChatMessage{

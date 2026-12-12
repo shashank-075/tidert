@@ -46,6 +46,8 @@ type SessionSnapshot struct {
 	ContextCompaction       *ContextCompactionState   `json:"context_compaction,omitempty"`
 	PreparedSummary         *PreparedSummaryState     `json:"prepared_summary,omitempty"`
 	SummarySegments         []SummarySegment          `json:"summary_segments,omitempty"`
+	Recalls                 []RecallBlock             `json:"recalls,omitempty"`
+	TreeNodes               []TreeNode                `json:"tree_nodes,omitempty"`
 	CompactionInflight      bool                      `json:"compaction_inflight,omitempty"`
 	ContextTokens           int                       `json:"context_tokens,omitempty"`
 	ContextTokensGeneration uint64                    `json:"context_tokens_generation,omitempty"`

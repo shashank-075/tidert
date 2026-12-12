@@ -90,11 +90,21 @@ type Engine struct {
 	Compactor          EmergencyCompactor
 	PromptCounter      PromptCounter
 	MessageFramePrior  int
-	promptLedgers      sync.Map
+	Recall             Recaller
+	RecallMaxHits      int
+	RecallShare        float64
+	RecallMaxBytes     int
+	RecallOnTools      bool
+	RecallToolMaxBytes int
+	RecallQueryBytes   int
+	recallMemo         sessionCache[recallMemo]
+	promptLedgers      sessionCache[*promptLedger]
+	SessionCacheSize   int
 	ContextTouch       func(sessionID string)
 	ContextRecordParts func(sessionID string, system []string, tools []llm.ToolSpec)
 	PrepareSummary     func(sessionID, jwt string)
 	MicroCompactView   bool
+	HistoryRecall      bool
 	ContextLookup      func(sessionID string) (contextsvc.ContextView, bool)
 	// Task-manager context for a task-bound session (nil otherwise); injected as the task_context directive.
 	TaskContext func(sessionID string) map[string]any
@@ -945,6 +955,7 @@ func (e *Engine) runPhases(
 			UserID:                   in.UserID,
 			Focus:                    in.Focus,
 			MemoryEnabled:            memEnabled,
+			HistoryEnabled:           e.HistoryRecall,
 			AgentEnabled:             agentEnabled,
 			CallAppEnabled:           callAppEnabled,
 			AskUserEnabled:           askUserWired && appGrantsAskUser(app),
@@ -2982,6 +2993,7 @@ func (e *Engine) VoiceContextFor(ctx context.Context, appID, agentID, userID, se
 		AppVersion:               appVersion,
 		UserID:                   userID,
 		MemoryEnabled:            appMemoryEnabled(app),
+		HistoryEnabled:           e.HistoryRecall,
 		AgentEnabled:             appAgentSpawnEnabled(app),
 		CallAppEnabled:           callAppEnabled,
 		AskUserEnabled:           askUserWired && appGrantsAskUser(app),

@@ -47,15 +47,19 @@ func TestSummaryRequests_UseTheSummaryBrainAndAreNeverCached(t *testing.T) {
 	rec := &recordingLLM{}
 	c := newContextCompactor(bus, appsWithSummaryBrain(), rec, discardLog())
 	c.modelWindow = func(string) int { return 10_000 }
+	d := &Daemon{sessionStore: bus, logger: discardLog(), compactor: c}
+	if _, _, err := d.treeSummarize(context.Background(), sid, "", "system", "user", 200); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.CompactSession(context.Background(), sid, "summarize", 2); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.reqs) != 1 {
-		t.Fatalf("%d model calls, want 1 (the compaction summary)", len(rec.reqs))
+	if len(rec.reqs) != 2 {
+		t.Fatalf("%d model calls, want 2 (a tree node, a compaction summary)", len(rec.reqs))
 	}
 	for i, req := range rec.reqs {
 		if req.Model != "cheap-summary-model" {
-			t.Errorf("call %d used %q; a summary must use the app's summary_brain", i, req.Model)
+			t.Errorf("call %d used %q; summaries and tree nodes must use the app's summary_brain", i, req.Model)
 		}
 		if !req.OneShot {
 			t.Errorf("call %d may be written to the prompt cache, although it is read only once", i)

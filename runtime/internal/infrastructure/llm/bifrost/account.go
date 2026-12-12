@@ -48,6 +48,7 @@ type Config struct {
 	PerProviderConcurrency map[string]int
 	PerProviderBufferSize  map[string]int
 	AuditEnabled           bool
+	CacheLastMessage       bool
 	Logger                 *slog.Logger
 }
 

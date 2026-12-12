@@ -168,7 +168,16 @@ type ContextConfig struct {
 	// it then keeps only a minimal budget (the last exchange) and reduces as
 	// much as it can. 0 falls back to the daemon default.
 	CompactionTarget float64 `yaml:"compaction_target,omitempty" json:"compaction_target,omitempty"`
+
+	Memory ContextMemory `yaml:"memory,omitempty" json:"memory,omitempty"`
 }
+
+type ContextMemory string
+
+const (
+	ContextMemorySession ContextMemory = "session"
+	ContextMemoryShared  ContextMemory = "shared"
+)
 
 type MiddlewareEntry struct {
 	Name    string         `yaml:"name" json:"name"`

@@ -99,11 +99,13 @@ ContextConfig ::= {
                     [ max_tokens: int [0, 2_000_000] ],       # default 0 (auto)
                     [ output_reserved: int ],                  # default 4096
                     [ strategy: ("truncate" | "summarize") ],  # default "summarize"
-                    [ keep_recent: int ],                      # default 10
-                    [ compression_trigger: float [0, 1] ],     # default 0.75
-                    [ summary_max_tokens: int ],               # default 1024
+                    [ keep_recent: int ],                      # default 6
+                    [ compression_trigger: float [0, 1] ],     # default 0.97
+                    [ compaction_target: float ],              # default 0.30
+                    [ summary_max_tokens: int ],               # default 2048
                     [ auto_compact: bool ],                    # default true
-                    [ summary_brain: AgentBrain ]              # default null
+                    [ summary_brain: AgentBrain ],             # default null
+                    [ memory: ("session" | "shared") ]         # default "session"
                   }
 ```
 

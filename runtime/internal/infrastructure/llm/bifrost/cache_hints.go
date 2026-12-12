@@ -19,7 +19,7 @@ const (
 	deepAnchorThreshold     = 10
 )
 
-func markStablePrefixCacheable(req *llm.ChatRequest) int {
+func markStablePrefixCacheable(req *llm.ChatRequest, tail int) int {
 	if req == nil || len(req.Messages) == 0 {
 		return 0
 	}
@@ -53,8 +53,11 @@ func markStablePrefixCacheable(req *llm.ChatRequest) int {
 		used++
 	}
 
-	if used < 4 && len(req.Messages) > recentTurnsKeptUncached+1 {
-		anchor := len(req.Messages) - 1 - recentTurnsKeptUncached
+	if tail < 0 {
+		tail = recentTurnsKeptUncached
+	}
+	if used < 4 && len(req.Messages) > tail+1 {
+		anchor := len(req.Messages) - 1 - tail
 		if anchor > lastSysIdx {
 			markMessageCacheable(&req.Messages[anchor])
 			used++
@@ -62,7 +65,7 @@ func markStablePrefixCacheable(req *llm.ChatRequest) int {
 	}
 
 	if used < 4 && len(req.Messages) > deepAnchorThreshold {
-		anchor3 := len(req.Messages) - 1 - recentTurnsKeptUncached
+		anchor3 := len(req.Messages) - 1 - tail
 		midStart := lastSysIdx + 1
 		if midStart < 0 {
 			midStart = 0

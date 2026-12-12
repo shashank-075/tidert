@@ -99,7 +99,7 @@ func TranscriptFromParts(snap *SessionSnapshot, events []Event) []Message {
 			continue
 		}
 		if ev.Type == EventToolResult && ev.Tool != nil && ev.Tool.CallID != "" {
-			out = append(out, toolResultMessage(ev))
+			out = append(out, ToolResultMessage(ev))
 			continue
 		}
 		if ev.Message == nil {
