@@ -160,6 +160,9 @@ export interface UsageSummary {
     upstream_cost_usd?: number;
     /** billed_usd - upstream_cost_usd. */
     margin_usd?: number;
+    /** Share of input tokens read from the provider's cache, 0 to 1. */
+    cache_hit_rate?: number;
+    cache_read_tokens?: number;
   };
 }
 

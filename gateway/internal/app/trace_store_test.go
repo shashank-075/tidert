@@ -193,11 +193,21 @@ func TestSessionAnalysis_TheSessionAPIExplainsWhereTheMoneyWent(t *testing.T) {
 		_ = json.Unmarshal(out, &s)
 		return len(s.Events) == 4
 	})
-	if s.Truncated || s.Events[0].AgentRole == nil || *s.Events[0].AgentRole != "worker" || s.Events[0].TraceID == nil || *s.Events[0].TraceID != storedTrace || s.Events[0].CacheReadTokens == nil {
-		t.Fatalf("events lack the new fields: %+v", s.Events[0])
+	answerAt := -1
+	for i, e := range s.Events {
+		if e.AgentRole != nil && *e.AgentRole == "worker" {
+			answerAt = i
+		}
 	}
-	if s.Events[0].PromptTokens == 0 || s.Events[0].CostUSD <= 0 {
-		t.Fatalf("existing fields changed: %+v", s.Events[0])
+	if answerAt < 0 {
+		t.Fatalf("no answer call in the session: %+v", s.Events)
+	}
+	answerEvent := s.Events[answerAt]
+	if s.Truncated || answerEvent.TraceID == nil || *answerEvent.TraceID != storedTrace || answerEvent.CacheReadTokens == nil {
+		t.Fatalf("events lack the new fields: %+v", answerEvent)
+	}
+	if answerEvent.PromptTokens == 0 || answerEvent.CostUSD <= 0 {
+		t.Fatalf("existing fields changed: %+v", answerEvent)
 	}
 	roles := map[string]int{}
 	for _, r := range s.Analysis.ByRole {
@@ -259,4 +269,50 @@ func TestTraceStore_AJSONExportIsStoredAndRejectedSpansAreReported(t *testing.T)
 		code, detail := g.do("GET", "/admin/traces/"+storedTrace, nil, g.adminAuth...)
 		return code == 200 && bytes.Contains(detail, []byte(`"span_id":"`+storedTurn+`"`))
 	})
+}
+
+func TestLiveSessions_ListsTheConversationsWorkingNowWithTheirSubAgents(t *testing.T) {
+	id := newIssuer(t)
+	up := newUpstream(t)
+	g := newGateway(t, func(c *config.Config) { id.trust(c) })
+	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	g.routePriced(up, "m1", "gpt-4o", "openai_compat", gpt4o)
+	up.reply = usageCostReply(false, 0.004)
+	user := bearer(id.token(t, "c1"))
+	as := func(sid string) []string { return append(append([]string{}, user...), "X-Runtime-Session-Id", sid) }
+	g.do("POST", "/v1/chat/completions", chatOf("plan"), as("s-team")...)
+	g.do("POST", "/v1/chat/completions", chatOf("draft one"), as("s-team::agent::w1")...)
+	g.do("POST", "/v1/chat/completions", chatOf("draft two"), as("s-team::agent::w2")...)
+	g.do("POST", "/v1/chat/completions", chatOf("hello"), as("s-solo")...)
+	g.do("POST", "/v1/chat/completions", chatOf("no session"), user...)
+
+	var live struct {
+		Total    int `json:"total"`
+		Sessions []struct {
+			SessionID string  `json:"session_id"`
+			UserID    string  `json:"user_id"`
+			Calls     int64   `json:"calls"`
+			Agents    int64   `json:"agents"`
+			CostUSD   float64 `json:"cost_usd"`
+		} `json:"sessions"`
+	}
+	eventually(t, "two live conversations", func() bool {
+		_, out := g.do("GET", "/admin/usage/live/sessions", nil, g.adminAuth...)
+		_ = json.Unmarshal(out, &live)
+		return live.Total == 2 && len(live.Sessions) == 2
+	})
+	byID := map[string]int{}
+	for i, s := range live.Sessions {
+		byID[s.SessionID] = i
+	}
+	team, solo := live.Sessions[byID["s-team"]], live.Sessions[byID["s-solo"]]
+	if team.SessionID != "s-team" || team.Calls != 3 || team.Agents != 3 || team.CostUSD <= solo.CostUSD {
+		t.Fatalf("the team conversation must fold its two writers: %+v", team)
+	}
+	if solo.SessionID != "s-solo" || solo.Calls != 1 || solo.Agents != 1 || solo.UserID == "" {
+		t.Fatalf("solo conversation: %+v", solo)
+	}
+	if code, _ := g.do("GET", "/admin/usage/live/sessions", nil, user...); code != 403 {
+		t.Fatalf("a user who does not administer the gateway reads live sessions: %d", code)
+	}
 }

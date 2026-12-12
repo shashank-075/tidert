@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { KeyRound, Trash2, Filter, RefreshCw, AlertTriangle } from "lucide-react";
-import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
+import { KeyRound, Trash2, Filter, AlertTriangle } from "lucide-react";
 import { UserCell } from "@/components/admin/UserCell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -42,10 +41,10 @@ function status(k: AdminApiKey): { label: string; variant: "default" | "secondar
   return { label: "active", variant: "default" };
 }
 
-export default function AdminApiKeys() {
+export function AllApiKeys() {
   const [includeRevoked, setIncludeRevoked] = useState(false);
   const [search, setSearch] = useState("");
-  const { data: keys, isLoading, error, refetch } = useAdminApiKeys({ include_revoked: includeRevoked });
+  const { data: keys, isLoading, error } = useAdminApiKeys({ include_revoked: includeRevoked });
   const revoke = useAdminRevokeApiKey();
   const dir = useUserDirectory();
 
@@ -63,18 +62,8 @@ export default function AdminApiKeys() {
   });
 
   return (
-    <PageContainer>
-      <SectionHeader
-        title="API Keys (admin)"
-        description="All keys, with 30-day usage."
-        action={
-          <Button variant="outline" size="sm" onClick={() => refetch()} aria-label="Refresh list">
-            <RefreshCw className="mr-1 h-4 w-4" /> Refresh
-          </Button>
-        }
-      />
-
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+    <>
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-[220px]">
           <Input
             placeholder="Filter by email, user_id, prefix, or name"
@@ -215,6 +204,6 @@ export default function AdminApiKeys() {
         </TableScroll>
         )}</Paged>
       )}
-    </PageContainer>
+    </>
   );
 }

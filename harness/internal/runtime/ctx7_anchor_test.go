@@ -79,3 +79,34 @@ func TestCTX7_GaugeIsOccupancyNotCumulativeCost(t *testing.T) {
 		t.Errorf("cost counters = in:%d out:%d, want in:800 out:220 (cumulative)", s.TokensIn, s.TokensOut)
 	}
 }
+
+func TestCTX7_ContextGaugeIsTheLastCallNotTheTurnTotal(t *testing.T) {
+	app := realDispatchApp()
+	sess := newProjectingSessions("sess-multi")
+	call := func(id string) *llm.ChatResponse {
+		return &llm.ChatResponse{
+			ToolCalls: []llm.ChatToolCall{{ID: id, Name: "missing.tool", Arguments: map[string]any{}}},
+			Usage:     llm.Usage{PromptTokens: 100_000, CompletionTokens: 1_000},
+		}
+	}
+	lc := &stubLLM{responses: []*llm.ChatResponse{
+		call("c1"),
+		call("c2"),
+		{Content: "sent", Usage: llm.Usage{PromptTokens: 102_000, CompletionTokens: 500}},
+	}}
+	e := newEngine(t, &stubApps{app: app}, sess, lc)
+	appendUserMsg(t, sess, "sess-multi", "confirm the booking by mail")
+	if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: "sess-multi", UserID: "u"}); err != nil {
+		t.Fatalf("turn: %v", err)
+	}
+	if lc.calls != 3 {
+		t.Fatalf("the turn made %d model calls, want 3", lc.calls)
+	}
+	st := mustState(t, sess, "sess-multi")
+	if st.ContextTokens != 102_500 || st.ContextProviderTokens != 102_500 {
+		t.Fatalf("context gauge = %d (provider %d), want 102500: the last call's context, not the turn's 304500 total", st.ContextTokens, st.ContextProviderTokens)
+	}
+	if st.TokensIn != 302_000 || st.TokensOut != 2_500 {
+		t.Fatalf("cost counters = in:%d out:%d, want the turn's totals 302000 / 2500", st.TokensIn, st.TokensOut)
+	}
+}

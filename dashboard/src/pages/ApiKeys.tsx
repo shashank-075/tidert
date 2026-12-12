@@ -27,6 +27,7 @@ import { TableScroll } from "@/components/ui/table-scroll";
 import { toast } from "@/components/ui/use-toast";
 import {
   useApiKeys,
+  useAdminApiKeys,
   useApiKeyStats,
   useCreateApiKey,
   useRevokeApiKey,
@@ -38,6 +39,8 @@ import {
 } from "@/lib/api/apiKeys";
 import { GatewayApiError } from "@/lib/api/client";
 import { Paged } from "@/components/admin/Paged";
+import { AllApiKeys } from "@/components/admin/AllApiKeys";
+import { TabbedCard, TabCount } from "@/components/admin/TabbedCard";
 
 /**
  * /api-keys — personal API key management for the logged-in user.
@@ -55,32 +58,20 @@ import { Paged } from "@/components/admin/Paged";
  */
 export default function ApiKeys() {
   const { data: keys, isLoading, error } = useApiKeys();
+  const all = useAdminApiKeys();
+  const [tab, setTab] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
-  // Holds the secret returned by create/rotate so the modal can reveal
-  // it ONCE then drop. After the user closes, this resets to null.
   const [revealed, setRevealed] = useState<ApiKeyCreated | null>(null);
   const [statsFor, setStatsFor] = useState<string | null>(null);
 
-  return (
-    <PageContainer>
-      <SectionHeader
-        title="API Keys"
-        description="Your tokens for scripts and SDKs (sk-tide-*)."
-        action={
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="mr-1 h-4 w-4" /> New key
-          </Button>
-        }
-      />
-
-      {error ? (
-        <ErrorState err={error} />
-      ) : isLoading ? (
-        <Loading />
-      ) : !keys || keys.length === 0 ? (
-        <Empty onCreate={() => setCreateOpen(true)} />
-      ) : (
-        <Paged rows={keys}>{(pageRows) => (
+  const yours = error ? (
+    <ErrorState err={error} />
+  ) : isLoading ? (
+    <Loading />
+  ) : !keys || keys.length === 0 ? (
+    <Empty onCreate={() => setCreateOpen(true)} />
+  ) : (
+    <Paged rows={keys}>{(pageRows) => (
         <TableScroll maxHeight="70vh">
           <table className="w-full text-sm">
             <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground backdrop-blur">
@@ -106,7 +97,41 @@ export default function ApiKeys() {
           </table>
         </TableScroll>
         )}</Paged>
-      )}
+  );
+
+  return (
+    <PageContainer>
+      <SectionHeader
+        title="API Keys"
+        description="The keys that call the gateway. A key you create belongs to you."
+        action={
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="mr-1 h-4 w-4" /> New key
+          </Button>
+        }
+      />
+
+      <TabbedCard
+        label="API keys"
+        value={tab}
+        onValueChange={setTab}
+        tabs={[
+          {
+            value: "all",
+            label: "All keys",
+            badge: all.data ? <TabCount value={all.data.length} /> : undefined,
+            action: <span className="font-mono text-[11px] text-muted-foreground">everyone's keys, with 30-day usage</span>,
+            content: <AllApiKeys />,
+          },
+          {
+            value: "yours",
+            label: "Your keys",
+            badge: keys ? <TabCount value={keys.length} /> : undefined,
+            action: <span className="font-mono text-[11px] text-muted-foreground">create, rotate and revoke</span>,
+            content: yours,
+          },
+        ]}
+      />
 
       {createOpen && (
         <CreateKeyDialog
@@ -114,6 +139,7 @@ export default function ApiKeys() {
           onCreated={(secret) => {
             setCreateOpen(false);
             setRevealed(secret);
+            setTab("yours");
           }}
         />
       )}
@@ -124,8 +150,6 @@ export default function ApiKeys() {
     </PageContainer>
   );
 }
-
-// ── List row ──────────────────────────────────────────────────────
 
 function KeyRow({
   k,

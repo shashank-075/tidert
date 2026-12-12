@@ -387,6 +387,7 @@ type CostPayload struct {
 	UsdTotal         float64 `json:"usd_total,omitempty"`
 	CacheReadTokens  int64   `json:"cache_read_tokens,omitempty"`
 	CacheWriteTokens int64   `json:"cache_write_tokens,omitempty"`
+	ContextTokens    int64   `json:"context_tokens,omitempty"`
 }
 
 type CompactPayload struct {
