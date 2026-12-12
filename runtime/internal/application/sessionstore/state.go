@@ -60,6 +60,7 @@ type SessionState struct {
 	PreparedSummary *PreparedSummaryState
 	SummarySegments []SummarySegment
 	Recalls         []RecallBlock
+	TreeNodes       []TreeNode
 
 	TokensIn  int64
 	TokensOut int64
@@ -414,6 +415,7 @@ func (s *SessionState) Snapshot() SessionSnapshot {
 		PreparedSummary:          clonePreparedSummary(s.PreparedSummary),
 		SummarySegments:          append([]SummarySegment(nil), s.SummarySegments...),
 		Recalls:                  cloneRecalls(s.Recalls),
+		TreeNodes:                s.TreeNodes[:len(s.TreeNodes):len(s.TreeNodes)],
 		CompactionInflight:       s.CompactionInflight,
 		ContextTokens:            s.ContextTokens,
 		ContextTokensGeneration:  s.ContextTokensGeneration,
@@ -597,3 +599,22 @@ func keepRecallsInView(recalls []RecallBlock, msgs []Message) []RecallBlock {
 	}
 	return kept
 }
+
+const (
+	TreeSourceOriginals = "originals"
+	TreeSourceChildren  = "children"
+)
+
+type TreeNode struct {
+	Level    int    `json:"level"`
+	FromSeq  uint64 `json:"from_seq"`
+	ToSeq    uint64 `json:"to_seq"`
+	Messages int    `json:"messages"`
+	Text     string `json:"text"`
+	Model    string `json:"model,omitempty"`
+	Source   string `json:"source"`
+	Version  int    `json:"version"`
+	AtSeq    uint64 `json:"at_seq"`
+}
+
+func (n TreeNode) Covers(from, to uint64) bool { return n.FromSeq == from && n.ToSeq == to }

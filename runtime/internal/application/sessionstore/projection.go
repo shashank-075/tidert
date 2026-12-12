@@ -629,6 +629,19 @@ func applyLocked(s *SessionState, ev *Event) {
 		copy(s.SummarySegments[i+1:], s.SummarySegments[i:])
 		s.SummarySegments[i] = seg
 
+	case EventContextNodeSummarized:
+		n := ev.TreeNode
+		if n == nil || n.Level < 1 || n.FromSeq == 0 || n.ToSeq < n.FromSeq || strings.TrimSpace(n.Text) == "" {
+			return
+		}
+		for i := len(s.TreeNodes) - 1; i >= 0; i-- {
+			if o := s.TreeNodes[i]; o.Level == n.Level && o.Covers(n.FromSeq, n.ToSeq) && o.Version >= n.Version {
+				return
+			}
+		}
+		s.TreeNodes = append(s.TreeNodes, TreeNode{Level: n.Level, FromSeq: n.FromSeq, ToSeq: n.ToSeq, Messages: n.Messages,
+			Text: n.Text, Model: n.Model, Source: n.Source, Version: n.Version, AtSeq: ev.Seq})
+
 	case EventContextRecalled:
 		if ev.Recall == nil || ev.Recall.TargetSeq == 0 || strings.TrimSpace(ev.Recall.Text) == "" {
 			return
