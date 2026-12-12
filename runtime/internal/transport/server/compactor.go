@@ -673,6 +673,7 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 		UserID:        s.userID,
 		AgentID:       s.agentID,
 		AgentRole:     compactionAgentRole,
+		OneShot:       true,
 		CorrelationID: "compact:" + s.sessionID,
 	}
 	resp, err := s.client.Chat(ctx, req)
