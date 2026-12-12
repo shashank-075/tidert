@@ -46,7 +46,7 @@ vi.mock("@/lib/api/usage", () => ({
     data: {
       window: { from: "2026-05-01", to: "2026-05-07", label: "month_to_date" },
       active_users: 2,
-      totals: { requests: 852, tokens_total: 202194, cost_usd: 0.051766 },
+      totals: { requests: 852, tokens_total: 202194, cost_usd: 0.051766, cache_hit_rate: 0.62, cache_read_tokens: 120000 },
     },
     isLoading: false,
   }),
@@ -214,7 +214,7 @@ function renderUsage() {
 }
 
 describe("Usage page", () => {
-  it("renders all 4 stat cards with MTD totals", () => {
+  it("renders the month-to-date stat cards, cache share and cost per request included", () => {
     renderUsage();
     expect(screen.getByText("Active users")).toBeInTheDocument();
     expect(screen.getByText("Requests")).toBeInTheDocument();
@@ -224,6 +224,10 @@ describe("Usage page", () => {
     expect(screen.getByText("852")).toBeInTheDocument();    // requests
     expect(screen.getByText("202.2k")).toBeInTheDocument(); // tokens 202194 → 202.2k
     expect(screen.getByText("$0.051766")).toBeInTheDocument();
+    expect(screen.getByText("Read from cache")).toBeInTheDocument();
+    expect(screen.getByText("62%")).toBeInTheDocument();
+    expect(screen.getByText("Cost per request")).toBeInTheDocument();
+    expect(screen.getByText("$0.000061")).toBeInTheDocument(); // 0.051766 / 852
     // A gateway that sends no provider cost shows no margin card.
     expect(screen.queryByText("Margin")).toBeNull();
   });

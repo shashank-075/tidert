@@ -10,37 +10,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 
-export type AgentRunRow = {
-  run_id: string;
-  session_agent_id: string;
-  specialist_key: string;
-  specialist_name: string | null;
-  session_pk: string;
-  user_id: string;
-  specialist: string | null;
-  provider: string | null;
-  model: string | null;
-  status: "queued" | "active";
-  queued_at: string;
-  started_at: string | null;
-  last_event_at: string | null;
-  elapsed_ms: number | null;
-  turns_used: number;
-  max_turns: number | null;
-  total_tokens: number | null;
-  total_cost_usd: number;
-  event_count: number;
-};
-
-export type AgentTopCostRow = {
-  user_id: string;
-  run_count: number;
-  tokens_7d: number;
-  cost_7d_usd: number;
-  turns_7d: number;
-  avg_duration_ms: number | null;
-};
-
 export type UserQuotaState = {
   user_id: string;
   plan_id: string | null;
@@ -60,28 +29,6 @@ export type UsageTopUserMonth = {
   avg_latency_ms: number | null;
   last_event_at: string;
 };
-
-export function useAgentsRunning(limit = 100) {
-  return useQuery({
-    queryKey: ["agents", "running", limit],
-    queryFn: () =>
-      api<{ count: number; rows: AgentRunRow[] }>(
-        `/admin/agents/running?limit=${limit}`,
-      ),
-    refetchInterval: 3_000,
-  });
-}
-
-export function useAgentsTopCost7d() {
-  return useQuery({
-    queryKey: ["agents", "top-cost-7d"],
-    queryFn: () =>
-      api<{ count: number; rows: AgentTopCostRow[] }>(
-        "/admin/agents/top-cost-7d",
-      ),
-    refetchInterval: 60_000,
-  });
-}
 
 export function useUserQuotaState(userId: string | null | undefined) {
   return useQuery({

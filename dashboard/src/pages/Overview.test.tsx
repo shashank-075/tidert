@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import Overview from "./Overview";
@@ -28,8 +28,19 @@ vi.mock("@/lib/api/costcap", () => ({
   useUpdateCostCap: () => ({ mutate: vi.fn(), isPending: false }),
   useDisableCostCap: () => ({ mutate: vi.fn(), isPending: false }),
 }));
+vi.mock("@/lib/api/live", () => ({
+  useLiveDispatch: () => ({
+    connected: true,
+    error: null,
+    data: { instance: "i1", observed_at: "", inflight: 2, blocked_count: 1, credentials: 1, rows: [{ cred_id: "cred-1", inflight: 2, total_dispatched: 40, consecutive_429s: 3, blocked: true, blocked_for_s: 12 }] },
+  }),
+}));
+vi.mock("@/lib/api/config", () => ({ useCredentials: () => ({ data: { rows: [{ id: "cred-1", provider_slug: "anthropic", label: "main" }] } }) }));
 vi.mock("@/lib/api/usage", () => ({
-  useUsageLive: () => empty,
+  useUsageLive: () => ({ data: { requests: 12, cost_usd: 0.5, errors: 0, p50_latency_ms: 1200, p95_latency_ms: 4000, last_event_at: new Date().toISOString() }, dataUpdatedAt: Date.now() }),
+  useLiveSessions: () => ({
+    data: { total: 1, sessions: [{ session_id: "conv-42", user_id: "acme:fred", app_id: "support-assistant", model: "claude", calls: 7, agents: 3, tokens: 9000, cost_usd: 0.21, errors: 0, first_call_at: new Date().toISOString(), last_call_at: new Date().toISOString() }] },
+  }),
   useUsageAnomalies: () => empty,
   useUsageTimeline: (metric: string) => ({
     data: { series: metric === "cost_usd" ? [{ date: today, value: 30 }, { date: daysAgo(31), value: 20 }] : [{ date: today, value: 40 }] },
@@ -114,6 +125,39 @@ describe("overview", () => {
     const names = Array.from(ops.querySelectorAll('[role="tab"]')).map((t) => t.textContent?.replace(/[0-9%]+|off|blocking/g, "").trim());
     expect(names).toEqual(["Live", "Anomalies", "Spend cap", "Health"]);
     expect(screen.getAllByRole("tabpanel").length).toBe(2);
+  });
+
+  it("shows who is working right now, each conversation opening its session", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <Overview />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const ops = screen.getByRole("tablist", { name: "Operations" });
+    expect(within(ops).getByRole("tab", { name: /Live/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("calls on the wire now")).toBeTruthy();
+    const row = screen.getAllByRole("link", { name: /fred@agency.test/ }).find((a) => a.getAttribute("href") === "/sessions/conv-42")!;
+    expect(row).toBeTruthy();
+    expect(within(row).getByText("3 agents")).toBeTruthy();
+    expect(within(row).getByText("$0.2100")).toBeTruthy();
+  });
+
+  it("turns health red when a provider key is blocked, and names the key", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <Overview />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const health = screen.getByRole("tab", { name: /Health/ });
+    expect(within(health).getByLabelText("degraded")).toBeTruthy();
+    fireEvent.mouseDown(health);
+    expect(screen.getByText("anthropic · main")).toBeTruthy();
+    expect(screen.getByText("blocked 12 s")).toBeTruthy();
+    expect(screen.getByText("3 rate limits in a row")).toBeTruthy();
   });
 });
 

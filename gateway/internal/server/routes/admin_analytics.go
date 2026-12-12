@@ -2279,145 +2279,101 @@ func orQ(s string) string {
 	return s
 }
 
-// AgentsRunning groups recent (last-5-min) usage events by agent_id and
-// shapes the result like the dashboard's AgentRunRow. Fields specific to
-// the daemon's agent_runs/session_agents tables (run_id, specialist_key,
-// session_pk, turns, etc.) are not available from gateway_usage_events
-// alone; they're emitted as empty/null so the dashboard can still render.
-func (h *AdminHandler) AgentsRunning(w http.ResponseWriter, r *http.Request) {
+// UsageLiveSessions lists the conversations that made a model call in the
+// last window_seconds (default 300), most recent first. Sub-agent sessions,
+// named "<session>::...", are folded into the conversation they belong to.
+func (h *AdminHandler) UsageLiveSessions(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	limit, okL := mustLimit(w, r, 100, 500)
-	if !okL {
+	winS, _ := strconv.Atoi(r.URL.Query().Get("window_seconds"))
+	if winS < 10 || winS > 3600 {
+		winS = 300
+	}
+	limit, ok := mustLimit(w, r, 20, 200)
+	if !ok {
 		return
 	}
+	now := time.Now().UTC()
 	rows, err := h.DB.Query(r.Context(), `
-		SELECT COALESCE(agent_id, 'unknown') AS agent_id,
-		       MAX(user_id) AS user_id,
-		       MAX(app_id) AS app_id,
-		       MAX(provider) AS provider,
-		       MAX(model) AS model,
-		       COUNT(*) AS events_5m,
-		       COALESCE(SUM(prompt_tokens + completion_tokens), 0)::bigint AS tokens_5m,
-		       COALESCE(SUM(total_cost_usd), 0)::float8 AS cost_5m,
-		       MIN(created_at) AS first_event_at,
-		       MAX(created_at) AS last_event_at
+		SELECT external_sid, MAX(user_id), MAX(app_id), MAX(model),
+		       COUNT(*),
+		       COALESCE(SUM(prompt_tokens + completion_tokens), 0),
+		       COALESCE(SUM(total_cost_usd), 0)::float8,
+		       COUNT(*) FILTER (WHERE error_class IS NOT NULL AND error_class != 'cache_hit'),
+		       MIN(created_at), MAX(created_at)
 		FROM gateway_usage_events
-		WHERE created_at > NOW() - INTERVAL '5 minutes'
-		GROUP BY agent_id ORDER BY events_5m DESC LIMIT $1
-	`, limit)
-	out := []map[string]any{}
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var agentID string
-			var uid, aid, provider, model *string
-			var events, tokens int64
-			var cost float64
-			var firstEvent, lastEvent time.Time
-			if err := rows.Scan(&agentID, &uid, &aid, &provider, &model,
-				&events, &tokens, &cost, &firstEvent, &lastEvent); err == nil {
-				elapsed := lastEvent.Sub(firstEvent).Milliseconds()
-				out = append(out, map[string]any{
-					"run_id":           agentID,
-					"session_agent_id": agentID,
-					"specialist_key":   ptrStrOr(model, ""),
-					"specialist_name":  nil,
-					"session_pk":       "",
-					"user_id":          ptrStrOr(uid, ""),
-					"specialist":       nil,
-					"provider":         ptrStr(provider),
-					"model":            ptrStr(model),
-					"status":           "active",
-					"queued_at":        firstEvent.Format(time.RFC3339),
-					"started_at":       firstEvent.Format(time.RFC3339),
-					"last_event_at":    lastEvent.Format(time.RFC3339),
-					"elapsed_ms":       elapsed,
-					"turns_used":       events,
-					"max_turns":        nil,
-					"total_tokens":     tokens,
-					"total_cost_usd":   round6(cost),
-					"event_count":      events,
-					// Extras retained for power users; dashboard ignores them.
-					"agent_id": agentID,
-					"app_id":   ptrStr(aid),
-				})
-			}
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"count": len(out), "rows": out})
-}
-
-func strPtrVal(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
-}
-
-func (h *AdminHandler) AgentsTopCost7d(w http.ResponseWriter, r *http.Request) {
-	if !h.requireAdmin(w, r) {
+		WHERE created_at >= $1 AND external_sid IS NOT NULL
+		GROUP BY external_sid
+	`, now.Add(-time.Duration(winS)*time.Second))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
 	}
-	// Aggregate straight from gateway_usage_events (which always has data)
-	// rather than the v_agents_top_cost_7d view, which was never created by a
-	// migration and leant on the daemon's agent_runs table that the gateway
-	// never writes. run/turn counts are what usage events can attest to;
-	// per-run duration isn't available here, so it stays null ("—").
-	rows, err := h.DB.Query(r.Context(), `
-		SELECT user_id,
-		       COUNT(DISTINCT agent_id)                                  AS run_count,
-		       COALESCE(SUM(prompt_tokens + completion_tokens), 0)::bigint AS tokens_7d,
-		       COALESCE(SUM(total_cost_usd), 0)::float8                  AS cost_7d_usd,
-		       COUNT(*)                                                  AS turns_7d,
-		       NULL::bigint                                              AS avg_duration_ms
-		FROM gateway_usage_events
-		WHERE created_at > NOW() - INTERVAL '7 days'
-		  AND user_id IS NOT NULL
-		GROUP BY user_id
-		ORDER BY cost_7d_usd DESC
-		LIMIT 50
-	`)
-	type row map[string]any
-	out := []row{}
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var uid string
-			var runCount, tokens, turns *int64
-			var cost *float64
-			var avgDur *int64
-			if err := rows.Scan(&uid, &runCount, &tokens, &cost, &turns, &avgDur); err == nil {
-				var rc, tk, tn, ad any
-				if runCount != nil {
-					rc = *runCount
-				}
-				if tokens != nil {
-					tk = *tokens
-				}
-				if turns != nil {
-					tn = *turns
-				}
-				if avgDur != nil {
-					ad = *avgDur
-				}
-				var c any
-				if cost != nil {
-					c = round6(*cost)
-				}
-				out = append(out, row{
-					"user_id":         uid,
-					"run_count":       rc,
-					"tokens_7d":       tk,
-					"cost_7d_usd":     c,
-					"turns_7d":        tn,
-					"avg_duration_ms": ad,
-				})
-			}
+	defer rows.Close()
+	type liveSession struct {
+		SessionID   string    `json:"session_id"`
+		UserID      string    `json:"user_id"`
+		AppID       string    `json:"app_id"`
+		Model       string    `json:"model"`
+		Calls       int64     `json:"calls"`
+		Agents      int64     `json:"agents"`
+		Tokens      int64     `json:"tokens"`
+		CostUSD     float64   `json:"cost_usd"`
+		Errors      int64     `json:"errors"`
+		FirstCallAt time.Time `json:"first_call_at"`
+		LastCallAt  time.Time `json:"last_call_at"`
+	}
+	byRoot := map[string]*liveSession{}
+	for rows.Next() {
+		var sid string
+		var user, app, model *string
+		var calls, tokens, errs int64
+		var cost float64
+		var first, last time.Time
+		if rows.Scan(&sid, &user, &app, &model, &calls, &tokens, &cost, &errs, &first, &last) != nil {
+			continue
+		}
+		root, _, sub := strings.Cut(sid, "::")
+		s := byRoot[root]
+		if s == nil {
+			s = &liveSession{SessionID: root, Agents: 1, FirstCallAt: first, LastCallAt: last}
+			byRoot[root] = s
+		}
+		if !sub || s.UserID == "" {
+			s.UserID, s.AppID, s.Model = ptrStrOr(user, s.UserID), ptrStrOr(app, s.AppID), ptrStrOr(model, s.Model)
+		}
+		if sub {
+			s.Agents++
+		}
+		s.Calls += calls
+		s.Tokens += tokens
+		s.CostUSD += cost
+		s.Errors += errs
+		if first.Before(s.FirstCallAt) {
+			s.FirstCallAt = first
+		}
+		if last.After(s.LastCallAt) {
+			s.LastCallAt = last
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"count": len(out), "rows": out})
+	rows.Close()
+	out := make([]*liveSession, 0, len(byRoot))
+	for _, s := range byRoot {
+		s.CostUSD = round6(s.CostUSD)
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LastCallAt.After(out[j].LastCallAt) })
+	total := len(out)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"window_seconds": winS,
+		"now":            now.Format(time.RFC3339),
+		"total":          total,
+		"sessions":       out,
+	})
 }
 
 func (h *AdminHandler) UsersQuotaState(w http.ResponseWriter, r *http.Request) {
