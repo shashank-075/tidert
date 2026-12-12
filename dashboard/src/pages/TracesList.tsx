@@ -4,7 +4,9 @@ import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
 import { Button } from "@/components/ui/button";
 import { Pager } from "@/components/admin/Pager";
-import { Input } from "@/components/ui/input";
+import { SearchPicker } from "@/components/admin/SearchPicker";
+import { useUsageByApp, useUsageSessionsList } from "@/lib/api/usage";
+import { useUserDirectory } from "@/lib/api/auth";
 import { TableScroll } from "@/components/ui/table-scroll";
 import { tracesDisabled, useTraces } from "@/lib/api/traces";
 import { dur, usd } from "@/lib/traces/format";
@@ -27,6 +29,18 @@ export default function TracesList() {
   const hours = Number(params.get("hours") ?? 24);
   const [cursors, setCursors] = useState<string[]>([""]);
   const q = useTraces({ appId, sessionId, errorsOnly, hours }, cursors[cursors.length - 1] || undefined);
+  const days = Math.max(1, Math.ceil(hours / 24));
+  const apps = useUsageByApp(days, 200);
+  const sessions = useUsageSessionsList(days, 200, undefined, appId || undefined);
+  const users = useUserDirectory();
+  const appOptions = (apps.data?.apps ?? []).map((a) => ({ value: a.app_id, label: a.app_id }));
+  const sessionOptions = (sessions.data?.sessions ?? [])
+    .filter((x) => !x.session_id.includes("::"))
+    .map((x) => {
+      const who = x.user_id ? users.data?.get(x.user_id)?.email || x.user_id : "unknown user";
+      const when = x.last_seen_at ? new Date(x.last_seen_at).toLocaleString() : "";
+      return { value: x.session_id, label: `${who} · ${when} · ${usd(x.cost_usd)} · ${x.session_id.slice(0, 8)}` };
+    });
 
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
@@ -40,8 +54,8 @@ export default function TracesList() {
     <PageContainer>
       <SectionHeader eyebrow="observability" title="Traces" description="One trace per user message: the agent, its sub-agents, every tool and every model call with its cost." />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Input aria-label="Filter by app" placeholder="App id" defaultValue={appId} onBlur={(e) => set("app_id", e.target.value.trim())} onKeyDown={(e) => e.key === "Enter" && set("app_id", (e.target as HTMLInputElement).value.trim())} className="h-9 w-48" />
-        <Input aria-label="Filter by session" placeholder="Session id" defaultValue={sessionId} onBlur={(e) => set("session_id", e.target.value.trim())} onKeyDown={(e) => e.key === "Enter" && set("session_id", (e.target as HTMLInputElement).value.trim())} className="h-9 w-64" />
+        <SearchPicker label="app" placeholder="Any app" options={appOptions} value={appId} onSelect={(v) => { const next = new URLSearchParams(params); if (v) next.set("app_id", v); else next.delete("app_id"); next.delete("session_id"); setParams(next, { replace: true }); setCursors([""]); }} />
+        <SearchPicker label="session" placeholder="Any session" options={sessionOptions} value={sessionId} onSelect={(v) => set("session_id", v)} />
         <select aria-label="Time window" value={hours} onChange={(e) => set("hours", e.target.value)} className="h-9 rounded-md border border-border bg-background px-2 text-sm">
           {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
         </select>

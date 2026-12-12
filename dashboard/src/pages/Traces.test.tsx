@@ -20,6 +20,22 @@ const spans: TraceSpan[] = [
 ];
 
 const state = { list: {} as Record<string, unknown>, detail: {} as Record<string, unknown> };
+vi.mock("@/lib/api/usage", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api/usage")>()),
+  useUsageByApp: () => ({ data: { apps: [{ app_id: "support" }, { app_id: "billing" }] } }),
+  useUsageSessionsList: () => ({
+    data: {
+      sessions: [
+        { session_id: "s1-main-session", user_id: "u1", app_id: "support", last_seen_at: "2026-12-12T10:00:00Z", cost_usd: 1.5 },
+        { session_id: "s1-main-session::agent::run1", user_id: "u1", app_id: "support", last_seen_at: "2026-12-12T10:00:00Z", cost_usd: 0.2 },
+      ],
+    },
+  }),
+}));
+vi.mock("@/lib/api/auth", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api/auth")>()),
+  useUserDirectory: () => ({ data: new Map([["u1", { id: "u1", email: "ada@example.com", display_name: null }]]) }),
+}));
 vi.mock("@/lib/api/traces", async (orig) => {
   const real = await orig<typeof import("@/lib/api/traces")>();
   return { ...real, useTraces: () => state.list, useTrace: () => state.detail };
@@ -28,6 +44,7 @@ vi.mock("@/lib/api/traces", async (orig) => {
 beforeEach(() => {
   Object.defineProperty(window, "matchMedia", { writable: true, value: () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }) });
   globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+  Element.prototype.scrollIntoView = () => {};
 });
 
 describe("Traces list", () => {
@@ -90,5 +107,19 @@ describe("Trace detail", () => {
     const tree = screen.getByRole("tree", { name: "Trace steps" });
     expect(within(tree).queryByText("Model call")).not.toBeInTheDocument();
     expect(within(tree).getByText("gmail_create_draft")).toBeInTheDocument();
+  });
+});
+
+describe("Traces filters", () => {
+  it("picks the app and the session from lists, not from typed ids", () => {
+    state.list = { isLoading: false, error: null, isFetching: false, refetch: vi.fn(), data: { has_more: false, items: [] } };
+    render(<MemoryRouter><TracesList /></MemoryRouter>);
+    expect(screen.queryByPlaceholderText(/App id|Session id/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox", { name: /app/i }));
+    expect(screen.getByText("billing")).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(screen.getByRole("combobox", { name: /session/i }));
+    expect(screen.getByText(/ada@example.com · .* · \$1.50 · s1-main-/)).toBeInTheDocument();
+    expect(screen.queryByText(/::agent::/)).not.toBeInTheDocument();
   });
 });

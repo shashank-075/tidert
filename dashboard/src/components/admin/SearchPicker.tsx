@@ -40,6 +40,7 @@ export function SearchPicker({
           <Button
             variant="outline"
             role="combobox"
+            aria-label={label}
             aria-expanded={open}
             className="h-8 w-52 justify-between font-mono text-xs font-normal"
           >
