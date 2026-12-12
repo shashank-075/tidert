@@ -17,8 +17,16 @@ type HistoryReader interface {
 	Transcript(sessionID string) ([]sessionstore.Message, error)
 }
 
+type HistoryHit struct {
+	Seq  uint64
+	Time int64
+	Role string
+	Text string
+}
+
 type HistoryRecall struct {
 	Reader      HistoryReader
+	Search      func(sessionID, query string, k int) ([]HistoryHit, bool)
 	MaxHits     int
 	SnippetSize int
 	ReadChars   int
@@ -35,13 +43,18 @@ func (m *MetaDispatcher) handleSearchHistory(_ context.Context, call runtime.Too
 	if len(terms) == 0 {
 		return errored("search_history: 'query' needs at least one word")
 	}
-	msgs, err := m.History.Reader.Transcript(call.SessionID)
-	if err != nil && len(msgs) == 0 {
-		return errored("search_history: " + err.Error())
-	}
 	limit := intArg(call.Args, "limit", m.History.MaxHits)
 	if limit <= 0 || limit > m.History.MaxHits {
 		limit = m.History.MaxHits
+	}
+	if m.History.Search != nil {
+		if found, ready := m.History.Search(call.SessionID, query, limit); ready {
+			return indexedHistory(query, found, m.History.SnippetSize)
+		}
+	}
+	msgs, err := m.History.Reader.Transcript(call.SessionID)
+	if err != nil && len(msgs) == 0 {
+		return errored("search_history: " + err.Error())
 	}
 	phrase := strings.ToLower(strings.TrimSpace(query))
 	type hit struct {
@@ -244,4 +257,26 @@ func clipRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
+}
+
+func indexedHistory(query string, found []HistoryHit, size int) runtime.ToolOutcome {
+	results := make([]map[string]any, 0, len(found))
+	for _, h := range found {
+		at := ""
+		if h.Time > 0 {
+			at = time.Unix(0, h.Time).UTC().Format(time.RFC3339)
+		}
+		text := strings.TrimSpace(h.Text)
+		if i := strings.Index(text, ": "); i >= 0 && strings.HasPrefix(text, "[") {
+			text = text[i+2:]
+		}
+		results = append(results, map[string]any{"seq": h.Seq, "role": h.Role, "at": at, "snippet": clipRunes(text, max(size, 1))})
+	}
+	out := map[string]any{"query": query, "matches": len(found), "results": results}
+	if len(found) == 0 {
+		out["note"] = "nothing in this conversation's history matches; try other words"
+	} else {
+		out["next"] = "results are ranked best first; call read_history with a seq to read the messages around it in full"
+	}
+	return jsonOutcome(out)
 }

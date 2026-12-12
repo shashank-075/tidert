@@ -146,6 +146,28 @@ func Build(h harness.Host) (harness.Harness, error) {
 			md.History = &meta.HistoryRecall{Reader: transcriptFunc(hr.Transcript), MaxHits: hr.MaxHits, SnippetSize: hr.SnippetSize, ReadChars: hr.ReadChars}
 		}
 	}
+	if rc := h.Recall; rc != nil && rc.Search != nil {
+		search := rc.Search
+		eng.Recall = func(sessionID, query string, k int) ([]runtime.RecallHit, bool) {
+			hits, ready := search(sessionID, query, k)
+			out := make([]runtime.RecallHit, len(hits))
+			for i, x := range hits {
+				out[i] = runtime.RecallHit{Seq: x.Seq, Part: x.Part, Time: x.Time, Role: x.Role, Text: x.Text, Score: x.Score}
+			}
+			return out, ready
+		}
+		eng.RecallMaxHits, eng.RecallShare, eng.RecallMaxBytes = rc.MaxHits, rc.Share, rc.MaxBytes
+		if md, ok := eng.Dispatcher.(*meta.MetaDispatcher); ok && md.History != nil {
+			md.History.Search = func(sessionID, query string, k int) ([]meta.HistoryHit, bool) {
+				hits, ready := search(sessionID, query, k)
+				out := make([]meta.HistoryHit, len(hits))
+				for i, x := range hits {
+					out[i] = meta.HistoryHit{Seq: x.Seq, Time: x.Time, Role: x.Role, Text: x.Text}
+				}
+				return out, ready
+			}
+		}
+	}
 	if h.Hooks != nil {
 		eng.Hooks = h.Hooks(eng.Dispatcher)
 	}

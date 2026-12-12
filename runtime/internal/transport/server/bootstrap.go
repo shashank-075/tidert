@@ -161,6 +161,7 @@ type Daemon struct {
 	grantOnce        func(sessionID, toolName string, params map[string]any)
 	oneShot          harness.OneShotInvoker
 	hookSrc          *hookSource
+	recall           *recallService
 	promptBuilder    harness.PromptCache
 	sessionRunner    *sessionRunner
 	lifecycle        lifecycleFirer
@@ -1008,6 +1009,15 @@ func (d *Daemon) buildEngine() {
 			ReadChars:   envPositiveInt("TIDE_CONTEXT_HISTORY_READ_CHARS", 12000),
 		}
 	}
+	if envOn("TIDE_CONTEXT_RECALL") {
+		d.recall = newRecallService(d.sessionStore, d.logger)
+		host.Recall = &harness.Recall{
+			Search:   d.recall.search,
+			MaxHits:  envPositiveInt("TIDE_CONTEXT_RECALL_MAX_HITS", 8),
+			Share:    envFloat("TIDE_CONTEXT_RECALL_SHARE", 0.1),
+			MaxBytes: envPositiveInt("TIDE_CONTEXT_RECALL_MAX_BYTES", 8000),
+		}
+	}
 	host.Hooks = func(caller harness.ToolDispatcher) harness.HookSource {
 		d.hookSrc = newHookSource(d.appMgr, hooks.ActionDeps{
 			Logger:    d.logger,
@@ -1109,6 +1119,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 		}
 	}
 	d.mirrorAttachments()
+	d.followRecall()
 	for _, keys := range d.keySets {
 		if err := keys.Start(ctx); err != nil {
 			return fmt.Errorf("daemon: jwks of %s: %w", keys.cfg.Issuer, err)

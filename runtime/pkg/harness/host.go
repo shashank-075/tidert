@@ -81,6 +81,7 @@ type Host struct {
 	PrepareSummary   func(sessionID, jwt string)
 	MicroCompactView bool
 	History          *HistoryRecall
+	Recall           *Recall
 	// Hooks builds the app hook source; it calls tools through the harness dispatcher.
 	Hooks func(caller ToolDispatcher) HookSource
 

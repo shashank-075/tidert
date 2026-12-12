@@ -106,15 +106,23 @@ func (m *Memory) session(sid string, create bool) *sessionMemory {
 }
 
 func (m *Memory) Observe(ev sessionstore.Event) {
-	if ev.Message == nil || ev.SessionID == "" || !indexedEvent(ev.Type) {
+	if ev.SessionID == "" {
+		return
+	}
+	var msg sessionstore.Message
+	switch {
+	case ev.Type == sessionstore.EventToolResult && ev.Tool != nil && ev.Tool.CallID != "":
+		msg = sessionstore.ToolResultMessage(&ev)
+	case ev.Message != nil && indexedEvent(ev.Type):
+		msg = sessionstore.Message{Seq: ev.Seq, Role: ev.Message.Role, TsUnixNano: ev.TsUnixNano}
+		msg.Parts, msg.Content, msg.ToolCallIDs, msg.Attachments = sessionstore.NormalizeMessageParts(ev.Message)
+	default:
 		return
 	}
 	sm := m.session(ev.SessionID, false)
 	if sm == nil {
 		return
 	}
-	msg := sessionstore.Message{Seq: ev.Seq, Role: ev.Message.Role, Content: ev.Message.Content, TsUnixNano: ev.TsUnixNano}
-	msg.Parts, msg.Content, msg.ToolCallIDs, msg.Attachments = sessionstore.NormalizeMessageParts(ev.Message)
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	if !sm.ready {
@@ -152,6 +160,10 @@ func (m *Memory) Warm(sid string) {
 	}
 	sm.pending = nil
 	sm.ready, sm.building = true, false
+}
+
+func (m *Memory) Tracked(sid string) bool {
+	return m.session(sid, false) != nil
 }
 
 func (m *Memory) Rebuild(sid string) {

@@ -1,0 +1,122 @@
+package runtime_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/tidert/tidert/harness/internal/runtime"
+	"github.com/tidert/tidert/runtime/pkg/harness/llm"
+	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
+)
+
+type recallLLM struct {
+	ceilingLLM
+	mu       sync.Mutex
+	recalled []string
+}
+
+func (r *recallLLM) Chat(ctx context.Context, req *llm.ChatRequest) (*llm.ChatResponse, error) {
+	var block string
+	for _, m := range req.Messages {
+		text := m.Content
+		for _, p := range m.Parts {
+			text += p.Text
+		}
+		if i := strings.Index(text, "<recalled>"); i >= 0 {
+			block = text[i:]
+		}
+	}
+	r.mu.Lock()
+	r.recalled = append(r.recalled, block)
+	r.mu.Unlock()
+	return r.ceilingLLM.Chat(ctx, req)
+}
+
+func TestPromptRecall_AnOldFactOutOfViewComesBackVerbatimUnderTheCeiling(t *testing.T) {
+	const window = 40_000
+	limit := window - 4096
+	sid := "sess-recall"
+	sess := newProjectingSessions(sid)
+	fact := "The warehouse door code is 7319 and the key is with Ines."
+	if _, err := sess.AppendDurable(context.Background(), sessionstore.Event{SessionID: sid, AppID: "rt3-app", UserID: "u", Type: sessionstore.EventUserMessage,
+		Message: &sessionstore.MessagePayload{Role: "user", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: fact}}}}); err != nil {
+		t.Fatal(err)
+	}
+	ask := "what is the warehouse door code again?"
+	seedLongConversation(t, sess, sid, 300, ask)
+
+	var queries []string
+	lc := &recallLLM{ceilingLLM: ceilingLLM{lastAsk: ask}}
+	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e.ModelWindowLookup = func(string) int { return window }
+	e.PromptCounter = &fakeTokenizer{}
+	e.RecallMaxHits, e.RecallShare, e.RecallMaxBytes = 4, 0.1, 8000
+	e.Recall = func(sessionID, query string, k int) ([]runtime.RecallHit, bool) {
+		queries = append(queries, query)
+		return []runtime.RecallHit{
+			{Seq: 1, Role: "user", Text: "[2026-03-01 09:00 Sun] user: " + fact, Score: 3},
+			{Seq: 99999, Role: "user", Text: "not in the log but would be in view", Score: 1},
+		}, true
+	}
+	if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(lc.sizes) == 0 {
+		t.Fatal("the model was never called")
+	}
+	for i, n := range lc.sizes {
+		if n > limit {
+			t.Fatalf("call %d sent %d tokens with recall, above the limit of %d", i, n, limit)
+		}
+	}
+	if len(queries) == 0 || !strings.Contains(queries[0], ask) {
+		t.Fatalf("recall was not asked with the user's message: %q", queries)
+	}
+	got := lc.recalled[0]
+	if !strings.Contains(got, fact) || !strings.Contains(got, "[seq 1 ") {
+		t.Fatalf("the first-day fact did not come back verbatim with its seq:\n%s", got)
+	}
+	if strings.Contains(got, "[2026-03-01 09:00 Sun] user:") {
+		t.Fatal("the index header must not be repeated inside the quote")
+	}
+}
+
+func TestPromptRecall_NothingIsAddedWhenTheWholeConversationIsInView(t *testing.T) {
+	sid := "sess-recall-fits"
+	sess := newProjectingSessions(sid)
+	ask := "and the second one?"
+	seedLongConversation(t, sess, sid, 3, ask)
+	lc := &recallLLM{ceilingLLM: ceilingLLM{lastAsk: ask}}
+	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e.ModelWindowLookup = func(string) int { return 200_000 }
+	e.RecallMaxHits, e.RecallShare = 4, 0.1
+	e.Recall = func(sessionID, query string, k int) ([]runtime.RecallHit, bool) {
+		return []runtime.RecallHit{{Seq: 2, Role: "assistant", Text: "noted 0"}}, true
+	}
+	if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if lc.recalled[0] != "" {
+		t.Fatalf("a passage already in view was recalled again:\n%s", lc.recalled[0])
+	}
+}
+
+func TestPromptRecall_ARecallThatIsNotReadyNeverDelaysTheTurn(t *testing.T) {
+	sid := "sess-recall-cold"
+	sess := newProjectingSessions(sid)
+	ask := "anything"
+	seedLongConversation(t, sess, sid, 300, ask)
+	lc := &recallLLM{ceilingLLM: ceilingLLM{lastAsk: ask}}
+	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e.ModelWindowLookup = func(string) int { return 40_000 }
+	e.RecallMaxHits, e.RecallShare = 4, 0.1
+	e.Recall = func(string, string, int) ([]runtime.RecallHit, bool) { return nil, false }
+	if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if lc.recalled[0] != "" {
+		t.Fatal("nothing may be recalled from a memory that is still being built")
+	}
+}

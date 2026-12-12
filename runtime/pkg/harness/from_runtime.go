@@ -56,6 +56,22 @@ type HistoryRecall struct {
 	ReadChars   int
 }
 
+type RecallHit struct {
+	Seq   uint64
+	Part  int
+	Time  int64
+	Role  string
+	Text  string
+	Score float64
+}
+
+type Recall struct {
+	Search   func(sessionID, query string, k int) ([]RecallHit, bool)
+	MaxHits  int
+	Share    float64
+	MaxBytes int
+}
+
 type EmergencyCompactor interface {
 	CompactSession(ctx context.Context, sessionID, strategy string, keepLast int) error
 }

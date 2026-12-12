@@ -149,7 +149,7 @@ func applyLocked(s *SessionState, ev *Event) {
 		if tc.DurationMs == 0 && tc.StartedAt > 0 && tc.CompletedAt > 0 {
 			tc.DurationMs = (tc.CompletedAt - tc.StartedAt) / int64(time.Millisecond)
 		}
-		s.Messages = append(s.Messages, toolResultMessage(ev))
+		s.Messages = append(s.Messages, ToolResultMessage(ev))
 
 	case EventApprovalRequest:
 		if ev.Approval == nil || ev.Approval.ID == "" {
@@ -792,7 +792,7 @@ func childEnded(status string) bool {
 	return false
 }
 
-func toolResultMessage(ev *Event) Message {
+func ToolResultMessage(ev *Event) Message {
 	resultParts := ev.Tool.Parts
 	if len(resultParts) == 0 && ev.Tool.Output != nil {
 		resultParts = []MessagePart{{Type: PartTypeText, Text: formatOutput(ev.Tool.Output)}}

@@ -89,6 +89,10 @@ type Engine struct {
 	Compactor          EmergencyCompactor
 	PromptCounter      PromptCounter
 	MessageFramePrior  int
+	Recall             Recaller
+	RecallMaxHits      int
+	RecallShare        float64
+	RecallMaxBytes     int
 	promptLedgers      sync.Map
 	ContextTouch       func(sessionID string)
 	ContextRecordParts func(sessionID string, system []string, tools []llm.ToolSpec)
