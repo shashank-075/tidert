@@ -1026,6 +1026,7 @@ func (d *Daemon) buildEngine() {
 	}
 	if envOn("TIDE_CONTEXT_RECALL") {
 		d.recall = newRecallService(d.sessionStore, d.sessionPaths, d.logger)
+		compactor.recalled = true
 		d.recall.scope.memory = func(app, sid string) schema.ContextMemory {
 			if cfg, _, _, _ := compactor.resolveContextConfig(context.Background(), app, sid); cfg != nil {
 				return cfg.Memory

@@ -239,9 +239,9 @@ func (m *summaryMaintainer) prepare(sid string) {
 			return
 		}
 		synthetic := append(delta, snap.Messages[cut:]...)
-		res = contextcompact.Summarize(ctx, synthetic, keepRecent, s, summaryMax, snap.Goal, priorSummary)
+		res = contextcompact.Summarize(ctx, synthetic, keepRecent, s, summaryMax, snap.Goal, priorSummary, m.compactor.summaryOptions())
 	} else {
-		res = contextcompact.Summarize(ctx, snap.Messages, keepRecent, s, summaryMax, snap.Goal, "")
+		res = contextcompact.Summarize(ctx, snap.Messages, keepRecent, s, summaryMax, snap.Goal, "", m.compactor.summaryOptions())
 	}
 
 	if res.Strategy != contextcompact.StrategySummarize || res.CutoffSeq == 0 || strings.TrimSpace(res.Summary) == "" {
@@ -307,7 +307,7 @@ func (m *summaryMaintainer) recoverFromLog(sid string, snap sessionstore.Session
 	defer cancel()
 	live := snap.Messages
 	goal := snap.Goal
-	res := contextcompact.Summarize(ctx, append(append([]sessionstore.Message(nil), recovered...), live...), len(live), s, summaryMax, goal, prior)
+	res := contextcompact.Summarize(ctx, append(append([]sessionstore.Message(nil), recovered...), live...), len(live), s, summaryMax, goal, prior, m.compactor.summaryOptions())
 	if res.Strategy != contextcompact.StrategySummarize || res.CutoffSeq == 0 || strings.TrimSpace(res.Summary) == "" {
 		return
 	}
