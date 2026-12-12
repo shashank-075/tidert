@@ -698,6 +698,7 @@ func (s *llmSummarizer) complete(ctx context.Context, system, user string, maxTo
 		UserID:        s.userID,
 		AgentID:       s.agentID,
 		AgentRole:     compactionAgentRole,
+		OneShot:       true,
 		CorrelationID: "compact:" + s.sessionID,
 	}
 	resp, err := s.client.Chat(ctx, req)

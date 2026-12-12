@@ -29,6 +29,7 @@ type ChatRequest struct {
 	UserID          string         `json:"user_id,omitempty"`
 	AgentID         string         `json:"agent_id,omitempty"`
 	AgentRole       string         `json:"agent_role,omitempty"`
+	OneShot         bool           `json:"one_shot,omitempty"`
 	Attribution     bool           `json:"attribution,omitempty"`
 }
 

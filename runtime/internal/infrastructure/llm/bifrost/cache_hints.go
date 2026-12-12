@@ -80,6 +80,18 @@ func markStablePrefixCacheable(req *llm.ChatRequest, tail int) int {
 	return used
 }
 
+func clearCacheMarks(req *llm.ChatRequest) {
+	for i := range req.Messages {
+		req.Messages[i].CacheControl = nil
+		for j := range req.Messages[i].Parts {
+			req.Messages[i].Parts[j].CacheControl = nil
+		}
+	}
+	for i := range req.Tools {
+		req.Tools[i].CacheControl = nil
+	}
+}
+
 func markMessageCacheable(m *llm.ChatMessage) {
 	if m == nil || isVolatileRecap(m) {
 		return

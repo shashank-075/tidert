@@ -700,11 +700,15 @@ var runtimeDecides = map[string]bool{
 }
 
 func (s *Service) buildChatRequest(req *llm.ChatRequest) *schemas.BifrostChatRequest {
-	tail := -1
-	if s.cfg.CacheLastMessage {
-		tail = 0
+	if req.OneShot {
+		clearCacheMarks(req)
+	} else {
+		tail := -1
+		if s.cfg.CacheLastMessage {
+			tail = 0
+		}
+		markStablePrefixCacheable(req, tail)
 	}
-	markStablePrefixCacheable(req, tail)
 
 	out := &schemas.BifrostChatRequest{
 		Provider: ResolveProvider(req),
