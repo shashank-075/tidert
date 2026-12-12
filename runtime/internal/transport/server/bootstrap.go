@@ -1013,9 +1013,9 @@ func (d *Daemon) buildEngine() {
 		d.recall = newRecallService(d.sessionStore, d.logger)
 		host.Recall = &harness.Recall{
 			Search:   d.recall.search,
-			MaxHits:  envPositiveInt("TIDE_CONTEXT_RECALL_MAX_HITS", 8),
+			MaxHits:  envPositiveInt("TIDE_CONTEXT_RECALL_MAX_HITS", 64),
 			Share:    envFloat("TIDE_CONTEXT_RECALL_SHARE", 0.1),
-			MaxBytes: envPositiveInt("TIDE_CONTEXT_RECALL_MAX_BYTES", 8000),
+			MaxBytes: envPositiveInt("TIDE_CONTEXT_RECALL_MAX_BYTES", 16000),
 		}
 	}
 	host.Hooks = func(caller harness.ToolDispatcher) harness.HookSource {
