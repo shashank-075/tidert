@@ -44,7 +44,7 @@ export type TraceFilters = {
   enabled?: boolean;
 };
 
-export type TracePage = { items: TraceSummary[]; has_more: boolean; next_cursor?: string };
+export type TracePage = { items: TraceSummary[]; has_more: boolean; next_cursor?: string; retention_days?: number };
 
 /** The store answers 404 when the gateway runs without TIDE_GATEWAY_TRACES. */
 export const tracesDisabled = (e: unknown) => e instanceof GatewayApiError && e.status === 404;

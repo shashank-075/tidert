@@ -124,7 +124,7 @@ func (h *TracesHandler) List(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []traces.Summary{}
 	}
-	resp := map[string]any{"items": items, "has_more": more}
+	resp := map[string]any{"items": items, "has_more": more, "retention_days": h.RetentionDays}
 	if more {
 		last := items[len(items)-1]
 		resp["next_cursor"] = strconv.FormatInt(last.StartNs, 10) + ":" + last.TraceID

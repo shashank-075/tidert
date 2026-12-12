@@ -411,3 +411,30 @@ func TestSessionAnalysis_TheSessionShowsItsCompactionsAndFlagsOneThatFreedNothin
 		t.Fatalf("a compaction that freed nothing is not flagged: %+v", s.Analysis.Signals)
 	}
 }
+
+func TestAnalytics_AnyPeriodByDefaultAndACapOnlyWhenConfigured(t *testing.T) {
+	id := newIssuer(t)
+	open := newGateway(t, func(c *config.Config) { id.trust(c); c.Traces.Enabled = true; c.Traces.RetentionDays = 30 })
+	open.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	for _, path := range []string{"/admin/usage/latency-stats?days=400", "/admin/usage/cache-stats?days=3650", "/admin/usage/error-breakdown?days=1000"} {
+		if code, out := open.do("GET", path, nil, open.adminAuth...); code != 200 {
+			t.Fatalf("%s without a configured cap: %d %s", path, code, out)
+		}
+	}
+	_, out := open.do("GET", "/admin/traces", nil, open.adminAuth...)
+	var list struct {
+		RetentionDays int `json:"retention_days"`
+	}
+	if json.Unmarshal(out, &list) != nil || list.RetentionDays != 30 {
+		t.Fatalf("the trace list does not say how long traces are kept: %s", out)
+	}
+
+	capped := newGateway(t, func(c *config.Config) { id.trust(c); c.AnalyticsMaxDays = 100 })
+	capped.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	if code, _ := capped.do("GET", "/admin/usage/latency-stats?days=100", nil, capped.adminAuth...); code != 200 {
+		t.Fatalf("a period within the configured cap: %d", code)
+	}
+	if code, out := capped.do("GET", "/admin/usage/latency-stats?days=101", nil, capped.adminAuth...); code != 400 || !strings.Contains(string(out), "between 1 and 100") {
+		t.Fatalf("a period past the configured cap: %d %s", code, out)
+	}
+}

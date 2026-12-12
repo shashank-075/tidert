@@ -7,7 +7,7 @@
  * test failure here instead of a runtime crash in the browser.
  */
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import Usage from "./Usage";
@@ -232,11 +232,17 @@ describe("Usage page", () => {
     expect(screen.queryByText("Margin")).toBeNull();
   });
 
-  it("renders the metric and window selectors", () => {
+  it("offers every period up to all time, and no chart stops at 90 days", () => {
     renderUsage();
-    // The select trigger shows the current value
     expect(screen.getByText("metric")).toBeInTheDocument();
-    expect(screen.getByText("window")).toBeInTheDocument();
+    const period = screen.getByRole("group", { name: "Period" });
+    for (const label of ["24 h", "7 days", "30 days", "90 days", "1 year", "All time"]) {
+      expect(within(period).getByRole("button", { name: label })).toBeInTheDocument();
+    }
+    fireEvent.click(within(period).getByRole("button", { name: "1 year" }));
+    expect(within(period).getByRole("button", { name: "1 year" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getAllByText(/last 1 year/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/last 90 days/)).not.toBeInTheDocument();
   });
 
   it("renders the 5 chart card eyebrows", () => {

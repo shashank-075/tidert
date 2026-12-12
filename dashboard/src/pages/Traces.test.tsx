@@ -216,3 +216,11 @@ describe("Trace detail, runtime events", () => {
   });
 });
 
+describe("Traces window", () => {
+  it("offers windows up to how long the gateway keeps traces", () => {
+    state.list = { isLoading: false, error: null, isFetching: false, refetch: vi.fn(), data: { has_more: false, items: [], retention_days: 30 } };
+    render(<MemoryRouter><TracesList /></MemoryRouter>);
+    const options = Array.from((screen.getByLabelText(/window/i) as HTMLSelectElement).options).map((o) => o.textContent);
+    expect(options).toEqual(["Last hour", "Last 24 hours", "Last 7 days", "Everything kept (30 days)"]);
+  });
+});

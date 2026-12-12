@@ -4,6 +4,7 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, ResponsiveContaine
 import { Paged } from "@/components/admin/Paged";
 import { Pager } from "@/components/admin/Pager";
 import { StatCard } from "@/components/admin/Primitives";
+import { periodLabel, periodPhrase } from "@/components/admin/PeriodPicker";
 import { TabbedCard, TabCount, TabLink } from "@/components/admin/TabbedCard";
 import { UserCell } from "@/components/admin/UserCell";
 import { TableScroll } from "@/components/ui/table-scroll";
@@ -12,7 +13,6 @@ import { useUserDirectory } from "@/lib/api/auth";
 import { useUsageByApp, useUsageRequestsAdmin, useUsageSessionsList, useUsageTimeline, useUsageTopUsers } from "@/lib/api/usage";
 import { change, count, splitPeriods, usd } from "@/lib/spend";
 
-const PERIODS = [7, 30, 90] as const;
 const REQUESTS_PER_PAGE = 8;
 const CONVERSATIONS_PER_PAGE = 8;
 const APPS_PER_PAGE = 6;
@@ -30,27 +30,6 @@ function when(iso: string): string {
   const sameDay = d.toDateString() === new Date().toDateString();
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return sameDay ? time : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
-}
-
-export function PeriodPicker({ days, onChange }: { days: number; onChange: (days: number) => void }) {
-  return (
-    <div className="flex gap-1" role="group" aria-label="Period">
-      {PERIODS.map((p) => (
-        <button
-          key={p}
-          type="button"
-          onClick={() => onChange(p)}
-          aria-pressed={days === p}
-          className={cn(
-            "rounded-md border px-3 py-1 font-mono text-xs",
-            days === p ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {p} days
-        </button>
-      ))}
-    </div>
-  );
 }
 
 export function SpendOverview({ days, afterStats }: { days: number; afterStats?: ReactNode }) {
@@ -84,9 +63,9 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
   return (
     <section className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label={`Spend · ${days} days`} value={usd(spendSplit.current)} hint={change(spendSplit.current, spendSplit.previous)} accent="primary" />
+        <StatCard label={`Spend · ${periodLabel(days)}`} value={usd(spendSplit.current)} hint={change(spendSplit.current, spendSplit.previous)} accent="primary" />
         <StatCard label="Requests" value={count(reqSplit.current)} hint={change(reqSplit.current, reqSplit.previous)} />
-        <StatCard label="Active users" value={summary ? summary.distinct_users : "—"} hint={`over ${days} days`} />
+        <StatCard label="Active users" value={summary ? summary.distinct_users : "—"} hint={`${periodPhrase(days)}`} />
         <StatCard
           label="Read from cache"
           value={summary ? `${cachedShare.toFixed(0)}%` : "—"}
@@ -101,8 +80,8 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <div className="text-sm font-medium">Spend per day</div>
           <div className="flex items-center gap-4 font-mono text-[11px] text-muted-foreground">
-            <span className="flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm bg-primary" />last {days} days</span>
-            <span className="flex items-center gap-1"><span className="inline-block h-0 w-3 border-t border-dashed border-muted-foreground" />previous {days} days</span>
+            <span className="flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm bg-primary" />{periodPhrase(days)}</span>
+            <span className="flex items-center gap-1"><span className="inline-block h-0 w-3 border-t border-dashed border-muted-foreground" />previous period</span>
           </div>
         </div>
         <div className="h-64">
@@ -119,7 +98,7 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
               <YAxis tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(v: number) => usd(v)} width={56} />
               <Tooltip
                 contentStyle={tooltipStyle}
-                formatter={(v: number, name: string) => [usd(v), name === "current" ? "this day" : `same day, previous ${days} days`]}
+                formatter={(v: number, name: string) => [usd(v), name === "current" ? "this day" : `same day, previous period`]}
               />
               <Area type="monotone" dataKey="current" stroke="hsl(var(--primary))" strokeWidth={1.75} fill="url(#spendFill)" />
               <Line type="monotone" dataKey="previous" stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" strokeWidth={1.25} dot={false} />
@@ -273,7 +252,7 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
         {recent.data && (
           <Pager
             page={cursors.length}
-            label={summary ? `${summary.requests.toLocaleString()} requests in ${days} days` : undefined}
+            label={summary ? `${summary.requests.toLocaleString()} requests, ${periodPhrase(days)}` : undefined}
             hasPrevious={cursors.length > 1}
             hasNext={recent.data.has_more}
             loading={recent.isFetching}

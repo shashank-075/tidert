@@ -18,7 +18,7 @@ func parseDays(r *http.Request, def, max int) int {
 		return def
 	}
 	v, _ := strconv.Atoi(raw)
-	if v < 1 || v > max {
+	if v < 1 || (max > 0 && v > max) {
 		return -1
 	}
 	return v
@@ -37,6 +37,10 @@ func parseLimit(r *http.Request, def, max int) int {
 }
 
 func reject400Days(w http.ResponseWriter, max int) {
+	if max <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"detail": "days must be a whole number of at least 1"})
+		return
+	}
 	writeJSON(w, http.StatusBadRequest, map[string]any{"detail": "days must be between 1 and " + strconv.Itoa(max)})
 }
 
@@ -131,7 +135,7 @@ func (h *AdminHandler) UsageTimelineV2(w http.ResponseWriter, r *http.Request) {
 	if metric == "" {
 		metric = "cost_usd"
 	}
-	days, ok := mustDays(w, r, 30, 365)
+	days, ok := mustDays(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -207,7 +211,7 @@ func (h *AdminHandler) UsageTopUsersV2(w http.ResponseWriter, r *http.Request) {
 	if metric == "" {
 		metric = "cost_usd"
 	}
-	days, ok := mustDays(w, r, 30, 365)
+	days, ok := mustDays(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -249,7 +253,7 @@ func (h *AdminHandler) UsageTopProviders(w http.ResponseWriter, r *http.Request)
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 30, 365)
+	days, ok := mustDays(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -322,7 +326,7 @@ func (h *AdminHandler) UsageTopModels(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 30, 365)
+	days, ok := mustDays(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -457,7 +461,7 @@ func (h *AdminHandler) UsageLatencyStats(w http.ResponseWriter, r *http.Request)
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, 90)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -508,7 +512,7 @@ func (h *AdminHandler) UsageErrorBreakdown(w http.ResponseWriter, r *http.Reques
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, 90)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -556,7 +560,7 @@ func (h *AdminHandler) UsageCacheStats(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, 90)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -613,7 +617,7 @@ func (h *AdminHandler) UsageFailoverStats(w http.ResponseWriter, r *http.Request
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, 90)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -686,7 +690,7 @@ func (h *AdminHandler) UsageServedBy(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, 90)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -743,7 +747,7 @@ func (h *AdminHandler) UsageTruncationStats(w http.ResponseWriter, r *http.Reque
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, 90)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -791,7 +795,7 @@ func (h *AdminHandler) UsageByApp(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 30, 365)
+	days, ok := mustDays(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -903,7 +907,7 @@ func (h *AdminHandler) UsageByAppUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	appID := pathParam(r, "app_id")
-	days, ok := mustDays(w, r, 30, 365)
+	days, ok := mustDays(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -949,7 +953,7 @@ func (h *AdminHandler) UsageByAppAgents(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	appID := pathParam(r, "app_id")
-	days, ok := mustDays(w, r, 30, 365)
+	days, ok := mustDays(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -1006,7 +1010,7 @@ func (h *AdminHandler) UsageByUserApps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := pathParam(r, "user_id")
-	days, ok := mustDays(w, r, 30, 365)
+	days, ok := mustDays(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -1462,7 +1466,7 @@ func (h *AdminHandler) UsageConversations(w http.ResponseWriter, r *http.Request
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, 90)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -1572,7 +1576,7 @@ func (h *AdminHandler) UsageSessionsList(w http.ResponseWriter, r *http.Request)
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days := parseDays(r, 7, 365)
+	days := parseDays(r, 7, h.MaxDays)
 	if days < 1 {
 		days = 7
 	}
@@ -1839,7 +1843,7 @@ func (h *AdminHandler) UsagePivot(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errPayload("invalid_value", "value not valid"))
 		return
 	}
-	days, ok := mustDays(w, r, 7, 365)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -2014,7 +2018,7 @@ func (h *AdminHandler) UsageCompareAliases(w http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
-	days, ok := mustDays(w, r, 7, 90)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -2064,7 +2068,7 @@ func (h *AdminHandler) AuditTimeline(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 30, 365)
+	days, ok := mustDays(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -2481,7 +2485,7 @@ func (h *AdminHandler) UsageHourlyHeatmap(w http.ResponseWriter, r *http.Request
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, 90)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -2516,7 +2520,7 @@ func (h *AdminHandler) UsageTimelineStacked(w http.ResponseWriter, r *http.Reque
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 14, 90)
+	days, ok := mustDays(w, r, 14, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -2689,7 +2693,7 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	days, ok := mustDays(w, r, 7, 365)
+	days, ok := mustDays(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}

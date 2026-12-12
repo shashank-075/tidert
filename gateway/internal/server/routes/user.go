@@ -17,10 +17,11 @@ import (
 )
 
 type UserHandler struct {
-	Models *models.Repo
-	DB     *db.Pool
-	Plans  *quota.Registry
-	Quota  *quota.Engine
+	Models  *models.Repo
+	DB      *db.Pool
+	Plans   *quota.Registry
+	Quota   *quota.Engine
+	MaxDays int
 }
 
 func (h *UserHandler) ListModels(w http.ResponseWriter, r *http.Request) {
@@ -350,7 +351,7 @@ func (h *UserHandler) UsageMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := p.UserID
-	days := parseDays(r, 30, 365)
+	days := parseDays(r, 30, h.MaxDays)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit < 1 {
 		limit = 5
@@ -516,7 +517,7 @@ func (h *UserHandler) UsageMeApps(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, errPayload("unauthorized", "no principal"))
 		return
 	}
-	days := parseDays(r, 30, 90)
+	days := parseDays(r, 30, h.MaxDays)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit < 1 {
 		limit = 50
@@ -656,7 +657,7 @@ func (h *UserHandler) UsageMeSessions(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, errPayload("unauthorized", "no principal"))
 		return
 	}
-	days := parseDays(r, 30, 90)
+	days := parseDays(r, 30, h.MaxDays)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit < 1 {
 		limit = 200

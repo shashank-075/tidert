@@ -118,10 +118,11 @@ func New(cfg config.Config, deps Deps) *Server {
 	}
 
 	userRoutes := &routes.UserHandler{
-		Models: deps.Models,
-		DB:     deps.DB,
-		Plans:  deps.Plans,
-		Quota:  deps.Quota,
+		MaxDays: cfg.AnalyticsMaxDays,
+		Models:  deps.Models,
+		DB:      deps.DB,
+		Plans:   deps.Plans,
+		Quota:   deps.Quota,
 	}
 
 	countTokensHandler := routes.NewCountTokensHandler(deps.Credentials, deps.Models)
@@ -142,6 +143,7 @@ func New(cfg config.Config, deps Deps) *Server {
 	}
 
 	adminRoutes := &routes.AdminHandler{
+		MaxDays:       cfg.AnalyticsMaxDays,
 		DB:            deps.DB,
 		Plans:         deps.Plans,
 		Engine:        deps.Quota,

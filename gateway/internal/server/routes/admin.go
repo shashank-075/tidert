@@ -17,8 +17,9 @@ import (
 )
 
 type AdminHandler struct {
-	DB    *db.Pool
-	Plans *quota.Registry
+	MaxDays int
+	DB      *db.Pool
+	Plans   *quota.Registry
 	// Engine is the in-memory quota state. Admin write handlers call
 	// Engine.ClearBlock(userID) immediately after a successful DB
 	// write so the change takes effect on THIS instance without

@@ -10,6 +10,7 @@ import (
 )
 
 type Config struct {
+	AnalyticsMaxDays    int
 	ListenAddr          string
 	LogLevel            string
 	ShutdownGracePeriod time.Duration
@@ -199,6 +200,7 @@ func Load() Config {
 		StripeReconcileInterval: getDuration("TIDE_GATEWAY_STRIPE_RECONCILE_S", 900),
 		Products:                getString("TIDE_GATEWAY_PRODUCTS", ""),
 		GatewayServiceSecret:    getString("TIDE_GATEWAY_SERVICE_SECRET", ""),
+		AnalyticsMaxDays:        getInt("TIDE_GATEWAY_ANALYTICS_MAX_DAYS", 0),
 		Traces: TracesConfig{
 			Enabled:          strings.EqualFold(getString("TIDE_GATEWAY_TRACES", ""), "true"),
 			RetentionDays:    getInt("TIDE_GATEWAY_TRACES_RETENTION_DAYS", 7),

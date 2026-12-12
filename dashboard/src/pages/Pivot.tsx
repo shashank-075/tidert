@@ -7,6 +7,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { SearchPicker } from "@/components/admin/SearchPicker";
+import { PERIODS, periodLabel } from "@/components/admin/PeriodPicker";
 import { useUsagePivot, useUsageByApp } from "@/lib/api/usage";
 import { useUserDirectory } from "@/lib/api/auth";
 import { Paged } from "@/components/admin/Paged";
@@ -146,8 +147,8 @@ export default function Pivot() {
           label="window"
           value={String(days)}
           onChange={(v) => setDays(Number(v))}
-          options={["1", "7", "30", "90", "365"]}
-          renderOption={(v) => `${v} day${v === "1" ? "" : "s"}`}
+          options={PERIODS.map((p) => String(p.days))}
+          renderOption={(v) => periodLabel(Number(v))}
         />
         <SearchPicker
           label="user filter"

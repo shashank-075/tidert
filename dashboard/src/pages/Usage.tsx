@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { Activity, AlertTriangle, Boxes, Database, Layers3, Network, Scissors, Server, Timer, Users as UsersIcon, Zap } from "lucide-react";
 import { PageContainer, SectionHeader, StatCard } from "@/components/admin/Primitives";
+import { PeriodPicker, periodPhrase } from "@/components/admin/PeriodPicker";
 import { ExportButton } from "@/components/admin/ExportButton";
 import { SearchPicker } from "@/components/admin/SearchPicker";
 import {
@@ -154,14 +155,14 @@ export default function Usage() {
   const topProviders = useUsageTopProviders(days, 10);
   const topModels = useUsageTopModels(days, 10);
   const byMonth = useUsageByMonth(6);
-  const latency = useUsageLatencyStats(Math.min(days, 90));
-  const errors = useUsageErrorBreakdown(Math.min(days, 90));
-  const stacked = useUsageTimelineStacked("provider", metric, Math.min(days, 90), 6);
-  const heatmap = useUsageHourlyHeatmap(Math.min(days, 90));
-  const cacheStats = useUsageCacheStats(Math.min(days, 90));
-  const failoverStats = useUsageFailoverStats(Math.min(days, 90), 8);
-  const servedBy = useUsageServedBy(Math.min(days, 90), 12);
-  const truncationStats = useUsageTruncationStats(Math.min(days, 90));
+  const latency = useUsageLatencyStats(days);
+  const errors = useUsageErrorBreakdown(days);
+  const stacked = useUsageTimelineStacked("provider", metric, days, 6);
+  const heatmap = useUsageHourlyHeatmap(days);
+  const cacheStats = useUsageCacheStats(days);
+  const failoverStats = useUsageFailoverStats(days, 8);
+  const servedBy = useUsageServedBy(days, 12);
+  const truncationStats = useUsageTruncationStats(days);
 
   const totals = summary.data?.totals;
   const fmt = (n: number | undefined) => formatMetric(metric, n ?? 0);
@@ -259,19 +260,9 @@ export default function Usage() {
         </Select>
 
         <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          window
+          period
         </span>
-        <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
-          <SelectTrigger className="w-32 font-mono text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="7">last 7 days</SelectItem>
-            <SelectItem value="14">last 14 days</SelectItem>
-            <SelectItem value="30">last 30 days</SelectItem>
-            <SelectItem value="90">last 90 days</SelectItem>
-          </SelectContent>
-        </Select>
+        <PeriodPicker days={days} onChange={setDays} />
 
         <button
           type="button"
@@ -350,7 +341,7 @@ export default function Usage() {
         {/* Top users */}
         <ChartCard
           eyebrow={`top users · ${metric}`}
-          subtitle={topUsersMode === "monthly" ? "calendar month" : `last ${days} days`}
+          subtitle={topUsersMode === "monthly" ? "calendar month" : `${periodPhrase(days)}`}
           icon={UsersIcon}
           action={
             <Select
@@ -406,7 +397,7 @@ export default function Usage() {
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <ChartCard
           eyebrow="top providers"
-          subtitle={`tokens · last ${days} days`}
+          subtitle={`tokens · ${periodPhrase(days)}`}
           icon={Server}
           action={
             <ExportButton
@@ -440,7 +431,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="top models"
-          subtitle={`tokens · last ${days} days`}
+          subtitle={`tokens · ${periodPhrase(days)}`}
           icon={Boxes}
           action={
             <ExportButton
@@ -479,7 +470,7 @@ export default function Usage() {
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <ChartCard
           eyebrow="timeline by provider (stacked)"
-          subtitle={`${stacked.data?.metric ?? "tokens"} · last ${Math.min(days, 90)} days`}
+          subtitle={`${stacked.data?.metric ?? "tokens"} · ${periodPhrase(days)}`}
           icon={Layers3}
         >
           {stacked.isLoading ? <ChartSkeleton /> : stacked.data?.series?.length ? (
@@ -518,7 +509,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="latency by provider"
-          subtitle={`p50 / p95 / p99 · last ${Math.min(days, 90)} days`}
+          subtitle={`p50 / p95 / p99 · ${periodPhrase(days)}`}
           icon={Timer}
         >
           {latency.isLoading ? <ChartSkeleton /> : latency.data?.providers?.length ? (
@@ -533,8 +524,8 @@ export default function Usage() {
           eyebrow="errors by provider"
           subtitle={
             errors.data
-              ? `${errors.data.errors.reduce((s, e) => s + e.count, 0)} errors / ${errors.data.total_requests} requests · last ${Math.min(days, 90)} days`
-              : `last ${Math.min(days, 90)} days`
+              ? `${errors.data.errors.reduce((s, e) => s + e.count, 0)} errors / ${errors.data.total_requests} requests · ${periodPhrase(days)}`
+              : `${periodPhrase(days)}`
           }
           icon={AlertTriangle}
         >
@@ -549,7 +540,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="hourly heatmap (UTC)"
-          subtitle={`requests by day-of-week × hour · last ${Math.min(days, 90)} days`}
+          subtitle={`requests by day-of-week × hour · ${periodPhrase(days)}`}
           icon={Activity}
         >
           {heatmap.isLoading ? <ChartSkeleton /> : heatmap.data?.cells ? (
@@ -562,7 +553,7 @@ export default function Usage() {
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ChartCard
           eyebrow="response cache"
-          subtitle={`hit rate · last ${Math.min(days, 90)} days`}
+          subtitle={`hit rate · ${periodPhrase(days)}`}
           icon={Database}
         >
           {cacheStats.isLoading ? <ChartSkeleton /> : cacheStats.data ? (
@@ -572,7 +563,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="cross-provider failover"
-          subtitle={`% requests that walked beyond primary · last ${Math.min(days, 90)} days`}
+          subtitle={`% requests that walked beyond primary · ${periodPhrase(days)}`}
           icon={Network}
         >
           {failoverStats.isLoading ? <ChartSkeleton /> : failoverStats.data ? (
@@ -582,7 +573,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="served-by"
-          subtitle={`who actually answered, including via failover · last ${Math.min(days, 90)} days`}
+          subtitle={`who actually answered, including via failover · ${periodPhrase(days)}`}
           icon={Zap}
         >
           {servedBy.isLoading ? <ChartSkeleton /> : servedBy.data?.served_by?.length ? (
@@ -592,7 +583,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="auto-truncation"
-          subtitle={`Mode 2 head_drop activations · last ${Math.min(days, 90)} days`}
+          subtitle={`Mode 2 head_drop activations · ${periodPhrase(days)}`}
           icon={Scissors}
         >
           {truncationStats.isLoading ? <ChartSkeleton /> : truncationStats.data ? (

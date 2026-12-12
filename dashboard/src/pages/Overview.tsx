@@ -1,7 +1,8 @@
 import { Activity, Heart } from 'lucide-react';
 import { PageContainer, SectionHeader } from '@/components/admin/Primitives';
 import { UserCell } from '@/components/admin/UserCell';
-import { PeriodPicker, SpendOverview } from '@/components/admin/SpendOverview';
+import { SpendOverview } from '@/components/admin/SpendOverview';
+import { PeriodPicker } from '@/components/admin/PeriodPicker';
 import { useUsageAnomalies } from '@/lib/api/usage';
 import { useHealthz, useReadyz } from '@/lib/api/health';
 import { useCostCap, useUpdateCostCap, useDisableCostCap } from '@/lib/api/costcap';
@@ -22,7 +23,7 @@ export default function Overview() {
   const [days, setDays] = useState(30);
   return (
     <PageContainer>
-      <SectionHeader title="Overview" description="Spend, users and trend." action={<PeriodPicker days={days} onChange={setDays} />} />
+      <SectionHeader title="Overview" description="Spend, users and trend." action={<PeriodPicker days={days} onChange={setDays} from={7} />} />
       <SpendOverview days={days} afterStats={<OperationsCard />} />
     </PageContainer>
   );
