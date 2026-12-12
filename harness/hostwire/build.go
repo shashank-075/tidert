@@ -10,6 +10,7 @@ import (
 	"github.com/tidert/tidert/runtime/pkg/harness"
 	"github.com/tidert/tidert/runtime/pkg/harness/bgtask"
 	"github.com/tidert/tidert/runtime/pkg/harness/llm"
+	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 	"github.com/tidert/tidert/runtime/pkg/harness/subagent"
 )
 
@@ -135,6 +136,12 @@ func Build(h harness.Host) (harness.Harness, error) {
 		eng.MicroCompactView = h.MicroCompactView
 	}
 	eng.Compactor = h.Compactor
+	if hr := h.History; hr != nil && hr.Transcript != nil {
+		eng.HistoryRecall = true
+		if md, ok := eng.Dispatcher.(*meta.MetaDispatcher); ok {
+			md.History = &meta.HistoryRecall{Reader: transcriptFunc(hr.Transcript), MaxHits: hr.MaxHits, SnippetSize: hr.SnippetSize, ReadChars: hr.ReadChars}
+		}
+	}
 	if h.Hooks != nil {
 		eng.Hooks = h.Hooks(eng.Dispatcher)
 	}
@@ -151,4 +158,10 @@ func Build(h harness.Host) (harness.Harness, error) {
 		Agents:    agentMgr,
 		Prompts:   contextBuilder,
 	}, nil
+}
+
+type transcriptFunc func(sessionID string) ([]sessionstore.Message, error)
+
+func (f transcriptFunc) Transcript(sessionID string) ([]sessionstore.Message, error) {
+	return f(sessionID)
 }

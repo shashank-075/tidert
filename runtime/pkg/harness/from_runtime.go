@@ -49,6 +49,13 @@ type OneShotInvoker interface {
 	InvokeOneShot(ctx context.Context, req OneShotInvokeRequest) (*OneShotInvokeResult, error)
 }
 
+type HistoryRecall struct {
+	Transcript  func(sessionID string) ([]sessionstore.Message, error)
+	MaxHits     int
+	SnippetSize int
+	ReadChars   int
+}
+
 type EmergencyCompactor interface {
 	CompactSession(ctx context.Context, sessionID, strategy string, keepLast int) error
 }

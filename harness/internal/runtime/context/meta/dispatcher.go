@@ -63,6 +63,8 @@ type MetaDispatcher struct {
 
 	Memory MemoryWriter
 
+	History *HistoryRecall
+
 	Progress func(ctx context.Context, ev sessionstore.Event)
 
 	SkillLoader SkillLoader
@@ -262,6 +264,10 @@ func (m *MetaDispatcher) dispatchMemoryTool(ctx context.Context, canonical strin
 		return m.handleTaskCreate(ctx, call)
 	case "task_update":
 		return m.handleTaskUpdate(ctx, call)
+	case "search_history":
+		return m.handleSearchHistory(ctx, call)
+	case "read_history":
+		return m.handleReadHistory(ctx, call)
 	default:
 		return errored("unknown memory tool: " + canonical)
 	}
