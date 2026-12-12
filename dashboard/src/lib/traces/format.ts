@@ -12,3 +12,23 @@ export function agentColor(label: string): string {
 }
 
 export const firstColor = PALETTE[0];
+
+const MARKS: Record<string, { color: string; label: string }> = {
+  "context compacting": { color: "#f5a524", label: "Compaction started" },
+  "context compacted": { color: "#f5a524", label: "Context compacted" },
+  "summary prepared": { color: "#b07cff", label: "Summary prepared" },
+  "segment summarized": { color: "#b07cff", label: "Segment summarized" },
+  "model call retried": { color: "#ff8a4c", label: "Model call retried" },
+  exception: { color: "hsl(var(--destructive))", label: "Error" },
+};
+
+/** The runtime events worth a marker on the waterfall; context measurements are drawn in the Context tab instead. */
+export function markOf(name: string, attrs: Record<string, unknown>): { color: string; label: string } | null {
+  const m = MARKS[name];
+  if (!m) return null;
+  if (name === "context compacted") {
+    const freed = Object.entries(attrs).find(([k]) => k.endsWith("compact.tokens_freed"))?.[1];
+    if (freed === 0) return { color: "hsl(var(--destructive))", label: "Compaction freed nothing" };
+  }
+  return m;
+}

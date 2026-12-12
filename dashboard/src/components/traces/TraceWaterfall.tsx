@@ -3,7 +3,7 @@ import { Bot, ChevronDown, GitFork, Pause, Play, RotateCcw, Search, Sparkles, Wr
 import { cn } from "@/lib/utils";
 import { defaultOpen, visibleRows, type Step, type Trace } from "@/lib/traces/tree";
 import { StepCard } from "./StepCard";
-import { agentColor, dur, firstColor, tok, usd } from "@/lib/traces/format";
+import { agentColor, dur, firstColor, markOf, tok, usd } from "@/lib/traces/format";
 
 const ROW = 34;
 const BAD = "hsl(var(--destructive))";
@@ -334,6 +334,18 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
                           {label}
                         </span>
                       )}
+                      {s.events.map((ev, n) => {
+                        const m = ev.at <= now ? markOf(ev.name, ev.attributes) : null;
+                        return m ? (
+                          <span
+                            key={n}
+                            title={`${m.label} · +${dur(ev.at)}`}
+                            aria-label={m.label}
+                            className="absolute top-[11px] z-[1] h-3 w-3 -translate-x-1/2 rotate-45 rounded-[2px] border-2 border-card shadow"
+                            style={{ left: `${pct(ev.at)}%`, background: m.color }}
+                          />
+                        ) : null;
+                      })}
                       {!running && trace.slowestModel === s.id && (
                         <span className="absolute top-[7px] whitespace-nowrap rounded-full border border-amber-500/40 bg-amber-500/15 px-2 text-[11px] font-medium text-amber-400 max-sm:hidden" style={right ? { right: `calc(${100 - pct(s.start)}% + 90px)` } : { left: `calc(${pct(s.start) + w}% + 92px)` }}>
                           Slowest
@@ -360,6 +372,8 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
         <Legend hatched label="Waiting" />
         <Legend color={BAD} label="Failed" />
         <span className="inline-flex items-center gap-1"><RotateCcw className="h-3 w-3" /> Succeeded after a failure</span>
+        <span className="inline-flex items-center gap-1.5"><i className="inline-block h-2 w-2 rotate-45 rounded-[1px] bg-[#f5a524]" />Compaction</span>
+        <span className="inline-flex items-center gap-1.5"><i className="inline-block h-2 w-2 rotate-45 rounded-[1px] bg-[#b07cff]" />Summary</span>
         <span className="ml-auto hidden items-center gap-3 md:inline-flex">
           <span><kbd className="rounded border border-border px-1 font-mono text-[10px]">/</kbd> search</span>
           <span><kbd className="rounded border border-border px-1 font-mono text-[10px]">↑</kbd><kbd className="ml-0.5 rounded border border-border px-1 font-mono text-[10px]">↓</kbd> move</span>
