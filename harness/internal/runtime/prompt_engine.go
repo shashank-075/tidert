@@ -1,0 +1,153 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/tidert/tidert/runtime/pkg/harness/adapter"
+	"github.com/tidert/tidert/runtime/pkg/harness/contextsvc"
+	"github.com/tidert/tidert/runtime/pkg/harness/llm"
+	"github.com/tidert/tidert/runtime/pkg/harness/schema"
+	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
+)
+
+type preparedPrompt struct {
+	msgs    []llm.ChatMessage
+	ledger  *promptLedger
+	measure promptMeasure
+	window  int
+}
+
+type toolsPiece struct {
+	first *llm.ToolSpec
+	n     int
+	piece promptPiece
+}
+
+func (t *toolsPiece) of(tools []llm.ToolSpec) (promptPiece, bool) {
+	if len(tools) == 0 {
+		return promptPiece{}, false
+	}
+	if t.first == &tools[0] && t.n == len(tools) {
+		return t.piece, true
+	}
+	var b strings.Builder
+	for i := range tools {
+		b.WriteString(tools[i].Name)
+		b.WriteByte('\n')
+		b.WriteString(tools[i].Description)
+		b.WriteByte('\n')
+		if raw, err := json.Marshal(tools[i].Parameters); err == nil {
+			b.Write(raw)
+		}
+		b.WriteByte('\n')
+	}
+	t.first, t.n, t.piece = &tools[0], len(tools), textPiece(b.String())
+	return t.piece, true
+}
+
+type promptInput struct {
+	conv         *adapter.Converter
+	systemPrompt string
+	tools        []llm.ToolSpec
+	toolsMemo    *toolsPiece
+	guard        bool
+	pol          autoCompactPolicy
+	keep         *int
+	pressure     *int
+}
+
+func (e *Engine) preparePrompt(ctx context.Context, in TurnInput, agent *schema.Agent, snap *sessionstore.SessionSnapshot, pi promptInput) (preparedPrompt, error) {
+	brain := agent.Brain
+	l := e.ledger(in.SessionID, brain.Model)
+	var fixed []promptPiece
+	if pi.systemPrompt != "" {
+		fixed = append(fixed, textPiece(pi.systemPrompt))
+	}
+	if pi.toolsMemo != nil {
+		if p, ok := pi.toolsMemo.of(pi.tools); ok {
+			fixed = append(fixed, p)
+		}
+	}
+
+	view := e.viewMessages(*snap, brain, *pi.pressure)
+	m := l.measure(fixed, view)
+	if pi.guard && e.guardContextPressure(ctx, in, agent, snap, pi.pol, pi.keep, pi.pressure, m.total()) {
+		view = e.viewMessages(*snap, brain, *pi.pressure)
+		m = l.measure(fixed, view)
+	}
+
+	window := e.resolvedModelWindow(*snap, brain)
+	ceiling := promptCeiling(window, brain)
+	if ceiling > 0 && m.total() > ceiling && !m.exact() && e.PromptCounter != nil {
+		if err := e.countPieces(ctx, in.SessionID, brain.Provider, brain.Model, l, m.missing); err != nil {
+			e.Logger.Warn("runtime: exact count before a near-ceiling call failed; the proven bound is kept",
+				slog.String("session_id", in.SessionID), slog.String("err", err.Error()))
+		}
+		m = l.measure(fixed, view)
+	}
+	if ceiling > 0 && m.total() > ceiling {
+		before := m.total()
+		fixedCost := 0
+		for _, p := range fixed {
+			fixedCost += l.costOf(p)
+		}
+		fr := fitView(view, l.costs(view), m.total()-ceiling, m.frame)
+		view = fr.msgs
+		m = l.measure(fixed, view)
+		e.Logger.Warn("runtime: the request was above the model's context limit and was fitted",
+			slog.String("session_id", in.SessionID), slog.Int("tokens_before", before),
+			slog.Int("tokens_after", m.total()), slog.Int("limit", ceiling),
+			slog.Int("out_of_view", fr.dropped), slog.Int("shortened", fr.snipped),
+			slog.Int("system_and_tools", fixedCost))
+		if m.total() > ceiling {
+			return preparedPrompt{}, fmt.Errorf("runtime: the request needs %d tokens and the model accepts %d; the system prompt and tools alone take %d", m.total(), ceiling, fixedCost)
+		}
+	}
+	if !m.exact() {
+		e.countLater(in.SessionID, brain.Provider, brain.Model, l, m.missing)
+	}
+	return preparedPrompt{
+		msgs:    e.convertView(ctx, pi.conv, *snap, pi.systemPrompt, in.SessionID, brain, view),
+		ledger:  l,
+		measure: m,
+		window:  window,
+	}, nil
+}
+
+func promptCeiling(window int, brain schema.Brain) int {
+	if window <= 0 {
+		return 0
+	}
+	reserved := contextsvc.DefaultOutputReserved
+	if brain.Context != nil && brain.Context.OutputReserved > 0 {
+		reserved = brain.Context.OutputReserved
+	}
+	if window <= reserved {
+		return window
+	}
+	return window - reserved
+}
+
+func (l *promptLedger) costOf(p promptPiece) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if n, ok := l.lookup(p.key); ok {
+		return n
+	}
+	return len(p.text())
+}
+
+func (pp preparedPrompt) clampOutput(req *llm.ChatRequest) {
+	if pp.window <= 0 || req.MaxTokens == nil {
+		return
+	}
+	room := pp.window - pp.measure.total()
+	if room > 0 && *req.MaxTokens > room {
+		v := room
+		req.MaxTokens = &v
+	}
+}

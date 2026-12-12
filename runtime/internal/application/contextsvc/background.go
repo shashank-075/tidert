@@ -301,6 +301,13 @@ func (b *Background) recompute(sid string) {
 
 // countEach answers from the cache where it can and only asks the tokeniser
 // for what it has never seen in this vocabulary.
+func (b *Background) CountTexts(ctx context.Context, texts []string, provider, model string, auth Auth) ([]int, error) {
+	if b == nil || b.counter == nil {
+		return nil, fmt.Errorf("contextsvc: no token counter")
+	}
+	return b.countEach(ctx, texts, provider, model, auth)
+}
+
 func (b *Background) countEach(ctx context.Context, texts []string, provider, model string, auth Auth) ([]int, error) {
 	if len(texts) == 0 {
 		return nil, nil

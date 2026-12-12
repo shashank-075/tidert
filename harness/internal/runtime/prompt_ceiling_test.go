@@ -1,0 +1,186 @@
+package runtime_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/tidert/tidert/harness/internal/runtime"
+	"github.com/tidert/tidert/runtime/pkg/harness/llm"
+	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
+)
+
+func fourBytesPerToken(s string) int { return (len(s) + 3) / 4 }
+
+type fakeTokenizer struct{ calls atomic.Int32 }
+
+func (f *fakeTokenizer) CountTexts(_ context.Context, _, _, _ string, texts []string) ([]int, error) {
+	f.calls.Add(1)
+	out := make([]int, len(texts))
+	for i, t := range texts {
+		out[i] = fourBytesPerToken(t)
+	}
+	return out, nil
+}
+
+type ceilingLLM struct {
+	mu        sync.Mutex
+	sizes     []int
+	withNote  int
+	withAsk   int
+	lastAsk   string
+	maxOutput []int
+}
+
+func requestSize(req *llm.ChatRequest) int {
+	n := 0
+	for _, m := range req.Messages {
+		n += 6 + fourBytesPerToken(m.Content)
+		for _, p := range m.Parts {
+			n += fourBytesPerToken(p.Text)
+		}
+		for _, tc := range m.ToolCalls {
+			raw, _ := json.Marshal(tc.Arguments)
+			n += fourBytesPerToken(tc.Name) + fourBytesPerToken(string(raw))
+		}
+	}
+	for _, t := range req.Tools {
+		raw, _ := json.Marshal(t.Parameters)
+		n += fourBytesPerToken(t.Name) + fourBytesPerToken(t.Description) + fourBytesPerToken(string(raw))
+	}
+	return n
+}
+
+func (c *ceilingLLM) Chat(_ context.Context, req *llm.ChatRequest) (*llm.ChatResponse, error) {
+	size := requestSize(req)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sizes = append(c.sizes, size)
+	if req.MaxTokens != nil {
+		c.maxOutput = append(c.maxOutput, *req.MaxTokens)
+	}
+	for _, m := range req.Messages {
+		text := m.Content
+		for _, p := range m.Parts {
+			text += p.Text
+		}
+		if strings.Contains(text, "outside this view") {
+			c.withNote++
+		}
+		if strings.Contains(text, c.lastAsk) {
+			c.withAsk++
+		}
+	}
+	return &llm.ChatResponse{Content: "done", Usage: llm.Usage{PromptTokens: size}}, nil
+}
+
+func seedLongConversation(t *testing.T, sess *projectingSessions, sid string, pairs int, ask string) {
+	t.Helper()
+	add := func(ev sessionstore.Event) {
+		ev.SessionID, ev.AppID, ev.UserID = sid, "rt3-app", "u"
+		if _, err := sess.AppendDurable(context.Background(), ev); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	body := strings.Repeat("the client confirmed the delivery address and the invoice amount ", 16)
+	for i := range pairs {
+		add(sessionstore.Event{Type: sessionstore.EventUserMessage, Message: &sessionstore.MessagePayload{
+			Role: "user", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: fmt.Sprintf("note %d: %s", i, body)}}}})
+		add(sessionstore.Event{Type: sessionstore.EventAssistantMessage, Message: &sessionstore.MessagePayload{
+			Role: "assistant", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: fmt.Sprintf("noted %d: %s", i, body)}}}})
+	}
+	add(sessionstore.Event{Type: sessionstore.EventUserMessage, Message: &sessionstore.MessagePayload{
+		Role: "user", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: ask}}}})
+}
+
+func TestPromptCeiling_ARequestNeverExceedsTheModelLimit(t *testing.T) {
+	const window = 40_000
+	limit := window - 4096
+	sid := "sess-ceiling"
+	sess := newProjectingSessions(sid)
+	ask := "which invoice did we agree on last week?"
+	seedLongConversation(t, sess, sid, 300, ask)
+
+	lc := &ceilingLLM{lastAsk: ask}
+	counter := &fakeTokenizer{}
+	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e.ModelWindowLookup = func(string) int { return window }
+	e.PromptCounter = counter
+
+	for turn := range 3 {
+		if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+			t.Fatalf("turn %d: %v", turn, err)
+		}
+	}
+	if len(lc.sizes) == 0 {
+		t.Fatal("the model was never called")
+	}
+	for i, n := range lc.sizes {
+		if n > limit {
+			t.Fatalf("call %d sent %d tokens, above the model limit of %d", i, n, limit)
+		}
+		if n < limit/2 {
+			t.Fatalf("call %d sent %d tokens: fitting threw away far more than needed (limit %d)", i, n, limit)
+		}
+	}
+	if lc.withNote != len(lc.sizes) {
+		t.Fatalf("%d of %d calls told the model that older messages are out of view", lc.withNote, len(lc.sizes))
+	}
+	if lc.withAsk < len(lc.sizes) {
+		t.Fatalf("the user's request was missing from %d calls", len(lc.sizes)-lc.withAsk)
+	}
+	for i, out := range lc.maxOutput {
+		if out+lc.sizes[i] > window {
+			t.Fatalf("call %d asked for %d output tokens on top of %d input in a %d window", i, out, lc.sizes[i], window)
+		}
+	}
+	if counter.calls.Load() == 0 {
+		t.Fatal("the exact counter was never asked for a count")
+	}
+}
+
+func TestPromptCeiling_AConversationThatFitsIsSentWhole(t *testing.T) {
+	sid := "sess-fits"
+	sess := newProjectingSessions(sid)
+	ask := "and the second one?"
+	seedLongConversation(t, sess, sid, 3, ask)
+
+	lc := &ceilingLLM{lastAsk: ask}
+	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e.ModelWindowLookup = func(string) int { return 200_000 }
+	e.PromptCounter = &fakeTokenizer{}
+	if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if lc.withNote != 0 {
+		t.Fatal("nothing must be put out of view when the conversation fits")
+	}
+}
+
+func TestPromptCeiling_WithoutAnExactCounterTheBoundStillHolds(t *testing.T) {
+	const window = 40_000
+	limit := window - 4096
+	sid := "sess-bound"
+	sess := newProjectingSessions(sid)
+	ask := "what did we decide about the deposit?"
+	seedLongConversation(t, sess, sid, 300, ask)
+
+	lc := &ceilingLLM{lastAsk: ask}
+	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e.ModelWindowLookup = func(string) int { return window }
+	if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, n := range lc.sizes {
+		if n > limit {
+			t.Fatalf("call %d sent %d tokens, above the model limit of %d", i, n, limit)
+		}
+	}
+	if lc.withAsk < len(lc.sizes) {
+		t.Fatal("the user's request must always be sent")
+	}
+}
