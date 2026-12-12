@@ -26,6 +26,8 @@ type ContextRequest struct {
 
 	MemoryEnabled bool
 
+	HistoryEnabled bool
+
 	AgentEnabled bool
 
 	CallAppEnabled  bool
