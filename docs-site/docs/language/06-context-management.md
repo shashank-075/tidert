@@ -219,6 +219,9 @@ Tree summaries and compaction summaries use the agent's `summary_brain`
 when it is set, and they are never written to the prompt cache, since
 each is read only once.
 
+Each setting below goes in the daemon's config file, or in the
+environment: see [Daemon settings](#daemon-settings-config-file-or-environment).
+
 | Variable | Default | Effect |
 |----------|---------|--------|
 | `TIDE_CONTEXT_TREE` | off | Turns the summary tree on. |
@@ -333,7 +336,8 @@ remember them from one conversation to the next, and say so to them.
 
 ### Daemon settings for recall
 
-Recall is turned on for the whole daemon with environment variables.
+Recall is turned on for the whole daemon, in its config file or in the
+environment: see [Daemon settings](#daemon-settings-config-file-or-environment).
 Settings that change behaviour are off unless set.
 
 | Variable | Default | Effect |
@@ -356,6 +360,32 @@ Settings that change behaviour are off unless set.
 
 Memories are built in the background from the log. A turn never waits
 for one: until it is ready, the turn runs without recall.
+
+## Daemon settings: config file or environment
+
+Every `TIDE_CONTEXT_*` setting of this page can be written in the
+daemon's config file, under `runtime.context`, with the name in lower
+case and without the prefix:
+
+```yaml
+runtime:
+  context:
+    recall: true
+    tree: true
+    tree_share: 0.3
+    summary_max_tokens: 2048
+```
+
+`runtime.context.recall` is `TIDE_CONTEXT_RECALL`, `runtime.context.tree_share`
+is `TIDE_CONTEXT_TREE_SHARE`, and so on. A variable set in the
+environment wins over the file, so one deployment can override a shared
+file. The daemon refuses to start on a name it does not know, so a
+misspelt setting never goes unnoticed.
+
+This block is the daemon's own config file, read at start; it applies to
+every app. An app's `runtime.context` block, in its `app.yaml`, sets that
+app's context (budget, strategy, `memory`) and is described
+[above](#configure-under-runtimecontext-or-braincontext).
 
 ## Tips for app authors
 

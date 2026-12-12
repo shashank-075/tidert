@@ -199,6 +199,7 @@ func (d *Daemon) SetConfigPath(path string) { d.cfgPath = path }
 
 // Build assembles the daemon; harness builds the agent engine, nil runs the daemon without one.
 func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
+	applyContextSettings(cfg)
 	if isolatesAgents(cfg) && os.Getenv(safehttp.EgressGuardEnv) == "" {
 		_ = os.Setenv(safehttp.EgressGuardEnv, "1")
 	}
