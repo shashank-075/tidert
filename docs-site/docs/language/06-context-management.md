@@ -192,6 +192,72 @@ the one that fires first.
 | `summarize` | Older turns are replaced by a summary in the model's view; recent turns stay |
 | `truncate` | Takes the oldest turns out of the model's view until pressure is acceptable |
 
+## Summary tree: compaction without a model call
+
+With the summary tree on, the daemon summarizes the conversation in the
+background, block by block, as it goes:
+
+- every block of messages (20 by default) gets a summary written from
+  its original messages, with their dates, once the block is closed;
+- every four blocks get a summary of their own, written from the
+  original messages too while they fit the summarizer's input, and from
+  the four summaries below otherwise; and so on up;
+- each summary is written once and recorded in the session log; it is
+  never rewritten.
+
+A compaction then takes a cut of this tree: recent history in fine
+summaries, older history in broader ones, every message covered exactly
+once, by a summary or verbatim. It makes **no model call**, so it never
+delays a turn, and the recap stays the same until the next compaction,
+so the prompt cache holds. Until the tree has caught up, compaction
+writes a summary as before.
+
+The recap takes at most a share of the context compaction aims for
+(`compaction_target`); the kept recent messages take the rest.
+
+Tree summaries and compaction summaries use the agent's `summary_brain`
+when it is set, and they are never written to the prompt cache, since
+each is read only once.
+
+| Variable | Default | Effect |
+|----------|---------|--------|
+| `TIDE_CONTEXT_TREE` | off | Turns the summary tree on. |
+| `TIDE_CONTEXT_TREE_SHARE` | 0.3 | Share of the post-compaction context the recap may take. |
+| `TIDE_CONTEXT_TREE_BLOCK_MESSAGES` | 20 | Messages in a block. |
+| `TIDE_CONTEXT_TREE_BLOCK_BYTES` | 24000 | A block also closes once it holds this many bytes. |
+| `TIDE_CONTEXT_TREE_FANOUT` | 4 | Summaries grouped under one summary of the next level. |
+| `TIDE_CONTEXT_TREE_INPUT_BYTES` | 400000 | Largest input sent to the summarizer; a larger range is written from its children. |
+| `TIDE_CONTEXT_TREE_WORDS` | 120 | Words of a block summary. |
+| `TIDE_CONTEXT_TREE_WORDS_STEP` | 80 | Words added at each level up. |
+| `TIDE_CONTEXT_TREE_JOBS_PER_RUN` | 64 | Summaries written per session before another session gets a turn. |
+| `TIDE_CONTEXT_TREE_WORKERS` | 2 | Summaries written at the same time. |
+| `TIDE_CONTEXT_TREE_SESSIONS` | 1024 | Sessions whose tree layout is kept in RAM. |
+| `TIDE_CONTEXT_TREE_TIMEOUT_S` | 180 | Time allowed for one summary. |
+
+## Keeping long conversations cheap
+
+Every call pays for its whole context. On a model with a very large
+window, the context can grow very large before a compaction fires,
+and every call then pays for it. Three settings keep it in check:
+
+- **`max_tokens`** under `brain.context` or `runtime.context` treats the
+  window as smaller than the model's. Compaction then fires at
+  `compression_trigger` of it and brings the context back to
+  `compaction_target` of it. Pick the context the agent really needs,
+  not the largest the model accepts.
+- **`summary_brain`** writes the summaries with a cheaper model.
+- **The summary tree and recall** keep the recap small and stable while
+  the agent can still reach every earlier message.
+
+```yaml title="app.yaml"
+runtime:
+  context:
+    max_tokens: 128000
+    summary_brain:
+      provider: deepseek
+      model: deepseek-chat
+```
+
 ## Recall: memory beyond the visible context
 
 Compaction takes old messages out of the model's view, never out of
