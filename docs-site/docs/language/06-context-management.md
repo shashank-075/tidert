@@ -40,6 +40,11 @@ runtime:
         api_key: "{{env.DEEPSEEK_API_KEY}}"
 ```
 
+`summary_max_tokens` bounds the recap a compaction keeps, not only what
+the model writes: the recap never grows past it, however many
+compactions follow. Identifiers and numbers the summary left out are
+added after it only while they fit.
+
 `summary_brain` is a full nested brain, same shape as the agent's
 own - when set, `summarize` compaction calls it instead of the
 agent's main brain, so a fast/cheap model can do the summarizing
