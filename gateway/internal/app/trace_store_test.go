@@ -157,6 +157,10 @@ func TestSessionAnalysis_TheSessionAPIExplainsWhereTheMoneyWent(t *testing.T) {
 	g.do("POST", "/v1/chat/completions", chatOf("answer"), answer...)
 	g.do("POST", "/v1/chat/completions", chatOf("summary"), summary...)
 	g.do("POST", "/v1/chat/completions", chatOf("summary"), summary...)
+	writer := append(append([]string{}, user...), "X-Runtime-Session-Id", "s-why::agent::run1", "X-Runtime-Agent-Role", "specialist", "traceparent", "00-"+storedTrace+"-"+storedTurn+"-01")
+	other := append(append([]string{}, user...), "X-Runtime-Session-Id", "s-whyother")
+	g.do("POST", "/v1/chat/completions", chatOf("draft"), writer...)
+	g.do("POST", "/v1/chat/completions", chatOf("unrelated"), other...)
 
 	var s struct {
 		Events []struct {
@@ -184,10 +188,10 @@ func TestSessionAnalysis_TheSessionAPIExplainsWhereTheMoneyWent(t *testing.T) {
 			} `json:"signals"`
 		} `json:"analysis"`
 	}
-	eventually(t, "three calls in the session", func() bool {
+	eventually(t, "the session's four calls, its sub-agent's included", func() bool {
 		_, out := g.do("GET", "/admin/usage/sessions/s-why", nil, g.adminAuth...)
 		_ = json.Unmarshal(out, &s)
-		return len(s.Events) == 3
+		return len(s.Events) == 4
 	})
 	if s.Truncated || s.Events[0].AgentRole == nil || *s.Events[0].AgentRole != "worker" || s.Events[0].TraceID == nil || *s.Events[0].TraceID != storedTrace || s.Events[0].CacheReadTokens == nil {
 		t.Fatalf("events lack the new fields: %+v", s.Events[0])
@@ -202,7 +206,7 @@ func TestSessionAnalysis_TheSessionAPIExplainsWhereTheMoneyWent(t *testing.T) {
 			t.Fatal("summaries are background calls")
 		}
 	}
-	if roles["worker"] != 1 || roles["compaction"] != 2 || len(s.Analysis.Turns) != 1 || s.Analysis.Turns[0].BackgroundCalls != 2 {
+	if roles["worker"] != 1 || roles["compaction"] != 2 || roles["specialist"] != 1 || len(s.Analysis.Turns) != 1 || s.Analysis.Turns[0].Calls != 2 || s.Analysis.Turns[0].BackgroundCalls != 2 {
 		t.Fatalf("analysis: %+v", s.Analysis)
 	}
 	found := false

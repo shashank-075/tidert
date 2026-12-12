@@ -7,11 +7,12 @@ import { explain, type Explained } from "@/lib/traces/explain";
 
 const ROLE_LABEL: Record<string, string> = {
   worker: "Answers",
+  coordinator: "Coordinator",
   specialist: "Sub-agents",
   compaction: "Summaries kept for compaction",
   session_title: "Session title",
 };
-const ROLE_COLOR: Record<string, string> = { worker: "#7c8cff", specialist: "#b07cff", compaction: "#f5a524", session_title: "#5aa9ff" };
+const ROLE_COLOR: Record<string, string> = { worker: "#7c8cff", coordinator: "#7c8cff", specialist: "#b07cff", compaction: "#f5a524", session_title: "#5aa9ff" };
 const roleLabel = (r: string) => ROLE_LABEL[r] ?? r;
 const roleColor = (r: string) => ROLE_COLOR[r] ?? "#8b8b94";
 const pct = (v: number) => `${Math.round(v * 100)}%`;

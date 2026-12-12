@@ -1212,10 +1212,10 @@ func (h *AdminHandler) UsageSessionByID(w http.ResponseWriter, r *http.Request) 
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT `+usageDetailEventColumns+`
 		FROM gateway_usage_events
-		WHERE external_sid = $1
+		WHERE external_sid = $1 OR external_sid LIKE $3 ESCAPE '\'
 		ORDER BY created_at ASC
 		LIMIT $2
-	`, sid, limit+1)
+	`, sid, limit+1, subSessionPattern(sid))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -2921,4 +2921,9 @@ func roundN(v float64, n int) float64 {
 		mult *= 10
 	}
 	return float64(int64(v*mult+0.5)) / mult
+}
+
+func subSessionPattern(sid string) string {
+	r := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
+	return r.Replace(sid) + "::%"
 }
