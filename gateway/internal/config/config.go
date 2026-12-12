@@ -121,6 +121,7 @@ type TracesConfig struct {
 	MaxBodyBytes     int64
 	MaxAttributes    int
 	MaxValueBytes    int
+	MaxEvents        int
 	MaxSpansPerTrace int
 }
 
@@ -207,6 +208,7 @@ func Load() Config {
 			MaxBodyBytes:     getInt64("TIDE_GATEWAY_TRACES_MAX_BODY_BYTES", 8*1024*1024),
 			MaxAttributes:    getInt("TIDE_GATEWAY_TRACES_MAX_ATTRIBUTES", 128),
 			MaxValueBytes:    getInt("TIDE_GATEWAY_TRACES_MAX_VALUE_BYTES", 4096),
+			MaxEvents:        getInt("TIDE_GATEWAY_TRACES_MAX_EVENTS", 128),
 			MaxSpansPerTrace: getInt("TIDE_GATEWAY_TRACES_MAX_SPANS_PER_TRACE", 10000),
 		},
 	}

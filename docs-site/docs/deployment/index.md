@@ -102,8 +102,10 @@ queue (`TIDE_GATEWAY_TRACES_QUEUE`, `_WORKERS`, `_BATCH`) that drops
 spans when full, so a model call never waits for the store. On Postgres
 the spans live in one partition per day and an expired day is dropped
 whole; on SQLite expired rows are deleted. Attribute count and size are
-capped (`TIDE_GATEWAY_TRACES_MAX_ATTRIBUTES`, `_MAX_VALUE_BYTES`), as is
-an export's size (`_MAX_BODY_BYTES`). Prompts and answers are never
+capped (`TIDE_GATEWAY_TRACES_MAX_ATTRIBUTES`, `_MAX_VALUE_BYTES`), as are
+the events kept per span (`_MAX_EVENTS`, 128 by default: the runtime marks
+context measurements, compactions and summaries on its turns) and an
+export's size (`_MAX_BODY_BYTES`). Prompts and answers are never
 stored.
 
 For administrators:

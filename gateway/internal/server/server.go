@@ -128,7 +128,7 @@ func New(cfg config.Config, deps Deps) *Server {
 
 	tracesHandler := &routes.TracesHandler{
 		Store:         deps.Traces,
-		Limits:        traces.Limits{MaxAttributes: cfg.Traces.MaxAttributes, MaxValueBytes: cfg.Traces.MaxValueBytes},
+		Limits:        traces.Limits{MaxAttributes: cfg.Traces.MaxAttributes, MaxValueBytes: cfg.Traces.MaxValueBytes, MaxEvents: cfg.Traces.MaxEvents},
 		MaxBodyBytes:  cfg.Traces.MaxBodyBytes,
 		RetentionDays: cfg.Traces.RetentionDays,
 	}
