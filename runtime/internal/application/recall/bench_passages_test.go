@@ -227,6 +227,9 @@ func passageUnitsCtxBytes(turns []string, maxBytes, ctxBytes int) []unit {
 			room -= len(t)
 		}
 		room = ctxBytes
+		if benchBeforeOnly {
+			room = 0
+		}
 		for j := i + 1; j < len(u) && room > 0; j++ {
 			t := u[j].text
 			if len(t) > room {
@@ -258,6 +261,8 @@ func TestBenchPassagesCtxBytes(t *testing.T) {
 		}
 	}
 }
+
+var benchBeforeOnly bool
 
 func runAnswerFused(t *testing.T, name string, cs []corpus, budget, maxBytes, ctxBytes int) {
 	var hit, n int
@@ -312,6 +317,26 @@ func TestBenchPassagesFused(t *testing.T) {
 		for _, budget := range []int{6400, 24000} {
 			for _, cb := range []int{200, 400} {
 				runAnswerFused(t, fmt.Sprintf("%s fused p800 + ctx %dB", names[si], cb), cs, budget, 800, cb)
+			}
+		}
+	}
+}
+
+func TestBenchPassagesFusedBeforeOnly(t *testing.T) {
+	benchBeforeOnly = true
+	defer func() { benchBeforeOnly = false }()
+	var sets [][]corpus
+	var names []string
+	if os.Getenv("TIDE_BENCH_LOCOMO") != "" {
+		sets, names = append(sets, locomoCorpora(t)), append(names, "locomo")
+	}
+	if os.Getenv("TIDE_BENCH_LME") != "" {
+		sets, names = append(sets, lmeCorpora(t)), append(names, "lme")
+	}
+	for si, cs := range sets {
+		for _, budget := range []int{6400, 24000} {
+			for _, cb := range []int{200, 400, 800} {
+				runAnswerFused(t, fmt.Sprintf("%s fused before-only %dB", names[si], cb), cs, budget, 800, cb)
 			}
 		}
 	}
