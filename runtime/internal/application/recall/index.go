@@ -103,7 +103,13 @@ func (ix *Index) Lexical(query string, k int) []Hit {
 		avg = 1
 	}
 	seen := map[string]struct{}{}
-	scores := map[int32]float64{}
+	acc := scorePool.Get().(*scoreBuf)
+	defer scorePool.Put(acc)
+	if cap(acc.scores) < n {
+		acc.scores = make([]float64, n)
+	}
+	scores := acc.scores[:n]
+	touched := acc.touched[:0]
 	k1, b := ix.params.K1, ix.params.B
 	for _, t := range ix.analyzer.Terms(query) {
 		if _, dup := seen[t]; dup {
@@ -116,32 +122,47 @@ func (ix *Index) Lexical(query string, k int) []Hit {
 		}
 		df := float64(len(plist))
 		idf := math.Log(1 + (float64(n)-df+0.5)/(df+0.5))
+		c0, c1 := k1*(1-b), k1*b/avg
 		for _, p := range plist {
 			f := float64(p.tf)
-			norm := k1 * (1 - b + b*float64(ix.lens[p.doc])/avg)
-			scores[p.doc] += idf * f * (k1 + 1) / (f + norm)
+			if scores[p.doc] == 0 {
+				touched = append(touched, p.doc)
+			}
+			scores[p.doc] += idf * f * (k1 + 1) / (f + c0 + c1*float64(ix.lens[p.doc]))
 		}
 	}
-	return topK(scores, k)
+	out := topKSlice(scores, touched, k)
+	for _, d := range touched {
+		scores[d] = 0
+	}
+	acc.touched = touched
+	return out
 }
 
-func topK(scores map[int32]float64, k int) []Hit {
-	h := &hitHeap{}
-	for d, s := range scores {
+type scoreBuf struct {
+	scores  []float64
+	touched []int32
+}
+
+var scorePool = sync.Pool{New: func() any { return &scoreBuf{} }}
+
+func topKSlice(scores []float64, touched []int32, k int) []Hit {
+	h := make(hitHeap, 0, min(k, len(touched)))
+	for _, d := range touched {
+		s := scores[d]
 		if s <= 0 {
 			continue
 		}
-		if h.Len() < k {
-			heap.Push(h, Hit{Doc: int(d), Score: s})
+		if len(h) < k {
+			heap.Push(&h, Hit{Doc: int(d), Score: s})
 			continue
 		}
-		if s > (*h)[0].Score || (s == (*h)[0].Score && int(d) > (*h)[0].Doc) {
-			(*h)[0] = Hit{Doc: int(d), Score: s}
-			heap.Fix(h, 0)
+		if s > h[0].Score || (s == h[0].Score && int(d) > h[0].Doc) {
+			h[0] = Hit{Doc: int(d), Score: s}
+			heap.Fix(&h, 0)
 		}
 	}
-	out := make([]Hit, h.Len())
-	copy(out, *h)
+	out := []Hit(h)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Score != out[j].Score {
 			return out[i].Score > out[j].Score
