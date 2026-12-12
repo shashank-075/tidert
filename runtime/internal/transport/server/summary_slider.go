@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"log/slog"
 	"os"
 	"strconv"
@@ -20,6 +21,15 @@ func contextHotPathSlide() bool {
 
 func contextPinInstruction() bool {
 	return strings.ToLower(strings.TrimSpace(os.Getenv("TIDE_CONTEXT_PIN_INSTRUCTION"))) == "on"
+}
+
+const defaultSummaryMaxTokens = 2048
+
+func summaryMaxTokens(cfg *schema.ContextConfig) int {
+	if cfg != nil && cfg.SummaryMaxTokens > 0 {
+		return cfg.SummaryMaxTokens
+	}
+	return envPositiveInt("TIDE_CONTEXT_SUMMARY_MAX_TOKENS", defaultSummaryMaxTokens)
 }
 
 func envPositiveInt(key string, def int) int {
@@ -224,10 +234,7 @@ func (m *summarySlider) pass(sid string, r slideRange) {
 	}
 	snap := state.Snapshot()
 	cfg, brain, agentID, byok := m.compactor.resolveContextConfig(context.Background(), snap.AppID, sid)
-	summaryMax := 2048
-	if cfg != nil && cfg.SummaryMaxTokens > 0 {
-		summaryMax = cfg.SummaryMaxTokens
-	}
+	summaryMax := summaryMaxTokens(cfg)
 	m.mu.Lock()
 	jwt := m.jwts[sid]
 	m.mu.Unlock()
@@ -282,10 +289,7 @@ func (m *summarySlider) consolidate(sid string) {
 		return
 	}
 	cfg, brain, agentID, byok := m.compactor.resolveContextConfig(context.Background(), snap.AppID, sid)
-	summaryMax := 2048
-	if cfg != nil && cfg.SummaryMaxTokens > 0 {
-		summaryMax = cfg.SummaryMaxTokens
-	}
+	summaryMax := summaryMaxTokens(cfg)
 	if len(text)/4 <= 2*summaryMax {
 		return
 	}
