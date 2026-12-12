@@ -55,6 +55,7 @@ type contextCompactor struct {
 	// compact a session already being compacted skips immediately, so the
 	// "3 compactions in parallel" concurrency can't happen — one at a time.
 	inFlight sync.Map // sessionID -> struct{}
+	recalled bool
 }
 
 func newContextCompactor(store *sessionstore.Bus, apps appmgr.Manager, client chatLLM, logger *slog.Logger) *contextCompactor {
@@ -214,7 +215,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			if snap.ContextCompaction != nil {
 				prior = snap.ContextCompaction.Summary
 			}
-			res = contextcompact.SummarizeAt(ctx, snap.Messages, cut, s, summaryMax, snap.Goal, prior)
+			res = contextcompact.SummarizeAt(ctx, snap.Messages, cut, s, summaryMax, snap.Goal, prior, c.summaryOptions())
 		}
 	default:
 		res = truncateKeepingInstruction(snap, keepRecent, msgBudget, c.pin)
@@ -354,6 +355,10 @@ func (c *contextCompactor) tryApplyPrepared(snap sessionstore.SessionSnapshot) (
 		Summary:   prep.Summary,
 		Strategy:  contextcompact.StrategySummarize,
 	}, true
+}
+
+func (c *contextCompactor) summaryOptions() contextcompact.SummaryOptions {
+	return contextcompact.SummaryOptions{FactsRecalled: c != nil && c.recalled}
 }
 
 func contextMessageBudget(cfg *schema.ContextConfig, brain schema.Brain, snap sessionstore.SessionSnapshot, modelWindow func(string) int) int {
