@@ -135,6 +135,10 @@ func Build(h harness.Host) (harness.Harness, error) {
 		eng.MicroCompactView = h.MicroCompactView
 	}
 	eng.Compactor = h.Compactor
+	if h.PromptCounter != nil {
+		eng.PromptCounter = h.PromptCounter
+	}
+	eng.MessageFramePrior = h.MessageFramePrior
 	if h.Hooks != nil {
 		eng.Hooks = h.Hooks(eng.Dispatcher)
 	}

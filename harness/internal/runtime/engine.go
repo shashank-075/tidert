@@ -88,6 +88,9 @@ type Engine struct {
 	ApprovalSummary    func(userID, toolName string, params map[string]any) string
 
 	Compactor          EmergencyCompactor
+	PromptCounter      PromptCounter
+	MessageFramePrior  int
+	promptLedgers      sync.Map
 	ContextTouch       func(sessionID string)
 	ContextRecordParts func(sessionID string, system []string, tools []llm.ToolSpec)
 	PrepareSummary     func(sessionID, jwt string)
@@ -1110,11 +1113,9 @@ func (e *Engine) runPhases(
 	}
 
 	var (
-		lastSeq     uint64
-		lastContent string
-		lastModel   string
-		usage       llm.Usage
-		// turnUsage sums every model call of the turn (what it cost); usage stays the last call (how full the context is).
+		lastSeq       uint64
+		lastContent   string
+		lastModel     string
 		turnUsage     llm.Usage
 		toolCallsUsed int
 		finalAnswer   bool
@@ -1135,6 +1136,7 @@ func (e *Engine) runPhases(
 	compactPol := resolveAutoCompact(app.Definition.Runtime, mainCompactCtx, agent.Brain.Context)
 	guardKeep := compactPol.keep
 	pressure := 0
+	var toolsMemo toolsPiece
 	injCount := 0
 	promoted := 0 // tools found by search this turn and now offered directly (promoteFound)
 	for iter := 0; iter < maxIter; iter++ {
@@ -1156,9 +1158,12 @@ func (e *Engine) runPhases(
 			tr.SegmentID = fmt.Sprintf("%s#i%d", tr.ID, injCount)
 		}
 
-		e.guardContextPressure(ctx, in, agent, &snap, compactPol, &guardKeep, &pressure, usage.PromptTokens)
-
-		msgs := e.buildLLMMessages(ctx, conv, snap, systemPrompt, in.SessionID, agent.Brain, pressure)
+		pp, perr := e.preparePrompt(ctx, in, agent, &snap, promptInput{conv: conv, systemPrompt: systemPrompt, tools: tools,
+			toolsMemo: &toolsMemo, guard: true, pol: compactPol, keep: &guardKeep, pressure: &pressure})
+		if perr != nil {
+			return nil, hooks.Payload{}, perr
+		}
+		msgs := pp.msgs
 
 		req := &llm.ChatRequest{
 			BYOK:        app.Meta != nil && app.Meta.BYOK,
@@ -1198,6 +1203,7 @@ func (e *Engine) runPhases(
 			v := defaultMaxOutputTokens
 			req.MaxTokens = &v
 		}
+		pp.clampOutput(req)
 		if agent.Brain.TopP != nil {
 			req.TopP = agent.Brain.TopP
 		}
@@ -1250,19 +1256,17 @@ func (e *Engine) runPhases(
 					if cerr := e.Compactor.CompactSession(ctx, in.SessionID, contextcompact.StrategyTruncate, contextcompact.EmergencyKeepRecent(keep)); cerr == nil {
 						if st, serr := e.Sessions.State(in.SessionID); serr == nil && st != nil {
 							snap = st.Snapshot()
-							vm := snap.Messages
-							if cc := snap.ContextCompaction; cc != nil && cc.CutoffSeq > 0 {
-								recap := cc.Summary
-								if len(snap.Facts) > 0 {
-									recap = contextcompact.StripKeyFactsSection(recap)
-								}
-								vm = contextcompact.ApplyViewPinned(snap.Messages, cc.CutoffSeq, recap, cc.PinnedSeqs)
+							if pressure < maxContextPressure {
+								pressure++
 							}
-							req.Messages = conv.Convert(ctx, vm)
-							if systemPrompt != "" {
-								req.Messages = append([]llm.ChatMessage{{Role: "system", Content: systemPrompt}}, req.Messages...)
+							epp, eerr := e.preparePrompt(ctx, in, agent, &snap, promptInput{conv: conv, systemPrompt: systemPrompt, tools: req.Tools,
+								toolsMemo: &toolsMemo, keep: &guardKeep, pressure: &pressure})
+							if eerr != nil {
+								return nil, hooks.Payload{}, eerr
 							}
-							snipOversizedMessages(req.Messages, e.msgByteCap(in.SessionID, snap, agent.Brain))
+							pp = epp
+							req.Messages = epp.msgs
+							epp.clampOutput(req)
 							tr.StepID = baseStepID + ":c"
 							r, err = e.chatOrStream(ctx, tr, in, req)
 						}
@@ -1352,8 +1356,10 @@ func (e *Engine) runPhases(
 		lastSeq = seq
 		lastContent = resp.Content
 		lastModel = resp.Model
-		usage = resp.Usage
 		turnUsage = turnUsage.Plus(resp.Usage)
+		if pp.ledger != nil && req.Model == agent.Brain.Model {
+			pp.ledger.learn(pp.measure, resp.Usage.PromptTokens)
+		}
 
 		var beNotes []behavior.Violation
 		if be != nil {
@@ -1660,6 +1666,10 @@ func obsUnderPressure(keepRecent, minChars, headChars, tailChars, pressure int) 
 }
 
 func (e *Engine) buildLLMMessages(ctx context.Context, conv *adapter.Converter, snap sessionstore.SessionSnapshot, systemPrompt, sessionID string, brain schema.Brain, pressure int) []llm.ChatMessage {
+	return e.convertView(ctx, conv, snap, systemPrompt, sessionID, brain, e.viewMessages(snap, brain, pressure))
+}
+
+func (e *Engine) viewMessages(snap sessionstore.SessionSnapshot, brain schema.Brain, pressure int) []sessionstore.Message {
 	viewMsgs := snap.Messages
 	if cc := snap.ContextCompaction; cc != nil && cc.CutoffSeq > 0 {
 		recap, _ := contextcompact.EffectiveSummary(snap)
@@ -1673,7 +1683,10 @@ func (e *Engine) buildLLMMessages(ctx context.Context, conv *adapter.Converter, 
 		kr, mc, hc, tc = obsUnderPressure(kr, mc, hc, tc, pressure)
 		viewMsgs = contextcompact.MicroCompact(viewMsgs, kr, mc, hc, tc)
 	}
-	viewMsgs = keepRecentImages(viewMsgs, brain.MaxImagesPerTurn, attachments.Names(snap))
+	return keepRecentImages(viewMsgs, brain.MaxImagesPerTurn, attachments.Names(snap))
+}
+
+func (e *Engine) convertView(ctx context.Context, conv *adapter.Converter, snap sessionstore.SessionSnapshot, systemPrompt, sessionID string, brain schema.Brain, viewMsgs []sessionstore.Message) []llm.ChatMessage {
 	msgs := conv.Convert(ctx, viewMsgs)
 	applyImagePolicy(msgs, brain)
 	snipOversizedMessages(msgs, e.msgByteCap(sessionID, snap, brain))
@@ -1785,7 +1798,7 @@ func (e *Engine) warnCompactionOff(appID, model, reason string) {
 
 func (e *Engine) guardContextPressure(
 	ctx context.Context, in TurnInput, agent *schema.Agent,
-	snap *sessionstore.SessionSnapshot, pol autoCompactPolicy, keep *int, pressure *int, lastPromptTokens int,
+	snap *sessionstore.SessionSnapshot, pol autoCompactPolicy, keep *int, pressure *int, measured int,
 ) bool {
 	if !pol.on || pol.threshold <= 0 {
 		return false
@@ -1799,9 +1812,9 @@ func (e *Engine) guardContextPressure(
 		e.warnCompactionOff(in.AppID, agent.Brain.Model, "the model's context window is unknown: the gateway's catalog does not list it and the agent declares no brain.context.max_tokens")
 		return false
 	}
-	used := cv.Used
-	if lastPromptTokens > used {
-		used = lastPromptTokens
+	used := measured
+	if used <= 0 {
+		used = cv.Used
 	}
 	if used < compactionTriggerPoint(cv.Limit, pol.threshold) {
 		return false
