@@ -79,6 +79,10 @@ func tokensOf(m *sessionstore.Message) int {
 
 const safetyCharsPerToken = 3
 
+func TextTokens(s string) int {
+	return len(s)/safetyCharsPerToken + 1
+}
+
 func partSize(p *sessionstore.MessagePart) int {
 	size := len(p.Text) + len(p.URL)
 	if p.ToolCall != nil {

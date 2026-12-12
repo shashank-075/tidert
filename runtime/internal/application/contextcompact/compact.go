@@ -69,8 +69,11 @@ type Result struct {
 }
 
 func Truncate(msgs []sessionstore.Message, keepRecent int, goal string) Result {
-	cut := SafeSplitIndex(msgs, keepRecent)
-	if cut == 0 {
+	return truncateAt(msgs, SafeSplitIndex(msgs, keepRecent), goal)
+}
+
+func truncateAt(msgs []sessionstore.Message, cut int, goal string) Result {
+	if cut <= 0 || cut > len(msgs) {
 		return Result{Messages: msgs, Dropped: 0, Strategy: StrategyTruncate}
 	}
 	recap := BuildReminder(msgs[:cut], goal)
@@ -87,13 +90,24 @@ type Summarizer interface {
 	Summarize(ctx context.Context, dropped []sessionstore.Message, maxTokens int) (string, error)
 }
 
-func Summarize(ctx context.Context, msgs []sessionstore.Message, keepRecent int, s Summarizer, maxTokens int, goal, priorSummary string) Result {
-	cut := SafeSplitIndex(msgs, keepRecent)
-	if cut == 0 {
+type SummaryOptions struct {
+	FactsRecalled bool
+}
+
+func Summarize(ctx context.Context, msgs []sessionstore.Message, keepRecent int, s Summarizer, maxTokens int, goal, priorSummary string, opts ...SummaryOptions) Result {
+	return SummarizeAt(ctx, msgs, SafeSplitIndex(msgs, keepRecent), s, maxTokens, goal, priorSummary, opts...)
+}
+
+func SummarizeAt(ctx context.Context, msgs []sessionstore.Message, cut int, s Summarizer, maxTokens int, goal, priorSummary string, opts ...SummaryOptions) Result {
+	var o SummaryOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	if cut <= 0 || cut > len(msgs) {
 		return Result{Messages: msgs, Dropped: 0, Strategy: StrategySummarize}
 	}
 	if s == nil {
-		return Truncate(msgs, keepRecent, goal)
+		return truncateAt(msgs, cut, goal)
 	}
 	dropped := msgs[:cut]
 	if rec := unframeHandoff(priorSummary); strings.TrimSpace(rec) != "" {
@@ -106,15 +120,17 @@ func Summarize(ctx context.Context, msgs []sessionstore.Message, keepRecent int,
 	}
 	summary, err := s.Summarize(ctx, dropped, maxTokens)
 	if err != nil || strings.TrimSpace(summary) == "" {
-		return Truncate(msgs, keepRecent, goal)
+		return truncateAt(msgs, cut, goal)
 	}
-	if prior := strings.TrimSpace(unframeHandoff(priorSummary)); prior != "" {
+	if prior := strings.TrimSpace(unframeHandoff(priorSummary)); prior != "" && fitsRecap(prior, maxTokens) {
 		_, lost := summaryDroppedFact(prior, summary)
 		if lost || len(strings.TrimSpace(summary)) < len(prior)/2 {
 			summary = prior
 		}
 	}
-	summary = appendMissingSourceFacts(summary, dropped)
+	if !o.FactsRecalled {
+		summary = appendMissingSourceFactsWithin(summary, dropped, maxTokens)
+	}
 	body := frameHandoff(summary)
 	return Result{
 		Messages:  prependSystem(body, msgs[cut:]),
@@ -307,6 +323,35 @@ func ExtractNewKeyFacts(summary string, existing []string) []string {
 	return out
 }
 
+func fitsRecap(recap string, maxTokens int) bool {
+	return maxTokens <= 0 || TextTokens(recap) <= maxTokens
+}
+
+func appendMissingSourceFactsWithin(summary string, dropped []sessionstore.Message, maxTokens int) string {
+	full := appendMissingSourceFacts(summary, dropped)
+	if full == summary || fitsRecap(full, maxTokens) {
+		return full
+	}
+	room := maxTokens*safetyCharsPerToken - len(summary) - len(missingFactsHeader)
+	if maxTokens <= 0 || room <= 0 {
+		return summary
+	}
+	var kept []string
+	for _, f := range strings.Split(full[len(summary)+len(missingFactsHeader):], ", ") {
+		if room < len(f)+2 {
+			break
+		}
+		room -= len(f) + 2
+		kept = append(kept, f)
+	}
+	if len(kept) == 0 {
+		return summary
+	}
+	return summary + missingFactsHeader + strings.Join(kept, ", ")
+}
+
+const missingFactsHeader = "\n\nADDITIONAL FACTS (preserved verbatim from the conversation): "
+
 func appendMissingSourceFacts(summary string, dropped []sessionstore.Message) string {
 	want := map[string]struct{}{}
 	for i := range dropped {
@@ -329,7 +374,7 @@ func appendMissingSourceFacts(summary string, dropped []sessionstore.Message) st
 		return summary
 	}
 	sort.Strings(missing)
-	return summary + "\n\nADDITIONAL FACTS (preserved verbatim from the conversation): " + strings.Join(missing, ", ")
+	return summary + missingFactsHeader + strings.Join(missing, ", ")
 }
 
 func BuildReminder(dropped []sessionstore.Message, goal string) string {

@@ -61,3 +61,12 @@ describe("buildTrace", () => {
     expect(q).toContain("w1m");
   });
 });
+
+describe("tool errors", () => {
+  it("reads the code and the message of a tool error, even when the runtime cut it short", async () => {
+    const { parseToolError } = await import("./insights");
+    expect(parseToolError('tool=mcp.gmail_create_draft: {"status":"error","error":{"code":"invalid_input","message":"Write this mail in English"}}')).toEqual({ code: "invalid_input", message: "Write this mail in English" });
+    expect(parseToolError('tool=mcp.gmail_create_draft: {"status":"error","error":{"code":"invalid_input","message":"Write this mail in English: no thread or saved language is kno')).toEqual({ code: "invalid_input", message: "Write this mail in English: no thread or saved language is kno…" });
+    expect(parseToolError("timeout after 30s")).toEqual({ code: "", message: "timeout after 30s" });
+  });
+});

@@ -9,6 +9,8 @@ export type CardTab = {
   badge?: ReactNode;
   action?: ReactNode;
   content: ReactNode;
+  flush?: boolean;
+  keepMounted?: boolean;
 };
 
 export function TabbedCard({
@@ -50,7 +52,7 @@ export function TabbedCard({
         {current.action && <div className="py-2">{current.action}</div>}
       </div>
       {tabs.map((t) => (
-        <TabsContent key={t.value} value={t.value} className="mt-0 p-4">
+        <TabsContent key={t.value} value={t.value} forceMount={t.keepMounted || undefined} className={cn("mt-0 data-[state=inactive]:hidden", t.flush ? "p-0" : "p-4")}>
           {t.content}
         </TabsContent>
       ))}

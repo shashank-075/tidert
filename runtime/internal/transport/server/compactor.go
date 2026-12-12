@@ -55,6 +55,7 @@ type contextCompactor struct {
 	// compact a session already being compacted skips immediately, so the
 	// "3 compactions in parallel" concurrency can't happen — one at a time.
 	inFlight sync.Map // sessionID -> struct{}
+	recalled bool
 }
 
 func newContextCompactor(store *sessionstore.Bus, apps appmgr.Manager, client chatLLM, logger *slog.Logger) *contextCompactor {
@@ -122,10 +123,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	if strategy == "" {
 		strategy = contextcompact.StrategySummarize
 	}
-	summaryMax := 2048
-	if cfg != nil && cfg.SummaryMaxTokens > 0 {
-		summaryMax = cfg.SummaryMaxTokens
-	}
+	summaryMax := summaryMaxTokens(cfg)
 
 	// The budget (target 30% of the window) is the primary driver: it's what
 	// forces a real reduction. keepRecent is a comfort floor inside
@@ -217,7 +215,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			if snap.ContextCompaction != nil {
 				prior = snap.ContextCompaction.Summary
 			}
-			res = contextcompact.Summarize(ctx, snap.Messages, keepRecent, s, summaryMax, snap.Goal, prior)
+			res = contextcompact.SummarizeAt(ctx, snap.Messages, cut, s, summaryMax, snap.Goal, prior, c.summaryOptions())
 		}
 	default:
 		res = truncateKeepingInstruction(snap, keepRecent, msgBudget, c.pin)
@@ -357,6 +355,10 @@ func (c *contextCompactor) tryApplyPrepared(snap sessionstore.SessionSnapshot) (
 		Summary:   prep.Summary,
 		Strategy:  contextcompact.StrategySummarize,
 	}, true
+}
+
+func (c *contextCompactor) summaryOptions() contextcompact.SummaryOptions {
+	return contextcompact.SummaryOptions{FactsRecalled: c != nil && c.recalled}
 }
 
 func contextMessageBudget(cfg *schema.ContextConfig, brain schema.Brain, snap sessionstore.SessionSnapshot, modelWindow func(string) int) int {
@@ -673,6 +675,7 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 		UserID:        s.userID,
 		AgentID:       s.agentID,
 		AgentRole:     compactionAgentRole,
+		OneShot:       true,
 		CorrelationID: "compact:" + s.sessionID,
 	}
 	resp, err := s.client.Chat(ctx, req)
