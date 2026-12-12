@@ -1,8 +1,10 @@
 import { useNavigate, useParams, Link } from "react-router-dom";
-import {
-  ArrowLeft, Activity, Database, Network, Scissors, AlertTriangle, Bot,
-} from "lucide-react";
-import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
+import { useState } from "react";
+import { ArrowLeft, Check, Copy, Database, Network, Scissors, AlertTriangle } from "lucide-react";
+import { PageContainer } from "@/components/admin/Primitives";
+import { useUserDirectory } from "@/lib/api/auth";
+import { dur, tok, usd } from "@/lib/traces/format";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TableScroll } from "@/components/ui/table-scroll";
@@ -22,166 +24,145 @@ export default function SessionDetail() {
   const { sessionId = "" } = useParams<{ sessionId: string }>();
   const nav = useNavigate();
   const q = useUsageSession(sessionId);
+  const users = useUserDirectory();
+  const [copied, setCopied] = useState(false);
+  const events = q.data?.events ?? [];
+  const first = events.find((e) => e.user_id || e.app_id);
+  const who = first?.user_id ? users.data?.get(first.user_id)?.email || users.data?.get(first.user_id)?.display_name || first.user_id : "";
+  const times = events.filter((e) => e.ts).map((e) => new Date(e.ts!).getTime());
+  const started = times.length ? new Date(Math.min(...times)) : null;
+  const ended = times.length ? new Date(Math.max(...times)) : null;
+  const cost = events.reduce((a, e) => a + e.cost_usd, 0);
 
   return (
     <PageContainer>
-      <div className="mb-4">
+      <div className="mb-3">
         <Button variant="ghost" size="sm" onClick={() => nav(-1)}>
-          <ArrowLeft className="mr-1 h-4 w-4" /> back
+          <ArrowLeft className="mr-1 h-4 w-4" /> Back
         </Button>
       </div>
 
-      <SectionHeader
-        title={sessionId}
-        description="Calls of one session."
-      />
+      <header className="mb-4">
+        <h2 className="text-xl font-semibold tracking-tight">
+          {who || "Session"}
+          {first?.app_id && <span className="font-normal text-muted-foreground"> · {first.app_id}</span>}
+        </h2>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+          {started && <span>{started.toLocaleString()}</span>}
+          {started && ended && <span>{dur(ended.getTime() - started.getTime())} · {usd(cost)}</span>}
+          <button
+            type="button"
+            onClick={() => void navigator.clipboard?.writeText(sessionId).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); })}
+            className="inline-flex items-center gap-1 font-mono text-xs hover:text-foreground"
+            title="Copy the session id"
+          >
+            {sessionId.length > 18 ? `${sessionId.slice(0, 18)}…` : sessionId} {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+          </button>
+          {first?.user_id && <Link to={`/traces?user_id=${encodeURIComponent(first.user_id)}`} className="hover:text-foreground">Their traces</Link>}
+        </div>
+      </header>
 
       {q.isLoading ? (
         <Loading />
       ) : q.error ? (
-        <ErrorBox msg="Failed to load session details" />
-      ) : !q.data?.events?.length ? (
+        <ErrorBox msg="Could not load this session." />
+      ) : !events.length ? (
         <EmptyState />
       ) : (
         <>
-          <SummaryCards summary={q.data.summary} />
-          {q.data.analysis && <SessionAnalysis analysis={q.data.analysis} events={q.data.events} />}
-          {q.data.truncated && (
-            <p className="mb-3 text-sm text-amber-400">This session has more calls than the gateway returns at once; the latest ones are not shown.</p>
+          <SummaryStrip events={events} messages={q.data?.analysis?.turns.length ?? 0} />
+          {q.data?.analysis && <SessionAnalysis analysis={q.data.analysis} events={events} />}
+          {q.data?.truncated && (
+            <p className="mb-3 mt-4 text-sm text-amber-400">This session has more calls than the gateway returns at once; the latest ones are not shown.</p>
           )}
-          <Timeline events={q.data.events} />
+          <Calls events={events} />
         </>
       )}
     </PageContainer>
   );
 }
 
-
-function SummaryCards({ summary }: { summary: any }) {
+function SummaryStrip({ events, messages }: { events: UsageEvent[]; messages: number }) {
+  const input = events.reduce((a, e) => a + e.prompt_tokens, 0);
+  const read = events.reduce((a, e) => a + (e.cache_read_tokens ?? 0), 0);
+  const agents = new Set(events.map((e) => e.session_id ?? "")).size;
+  const failovers = events.filter((e) => e.attempts > 1).length;
+  const errors = events.filter((e) => errorLabel(e)).length;
+  const cells: [string, string, boolean?][] = [
+    ["Messages", String(messages || "—")],
+    ["Model calls", String(events.length)],
+    ["Cost", usd(events.reduce((a, e) => a + e.cost_usd, 0))],
+    ["Tokens", tok(events.reduce((a, e) => a + e.prompt_tokens + e.completion_tokens, 0))],
+    ["Read from cache", input ? `${Math.round((read / input) * 100)}%` : "—"],
+    [failovers ? "Failovers · errors" : "Agents · errors", `${failovers || agents} · ${errors}`, errors > 0],
+  ];
   return (
-    <div className="mb-6 grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-6">
-      <Stat label="requests" value={String(summary.total_requests || 0)} icon={Activity} />
-      <Stat label="tokens" value={fmtBigInt(summary.total_tokens || 0)} />
-      <Stat
-        label="cost"
-        value={`$${(summary.total_cost_usd || 0).toFixed(6)}`}
-      />
-      <Stat
-        label="agents"
-        value={String(summary.distinct_agents || 0)}
-        icon={Bot}
-      />
-      <Stat
-        label="cache hits"
-        value={String(summary.cache_hits || 0)}
-        icon={Database}
-      />
-      <Stat
-        label="failovers"
-        value={String(summary.failovers || 0)}
-        icon={Network}
-      />
+    <div className="mb-4 grid grid-cols-3 overflow-hidden rounded-xl border border-border bg-card md:grid-cols-6">
+      {cells.map(([k, v, bad]) => (
+        <div key={k} className="border-b border-r border-border px-3 py-2.5 last:border-r-0 md:border-b-0">
+          <div className="text-xs text-muted-foreground">{k}</div>
+          <div className={cn("text-lg font-medium tabular-nums tracking-tight", bad && "text-destructive")}>{v}</div>
+        </div>
+      ))}
     </div>
   );
 }
 
-
-function Timeline({ events }: { events: UsageEvent[] }) {
+function Calls({ events }: { events: UsageEvent[] }) {
   return (
-    <section className="rounded-lg border border-border/40 bg-card/30">
-      <header className="border-b border-border/30 px-5 py-3">
-        <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-          timeline
-        </div>
-        <h3 className="text-base font-semibold tracking-tight">
-          {events.length} event{events.length !== 1 ? "s" : ""}
-        </h3>
+    <section className="mt-4 overflow-hidden rounded-xl border border-border bg-card">
+      <header className="flex flex-wrap items-baseline gap-x-3 border-b border-border px-4 py-3">
+        <h3 className="text-sm font-semibold">Every model call</h3>
+        <p className="text-xs text-muted-foreground">{events.length} call{events.length !== 1 ? "s" : ""}, oldest first; a click on a time opens the message's trace</p>
       </header>
       <Paged rows={events}>{(pageRows) => (
       <TableScroll maxHeight="70vh" surface={false}>
-        <table className="w-full text-xs">
-          <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur">
-            <tr className="border-b border-border/30 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              <th className="px-3 py-2 font-normal min-w-[100px]" title="Event timestamp (local time)">ts</th>
-              <th className="px-3 py-2 font-normal min-w-[120px]">app</th>
-              <th className="px-3 py-2 font-normal min-w-[120px]">agent</th>
-              <th className="px-3 py-2 font-normal min-w-[100px]">run</th>
-              <th className="px-3 py-2 font-normal min-w-[200px]">model</th>
-              <th className="px-3 py-2 font-normal min-w-[120px]" title="Provider that ultimately served this request (after failover)">served by</th>
-              <th className="px-3 py-2 text-right font-normal min-w-[70px]" title="Input prompt tokens">in</th>
-              <th className="px-3 py-2 text-right font-normal min-w-[70px]" title="Output completion tokens">out</th>
-              <th className="px-3 py-2 text-right font-normal min-w-[80px]">cost</th>
-              <th className="px-3 py-2 text-right font-normal min-w-[70px]" title="Upstream latency in milliseconds">ms</th>
-              <th className="px-3 py-2 font-normal min-w-[120px]">flags</th>
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 z-10 bg-card/95 text-left text-xs text-muted-foreground backdrop-blur">
+            <tr className="border-b border-border">
+              <th className="px-3 py-2 font-normal">Time</th>
+              <th className="px-3 py-2 font-normal">Role</th>
+              <th className="px-3 py-2 font-normal">Model</th>
+              <th className="px-3 py-2 font-normal">Served by</th>
+              <th className="px-3 py-2 text-right font-normal">In</th>
+              <th className="px-3 py-2 text-right font-normal">Cached</th>
+              <th className="px-3 py-2 text-right font-normal">Out</th>
+              <th className="px-3 py-2 text-right font-normal">Cost</th>
+              <th className="px-3 py-2 text-right font-normal">Latency</th>
+              <th className="px-3 py-2 font-normal" />
             </tr>
           </thead>
-          <tbody className="font-mono">
-            {pageRows.map((e) => (
-              <tr key={e.id} className="border-b border-border/10 hover:bg-muted/20">
-                <td className="px-3 py-1.5 text-muted-foreground whitespace-nowrap">
-                  {e.ts ? (
-                    <span title={new Date(e.ts).toISOString()}>
-                      {new Date(e.ts).toLocaleString(undefined, {
-                        month: "short", day: "numeric",
-                        hour: "2-digit", minute: "2-digit", second: "2-digit",
-                      })}
-                    </span>
-                  ) : "-"}
-                </td>
-                <td className="px-3 py-1.5">
-                  {e.app_id ? (
-                    <Link
-                      to={`/apps/${encodeURIComponent(e.app_id)}`}
-                      className="text-primary hover:underline"
-                    >
-                      {e.app_id}
-                    </Link>
-                  ) : (
-                    <span className="text-muted-foreground">-</span>
-                  )}
-                </td>
-                <td className="px-3 py-1.5 text-muted-foreground">
-                  {e.agent_id || "-"}
-                </td>
-                <td className="px-3 py-1.5">
-                  {e.run_id ? (
-                    <Link
-                      to={`/runs/${encodeURIComponent(e.run_id)}`}
-                      className="text-primary hover:underline"
-                    >
-                      {e.run_id.slice(0, 8)}...
-                    </Link>
-                  ) : (
-                    <span className="text-muted-foreground">-</span>
-                  )}
-                </td>
-                <td className="px-3 py-1.5">{e.model || "-"}</td>
-                <td className="px-3 py-1.5">
-                  {e.served_by === "cache" ? (
-                    <Badge variant="default" className="font-mono text-[10px]">
-                      <Database className="mr-1 h-2.5 w-2.5" /> cache
-                    </Badge>
-                  ) : (
-                    <span>{e.served_by || "-"}</span>
-                  )}
-                </td>
-                <td className="px-3 py-1.5 text-right">{e.prompt_tokens}</td>
-                <td className="px-3 py-1.5 text-right">{e.completion_tokens}</td>
-                <td className="px-3 py-1.5 text-right">${e.cost_usd.toFixed(6)}</td>
-                <td className="px-3 py-1.5 text-right text-muted-foreground">
-                  {e.latency_ms ?? "-"}
-                </td>
-                <td className="px-3 py-1.5">
-                  <FlagsCell e={e} />
-                </td>
-              </tr>
-            ))}
+          <tbody>
+            {pageRows.map((e) => {
+              const when = e.ts ? new Date(e.ts).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
+              return (
+                <tr key={e.id} className="border-b border-border/60 hover:bg-muted/40">
+                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
+                    {e.trace_id ? <Link to={`/traces/${e.trace_id}`} className="hover:text-foreground hover:underline" title={e.ts ?? undefined}>{when}</Link> : <span title={e.ts ?? undefined}>{when}</span>}
+                  </td>
+                  <td className="px-3 py-2">{roleName(e.agent_role)}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{e.model ? e.model.slice(e.model.lastIndexOf("/") + 1) : "—"}</td>
+                  <td className="px-3 py-2 text-muted-foreground">{e.served_by || "—"}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{tok(e.prompt_tokens)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{e.prompt_tokens ? `${Math.round(((e.cache_read_tokens ?? 0) / e.prompt_tokens) * 100)}%` : "—"}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{tok(e.completion_tokens)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{usd(e.cost_usd)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{e.latency_ms != null ? dur(e.latency_ms) : "—"}</td>
+                  <td className="px-3 py-2"><FlagsCell e={e} /></td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </TableScroll>
       )}</Paged>
     </section>
   );
+}
+
+const ROLE_NAMES: Record<string, string> = { worker: "Answer", coordinator: "Coordinator", specialist: "Sub-agent", compaction: "Summary", session_title: "Session title" };
+function roleName(r?: string | null): string {
+  return ROLE_NAMES[r || "worker"] ?? (r || "Answer");
 }
 
 
@@ -221,29 +202,6 @@ function FlagsCell({ e }: { e: UsageEvent }) {
 }
 
 
-function Stat({
-  label,
-  value,
-  icon: Icon,
-}: {
-  label: string;
-  value: string;
-  icon?: React.ComponentType<{ className?: string }>;
-}) {
-  return (
-    <div className="rounded-md border border-border/30 bg-background/40 p-3">
-      <div className="flex items-center gap-2">
-        {Icon && <Icon className="h-3 w-3 text-muted-foreground" />}
-        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          {label}
-        </span>
-      </div>
-      <div className="mt-1 font-mono text-lg font-semibold">{value}</div>
-    </div>
-  );
-}
-
-
 function Loading() {
   return (
     <div className="space-y-2">
@@ -268,11 +226,4 @@ function EmptyState() {
       No events recorded for this session.
     </div>
   );
-}
-
-function fmtBigInt(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
-  return String(Math.round(n));
 }

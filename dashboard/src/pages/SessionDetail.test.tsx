@@ -35,6 +35,7 @@ const data = {
   analysis,
 };
 const current = { data };
+vi.mock("@/lib/api/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/api/auth")>()), useUserDirectory: () => ({ data: new Map([["u1", { id: "u1", email: "ada@example.com", display_name: null }]]) }) }));
 vi.mock("@/lib/api/usage", async (orig) => ({ ...(await orig<typeof import("@/lib/api/usage")>()), useUsageSession: () => ({ isLoading: false, error: null, data: current.data }) }));
 
 beforeEach(() => {
@@ -57,6 +58,9 @@ describe("Session detail", () => {
     expect(screen.getByRole("link", { name: /open its trace/ })).toHaveAttribute("href", `/traces/${T2}`);
     expect(screen.getByRole("link", { name: /Message 1/ })).toHaveAttribute("href", `/traces/${T1}`);
     expect(screen.getByRole("img", { name: /Tokens sent on each model call/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /ada@example.com/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Their traces" })).toHaveAttribute("href", "/traces?user_id=u1");
+    expect(screen.getByText("Every model call")).toBeInTheDocument();
   });
 
   it("marks the compactions on the context and on their message, and explains one that freed nothing", () => {
