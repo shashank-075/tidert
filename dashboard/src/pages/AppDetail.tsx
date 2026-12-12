@@ -61,12 +61,11 @@ export default function AppDetail() {
       </div>
 
       <SectionHeader
-        eyebrow="app"
         title={appId}
         description={
           filterUserId
             ? `Scoped to user ${filterUserId.slice(0, 12)}...`
-            : "Aggregate usage across all users"
+            : "All users."
         }
         action={
           <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>

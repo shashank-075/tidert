@@ -8,14 +8,24 @@ export function PageContainer({ children, className }: { children: ReactNode; cl
 export function SectionHeader({
   eyebrow,
   title,
+  label,
   description,
   action,
 }: {
   eyebrow?: string;
-  title: string;
+  title?: string;
+  label?: string;
   description?: string;
   action?: ReactNode;
 }) {
+  if (!title) {
+    return (
+      <>
+        {label && <h2 className="sr-only">{label}</h2>}
+        {action && <div className="mb-6 flex justify-end">{action}</div>}
+      </>
+    );
+  }
   return (
     <div className="mb-6 flex items-end justify-between gap-4">
       <div className="min-w-0">

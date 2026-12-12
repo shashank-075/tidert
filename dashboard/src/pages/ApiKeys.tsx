@@ -64,9 +64,7 @@ export default function ApiKeys() {
   return (
     <PageContainer>
       <SectionHeader
-        eyebrow="developer"
-        title="API Keys"
-        description="Personal tokens that authenticate programmatic access (sk-tide-*). Use them in scripts, CI, or third-party SDKs in place of a session JWT."
+        label="API Keys"
         action={
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-1 h-4 w-4" /> New key

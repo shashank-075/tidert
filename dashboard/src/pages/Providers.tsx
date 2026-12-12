@@ -357,9 +357,7 @@ export default function Providers() {
   return (
     <PageContainer>
       <SectionHeader
-        eyebrow="upstream"
-        title="Providers"
-        description="LLM providers the gateway can route to. Adds, edits, and deletes are live - no server restart."
+        label="Providers"
         action={
           <Dialog open={openNew} onOpenChange={setOpenNew}>
             <DialogTrigger asChild>

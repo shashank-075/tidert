@@ -21,7 +21,7 @@ import { Paged } from "@/components/admin/Paged";
 export default function Overview() {
   return (
     <PageContainer>
-      <SectionHeader eyebrow="gateway" title="Overview" description="What the model calls cost, who made them, and how it compares with the previous period." />
+      <SectionHeader label="Overview" />
 
       <SpendOverview />
 

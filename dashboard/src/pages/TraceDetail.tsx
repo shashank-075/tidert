@@ -24,7 +24,6 @@ export default function TraceDetail() {
         </Button>
       </div>
       <SectionHeader
-        eyebrow="trace"
         title={trace?.roots[0] ? `${trace.roots[0].label}${trace.roots[0].detail ? ` · ${trace.roots[0].detail}` : ""}` : traceId}
         description={traceId}
         action={

@@ -31,9 +31,8 @@ export default function RunDetail() {
       </div>
 
       <SectionHeader
-        eyebrow="run"
         title={runId}
-        description="Per-call timeline of one agent_loop turn (incl. sub-agents)"
+        description="Calls of one run."
       />
 
       {q.isLoading ? (

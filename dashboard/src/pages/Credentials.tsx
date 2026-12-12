@@ -800,9 +800,7 @@ export default function Credentials() {
   return (
     <PageContainer>
       <SectionHeader
-        eyebrow="auth"
-        title="Credentials"
-        description="API keys, OAuth tokens, basic-auth pairs - one credential per (provider, label). Form fields adapt to the provider's auth_type."
+        label="Credentials"
         action={
           <Dialog
             open={openNew}

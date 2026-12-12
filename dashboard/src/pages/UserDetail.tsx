@@ -59,7 +59,6 @@ export default function UserDetail() {
       </div>
 
       <SectionHeader
-        eyebrow="user"
         title={u?.display_name || u?.email || userId}
         description={
           user.isLoading

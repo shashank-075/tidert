@@ -32,9 +32,8 @@ export default function SessionDetail() {
       </div>
 
       <SectionHeader
-        eyebrow="session"
         title={sessionId}
-        description="Full per-call timeline of one session"
+        description="Calls of one session."
       />
 
       {q.isLoading ? (

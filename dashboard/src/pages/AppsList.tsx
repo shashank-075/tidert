@@ -49,9 +49,7 @@ export default function AppsList() {
   return (
     <PageContainer>
       <SectionHeader
-        eyebrow="catalog"
-        title="Apps"
-        description="Every app the gateway has dispatched for in the window. Sorted by tokens."
+        label="Apps"
         action={
           <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
             <SelectTrigger className="h-8 w-32 font-mono text-xs">

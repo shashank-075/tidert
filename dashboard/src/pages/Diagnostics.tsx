@@ -178,9 +178,7 @@ export default function Diagnostics() {
   return (
     <PageContainer>
       <SectionHeader
-        eyebrow="ops"
-        title="Diagnostics"
-        description="Operator probes that never touch the hot path. Test credentials, fire a one-shot chat, refresh caches, inspect runtime."
+        label="Diagnostics"
       />
 
       <div className="grid gap-6 lg:grid-cols-2">

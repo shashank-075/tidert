@@ -81,13 +81,7 @@ export default function SettingsPage() {
   return (
     <PageContainer>
       <SectionHeader
-        eyebrow="ops"
-        title="Settings"
-        description={
-          live
-            ? "Live mode: changes take effect on the next request, no restart."
-            : "Read-only mode: every flag here is loaded from env vars at startup. Editing requires gateway restart."
-        }
+        label="Settings"
         action={
           <Badge variant={live ? "default" : "secondary"} className="gap-1">
             {live ? <Activity className="h-3 w-3" /> : <Lock className="h-3 w-3" />}

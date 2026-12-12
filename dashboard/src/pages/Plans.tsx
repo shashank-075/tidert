@@ -43,9 +43,7 @@ export default function Plans() {
   return (
     <PageContainer>
       <SectionHeader
-        eyebrow="quota"
-        title="Plans"
-        description="Tier definitions. Users without an explicit assignment fall back to the default plan."
+        label="Plans"
         action={
           <Button onClick={() => setOpen({ kind: "create" })}>
             <Plus className="mr-1 h-4 w-4" /> New plan
