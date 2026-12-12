@@ -17,6 +17,7 @@ export type TraceSpan = {
   session_id?: string;
   user_id?: string;
   attributes: Record<string, unknown>;
+  events?: { name: string; time_ns: number; attributes?: Record<string, unknown> }[];
 };
 
 export type TraceSummary = {

@@ -3,7 +3,7 @@ import { CartesianGrid, ReferenceLine, ResponsiveContainer, Scatter, ScatterChar
 import { TabbedCard, TabCount } from "@/components/admin/TabbedCard";
 import { cn } from "@/lib/utils";
 import { agentColor, dur, tok, usd } from "@/lib/traces/format";
-import { agentOf, contextSeries, costByAgent, costByModel, errorGroups, moneyMix, tokenMix, type Insight, type PriceBook, type Windows } from "@/lib/traces/insights";
+import { agentOf, contextSeries, costByAgent, costByModel, errorGroups, eventValue, moneyMix, runtimeEvents, tokenMix, type Insight, type PriceBook, type Windows } from "@/lib/traces/insights";
 import type { Trace } from "@/lib/traces/tree";
 
 const TONE = {
@@ -109,15 +109,21 @@ function CostPanel({ trace, prices }: { trace: Trace; prices: PriceBook }) {
 function ContextPanel({ trace, windows, onFocus }: { trace: Trace; windows: Windows; onFocus: (id: string) => void }) {
   const pts = contextSeries(trace);
   if (!pts.length) return <p className="py-8 text-center text-sm text-muted-foreground">No model call in this trace.</p>;
-  const w = windows(pts[0].model);
+  const evs = runtimeEvents(trace);
+  const measured = evs.filter((e) => e.name === "context measured").map((e) => ({ at: e.at, tokens: eventValue(e.attributes, "context.tokens") ?? 0 }));
+  const limit = evs.map((e) => eventValue(e.attributes, "context.limit") ?? 0).find((v) => v > 0);
+  const compactions = evs.filter((e) => e.name === "context compacted");
+  const w = windows(pts[0].model) ?? limit;
   const agents = [...new Set(pts.map((p) => p.agent))];
-  const peak = Math.max(...pts.map((p) => p.tokens));
+  const peak = Math.max(...pts.map((p) => p.tokens), ...measured.map((m) => m.tokens));
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <div className="text-sm font-medium">Context sent on each model call</div>
         <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
           {agents.map((a) => <span key={a} className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-full" style={{ background: agentColor(a) }} />{a}</span>)}
+          {measured.length > 0 && <span className="flex items-center gap-1.5"><i className="inline-block w-3 border-t-2 border-foreground/70" />counted by the runtime</span>}
+          {compactions.length > 0 && <span className="flex items-center gap-1.5"><i className="inline-block h-3 border-l-2 border-[#f5a524]" />compaction</span>}
           {w && <span className="flex items-center gap-1.5"><i className="inline-block w-3 border-t border-dashed border-destructive" />window {tok(w)}</span>}
         </div>
       </div>
@@ -134,6 +140,10 @@ function ContextPanel({ trace, windows, onFocus }: { trace: Trace; windows: Wind
               formatter={(v: number, name: string) => (name === "tokens" ? [tok(v), "context"] : [dur(v), "at"])}
             />
             {w && <ReferenceLine y={w} stroke="hsl(var(--destructive))" strokeDasharray="4 4" />}
+            {compactions.map((c, i) => (
+              <ReferenceLine key={`c${i}`} x={c.at} stroke={(eventValue(c.attributes, "compact.tokens_freed") ?? 1) === 0 ? "hsl(var(--destructive))" : "#f5a524"} strokeWidth={2} />
+            ))}
+            {measured.length > 0 && <Scatter name="runtime" data={measured} fill="hsl(var(--foreground))" line={{ stroke: "hsl(var(--foreground))", strokeOpacity: 0.7, strokeWidth: 1.5 }} shape={() => null} legendType="none" isAnimationActive={false} />}
             {agents.map((a) => (
               <Scatter key={a} name={a} data={pts.filter((p) => p.agent === a)} fill={agentColor(a)} onClick={(d: { stepId?: string }) => d.stepId && onFocus(d.stepId)} className="cursor-pointer" />
             ))}

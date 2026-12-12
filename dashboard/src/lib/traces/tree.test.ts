@@ -70,3 +70,19 @@ describe("tool errors", () => {
     expect(parseToolError("timeout after 30s")).toEqual({ code: "", message: "timeout after 30s" });
   });
 });
+
+describe("detectors", () => {
+  it("does not call an agent's first cache write churn, but flags the calls after it", async () => {
+    const { detect } = await import("./insights");
+    const base = { trace_id: "t", service: "gateway", status_code: 0, is_error: false, cost_usd: 0.01 };
+    const call = (id: string, parent: string, start: number, write: number) => ({
+      ...base, span_id: id, parent_span_id: parent, name: "chat m", start_ns: start * 1e6, end_ns: (start + 10) * 1e6,
+      attributes: { "gen_ai.request.model": "m", "gen_ai.usage.input_tokens": 10000, "gateway.usage.cache_write_tokens": write },
+    });
+    const turn = (id: string) => ({ ...base, span_id: id, name: "agent turn", start_ns: 0, end_ns: 1e9, attributes: { "tide.agent_id": id, "tide.turn_id": id } });
+    const firstOnly = buildTrace([turn("a"), call("a1", "a", 1, 9000), turn("b"), call("b1", "b", 2, 9000), turn("c"), call("c1", "c", 3, 9000)]);
+    expect(detect(firstOnly).some((i) => i.title.startsWith("Cache rewritten"))).toBe(false);
+    const churn = buildTrace([turn("a"), call("a1", "a", 1, 9000), call("a2", "a", 20, 9000), call("a3", "a", 40, 9000), call("a4", "a", 60, 9000)]);
+    expect(detect(churn).find((i) => i.title.startsWith("Cache rewritten"))?.title).toBe("Cache rewritten on 3 calls");
+  });
+});

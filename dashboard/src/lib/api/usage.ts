@@ -446,7 +446,10 @@ export type SessionAnalysis = {
   peak_prompt_tokens: number;
   turns: SessionTurn[];
   signals: SessionSignal[];
+  runtime_events?: SessionRuntimeEvent[];
 };
+
+export type SessionRuntimeEvent = { name: string; at: string; trace_id: string; values: Record<string, number> };
 
 export type UsageScopeSummary = {
   total_requests: number;

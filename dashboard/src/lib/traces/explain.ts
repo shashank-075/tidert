@@ -51,6 +51,27 @@ export function explain(s: SessionSignal, a: Analysis): Explained | null {
       };
     case "cache_working":
       return { tone: "good", title: `The cache works: ${pct(n(v.cache_ratio))} of the answers' input is read back`, body: "The fixed instructions and the history come from the cache on each call." };
+    case "compaction_freed_nothing":
+      return {
+        tone: "bad",
+        title: `${n(v.count)} compaction${n(v.count) > 1 ? "s" : ""} freed nothing`,
+        body: `Of ${n(v.compactions)} compactions, ${n(v.count)} removed no message: the context stayed as full and every following call stayed as expensive.`,
+        fix: "open the marked message's trace: the compaction marker shows the context before and after.",
+      };
+    case "compactions_frequent":
+      return {
+        tone: "bad",
+        title: `${n(v.compactions)} compactions in ${n(v.turns)} messages`,
+        body: "The context fills up again soon after each compaction: each one frees too little, or a tool keeps returning large results.",
+        fix: "compact further below the limit, and keep large tool results out of the history.",
+      };
+    case "summaries_every_turn":
+      return {
+        tone: "warn",
+        title: `A summary was prepared after ${pct(n(v.summaries) / Math.max(1, n(v.turns)))} of the messages`,
+        body: `${n(v.summaries)} summaries for ${n(v.turns)} messages: each one rereads the conversation and costs a model call, even when no compaction follows.`,
+        fix: "prepare the summary only when the context nears the compaction threshold.",
+      };
     case "cache_low":
       return {
         tone: "bad",
