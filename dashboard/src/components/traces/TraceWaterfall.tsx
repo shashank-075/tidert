@@ -24,7 +24,16 @@ function Icon({ s, className }: { s: Step; className?: string }) {
   return <C className={className} aria-hidden />;
 }
 
-export function TraceWaterfall({ trace, replay = false }: { trace: Trace; replay?: boolean }) {
+type Props = {
+  trace: Trace;
+  replay?: boolean;
+  focus?: { id: string; n: number };
+  errorsSignal?: number;
+  onSelect?: (id: string | null) => void;
+  bare?: boolean;
+};
+
+export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0, onSelect, bare = false }: Props) {
   const [open, setOpen] = useState(() => defaultOpen(trace));
   const [query, setQuery] = useState("");
   const [errorsOnly, setErrorsOnly] = useState(false);
@@ -35,9 +44,45 @@ export function TraceWaterfall({ trace, replay = false }: { trace: Trace; replay
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(560);
   const body = useRef<HTMLDivElement>(null);
+  const selectedRef = useRef<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => setOpen(defaultOpen(trace)), [trace]);
+
+  const pending = useRef<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!focus) return;
+    const target = trace.steps.get(focus.id);
+    if (!target) return;
+    setPlaying(false);
+    setNow(trace.duration);
+    setQuery("");
+    setErrorsOnly(false);
+    setOpen((o) => {
+      const n = new Set(o);
+      let p = target.parentId ? trace.steps.get(target.parentId) : undefined;
+      while (p) {
+        n.add(p.id);
+        p = p.parentId ? trace.steps.get(p.parentId) : undefined;
+      }
+      return n;
+    });
+    pending.current = focus.id;
+    setTick((t) => t + 1);
+  }, [focus, trace]);
+
+  useEffect(() => {
+    if (!errorsSignal) return;
+    setPlaying(false);
+    setNow(trace.duration);
+    setErrorsOnly(true);
+    body.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [errorsSignal, trace.duration]);
+
+  useEffect(() => {
+    onSelect?.(selected?.id ?? null);
+  }, [selected?.id, onSelect]);
 
   useEffect(() => {
     if (!playing) return;
@@ -64,6 +109,24 @@ export function TraceWaterfall({ trace, replay = false }: { trace: Trace; replay
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setSelected(null);
+      if ((e.key === "n" || e.key === "N") && document.activeElement?.tagName !== "INPUT") {
+        const failed = [...trace.steps.values()].filter((x) => x.error).sort((a, b) => a.start - b.start);
+        if (!failed.length) return;
+        const cur = failed.findIndex((x) => x.id === selectedRef.current);
+        const next = failed[(cur + (e.key === "N" ? failed.length - 1 : 1)) % failed.length];
+        setOpen((o) => {
+          const n = new Set(o);
+          let p = next.parentId ? trace.steps.get(next.parentId) : undefined;
+          while (p) {
+            n.add(p.id);
+            p = p.parentId ? trace.steps.get(p.parentId) : undefined;
+          }
+          return n;
+        });
+        setNow(trace.duration);
+        pending.current = next.id;
+        setTick((t) => t + 1);
+      }
       if (e.key === "/" && document.activeElement?.tagName !== "INPUT") {
         e.preventDefault();
         searchRef.current?.focus();
@@ -71,7 +134,7 @@ export function TraceWaterfall({ trace, replay = false }: { trace: Trace; replay
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [trace]);
 
   useLayoutEffect(() => {
     const el = body.current;
@@ -85,6 +148,24 @@ export function TraceWaterfall({ trace, replay = false }: { trace: Trace; replay
     () => visibleRows(trace, open, { query, errorsOnly }).filter((r) => r.step.start <= now || !!query || errorsOnly),
     [trace, open, query, errorsOnly, now],
   );
+  useLayoutEffect(() => {
+    const id = pending.current;
+    const el = body.current;
+    if (!id || !el) return;
+    const i = rows.findIndex((r) => r.step.id === id);
+    if (i < 0) return;
+    pending.current = null;
+    el.scrollTop = Math.max(0, i * ROW - el.clientHeight / 3);
+    setScrollTop(el.scrollTop);
+    el.closest("[data-trace]")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    requestAnimationFrame(() => {
+      const row = el.querySelector(`[data-step="${id}"]`) as HTMLElement | null;
+      const bar = (row?.querySelector("[data-bar]") as HTMLElement | null) ?? row;
+      if (bar) setSelected({ id, rect: bar.getBoundingClientRect() });
+      row?.focus({ preventScroll: true });
+    });
+  }, [rows, tick]);
+
   const first = Math.max(0, Math.floor(scrollTop / ROW) - 10);
   const last = Math.min(rows.length, Math.ceil((scrollTop + height) / ROW) + 10);
   const D = trace.duration || 1;
@@ -126,12 +207,13 @@ export function TraceWaterfall({ trace, replay = false }: { trace: Trace; replay
     ["Tokens", tok(live.tokens)],
     ["Model calls", String(live.models)],
     ["Tool calls", String(live.tools)],
-    ["Errors", live.stuck ? `${live.errors} · ${live.stuck} stuck` : String(live.errors), live.errors > 0],
+    ["Errors", live.stuck ? `${live.errors} · ${live.stuck} stopped` : String(live.errors), live.errors > 0],
   ];
   const sel = selected ? trace.steps.get(selected.id) : undefined;
+  selectedRef.current = selected?.id ?? null;
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
+    <div data-trace className={cn("scroll-mt-4 overflow-hidden", !bare && "rounded-xl border border-border bg-card")}>
       <div className="grid grid-cols-3 border-b border-border md:grid-cols-6">
         {stats.map(([k, v, bad]) => (
           <div key={k} className="border-b border-r border-border px-3 py-2.5 last:border-r-0 md:border-b-0">
@@ -201,6 +283,7 @@ export function TraceWaterfall({ trace, replay = false }: { trace: Trace; replay
             return (
               <div
                 key={s.id}
+                data-step={s.id}
                 role="treeitem"
                 aria-level={depth + 1}
                 aria-expanded={hasChildren ? isOpen : undefined}
@@ -277,6 +360,12 @@ export function TraceWaterfall({ trace, replay = false }: { trace: Trace; replay
         <Legend hatched label="Waiting" />
         <Legend color={BAD} label="Failed" />
         <span className="inline-flex items-center gap-1"><RotateCcw className="h-3 w-3" /> Succeeded after a failure</span>
+        <span className="ml-auto hidden items-center gap-3 md:inline-flex">
+          <span><kbd className="rounded border border-border px-1 font-mono text-[10px]">/</kbd> search</span>
+          <span><kbd className="rounded border border-border px-1 font-mono text-[10px]">↑</kbd><kbd className="ml-0.5 rounded border border-border px-1 font-mono text-[10px]">↓</kbd> move</span>
+          <span><kbd className="rounded border border-border px-1 font-mono text-[10px]">n</kbd> next error</span>
+          <span><kbd className="rounded border border-border px-1 font-mono text-[10px]">esc</kbd> close</span>
+        </span>
       </div>
 
       {sel && selected && <StepCard step={sel} trace={trace} color={colorOf(sel, trace.steps)} anchor={selected.rect} running={now < sel.end} onClose={() => setSelected(null)} />}

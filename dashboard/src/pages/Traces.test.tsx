@@ -36,6 +36,10 @@ vi.mock("@/lib/api/auth", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/auth")>()),
   useUserDirectory: () => ({ data: new Map([["u1", { id: "u1", email: "ada@example.com", display_name: null }]]) }),
 }));
+vi.mock("@/lib/api/config", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api/config")>()),
+  useModels: () => ({ data: { rows: [{ alias: "anthropic/claude-sonnet-5.5", cost_per_1k_input_tokens: 0.002, cost_per_1k_output_tokens: 0.01, cost_per_1k_cache_read_tokens: 0.0001, cost_per_1k_cache_write_tokens: 0.0025, max_context_tokens: 200000 }] } }),
+}));
 vi.mock("@/lib/api/traces", async (orig) => {
   const real = await orig<typeof import("@/lib/api/traces")>();
   return { ...real, useTraces: () => state.list, useTrace: () => state.detail };
@@ -87,8 +91,8 @@ describe("Trace detail", () => {
     fireEvent.click(within(tree).getByText("Model call").closest("[role=treeitem]")!);
     const card = screen.getByRole("dialog", { name: "Step Model call" });
     expect(within(card).getByText("$0.13")).toBeInTheDocument();
-    expect(within(card).getByText(/44% of the input read back/)).toBeInTheDocument();
-    expect(within(card).getByText("anthropic")).toBeInTheDocument();
+    expect(within(card).getByText(/44% read from cache/)).toBeInTheDocument();
+    expect(within(card).getAllByText("anthropic").length).toBeGreaterThan(0);
 
     fireEvent.click(within(tree).getByText("gmail_create_draft").closest("[role=treeitem]")!);
     expect(within(screen.getByRole("dialog")).getByText("Write this mail in English")).toBeInTheDocument();
@@ -139,5 +143,40 @@ describe("Traces filters", () => {
     expect(seen).toContain("user_id=u1");
     fireEvent.click(screen.getByRole("combobox", { name: /user/i }));
     expect(screen.getAllByText("ada@example.com").length).toBeGreaterThan(0);
+  });
+});
+
+describe("Trace detail, what happened", () => {
+  it("says in a sentence what failed, where the money and the context went, and opens the step", async () => {
+    state.list = { data: { items: [], has_more: false } };
+    state.detail = { isLoading: false, error: null, data: { trace_id: T, spans, truncated: false }, refetch: vi.fn() };
+    render(
+      <MemoryRouter initialEntries={[`/traces/${T}`]}>
+        <Routes><Route path="/traces/:traceId" element={<TraceDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    const said = screen.getByRole("list", { name: "What happened" });
+    expect(within(said).getByText("1 failed · 1 agent stopped")).toBeInTheDocument();
+    expect(within(said).getByTitle("1× gmail_create_draft: Write this mail in English")).toBeInTheDocument();
+    expect(within(said).getByText("Cache 44% read")).toBeInTheDocument();
+    expect(within(said).getByText("Context peak 61k · 31% of window")).toBeInTheDocument();
+
+    fireEvent.click(within(said).getByText("Context peak 61k · 31% of window"));
+    expect(await screen.findByRole("dialog", { name: "Step Model call" })).toBeInTheDocument();
+
+    const analysis = screen.getByRole("tablist", { name: "Trace views" });
+    fireEvent.mouseDown(within(analysis).getByRole("tab", { name: /Errors/ }));
+    expect(screen.getAllByText("Write this mail in English").length).toBeGreaterThan(0);
+  });
+
+  it("opens the step named in the link", async () => {
+    state.list = { data: { items: [], has_more: false } };
+    state.detail = { isLoading: false, error: null, data: { trace_id: T, spans, truncated: false }, refetch: vi.fn() };
+    render(
+      <MemoryRouter initialEntries={[`/traces/${T}?step=wd`]}>
+        <Routes><Route path="/traces/:traceId" element={<TraceDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("dialog", { name: "Step gmail_create_draft" })).toBeInTheDocument();
   });
 });

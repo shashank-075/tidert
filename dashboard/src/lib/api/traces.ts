@@ -40,6 +40,7 @@ export type TraceFilters = {
   errorsOnly?: boolean;
   hours?: number;
   limit?: number;
+  enabled?: boolean;
 };
 
 export type TracePage = { items: TraceSummary[]; has_more: boolean; next_cursor?: string };
@@ -58,6 +59,7 @@ export function useTraces(f: TraceFilters, before?: string) {
   if (before) qs.set("before", before);
   return useQuery({
     queryKey: ["traces", "list", f, before ?? ""],
+    enabled: f.enabled ?? true,
     queryFn: () => api<TracePage>(`/admin/traces?${qs}`),
     placeholderData: keepPreviousData,
     refetchInterval: before ? false : 15_000,
@@ -70,6 +72,11 @@ export function useTrace(traceId: string) {
     queryKey: ["traces", "detail", traceId],
     queryFn: () => api<{ trace_id: string; spans: TraceSpan[]; truncated: boolean }>(`/admin/traces/${encodeURIComponent(traceId)}`),
     enabled: /^[0-9a-f]{32}$/.test(traceId),
+    refetchInterval: (query) => {
+      const spans = query.state.data?.spans ?? [];
+      const last = spans.length ? Math.max(...spans.map((s) => s.end_ns)) / 1e6 : 0;
+      return last && Date.now() - last < 60_000 ? 3_000 : false;
+    },
     retry: (n, e) => !tracesDisabled(e) && !(e instanceof GatewayApiError && e.status === 404) && n < 2,
   });
 }
