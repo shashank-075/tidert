@@ -54,8 +54,10 @@ type contextCompactor struct {
 	// synchronous guard, the proactive background path, emergency) that tries to
 	// compact a session already being compacted skips immediately, so the
 	// "3 compactions in parallel" concurrency can't happen — one at a time.
-	inFlight sync.Map // sessionID -> struct{}
-	recalled bool
+	inFlight  sync.Map // sessionID -> struct{}
+	tree      *treeBuilder
+	recalled  bool
+	treeShare float64
 }
 
 func newContextCompactor(store *sessionstore.Bus, apps appmgr.Manager, client chatLLM, logger *slog.Logger) *contextCompactor {
@@ -129,6 +131,12 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	// forces a real reduction. keepRecent is a comfort floor inside
 	// SafeSplitIndexBudget.
 	msgBudget := contextMessageBudget(cfg, brain, snap, c.modelWindow)
+	treeRecap := 0
+	if c.tree != nil && strategy == contextcompact.StrategySummarize {
+		total := contextBudgetAt(cfg, brain, snap, c.modelWindow, 0, 0)
+		treeRecap = int(float64(total) * c.treeShare)
+		msgBudget = max(total-treeRecap, minMessageBudget)
+	}
 	cut := contextcompact.SafeSplitIndexBudget(snap.Messages, keepRecent, msgBudget)
 
 	// Never cut past the last user message: that message is the instruction the
@@ -188,8 +196,13 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	switch strategy {
 	case contextcompact.StrategySummarize:
 		applied := false
+		if c.tree != nil {
+			if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, treeRecap); ok {
+				res, applied = r, true
+			}
+		}
 		sliding := c.nonBlocking && c.slide && contextcompact.IsHotPath(ctx)
-		if c.nonBlocking && !sliding {
+		if !applied && c.nonBlocking && !sliding {
 			if r, ok := c.tryApplyPrepared(snap); ok {
 				res, applied = r, true
 			}
@@ -366,6 +379,14 @@ func contextMessageBudget(cfg *schema.ContextConfig, brain schema.Brain, snap se
 }
 
 func contextMessageBudgetAt(cfg *schema.ContextConfig, brain schema.Brain, snap sessionstore.SessionSnapshot, modelWindow func(string) int, targetOverride float64) int {
+	summaryReserve := 2048
+	if cfg != nil && cfg.SummaryMaxTokens > 0 {
+		summaryReserve = cfg.SummaryMaxTokens
+	}
+	return contextBudgetAt(cfg, brain, snap, modelWindow, targetOverride, summaryReserve)
+}
+
+func contextBudgetAt(cfg *schema.ContextConfig, brain schema.Brain, snap sessionstore.SessionSnapshot, modelWindow func(string) int, targetOverride float64, recapReserve int) int {
 	brainMax, reserved := 0, 0
 	if cfg != nil {
 		brainMax = cfg.MaxTokens
@@ -404,12 +425,8 @@ func contextMessageBudgetAt(cfg *schema.ContextConfig, brain schema.Brain, snap 
 	if targetOverride > 0 {
 		target = targetOverride
 	}
-	summaryReserve := 2048
-	if cfg != nil && cfg.SummaryMaxTokens > 0 {
-		summaryReserve = cfg.SummaryMaxTokens
-	}
 	fixed := snap.ContextSystemTokens + snap.ContextToolsTokens
-	budget := int(float64(limit)*target) - fixed - summaryReserve
+	budget := int(float64(limit)*target) - fixed - recapReserve
 
 	// Small-window fallback: when system+tools already eat past the target, the
 	// 30% goal is unreachable. Keep a minimal budget so the last exchange
@@ -542,6 +559,9 @@ func mergeContextConfig(app, agent *schema.ContextConfig) *schema.ContextConfig 
 		if agent.SummaryBrain != nil {
 			out.SummaryBrain = agent.SummaryBrain
 		}
+		if agent.Memory != "" {
+			out.Memory = agent.Memory
+		}
 	}
 	return &out
 }
@@ -630,6 +650,16 @@ func (s *llmSummarizer) summarizeFailed(err error) {
 }
 
 func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Message, maxTokens int) (string, error) {
+	transcript := renderTranscript(dropped)
+	if strings.TrimSpace(transcript) == "" {
+		err := fmt.Errorf("summarizer: empty transcript")
+		s.summarizeFailed(err)
+		return "", err
+	}
+	return s.complete(ctx, s.prompt(maxTokens), "Compact the earlier conversation below into the handoff. If it begins with a prior recap, MERGE it with the newer messages into one up-to-date handoff — do not append.\n\n"+transcript, maxTokens)
+}
+
+func (s *llmSummarizer) complete(ctx context.Context, system, user string, maxTokens int) (string, error) {
 	if s.client == nil || s.brain.Provider == "" || s.brain.Model == "" {
 		err := fmt.Errorf("summarizer: no summary brain configured")
 		s.summarizeFailed(err)
@@ -647,14 +677,7 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 			}
 		}
 	}
-	transcript := renderTranscript(dropped)
-	if strings.TrimSpace(transcript) == "" {
-		err := fmt.Errorf("summarizer: empty transcript")
-		s.summarizeFailed(err)
-		return "", err
-	}
-	mt := maxTokens
-	budget := mt * summaryReasoningHeadroom
+	budget := maxTokens * summaryReasoningHeadroom
 	if budget < summaryMinBudget {
 		budget = summaryMinBudget
 	}
@@ -667,8 +690,8 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 		UserJWT:   s.userJWT,
 		MaxTokens: &budget,
 		Messages: []llm.ChatMessage{
-			{Role: "system", Content: s.prompt(mt)},
-			{Role: "user", Content: "Compact the earlier conversation below into the handoff. If it begins with a prior recap, MERGE it with the newer messages into one up-to-date handoff — do not append.\n\n" + transcript},
+			{Role: "system", Content: system},
+			{Role: "user", Content: user},
 		},
 		AppID:         s.appID,
 		SessionID:     s.sessionID,

@@ -40,6 +40,8 @@ var internalAliases = map[string]string{
 	"task_create":        "memory.task_create",
 	"TaskCreate":         "memory.task_create",
 	"task_update":        "memory.task_update",
+	"search_history":     "memory.search_history",
+	"read_history":       "memory.read_history",
 	"TaskUpdate":         "memory.task_update",
 	"search_tools":       "context_builder.search_tools",
 	"get_tool":           "context_builder.get_tool",

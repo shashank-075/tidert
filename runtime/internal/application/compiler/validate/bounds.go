@@ -157,6 +157,12 @@ func (v *validator) checkContext(c schema.ContextConfig, base string) {
 		v.errf(diagnostic.CodeOutOfRange, base+".compression_trigger",
 			"compression_trigger must be in [0, 1] (got %g)", c.CompressionTrigger)
 	}
+	switch c.Memory {
+	case "", schema.ContextMemorySession, schema.ContextMemoryShared:
+	default:
+		v.errf(diagnostic.CodeOutOfRange, base+".memory",
+			"memory must be %q or %q (got %q)", schema.ContextMemorySession, schema.ContextMemoryShared, c.Memory)
+	}
 }
 
 var _ = schema.ModeBackground

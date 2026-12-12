@@ -80,6 +80,9 @@ type Host struct {
 	// PrepareSummary is set when summaries are kept ahead of time; MicroCompactView goes with it.
 	PrepareSummary   func(sessionID, jwt string)
 	MicroCompactView bool
+	History          *HistoryRecall
+	Recall           *Recall
+	SessionCacheSize int
 	// Hooks builds the app hook source; it calls tools through the harness dispatcher.
 	Hooks func(caller ToolDispatcher) HookSource
 

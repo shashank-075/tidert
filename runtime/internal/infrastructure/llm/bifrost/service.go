@@ -717,7 +717,11 @@ func (s *Service) buildChatRequest(req *llm.ChatRequest) *schemas.BifrostChatReq
 	if req.OneShot {
 		clearCacheMarks(req)
 	} else {
-		markStablePrefixCacheable(req)
+		tail := -1
+		if s.cfg.CacheLastMessage {
+			tail = 0
+		}
+		markStablePrefixCacheable(req, tail)
 	}
 
 	out := &schemas.BifrostChatRequest{

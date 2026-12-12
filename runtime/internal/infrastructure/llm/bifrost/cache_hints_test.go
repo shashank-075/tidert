@@ -1,6 +1,7 @@
 package bifrost
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/tidert/tidert/runtime/internal/infrastructure/llm"
@@ -19,7 +20,7 @@ func TestMarkStablePrefix_NoBreakpointsWhenNothingStable(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := markStablePrefixCacheable(c.req); got != 0 {
+			if got := markStablePrefixCacheable(c.req, -1); got != 0 {
 				t.Errorf("got %d markers, want 0", got)
 			}
 		})
@@ -33,7 +34,7 @@ func TestMarkStablePrefix_SystemOnly(t *testing.T) {
 			{Role: "user", Content: "Hello!"},
 		},
 	}
-	got := markStablePrefixCacheable(req)
+	got := markStablePrefixCacheable(req, -1)
 	if got != 1 {
 		t.Errorf("got %d markers, want 1", got)
 	}
@@ -59,7 +60,7 @@ func TestMarkStablePrefix_SystemAndTools(t *testing.T) {
 			{Name: "write_file"},
 		},
 	}
-	got := markStablePrefixCacheable(req)
+	got := markStablePrefixCacheable(req, -1)
 	if got != 2 {
 		t.Errorf("got %d markers, want 2", got)
 	}
@@ -87,7 +88,7 @@ func TestMarkStablePrefix_LongHistoryAddsPreRecentBreakpoint(t *testing.T) {
 			{Role: "user", Content: "current question"},
 		},
 	}
-	got := markStablePrefixCacheable(req)
+	got := markStablePrefixCacheable(req, -1)
 	if got != 2 {
 		t.Errorf("got %d markers, want 2 (system + pre-recent)", got)
 	}
@@ -110,7 +111,7 @@ func TestMarkStablePrefix_VeryLongHistoryAddsDeepAnchor(t *testing.T) {
 		msgs = append(msgs, llm.ChatMessage{Role: role, Content: "m"})
 	}
 	req := &llm.ChatRequest{Messages: msgs}
-	got := markStablePrefixCacheable(req)
+	got := markStablePrefixCacheable(req, -1)
 	if got != 3 {
 		t.Errorf("got %d markers, want 3", got)
 	}
@@ -129,7 +130,7 @@ func TestMarkStablePrefix_NeverExceedsFour(t *testing.T) {
 		Messages: msgs,
 		Tools:    []llm.ToolSpec{{Name: "t1"}, {Name: "t2"}},
 	}
-	got := markStablePrefixCacheable(req)
+	got := markStablePrefixCacheable(req, -1)
 	if got > 4 {
 		t.Errorf("got %d markers, want at most 4 (Anthropic hard cap)", got)
 	}
@@ -144,7 +145,7 @@ func TestMarkStablePrefix_NoOverlap(t *testing.T) {
 			{Role: "user", Content: "current"},
 		},
 	}
-	got := markStablePrefixCacheable(req)
+	got := markStablePrefixCacheable(req, -1)
 	if got > 2 {
 		t.Errorf("got %d markers — overlap likely on short convo", got)
 	}
@@ -174,8 +175,8 @@ func TestMarkStablePrefix_Idempotent(t *testing.T) {
 		}
 	}
 	req1 := build()
-	first := markStablePrefixCacheable(req1)
-	second := markStablePrefixCacheable(req1)
+	first := markStablePrefixCacheable(req1, -1)
+	second := markStablePrefixCacheable(req1, -1)
 	if first != second {
 		t.Errorf("not idempotent: first=%d, second=%d", first, second)
 	}
@@ -231,7 +232,7 @@ func TestMarkStablePrefix_ASystemPromptThatExplainsRecapsIsStillCached(t *testin
 			{Role: "user", Content: "Hello!"},
 		},
 	}
-	markStablePrefixCacheable(req)
+	markStablePrefixCacheable(req, -1)
 	if req.Messages[0].CacheControl == nil {
 		t.Fatal("the system prompt mentions the recap tags in a sentence and lost its cache marker")
 	}
@@ -246,7 +247,7 @@ func TestMarkStablePrefix_ACompactionRecapIsNeverCached(t *testing.T) {
 			{Role: "user", Content: "And the hotel?"},
 		},
 	}
-	markStablePrefixCacheable(req)
+	markStablePrefixCacheable(req, -1)
 	if req.Messages[0].CacheControl == nil {
 		t.Error("the system prompt is not marked")
 	}
@@ -269,12 +270,41 @@ func TestMarkStablePrefix_SubAgentsOfOneBatchShareTheirSystemPrompt(t *testing.T
 	}
 	for _, task := range []string{"Write to Ada.", "Write to Lin."} {
 		req := build(task)
-		markStablePrefixCacheable(req)
+		markStablePrefixCacheable(req, -1)
 		if req.Messages[0].CacheControl == nil || req.Messages[1].CacheControl == nil {
 			t.Errorf("%s: the leading system messages must carry the markers, so every run of the batch reads them from the cache", task)
 		}
 		if req.Messages[2].CacheControl != nil || req.Messages[3].CacheControl != nil {
 			t.Errorf("%s: a marker after the run's own task only caches what this run alone sends", task)
 		}
+	}
+}
+
+func TestMarkStablePrefix_WithAppendOnlyPromptsTheLastMessageIsTheAnchor(t *testing.T) {
+	build := func(n int) *llm.ChatRequest {
+		req := &llm.ChatRequest{Messages: []llm.ChatMessage{{Role: "system", Content: "you are an agent"}}}
+		for i := range n {
+			role := "user"
+			if i%2 == 1 {
+				role = "assistant"
+			}
+			req.Messages = append(req.Messages, llm.ChatMessage{Role: role, Content: fmt.Sprintf("message %d", i)})
+		}
+		req.Messages[len(req.Messages)-1].Content = "<recalled>\n[seq 1] the door code is 7319\n</recalled>\n\nwhat is the door code?"
+		return req
+	}
+	req := build(6)
+	markStablePrefixCacheable(req, 0)
+	if last := req.Messages[len(req.Messages)-1]; last.CacheControl == nil {
+		t.Fatal("the last message, which carries the recalled block, must be the cache anchor so the next call reads it from cache")
+	}
+	req = build(6)
+	markStablePrefixCacheable(req, -1)
+	if req.Messages[len(req.Messages)-1].CacheControl != nil || req.Messages[len(req.Messages)-3].CacheControl == nil {
+		t.Fatal("the default placement must stay unchanged")
+	}
+	req = build(40)
+	if used := markStablePrefixCacheable(req, 0); used > 4 {
+		t.Fatalf("%d breakpoints, a provider accepts 4", used)
 	}
 }

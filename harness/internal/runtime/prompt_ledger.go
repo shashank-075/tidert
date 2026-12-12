@@ -169,8 +169,7 @@ func messageText(m *sessionstore.Message) string {
 }
 
 func (e *Engine) ledger(sessionID, model string) *promptLedger {
-	v, _ := e.promptLedgers.LoadOrStore(sessionID, &promptLedger{})
-	l := v.(*promptLedger)
+	l := e.promptLedgers.get(sessionID, e.SessionCacheSize, func() *promptLedger { return &promptLedger{} })
 	l.mu.Lock()
 	l.prior = e.MessageFramePrior
 	if l.prior <= 0 {

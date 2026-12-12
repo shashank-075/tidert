@@ -34,6 +34,7 @@ const EventAssistantReasoningDelta = sessionstore.EventAssistantReasoningDelta
 const EventAssistantReasoningEnd = sessionstore.EventAssistantReasoningEnd
 const EventBackgroundTask = sessionstore.EventBackgroundTask
 const EventContextCompacted = sessionstore.EventContextCompacted
+const EventContextRecalled = sessionstore.EventContextRecalled
 const EventContextSummaryPrepared = sessionstore.EventContextSummaryPrepared
 const EventError = sessionstore.EventError
 const EventFlowEnded = sessionstore.EventFlowEnded
@@ -86,6 +87,11 @@ const PartTypeToolCall = sessionstore.PartTypeToolCall
 const PartTypeToolResult = sessionstore.PartTypeToolResult
 const PartTypeVideo = sessionstore.PartTypeVideo
 
+type RecallBlock = sessionstore.RecallBlock
+
+var RecallFor = sessionstore.RecallFor
+
+type RecallPayload = sessionstore.RecallPayload
 type RetryPayload = sessionstore.RetryPayload
 type SecurityDecisionPayload = sessionstore.SecurityDecisionPayload
 type SessionSnapshot = sessionstore.SessionSnapshot

@@ -22,7 +22,7 @@ configure beyond `tools.modules.memory: {}`.
 | Tool | Short alias (typical) | Purpose |
 |------|----------------------|---------|
 | `set_goal` | | Set the session high-level goal. |
-| `remember` | `Remember` | Store a durable fact (survives compaction when wired). |
+| `remember` | `Remember` | Store a durable fact for this conversation; it survives compaction. |
 | `task_create` | `TaskCreate` | Add one plan step (`subject`, optional `description`). |
 | `task_update` | `TaskUpdate` | Update a step status (`pending` / `in_progress` / `completed` / `blocked`). |
 
@@ -43,4 +43,5 @@ the running daemon.
 ## Related
 
 - Language overview: [Cognitive memory](../../language/05-memory.md)
+- Memory beyond the visible context and across conversations: [Recall](../../language/06-context-management.md#recall-memory-beyond-the-visible-context)
 - Durable file-backed memory: [Project memory](../../language/33-rules.md)

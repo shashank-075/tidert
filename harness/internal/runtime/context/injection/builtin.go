@@ -656,6 +656,45 @@ func MemoryToolSpecs() []llm.ToolSpec {
 	return specs
 }
 
+func HistoryToolSpecs() []llm.ToolSpec {
+	specs := []llm.ToolSpec{
+		{
+			Name:        "memory.search_history",
+			Description: "Search this whole conversation, from its very first message, including what is no longer in your context because it was summarized or left out to fit. Use it before saying you do not know or do not remember something the user told you or that happened earlier, and whenever the recap mentions a detail you need exactly (a number, a name, a date, a decision, a file). Returns the matching messages with their seq number and a snippet.",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"query": map[string]any{
+						"type":        "string",
+						"description": "Words to look for, e.g. 'invoice INV-4471' or 'budget meeting March'. Exact identifiers find the most.",
+					},
+					"limit": map[string]any{
+						"type":        "integer",
+						"description": "Optional maximum number of results.",
+					},
+				},
+				"required": []string{"query"},
+			},
+		},
+		{
+			Name:        "memory.read_history",
+			Description: "Read messages of this conversation in full by their seq number, as found by search_history. Give seq for one message, or from_seq and to_seq for a range.",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"seq":      map[string]any{"type": "integer", "description": "One message to read."},
+					"from_seq": map[string]any{"type": "integer", "description": "First message of a range."},
+					"to_seq":   map[string]any{"type": "integer", "description": "Last message of a range."},
+				},
+			},
+		},
+	}
+	for i := range specs {
+		specs[i].Name = sanitizeToolName(specs[i].Name)
+	}
+	return specs
+}
+
 func AgentToolSpec() []llm.ToolSpec {
 	specs := []llm.ToolSpec{
 		{

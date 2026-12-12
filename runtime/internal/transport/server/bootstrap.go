@@ -27,6 +27,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/blobstore"
 	"github.com/tidert/tidert/runtime/internal/application/compiler"
 	"github.com/tidert/tidert/runtime/internal/application/compiler/catalog"
+	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/application/contextsvc"
 	"github.com/tidert/tidert/runtime/internal/application/core/eventbus"
 	"github.com/tidert/tidert/runtime/internal/application/core/servicebus"
@@ -161,6 +162,8 @@ type Daemon struct {
 	grantOnce        func(sessionID, toolName string, params map[string]any)
 	oneShot          harness.OneShotInvoker
 	hookSrc          *hookSource
+	recall           *recallService
+	treeBuilder      *treeBuilder
 	promptBuilder    harness.PromptCache
 	sessionRunner    *sessionRunner
 	lifecycle        lifecycleFirer
@@ -1000,6 +1003,46 @@ func (d *Daemon) buildEngine() {
 	host.Compactor = compactor
 	host.PromptCounter = promptCounter{d: d}
 	host.MessageFramePrior = envPositiveInt("TIDE_CONTEXT_MESSAGE_FRAME", 0)
+	host.SessionCacheSize = envPositiveInt("TIDE_CONTEXT_SESSION_CACHE", 0)
+	if envOn("TIDE_CONTEXT_HISTORY_TOOLS") {
+		host.History = &harness.HistoryRecall{
+			Transcript:  d.sessionStore.Transcript,
+			MaxHits:     envPositiveInt("TIDE_CONTEXT_HISTORY_MAX_HITS", 8),
+			SnippetSize: envPositiveInt("TIDE_CONTEXT_HISTORY_SNIPPET_CHARS", 320),
+			ReadChars:   envPositiveInt("TIDE_CONTEXT_HISTORY_READ_CHARS", 12000),
+		}
+	}
+	if envOn("TIDE_CONTEXT_TREE") {
+		d.treeBuilder = newTreeBuilder(d.sessionStore, d.treeSummarize, d.logger, treeSettingsFromEnv(), envPositiveInt("TIDE_CONTEXT_TREE_WORKERS", 2))
+		compactor.tree = d.treeBuilder
+		compactor.treeShare = envFloat("TIDE_CONTEXT_TREE_SHARE", 0.3)
+		prev := host.PrepareSummary
+		host.PrepareSummary = func(sid, jwt string) {
+			if prev != nil {
+				prev(sid, jwt)
+			}
+			d.treeBuilder.Touch(sid, jwt)
+		}
+	}
+	if envOn("TIDE_CONTEXT_RECALL") {
+		d.recall = newRecallService(d.sessionStore, d.sessionPaths, d.logger)
+		compactor.recalled = true
+		d.recall.scope.memory = func(app, sid string) schema.ContextMemory {
+			if cfg, _, _, _ := compactor.resolveContextConfig(context.Background(), app, sid); cfg != nil {
+				return cfg.Memory
+			}
+			return ""
+		}
+		host.Recall = &harness.Recall{
+			Search:   d.recall.search,
+			MaxHits:  envPositiveInt("TIDE_CONTEXT_RECALL_MAX_HITS", 64),
+			Share:    envFloat("TIDE_CONTEXT_RECALL_SHARE", 0.1),
+			MaxBytes: envPositiveInt("TIDE_CONTEXT_RECALL_MAX_BYTES", 16000),
+			OnTools:  os.Getenv("TIDE_CONTEXT_RECALL_TOOLS") == "" || envOn("TIDE_CONTEXT_RECALL_TOOLS"),
+			ToolMax:  envPositiveInt("TIDE_CONTEXT_RECALL_TOOL_MAX_BYTES", 4000),
+			QueryMax: envPositiveInt("TIDE_CONTEXT_RECALL_QUERY_BYTES", 2000),
+		}
+	}
 	host.Hooks = func(caller harness.ToolDispatcher) harness.HookSource {
 		d.hookSrc = newHookSource(d.appMgr, hooks.ActionDeps{
 			Logger:    d.logger,
@@ -1101,6 +1144,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 		}
 	}
 	d.mirrorAttachments()
+	d.followRecall()
 	for _, keys := range d.keySets {
 		if err := keys.Start(ctx); err != nil {
 			return fmt.Errorf("daemon: jwks of %s: %w", keys.cfg.Issuer, err)
@@ -1214,6 +1258,9 @@ func (d *Daemon) Shutdown() error {
 		}
 		if d.summaryMaintainer != nil {
 			d.summaryMaintainer.Stop()
+		}
+		if d.treeBuilder != nil {
+			d.treeBuilder.Stop()
 		}
 		if d.summarySlider != nil {
 			d.summarySlider.Stop()

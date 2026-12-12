@@ -52,7 +52,7 @@ func IsMemoryTool(canonicalName string) bool {
 		return false
 	}
 	switch canonicalName[len(prefix):] {
-	case "set_goal", "remember", "task_create", "task_update":
+	case "set_goal", "remember", "task_create", "task_update", "search_history", "read_history":
 		return true
 	}
 	return false
