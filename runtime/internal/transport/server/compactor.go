@@ -54,7 +54,9 @@ type contextCompactor struct {
 	// synchronous guard, the proactive background path, emergency) that tries to
 	// compact a session already being compacted skips immediately, so the
 	// "3 compactions in parallel" concurrency can't happen — one at a time.
-	inFlight sync.Map // sessionID -> struct{}
+	inFlight  sync.Map // sessionID -> struct{}
+	tree      *treeBuilder
+	treeShare float64
 }
 
 func newContextCompactor(store *sessionstore.Bus, apps appmgr.Manager, client chatLLM, logger *slog.Logger) *contextCompactor {
@@ -187,8 +189,13 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	switch strategy {
 	case contextcompact.StrategySummarize:
 		applied := false
+		if c.tree != nil {
+			if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, int(float64(msgBudget)*c.treeShare)); ok {
+				res, applied = r, true
+			}
+		}
 		sliding := c.nonBlocking && c.slide && contextcompact.IsHotPath(ctx)
-		if c.nonBlocking && !sliding {
+		if !applied && c.nonBlocking && !sliding {
 			if r, ok := c.tryApplyPrepared(snap); ok {
 				res, applied = r, true
 			}
@@ -625,6 +632,16 @@ func (s *llmSummarizer) summarizeFailed(err error) {
 }
 
 func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Message, maxTokens int) (string, error) {
+	transcript := renderTranscript(dropped)
+	if strings.TrimSpace(transcript) == "" {
+		err := fmt.Errorf("summarizer: empty transcript")
+		s.summarizeFailed(err)
+		return "", err
+	}
+	return s.complete(ctx, s.prompt(maxTokens), "Compact the earlier conversation below into the handoff. If it begins with a prior recap, MERGE it with the newer messages into one up-to-date handoff — do not append.\n\n"+transcript, maxTokens)
+}
+
+func (s *llmSummarizer) complete(ctx context.Context, system, user string, maxTokens int) (string, error) {
 	if s.client == nil || s.brain.Provider == "" || s.brain.Model == "" {
 		err := fmt.Errorf("summarizer: no summary brain configured")
 		s.summarizeFailed(err)
@@ -642,14 +659,7 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 			}
 		}
 	}
-	transcript := renderTranscript(dropped)
-	if strings.TrimSpace(transcript) == "" {
-		err := fmt.Errorf("summarizer: empty transcript")
-		s.summarizeFailed(err)
-		return "", err
-	}
-	mt := maxTokens
-	budget := mt * summaryReasoningHeadroom
+	budget := maxTokens * summaryReasoningHeadroom
 	if budget < summaryMinBudget {
 		budget = summaryMinBudget
 	}
@@ -662,8 +672,8 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 		UserJWT:   s.userJWT,
 		MaxTokens: &budget,
 		Messages: []llm.ChatMessage{
-			{Role: "system", Content: s.prompt(mt)},
-			{Role: "user", Content: "Compact the earlier conversation below into the handoff. If it begins with a prior recap, MERGE it with the newer messages into one up-to-date handoff — do not append.\n\n" + transcript},
+			{Role: "system", Content: system},
+			{Role: "user", Content: user},
 		},
 		AppID:         s.appID,
 		SessionID:     s.sessionID,

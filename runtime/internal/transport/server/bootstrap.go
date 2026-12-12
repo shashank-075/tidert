@@ -162,6 +162,7 @@ type Daemon struct {
 	oneShot          harness.OneShotInvoker
 	hookSrc          *hookSource
 	recall           *recallService
+	treeBuilder      *treeBuilder
 	promptBuilder    harness.PromptCache
 	sessionRunner    *sessionRunner
 	lifecycle        lifecycleFirer
@@ -1010,6 +1011,18 @@ func (d *Daemon) buildEngine() {
 			ReadChars:   envPositiveInt("TIDE_CONTEXT_HISTORY_READ_CHARS", 12000),
 		}
 	}
+	if envOn("TIDE_CONTEXT_TREE") {
+		d.treeBuilder = newTreeBuilder(d.sessionStore, d.treeSummarize, d.logger, treeSettingsFromEnv(), envPositiveInt("TIDE_CONTEXT_TREE_WORKERS", 2))
+		compactor.tree = d.treeBuilder
+		compactor.treeShare = envFloat("TIDE_CONTEXT_TREE_SHARE", 0.3)
+		prev := host.PrepareSummary
+		host.PrepareSummary = func(sid, jwt string) {
+			if prev != nil {
+				prev(sid, jwt)
+			}
+			d.treeBuilder.Touch(sid, jwt)
+		}
+	}
 	if envOn("TIDE_CONTEXT_RECALL") {
 		d.recall = newRecallService(d.sessionStore, d.logger)
 		host.Recall = &harness.Recall{
@@ -1234,6 +1247,9 @@ func (d *Daemon) Shutdown() error {
 		}
 		if d.summaryMaintainer != nil {
 			d.summaryMaintainer.Stop()
+		}
+		if d.treeBuilder != nil {
+			d.treeBuilder.Stop()
 		}
 		if d.summarySlider != nil {
 			d.summarySlider.Stop()
