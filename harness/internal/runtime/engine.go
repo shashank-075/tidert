@@ -1116,6 +1116,7 @@ func (e *Engine) runPhases(
 		lastSeq       uint64
 		lastContent   string
 		lastModel     string
+		usage         llm.Usage
 		turnUsage     llm.Usage
 		toolCallsUsed int
 		finalAnswer   bool
@@ -1356,6 +1357,7 @@ func (e *Engine) runPhases(
 		lastSeq = seq
 		lastContent = resp.Content
 		lastModel = resp.Model
+		usage = resp.Usage
 		turnUsage = turnUsage.Plus(resp.Usage)
 		if pp.ledger != nil && req.Model == agent.Brain.Model {
 			pp.ledger.learn(pp.measure, resp.Usage.PromptTokens)
