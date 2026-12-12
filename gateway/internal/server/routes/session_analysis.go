@@ -46,6 +46,7 @@ type sessionAnalysis struct {
 	PeakPromptTokens int64           `json:"peak_prompt_tokens"`
 	Turns            []sessionTurn   `json:"turns"`
 	Signals          []sessionSignal `json:"signals"`
+	RuntimeEvents    []runtimeEvent  `json:"runtime_events"`
 }
 
 func roleOf(e usageDetailEvent) string {
@@ -56,7 +57,7 @@ func roleOf(e usageDetailEvent) string {
 }
 
 func analyzeSession(events []usageDetailEvent, window int64) sessionAnalysis {
-	a := sessionAnalysis{Window: window, ByRole: []roleCost{}, Turns: []sessionTurn{}, Signals: []sessionSignal{}}
+	a := sessionAnalysis{Window: window, ByRole: []roleCost{}, Turns: []sessionTurn{}, Signals: []sessionSignal{}, RuntimeEvents: []runtimeEvent{}}
 	roles := map[string]*roleCost{}
 	var order []string
 	turns := map[string]*sessionTurn{}

@@ -32,6 +32,13 @@ type Span struct {
 	SessionID     string         `json:"session_id,omitempty"`
 	UserID        string         `json:"user_id,omitempty"`
 	Attributes    map[string]any `json:"attributes"`
+	Events        []Event        `json:"events,omitempty"`
+}
+
+type Event struct {
+	Name       string         `json:"name"`
+	TimeNs     int64          `json:"time_ns"`
+	Attributes map[string]any `json:"attributes,omitempty"`
 }
 
 func (s *Span) derive() {

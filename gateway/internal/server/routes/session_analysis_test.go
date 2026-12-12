@@ -104,3 +104,27 @@ func TestAnalyzeSession_ALongSummaryBelongsToTheMessageItStartedAfter(t *testing
 		t.Fatalf("a summary that started after message 1 and ended during message 2 belongs to message 1: %+v", a.Turns)
 	}
 }
+
+func TestRuntimeSignals_FrequentCompactionsAndSummariesAfterEveryMessage(t *testing.T) {
+	var evs []runtimeEvent
+	for i := 0; i < 6; i++ {
+		evs = append(evs, runtimeEvent{Name: "context compacted", Values: map[string]float64{"compact.tokens_freed": 5000}})
+	}
+	for i := 0; i < 18; i++ {
+		evs = append(evs, runtimeEvent{Name: "summary prepared"})
+	}
+	kinds := map[string]bool{}
+	for _, s := range runtimeSignals(evs, 20) {
+		kinds[s.Kind] = true
+	}
+	if !kinds["compactions_frequent"] || !kinds["summaries_every_turn"] || kinds["compaction_freed_nothing"] {
+		t.Fatalf("signals = %v", kinds)
+	}
+	quiet := map[string]bool{}
+	for _, s := range runtimeSignals(evs[:2], 20) {
+		quiet[s.Kind] = true
+	}
+	if len(quiet) != 0 {
+		t.Fatalf("two compactions in twenty messages raised %v", quiet)
+	}
+}

@@ -132,14 +132,42 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 				attribute.Int("tide.context.limit", c.Limit),
 				attribute.Float64("tide.context.pressure", c.Pressure),
 			)
+			t.span.AddEvent("context measured", trace.WithTimestamp(at), trace.WithAttributes(
+				attribute.Int("tide.context.tokens", c.Total),
+				attribute.Int("tide.context.limit", c.Limit),
+				attribute.Int("tide.context.window", c.Window),
+				attribute.Float64("tide.context.pressure", c.Pressure),
+			))
+		}
+	case sessionstore.EventContextCompacting:
+		if c := ev.CtxCompact; c != nil {
+			t.span.AddEvent("context compacting", trace.WithTimestamp(at), trace.WithAttributes(
+				attribute.String("tide.compact.strategy", c.Strategy),
+				attribute.Int("tide.compact.messages_dropped", c.MessagesDropped),
+			))
 		}
 	case sessionstore.EventContextCompacted:
 		if c := ev.CtxCompact; c != nil {
 			t.span.AddEvent("context compacted", trace.WithTimestamp(at), trace.WithAttributes(
 				attribute.Int("tide.compact.tokens_before", c.TokensBefore),
 				attribute.Int("tide.compact.tokens_freed", c.TokensFreed),
+				attribute.Int("tide.compact.tokens_after", c.NewContextTokens),
 				attribute.Int("tide.compact.messages_dropped", c.MessagesDropped),
+				attribute.Int("tide.compact.keep_recent", c.KeepRecent),
 				attribute.String("tide.compact.strategy", c.Strategy),
+				attribute.Bool("tide.compact.recover", c.Recover),
+			))
+		}
+	case sessionstore.EventContextSummaryPrepared, sessionstore.EventContextSegmentSummarized:
+		if c := ev.CtxSummary; c != nil {
+			name := "summary prepared"
+			if ev.Type == sessionstore.EventContextSegmentSummarized {
+				name = "segment summarized"
+			}
+			t.span.AddEvent(name, trace.WithTimestamp(at), trace.WithAttributes(
+				attribute.Int("tide.summary.input_tokens", c.InputTokens),
+				attribute.Int("tide.summary.bytes", len(c.Summary)),
+				attribute.String("tide.summary.model", c.Model),
 			))
 		}
 	case sessionstore.EventTurnRetry:

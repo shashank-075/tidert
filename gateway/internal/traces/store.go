@@ -36,7 +36,7 @@ type Store struct {
 	written atomic.Int64
 }
 
-const spanColumns = 16
+const spanColumns = 17
 
 func NewStore(pool *db.Pool, opt Options) *Store {
 	if opt.QueueSize <= 0 {
@@ -163,7 +163,7 @@ func (s *Store) write(batch []Span) {
 
 func (s *Store) insert(ctx context.Context, batch []Span) error {
 	var b strings.Builder
-	b.WriteString(`INSERT INTO gateway_trace_spans (trace_id, span_id, parent_span_id, owner_id, service, name, start_ns, end_ns, status_code, status_message, is_error, cost_usd, app_id, session_id, user_id, attributes) VALUES `)
+	b.WriteString(`INSERT INTO gateway_trace_spans (trace_id, span_id, parent_span_id, owner_id, service, name, start_ns, end_ns, status_code, status_message, is_error, cost_usd, app_id, session_id, user_id, attributes, events) VALUES `)
 	args := make([]any, 0, len(batch)*spanColumns)
 	for i, sp := range batch {
 		if i > 0 {
@@ -175,7 +175,7 @@ func (s *Store) insert(ctx context.Context, batch []Span) error {
 				b.WriteString(",")
 			}
 			b.WriteString("$" + strconv.Itoa(i*spanColumns+c))
-			if c == spanColumns {
+			if c >= spanColumns-1 {
 				b.WriteString("::JSONB")
 			}
 		}
@@ -184,8 +184,14 @@ func (s *Store) insert(ctx context.Context, batch []Span) error {
 		if err != nil {
 			attrs = []byte("{}")
 		}
+		var events any
+		if len(sp.Events) > 0 {
+			if raw, err := json.Marshal(sp.Events); err == nil {
+				events = string(raw)
+			}
+		}
 		args = append(args, sp.TraceID, sp.SpanID, nullable(sp.ParentSpanID), sp.OwnerID, sp.Service, sp.Name, sp.StartNs, sp.EndNs,
-			sp.StatusCode, nullable(sp.StatusMessage), sp.IsError, sp.CostUSD, nullable(sp.AppID), nullable(sp.SessionID), nullable(sp.UserID), string(attrs))
+			sp.StatusCode, nullable(sp.StatusMessage), sp.IsError, sp.CostUSD, nullable(sp.AppID), nullable(sp.SessionID), nullable(sp.UserID), string(attrs), events)
 	}
 	b.WriteString(" ON CONFLICT DO NOTHING")
 	_, err := s.pool.Exec(ctx, b.String(), args...)
@@ -316,7 +322,7 @@ func (s *Store) Get(ctx context.Context, traceID string) ([]Span, bool, error) {
 	if limit <= 0 {
 		limit = 10000
 	}
-	rows, err := s.pool.Query(ctx, `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), service, name, start_ns, end_ns, status_code, COALESCE(status_message, ''), is_error, cost_usd, COALESCE(app_id, ''), COALESCE(session_id, ''), COALESCE(user_id, ''), attributes
+	rows, err := s.pool.Query(ctx, `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), service, name, start_ns, end_ns, status_code, COALESCE(status_message, ''), is_error, cost_usd, COALESCE(app_id, ''), COALESCE(session_id, ''), COALESCE(user_id, ''), attributes, events
 		FROM gateway_trace_spans WHERE trace_id = $1 ORDER BY start_ns, span_id LIMIT $2`, traceID, limit+1)
 	if err != nil {
 		return nil, false, err
@@ -325,12 +331,15 @@ func (s *Store) Get(ctx context.Context, traceID string) ([]Span, bool, error) {
 	var out []Span
 	for rows.Next() {
 		var sp Span
-		var attrs []byte
-		if err := rows.Scan(&sp.TraceID, &sp.SpanID, &sp.ParentSpanID, &sp.Service, &sp.Name, &sp.StartNs, &sp.EndNs, &sp.StatusCode, &sp.StatusMessage, &sp.IsError, &sp.CostUSD, &sp.AppID, &sp.SessionID, &sp.UserID, &attrs); err != nil {
+		var attrs, events []byte
+		if err := rows.Scan(&sp.TraceID, &sp.SpanID, &sp.ParentSpanID, &sp.Service, &sp.Name, &sp.StartNs, &sp.EndNs, &sp.StatusCode, &sp.StatusMessage, &sp.IsError, &sp.CostUSD, &sp.AppID, &sp.SessionID, &sp.UserID, &attrs, &events); err != nil {
 			return nil, false, err
 		}
 		if json.Unmarshal(attrs, &sp.Attributes) != nil || sp.Attributes == nil {
 			sp.Attributes = map[string]any{}
+		}
+		if len(events) > 0 {
+			_ = json.Unmarshal(events, &sp.Events)
 		}
 		out = append(out, sp)
 	}

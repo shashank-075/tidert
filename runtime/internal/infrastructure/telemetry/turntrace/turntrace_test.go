@@ -265,3 +265,43 @@ func TestTurnTrace_ASubAgentTurnIsDrawnUnderTheTurnThatStartedIt(t *testing.T) {
 		t.Fatal("the writer's turn span is not the parent its model calls send to the gateway")
 	}
 }
+
+func TestTurnTrace_ContextCompactionAndSummariesAreMarkedOnTheTurn(t *testing.T) {
+	rec, spans := recorder(t)
+	turn := &sessionstore.TurnPayload{TurnID: "turn-1", AgentID: "assistant"}
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "s1", TsUnixNano: at(0), Turn: turn},
+		{Type: sessionstore.EventContextTokens, SessionID: "s1", TsUnixNano: at(1), CtxTokens: &sessionstore.ContextTokensPayload{Total: 240000, Limit: 251904, Window: 256000, Pressure: 0.95}},
+		{Type: sessionstore.EventContextCompacting, SessionID: "s1", TsUnixNano: at(2), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize"}},
+		{Type: sessionstore.EventContextCompacted, SessionID: "s1", TsUnixNano: at(3), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize", TokensBefore: 240000, TokensFreed: 0, MessagesDropped: 0}},
+		{Type: sessionstore.EventContextSummaryPrepared, SessionID: "s1", TsUnixNano: at(4), CtxSummary: &sessionstore.ContextSummaryPayload{Summary: "recap", InputTokens: 180000, Model: "m"}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(5), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
+	} {
+		rec.Observe(ev)
+	}
+	ended := spans.Ended()
+	if len(ended) != 1 {
+		t.Fatalf("spans = %d, want the turn", len(ended))
+	}
+	got := map[string]sdktrace.Event{}
+	for _, e := range ended[0].Events() {
+		got[e.Name] = e
+	}
+	for _, name := range []string{"context measured", "context compacting", "context compacted", "summary prepared"} {
+		if _, ok := got[name]; !ok {
+			t.Fatalf("the turn has no %q event: %v", name, got)
+		}
+	}
+	freed := int64(-1)
+	for _, kv := range got["context compacted"].Attributes {
+		if kv.Key == "tide.compact.tokens_freed" {
+			freed = kv.Value.AsInt64()
+		}
+	}
+	if freed != 0 {
+		t.Fatalf("a compaction that freed nothing must say so, tokens_freed = %d", freed)
+	}
+	if !got["context measured"].Time.Equal(time.Unix(0, at(1))) {
+		t.Fatalf("the context event is at %s, not when it was measured", got["context measured"].Time)
+	}
+}

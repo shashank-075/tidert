@@ -19,6 +19,7 @@ import (
 type Limits struct {
 	MaxAttributes int
 	MaxValueBytes int
+	MaxEvents     int
 }
 
 var ErrFormat = errors.New("traces: the body is not an OTLP trace export")
@@ -132,6 +133,17 @@ func fromProto(sp *tracepb.Span, service string, lim Limits) (Span, bool) {
 		if ev.Name == "exception" {
 			s.IsError = true
 		}
+		if lim.MaxEvents > 0 && len(s.Events) >= lim.MaxEvents {
+			continue
+		}
+		e := Event{Name: clip(ev.Name, 256), TimeNs: int64(ev.TimeUnixNano), Attributes: map[string]any{}}
+		for _, kv := range ev.Attributes {
+			if lim.MaxAttributes > 0 && len(e.Attributes) >= lim.MaxAttributes {
+				break
+			}
+			e.Attributes[clip(kv.Key, 256)] = value(kv.Value, lim.MaxValueBytes)
+		}
+		s.Events = append(s.Events, e)
 	}
 	s.derive()
 	return s, true

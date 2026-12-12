@@ -1231,12 +1231,15 @@ func (h *AdminHandler) UsageSessionByID(w http.ResponseWriter, r *http.Request) 
 	for _, e := range events {
 		out = append(out, usageDetailEventJSON(e))
 	}
+	analysis := analyzeSession(events, h.modelWindow(r.Context(), events))
+	analysis.RuntimeEvents = h.sessionRuntimeEvents(r.Context(), sid, limit)
+	analysis.Signals = append(analysis.Signals, runtimeSignals(analysis.RuntimeEvents, len(analysis.Turns))...)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_id": sid,
 		"events":     out,
 		"truncated":  truncated,
 		"summary":    summarizeUsageDetailEvents(events),
-		"analysis":   analyzeSession(events, h.modelWindow(r.Context(), events)),
+		"analysis":   analysis,
 	})
 }
 
