@@ -122,10 +122,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	if strategy == "" {
 		strategy = contextcompact.StrategySummarize
 	}
-	summaryMax := 2048
-	if cfg != nil && cfg.SummaryMaxTokens > 0 {
-		summaryMax = cfg.SummaryMaxTokens
-	}
+	summaryMax := summaryMaxTokens(cfg)
 
 	// The budget (target 30% of the window) is the primary driver: it's what
 	// forces a real reduction. keepRecent is a comfort floor inside
@@ -217,7 +214,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			if snap.ContextCompaction != nil {
 				prior = snap.ContextCompaction.Summary
 			}
-			res = contextcompact.Summarize(ctx, snap.Messages, keepRecent, s, summaryMax, snap.Goal, prior)
+			res = contextcompact.SummarizeAt(ctx, snap.Messages, cut, s, summaryMax, snap.Goal, prior)
 		}
 	default:
 		res = truncateKeepingInstruction(snap, keepRecent, msgBudget, c.pin)

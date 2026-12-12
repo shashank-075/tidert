@@ -69,8 +69,11 @@ type Result struct {
 }
 
 func Truncate(msgs []sessionstore.Message, keepRecent int, goal string) Result {
-	cut := SafeSplitIndex(msgs, keepRecent)
-	if cut == 0 {
+	return truncateAt(msgs, SafeSplitIndex(msgs, keepRecent), goal)
+}
+
+func truncateAt(msgs []sessionstore.Message, cut int, goal string) Result {
+	if cut <= 0 || cut > len(msgs) {
 		return Result{Messages: msgs, Dropped: 0, Strategy: StrategyTruncate}
 	}
 	recap := BuildReminder(msgs[:cut], goal)
@@ -88,12 +91,15 @@ type Summarizer interface {
 }
 
 func Summarize(ctx context.Context, msgs []sessionstore.Message, keepRecent int, s Summarizer, maxTokens int, goal, priorSummary string) Result {
-	cut := SafeSplitIndex(msgs, keepRecent)
-	if cut == 0 {
+	return SummarizeAt(ctx, msgs, SafeSplitIndex(msgs, keepRecent), s, maxTokens, goal, priorSummary)
+}
+
+func SummarizeAt(ctx context.Context, msgs []sessionstore.Message, cut int, s Summarizer, maxTokens int, goal, priorSummary string) Result {
+	if cut <= 0 || cut > len(msgs) {
 		return Result{Messages: msgs, Dropped: 0, Strategy: StrategySummarize}
 	}
 	if s == nil {
-		return Truncate(msgs, keepRecent, goal)
+		return truncateAt(msgs, cut, goal)
 	}
 	dropped := msgs[:cut]
 	if rec := unframeHandoff(priorSummary); strings.TrimSpace(rec) != "" {
@@ -106,12 +112,12 @@ func Summarize(ctx context.Context, msgs []sessionstore.Message, keepRecent int,
 	}
 	summary, err := s.Summarize(ctx, dropped, maxTokens)
 	if err != nil || strings.TrimSpace(summary) == "" {
-		return Truncate(msgs, keepRecent, goal)
+		return truncateAt(msgs, cut, goal)
 	}
 	if prior := strings.TrimSpace(unframeHandoff(priorSummary)); prior != "" {
 		_, lost := summaryDroppedFact(prior, summary)
 		if lost || len(strings.TrimSpace(summary)) < len(prior)/2 {
-			summary = prior
+			summary = prior + "\n\n" + strings.TrimSpace(summary)
 		}
 	}
 	summary = appendMissingSourceFacts(summary, dropped)

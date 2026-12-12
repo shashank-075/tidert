@@ -195,10 +195,7 @@ func (m *summaryMaintainer) prepare(sid string) {
 		return
 	}
 
-	summaryMax := 2048
-	if cfg != nil && cfg.SummaryMaxTokens > 0 {
-		summaryMax = cfg.SummaryMaxTokens
-	}
+	summaryMax := summaryMaxTokens(cfg)
 
 	existingCoverage := uint64(0)
 	priorSummary := ""
@@ -291,10 +288,7 @@ func (m *summaryMaintainer) recoverFromLog(sid string, snap sessionstore.Session
 	if len(recovered) == 0 {
 		return
 	}
-	summaryMax := 2048
-	if cfg != nil && cfg.SummaryMaxTokens > 0 {
-		summaryMax = cfg.SummaryMaxTokens
-	}
+	summaryMax := summaryMaxTokens(cfg)
 	s := &llmSummarizer{
 		client:    m.llm,
 		brain:     brain,
