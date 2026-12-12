@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
@@ -77,19 +78,22 @@ func TestTrace_ACollectorReceivesEachModelCallUnderItsTurnWithItsCost(t *testing
 	}
 	var cost float64
 	var session string
+	latencyMS := int64(-1)
 	for _, kv := range span.Attributes {
 		switch kv.Key {
 		case "gateway.cost.usd":
 			cost = kv.Value.GetDoubleValue()
 		case "gateway.session_id":
 			session = kv.Value.GetStringValue()
+		case "gateway.latency_ms":
+			latencyMS = kv.Value.GetIntValue()
 		}
 	}
 	if cost <= 0 || session != "s1" {
 		t.Fatalf("cost %v, session %q", cost, session)
 	}
-	if span.EndTimeUnixNano <= span.StartTimeUnixNano {
-		t.Fatal("the span has no duration")
+	if latencyMS < 0 || int64(span.EndTimeUnixNano-span.StartTimeUnixNano) != latencyMS*int64(time.Millisecond) {
+		t.Fatalf("the span lasts %dns, the call took %dms", span.EndTimeUnixNano-span.StartTimeUnixNano, latencyMS)
 	}
 }
 
