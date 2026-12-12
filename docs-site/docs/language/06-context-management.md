@@ -219,7 +219,8 @@ Tree summaries and compaction summaries use the agent's `summary_brain`
 when it is set, and they are never written to the prompt cache, since
 each is read only once.
 
-Each setting below goes in the daemon's config file, or in the
+Each setting below goes in the daemon's config file under
+`runtime.context` (`TIDE_CONTEXT_TREE_SHARE` is `tree_share`), or in the
 environment: see [Daemon settings](#daemon-settings-config-file-or-environment).
 
 | Variable | Default | Effect |
@@ -336,7 +337,8 @@ remember them from one conversation to the next, and say so to them.
 
 ### Daemon settings for recall
 
-Recall is turned on for the whole daemon, in its config file or in the
+Recall is turned on for the whole daemon, in its config file under
+`runtime.context` (`TIDE_CONTEXT_RECALL` is `recall`) or in the
 environment: see [Daemon settings](#daemon-settings-config-file-or-environment).
 Settings that change behaviour are off unless set.
 
@@ -356,36 +358,96 @@ Settings that change behaviour are off unless set.
 | `TIDE_CONTEXT_RECALL_CONTEXT_BYTES` | 400 | Preceding text indexed with each passage. |
 | `TIDE_CONTEXT_RECALL_SESSIONS` | 256 | Memories kept in RAM; the oldest are rebuilt from the log when needed. |
 | `TIDE_CONTEXT_RECALL_WORKERS` | 2 | Memories built at the same time, in the background. |
-| `TIDE_LLM_CACHE_LAST_MESSAGE` | same as `TIDE_CONTEXT_RECALL` | Puts the cache marker on the last message, so the next request reads the whole previous one from the cache. |
+| `TIDE_LLM_CACHE_LAST_MESSAGE` | same as `recall` | Puts the cache marker on the last message, so the next request reads the whole previous one from the cache. A model client setting, so environment only; it follows `recall` whether recall is set in the file or in the environment. |
 
 Memories are built in the background from the log. A turn never waits
 for one: until it is ready, the turn runs without recall.
 
 ## Daemon settings: config file or environment
 
-Every `TIDE_CONTEXT_*` setting of this page can be written in the
-daemon's config file, under `runtime.context`, with the name in lower
-case and without the prefix:
+The settings in this section apply to the whole daemon, for every app.
+Write them in the daemon's config file (the file `tided` is started
+with), under `runtime.context`, named in lower case without the
+`TIDE_CONTEXT_` prefix:
 
 ```yaml
 runtime:
   context:
     recall: true
     tree: true
-    tree_share: 0.3
     summary_max_tokens: 2048
 ```
 
+Each one can also be set as an environment variable:
 `runtime.context.recall` is `TIDE_CONTEXT_RECALL`, `runtime.context.tree_share`
-is `TIDE_CONTEXT_TREE_SHARE`, and so on. A variable set in the
-environment wins over the file, so one deployment can override a shared
-file. The daemon refuses to start on a name it does not know, so a
-misspelt setting never goes unnoticed.
+is `TIDE_CONTEXT_TREE_SHARE`, and so on. When both are set, **the
+environment wins**, so one machine can override a shared file. The
+daemon reads them at start: restart it after a change.
 
-This block is the daemon's own config file, read at start; it applies to
-every app. An app's `runtime.context` block, in its `app.yaml`, sets that
-app's context (budget, strategy, `memory`) and is described
-[above](#configure-under-runtimecontext-or-braincontext).
+The daemon **refuses to start on a name it does not know**, with the
+name in the error, so a misspelt setting never goes unnoticed. Settings
+that change behaviour are off unless set.
+
+This block is not the same as an app's `runtime.context`, in its
+`app.yaml`, which sets that app's own context (budget, strategy,
+`memory`) and is described [above](#configure-under-runtimecontext-or-braincontext).
+When both give `summary_max_tokens`, the app's value wins for that app.
+
+### Turn on memory beyond the visible context
+
+The usual production setup for long conversations:
+
+```yaml
+runtime:
+  context:
+    recall: true
+    tree: true
+```
+
+Then give the agents a cheap `summary_brain` in their apps, since
+the summary tree writes one summary per block of messages in the
+background. See [Keeping long conversations cheap](#keeping-long-conversations-cheap).
+To let an app remember a user from one conversation to the next, set
+`memory: shared` in that app's `runtime.context`, not here.
+
+### All settings
+
+**Summaries and compaction**
+
+| `runtime.context.` | Variable | Default | Effect |
+|---|---|---|---|
+| `summary_max_tokens` | `TIDE_CONTEXT_SUMMARY_MAX_TOKENS` | 2048 | Largest recap, for apps that do not set their own `summary_max_tokens`. |
+| `bg_summary` | `TIDE_CONTEXT_BG_SUMMARY` | on | Prepares summaries in the background so that a compaction applies one without waiting. `off` writes the summary during the compaction. |
+| `hot_path` | `TIDE_CONTEXT_HOT_PATH` | (summarize) | What a compaction does when no prepared summary is ready. Unset: it summarizes. `truncate`: it takes the oldest turns out of the view instead. `slide`: summaries are written ahead in passes, see below. |
+| `pin_instruction` | `TIDE_CONTEXT_PIN_INSTRUCTION` | off | Off: a compaction never cuts the user's current request or what follows it. `on`: the cut may pass it, and the request is kept word for word next to the recap, with earlier user messages up to `user_reserve`. |
+| `user_reserve` | `TIDE_CONTEXT_USER_RESERVE` | 0 | Tokens of earlier user messages kept word for word when `pin_instruction` is on. |
+| `message_frame` | `TIDE_CONTEXT_MESSAGE_FRAME` | 16 | Tokens a provider is assumed to add around each message, until its first reply gives the real figure. Used by the request ceiling. |
+| `session_cache` | `TIDE_CONTEXT_SESSION_CACHE` | 4096 | Sessions whose request counts and recall state the engine keeps in RAM; older ones are rebuilt when needed. |
+
+**Sliding summaries** (with `hot_path: slide`)
+
+| `runtime.context.` | Variable | Default | Effect |
+|---|---|---|---|
+| `slide_start` | `TIDE_CONTEXT_SLIDE_START` | 0.5 | Share of the message budget at which passes start. |
+| `slide_keep` | `TIDE_CONTEXT_SLIDE_KEEP` | 0.75 | Share of the message budget kept after a compaction. |
+| `slide_passes` | `TIDE_CONTEXT_SLIDE_PASSES` | 4 | Passes running at the same time for one session. |
+| `slide_min_messages` | `TIDE_CONTEXT_SLIDE_MIN_MESSAGES` | 2 | New messages needed before another pass. |
+| `slide_estimate_ms` | `TIDE_CONTEXT_SLIDE_ESTIMATE_MS` | 10000 | First estimate of a pass's duration, used to space passes until real ones are measured. |
+
+**Summary tree**: `tree` and the `tree_*` settings, in the
+[summary tree table](#summary-tree-compaction-without-a-model-call).
+
+**Recall**: `recall` and the `recall_*` settings, in the
+[recall table](#daemon-settings-for-recall).
+
+**History tools**
+
+| `runtime.context.` | Variable | Default | Effect |
+|---|---|---|---|
+| `history_tools` | `TIDE_CONTEXT_HISTORY_TOOLS` | off | Gives agents tools to search and read their whole conversation, including what compaction took out of the view. |
+| `history_max_hits` | `TIDE_CONTEXT_HISTORY_MAX_HITS` | 8 | Results of one search. |
+| `history_snippet_chars` | `TIDE_CONTEXT_HISTORY_SNIPPET_CHARS` | 320 | Characters shown per result. |
+| `history_read_chars` | `TIDE_CONTEXT_HISTORY_READ_CHARS` | 12000 | Characters returned by one read. |
 
 ## Tips for app authors
 
