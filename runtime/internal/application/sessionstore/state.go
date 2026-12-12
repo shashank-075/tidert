@@ -560,6 +560,7 @@ type RecallBlock struct {
 	TargetSeq uint64   `json:"target_seq"`
 	Text      string   `json:"text"`
 	Seqs      []uint64 `json:"seqs,omitempty"`
+	Quoted    []string `json:"quoted,omitempty"`
 	AtSeq     uint64   `json:"at_seq"`
 }
 

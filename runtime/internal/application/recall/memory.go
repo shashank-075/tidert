@@ -42,13 +42,14 @@ func (s Settings) normalized() Settings {
 }
 
 type Unit struct {
-	Seq   uint64
-	Part  int
-	Start int
-	End   int
-	Time  int64
-	Role  string
-	Text  string
+	Session string
+	Seq     uint64
+	Part    int
+	Start   int
+	End     int
+	Time    int64
+	Role    string
+	Text    string
 }
 
 type Result struct {
@@ -74,11 +75,17 @@ type sessionMemory struct {
 	units    []Unit
 	own      *Index
 	ctx      *Index
-	upTo     uint64
-	tail     string
+	upTo     map[string]uint64
+	tail     map[string]string
 	ready    bool
 	building bool
-	pending  []sessionstore.Message
+	pending  []pendingMsg
+	loading  map[string][]sessionstore.Message
+}
+
+type pendingMsg struct {
+	session string
+	msg     sessionstore.Message
 }
 
 func NewMemory(src Source, s Settings) *Memory {
@@ -95,7 +102,7 @@ func (m *Memory) session(sid string, create bool) *sessionMemory {
 	if !create {
 		return nil
 	}
-	sm := &sessionMemory{id: sid, own: NewIndex(m.set.Params, nil), ctx: NewIndex(m.set.Params, nil)}
+	sm := &sessionMemory{id: sid, own: NewIndex(m.set.Params, nil), ctx: NewIndex(m.set.Params, nil), upTo: map[string]uint64{}, tail: map[string]string{}, loading: map[string][]sessionstore.Message{}}
 	m.byID[sid] = m.order.PushFront(sm)
 	for m.order.Len() > m.set.MaxSessions {
 		last := m.order.Back()
@@ -106,30 +113,79 @@ func (m *Memory) session(sid string, create bool) *sessionMemory {
 }
 
 func (m *Memory) Observe(ev sessionstore.Event) {
-	if ev.SessionID == "" {
-		return
-	}
-	var msg sessionstore.Message
+	m.ObserveInto(ev.SessionID, ev)
+}
+
+func EventMessage(ev sessionstore.Event) (sessionstore.Message, bool) {
 	switch {
 	case ev.Type == sessionstore.EventToolResult && ev.Tool != nil && ev.Tool.CallID != "":
-		msg = sessionstore.ToolResultMessage(&ev)
+		return sessionstore.ToolResultMessage(&ev), true
 	case ev.Message != nil && indexedEvent(ev.Type):
-		msg = sessionstore.Message{Seq: ev.Seq, Role: ev.Message.Role, TsUnixNano: ev.TsUnixNano}
+		msg := sessionstore.Message{Seq: ev.Seq, Role: ev.Message.Role, TsUnixNano: ev.TsUnixNano}
 		msg.Parts, msg.Content, msg.ToolCallIDs, msg.Attachments = sessionstore.NormalizeMessageParts(ev.Message)
-	default:
+		return msg, true
+	}
+	return sessionstore.Message{}, false
+}
+
+func (m *Memory) ObserveInto(key string, ev sessionstore.Event) {
+	if ev.SessionID == "" || key == "" {
 		return
 	}
-	sm := m.session(ev.SessionID, false)
+	msg, ok := EventMessage(ev)
+	if !ok {
+		return
+	}
+	sm := m.session(key, false)
 	if sm == nil {
 		return
 	}
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	if !sm.ready {
-		sm.pending = append(sm.pending, msg)
+		sm.pending = append(sm.pending, pendingMsg{ev.SessionID, msg})
 		return
 	}
-	m.addLocked(sm, msg)
+	if waiting, busy := sm.loading[ev.SessionID]; busy {
+		sm.loading[ev.SessionID] = append(waiting, msg)
+		return
+	}
+	m.addLocked(sm, ev.SessionID, msg)
+}
+
+func (m *Memory) Include(key, sid string) bool {
+	sm := m.session(key, false)
+	if sm == nil {
+		return false
+	}
+	sm.mu.Lock()
+	if _, busy := sm.loading[sid]; busy || !sm.ready {
+		sm.mu.Unlock()
+		return false
+	}
+	sm.loading[sid] = nil
+	sm.mu.Unlock()
+	msgs, _ := m.src.Transcript(sid)
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	for i := range msgs {
+		m.addLocked(sm, sid, msgs[i])
+	}
+	for _, msg := range sm.loading[sid] {
+		m.addLocked(sm, sid, msg)
+	}
+	delete(sm.loading, sid)
+	return true
+}
+
+func (m *Memory) Ready(key string) bool {
+	sm := m.session(key, false)
+	if sm == nil {
+		return false
+	}
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	return sm.ready
 }
 
 func indexedEvent(t sessionstore.EventType) bool {
@@ -141,7 +197,11 @@ func indexedEvent(t sessionstore.EventType) bool {
 }
 
 func (m *Memory) Warm(sid string) {
-	sm := m.session(sid, true)
+	m.WarmFrom(sid, []string{sid})
+}
+
+func (m *Memory) WarmFrom(key string, sessions []string) {
+	sm := m.session(key, true)
 	sm.mu.Lock()
 	if sm.ready || sm.building {
 		sm.mu.Unlock()
@@ -149,14 +209,19 @@ func (m *Memory) Warm(sid string) {
 	}
 	sm.building = true
 	sm.mu.Unlock()
-	msgs, _ := m.src.Transcript(sid)
+	loaded := make([][]sessionstore.Message, len(sessions))
+	for i, sid := range sessions {
+		loaded[i], _ = m.src.Transcript(sid)
+	}
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
-	for i := range msgs {
-		m.addLocked(sm, msgs[i])
+	for i, sid := range sessions {
+		for j := range loaded[i] {
+			m.addLocked(sm, sid, loaded[i][j])
+		}
 	}
 	for _, p := range sm.pending {
-		m.addLocked(sm, p)
+		m.addLocked(sm, p.session, p.msg)
 	}
 	sm.pending = nil
 	sm.ready, sm.building = true, false
@@ -176,27 +241,31 @@ func (m *Memory) Rebuild(sid string) {
 	m.Warm(sid)
 }
 
-func (m *Memory) addLocked(sm *sessionMemory, msg sessionstore.Message) {
-	if msg.Seq == 0 || msg.Seq <= sm.upTo || msg.Role == "system" {
+func (m *Memory) addLocked(sm *sessionMemory, session string, msg sessionstore.Message) {
+	if msg.Seq == 0 || msg.Seq <= sm.upTo[session] || msg.Role == "system" {
 		return
 	}
-	sm.upTo = msg.Seq
+	sm.upTo[session] = msg.Seq
 	body := MessageText(msg)
 	if strings.TrimSpace(body) == "" {
 		return
 	}
 	header := unitHeader(msg)
 	for part, sp := range Split(body, m.set.PassageBytes) {
-		u := Unit{Seq: msg.Seq, Part: part, Start: sp.Start, End: sp.End, Time: msg.TsUnixNano, Role: msg.Role, Text: header + body[sp.Start:sp.End]}
+		u := Unit{Session: session, Seq: msg.Seq, Part: part, Start: sp.Start, End: sp.End, Time: msg.TsUnixNano, Role: msg.Role, Text: header + body[sp.Start:sp.End]}
 		sm.units = append(sm.units, u)
 		sm.own.Add(Doc{Seq: u.Seq, Part: part, Time: u.Time, Text: u.Text})
-		sm.ctx.Add(Doc{Seq: u.Seq, Part: part, Time: u.Time, Text: sm.tail + "\n" + u.Text})
-		sm.tail = lastBytes(sm.tail+"\n"+u.Text, m.set.ContextBytes)
+		sm.ctx.Add(Doc{Seq: u.Seq, Part: part, Time: u.Time, Text: sm.tail[session] + "\n" + u.Text})
+		sm.tail[session] = lastBytes(sm.tail[session]+"\n"+u.Text, m.set.ContextBytes)
 	}
 }
 
 func (m *Memory) Search(sid, query string, k int) ([]Result, bool) {
-	sm := m.session(sid, false)
+	return m.SearchExcept(sid, query, k, "")
+}
+
+func (m *Memory) SearchExcept(key, query string, k int, except string) ([]Result, bool) {
+	sm := m.session(key, false)
 	if sm == nil {
 		return nil, false
 	}
@@ -211,12 +280,15 @@ func (m *Memory) Search(sid, query string, k int) ([]Result, bool) {
 	}
 	depth := max(k*4, 50)
 	fused := Fuse(m.set.FuseK, sm.own.Lexical(query, depth), sm.ctx.Lexical(query, depth))
-	if len(fused) > k {
-		fused = fused[:k]
-	}
-	out := make([]Result, len(fused))
-	for i, h := range fused {
-		out[i] = Result{Unit: sm.units[h.Doc], Score: h.Score}
+	out := make([]Result, 0, min(k, len(fused)))
+	for _, h := range fused {
+		if len(out) >= k {
+			break
+		}
+		if except != "" && sm.units[h.Doc].Session == except {
+			continue
+		}
+		out = append(out, Result{Unit: sm.units[h.Doc], Score: h.Score})
 	}
 	return out, true
 }
@@ -228,7 +300,7 @@ func (m *Memory) Stats(sid string) (units int, upTo uint64, ready bool) {
 	}
 	sm.mu.RLock()
 	defer sm.mu.RUnlock()
-	return len(sm.units), sm.upTo, sm.ready
+	return len(sm.units), sm.upTo[sid], sm.ready
 }
 
 func unitHeader(msg sessionstore.Message) string {

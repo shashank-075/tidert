@@ -544,6 +544,9 @@ func mergeContextConfig(app, agent *schema.ContextConfig) *schema.ContextConfig 
 		if agent.SummaryBrain != nil {
 			out.SummaryBrain = agent.SummaryBrain
 		}
+		if agent.Memory != "" {
+			out.Memory = agent.Memory
+		}
 	}
 	return &out
 }

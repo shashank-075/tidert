@@ -30,7 +30,7 @@ func TestRecallMemory_FollowsTheLogAndFindsWhatACompactionTookOutOfView(t *testi
 	}
 
 	d := &Daemon{sessionStore: bus, logger: discardLog()}
-	d.recall = newRecallService(bus, discardLog())
+	d.recall = newRecallService(bus, sessionstore.Paths{}, discardLog())
 	d.followRecall()
 
 	if _, ready := d.recall.search(sid, "insurer policy", 3); ready {

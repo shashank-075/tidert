@@ -153,7 +153,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 			hits, ready := search(sessionID, query, k)
 			out := make([]runtime.RecallHit, len(hits))
 			for i, x := range hits {
-				out[i] = runtime.RecallHit{Seq: x.Seq, Part: x.Part, Time: x.Time, Role: x.Role, Text: x.Text, Score: x.Score}
+				out[i] = runtime.RecallHit{Session: x.Session, Seq: x.Seq, Part: x.Part, Time: x.Time, Role: x.Role, Text: x.Text, Score: x.Score}
 			}
 			return out, ready
 		}

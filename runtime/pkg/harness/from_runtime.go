@@ -57,12 +57,13 @@ type HistoryRecall struct {
 }
 
 type RecallHit struct {
-	Seq   uint64
-	Part  int
-	Time  int64
-	Role  string
-	Text  string
-	Score float64
+	Session string
+	Seq     uint64
+	Part    int
+	Time    int64
+	Role    string
+	Text    string
+	Score   float64
 }
 
 type Recall struct {

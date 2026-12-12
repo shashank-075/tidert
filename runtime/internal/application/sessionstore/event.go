@@ -751,6 +751,7 @@ type RecallPayload struct {
 	TargetSeq uint64   `json:"target_seq"`
 	Text      string   `json:"text"`
 	Seqs      []uint64 `json:"seqs,omitempty"`
+	Quoted    []string `json:"quoted,omitempty"`
 }
 
 type TreeNodePayload struct {

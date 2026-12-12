@@ -652,7 +652,7 @@ func applyLocked(s *SessionState, ev *Event) {
 		}
 		s.Recalls = append(s.Recalls, RecallBlock{})
 		copy(s.Recalls[i+1:], s.Recalls[i:])
-		s.Recalls[i] = RecallBlock{TargetSeq: ev.Recall.TargetSeq, Text: ev.Recall.Text, Seqs: append([]uint64(nil), ev.Recall.Seqs...), AtSeq: ev.Seq}
+		s.Recalls[i] = RecallBlock{TargetSeq: ev.Recall.TargetSeq, Text: ev.Recall.Text, Seqs: append([]uint64(nil), ev.Recall.Seqs...), Quoted: append([]string(nil), ev.Recall.Quoted...), AtSeq: ev.Seq}
 
 	case EventContextSummaryPrepared:
 		if ev.CtxSummary == nil || ev.CtxSummary.CoversSeq == 0 || strings.TrimSpace(ev.CtxSummary.Summary) == "" {

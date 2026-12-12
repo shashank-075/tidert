@@ -243,3 +243,51 @@ func TestPromptRecall_EachRequestStartsWithThePreviousOneByteForByte(t *testing.
 		t.Fatal("the second block should hold only the new passage")
 	}
 }
+
+func TestPromptRecall_APassageFromAnEarlierConversationIsQuotedWithItsDateOnceAndKeepsTheCache(t *testing.T) {
+	sid := "sess-recall-scope"
+	sess := newProjectingSessions(sid)
+	when := int64(1_780_000_000_000_000_000)
+	recaller := func(sessionID, query string, k int) ([]runtime.RecallHit, bool) {
+		if strings.Contains(query, "dog") {
+			return []runtime.RecallHit{
+				{Session: "earlier-chat", Seq: 9000, Time: when, Role: "user", Text: "My dog Pistache is allergic to chicken."},
+				{Session: "earlier-chat", Seq: 9002, Time: when + 60e9, Role: "assistant", Text: "Noted: no chicken for Pistache."},
+			}, true
+		}
+		return nil, true
+	}
+	lc := &recallLLM{ceilingLLM: ceilingLLM{lastAsk: "?"}}
+	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e.ModelWindowLookup = func(string) int { return 200_000 }
+	e.RecallMaxHits, e.RecallShare, e.RecallMaxBytes = 8, 0.1, 16000
+	e.Recall = recaller
+	for _, ask := range []string{"what can my dog eat?", "and treats for the dog?"} {
+		addUser(t, sess, sid, ask)
+		if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := strings.Join(lc.requests[0], "\n")
+	if !strings.Contains(first, "[earlier conversation · 2026-05-28 20:26 · user] My dog Pistache is allergic to chicken.") {
+		t.Fatalf("a passage of another conversation must be quoted with its date and no seq of this one:\n%s", lc.recalled[0])
+	}
+	if strings.Contains(first, "[seq 9000") {
+		t.Fatal("a seq of another conversation must never be shown as a seq of this one")
+	}
+	if strings.Index(first, "allergic to chicken") > strings.Index(first, "no chicken for Pistache") {
+		t.Fatal("passages of earlier conversations come in the order they were said")
+	}
+	second := strings.Join(lc.requests[1], "\n")
+	if strings.Count(second, "allergic to chicken") != 1 {
+		t.Fatal("a passage of an earlier conversation already quoted must not be quoted again")
+	}
+	if n := sess.count(sessionstore.EventContextRecalled); n != 1 {
+		t.Fatalf("%d recalled blocks recorded, want 1", n)
+	}
+	for i := range lc.requests[0] {
+		if lc.requests[0][i] != lc.requests[1][i] {
+			t.Fatalf("the second call changed message %d of the first, which breaks the prompt cache", i)
+		}
+	}
+}

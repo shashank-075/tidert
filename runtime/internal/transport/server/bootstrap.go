@@ -27,6 +27,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/blobstore"
 	"github.com/tidert/tidert/runtime/internal/application/compiler"
 	"github.com/tidert/tidert/runtime/internal/application/compiler/catalog"
+	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/application/contextsvc"
 	"github.com/tidert/tidert/runtime/internal/application/core/eventbus"
 	"github.com/tidert/tidert/runtime/internal/application/core/servicebus"
@@ -1024,7 +1025,13 @@ func (d *Daemon) buildEngine() {
 		}
 	}
 	if envOn("TIDE_CONTEXT_RECALL") {
-		d.recall = newRecallService(d.sessionStore, d.logger)
+		d.recall = newRecallService(d.sessionStore, d.sessionPaths, d.logger)
+		d.recall.scope.memory = func(app, sid string) schema.ContextMemory {
+			if cfg, _, _, _ := compactor.resolveContextConfig(context.Background(), app, sid); cfg != nil {
+				return cfg.Memory
+			}
+			return ""
+		}
 		host.Recall = &harness.Recall{
 			Search:   d.recall.search,
 			MaxHits:  envPositiveInt("TIDE_CONTEXT_RECALL_MAX_HITS", 64),
