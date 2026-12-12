@@ -1,10 +1,8 @@
-import { Link } from 'react-router-dom';
-import { Activity, Database, Users as UsersIcon, AlertTriangle, Heart } from 'lucide-react';
+import { Activity, Heart } from 'lucide-react';
 import { PageContainer, SectionHeader } from '@/components/admin/Primitives';
-import { PeriodPicker, SpendOverview } from '@/components/admin/SpendOverview';
 import { UserCell } from '@/components/admin/UserCell';
-import { useUserDirectory } from '@/lib/api/auth';
-import { useUsageLive, useUsageAnomalies } from '@/lib/api/usage';
+import { PeriodPicker, SpendOverview } from '@/components/admin/SpendOverview';
+import { useUsageAnomalies } from '@/lib/api/usage';
 import { useHealthz, useReadyz } from '@/lib/api/health';
 import { useCostCap, useUpdateCostCap, useDisableCostCap } from '@/lib/api/costcap';
 import { useState } from 'react';
@@ -17,6 +15,8 @@ import {
 import { toast } from 'sonner';
 import { Paged } from "@/components/admin/Paged";
 import { TabbedCard, TabCount } from "@/components/admin/TabbedCard";
+import { LiveNow, LiveStatus, ProviderKeys } from "@/components/admin/LiveNow";
+import { useLiveDispatch } from "@/lib/api/live";
 
 export default function Overview() {
   const [days, setDays] = useState(30);
@@ -29,12 +29,12 @@ export default function Overview() {
 }
 
 function OperationsCard() {
-  const live = useUsageLive(60);
   const anomalies = useUsageAnomalies(14, 2.0, 20);
   const cap = useCostCap();
   const healthz = useHealthz();
   const readyz = useReadyz();
-  const healthy = !!healthz.data?.ok && !!readyz.data?.ok;
+  const dispatch = useLiveDispatch();
+  const healthy = !!healthz.data?.ok && !!readyz.data?.ok && (dispatch.data?.blocked_count ?? 0) === 0;
   const anomalyCount = anomalies.data?.anomalies.length ?? 0;
   const c = cap.data;
   const capState = !c ? undefined
@@ -49,9 +49,9 @@ function OperationsCard() {
         {
           value: "live",
           label: "Live",
-          badge: <span className="relative flex h-2 w-2"><span className="absolute inset-0 animate-ping rounded-full bg-primary opacity-50" /><span className="relative inline-flex h-2 w-2 rounded-full bg-primary" /></span>,
-          action: live.data?.last_event_at ? <span className="font-mono text-[11px] text-muted-foreground">last call {formatAgo(live.data.now, live.data.last_event_at)}</span> : undefined,
-          content: <LiveActivityPanel />,
+          badge: dispatch.data && dispatch.data.inflight > 0 ? <TabCount value={dispatch.data.inflight} tone="success" /> : undefined,
+          action: <LiveStatus />,
+          content: <LiveNow />,
         },
         {
           value: "anomalies",
@@ -70,7 +70,12 @@ function OperationsCard() {
           value: "health",
           label: "Health",
           badge: <span className={`inline-flex h-2 w-2 rounded-full ${healthy ? "bg-success" : "bg-destructive"}`} aria-label={healthy ? "healthy" : "degraded"} />,
-          content: <InfraHealthPanel />,
+          content: (
+            <div className="space-y-4">
+              <InfraHealthPanel />
+              <ProviderKeys />
+            </div>
+          ),
         },
       ]}
     />
@@ -365,170 +370,3 @@ function AnomaliesPanel() {
 // ── Live activity panel (last 60s, refreshes every 5s) ──────────────
 
 
-// Relative age from two server timestamps (never the client clock, so it is
-// immune to viewer clock skew). "just now" under 5s, then s / m / h.
-function formatAgo(nowIso: string, thenIso: string): string {
-  const secs = Math.max(
-    0,
-    Math.round((Date.parse(nowIso) - Date.parse(thenIso)) / 1000),
-  );
-  if (!Number.isFinite(secs)) return "—";
-  if (secs < 5) return "just now";
-  if (secs < 60) return `${secs}s ago`;
-  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
-  return `${Math.floor(secs / 3600)}h ago`;
-}
-
-function LiveActivityPanel() {
-  const live = useUsageLive(60);
-  // Single batch lookup; cached for 5min across the whole tree, no
-  // per-row fetch, zero impact on the gateway hot path.
-  const dir = useUserDirectory();
-  const data = live.data;
-
-  const userLabel = (id: string) => {
-    const u = dir.data?.get(id);
-    return u?.email || u?.display_name || `${id.slice(0, 8)}…`;
-  };
-
-  return (
-    <div>
-
-      {live.isLoading && !data ? (
-        <div className="font-mono text-xs text-muted-foreground">Loading...</div>
-      ) : !data ? (
-        <div className="font-mono text-xs text-destructive">
-          Failed to load live data
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-6">
-            <Stat label="rps" value={data.rps.toFixed(1)} icon={Activity} />
-            <Stat label="active users" value={String(data.active_users)} icon={UsersIcon} />
-            <Stat label="active sessions" value={String(data.active_sessions)} />
-            <Stat label="cost (60s)" value={`$${data.cost_usd.toFixed(6)}`} />
-            <Stat
-              label="p50 / p95"
-              value={`${data.p50_latency_ms ?? '-'}ms / ${data.p95_latency_ms ?? '-'}ms`}
-            />
-            <Stat
-              label="cache · failover · errors"
-              value={`${data.cache_hits} · ${data.failover_requests} · ${data.errors}`}
-              accent={data.errors > 0 ? 'destructive' : undefined}
-              icon={data.errors > 0 ? AlertTriangle : Database}
-            />
-          </div>
-
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            <Bars
-              title="top served-by (now)"
-              rows={data.top_served_by.map((s) => ({ label: s.provider, n: s.requests }))}
-              empty="no traffic in window"
-            />
-            <Bars
-              title="top users (now)"
-              rows={data.top_users.map((u) => ({
-                label: userLabel(u.user_id),
-                n: u.requests,
-                href: `/users/${encodeURIComponent(u.user_id)}`,
-              }))}
-              empty="no users active"
-            />
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-
-function Stat({
-  label,
-  value,
-  icon: Icon,
-  accent,
-}: {
-  label: string;
-  value: string;
-  icon?: React.ComponentType<{ className?: string }>;
-  accent?: 'destructive';
-}) {
-  return (
-    <div className="rounded-md border border-border/30 bg-background/40 p-3">
-      <div className="flex items-center gap-2">
-        {Icon && (
-          <Icon
-            className={`h-3 w-3 ${accent === 'destructive' ? 'text-destructive' : 'text-muted-foreground'}`}
-          />
-        )}
-        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          {label}
-        </span>
-      </div>
-      <div
-        className={`mt-1 font-mono text-base font-semibold ${
-          accent === 'destructive' ? 'text-destructive' : ''
-        }`}
-      >
-        {value}
-      </div>
-    </div>
-  );
-}
-
-
-function Bars({
-  title,
-  rows,
-  empty,
-}: {
-  title: string;
-  rows: { label: string; n: number; href?: string }[];
-  empty: string;
-}) {
-  if (!rows.length) {
-    return (
-      <div>
-        <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          {title}
-        </div>
-        <div className="font-mono text-[10px] text-muted-foreground">{empty}</div>
-      </div>
-    );
-  }
-  const max = Math.max(...rows.map((r) => r.n));
-  return (
-    <div>
-      <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-        {title}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        {rows.map((r, i) => (
-          <div key={`${r.label}-${i}`} className="flex items-center gap-2">
-            {r.href ? (
-              <Link
-                to={r.href}
-                className="w-28 truncate font-mono text-[11px] text-primary hover:underline"
-              >
-                {r.label}
-              </Link>
-            ) : (
-              <span className="w-28 truncate font-mono text-[11px] text-foreground">
-                {r.label}
-              </span>
-            )}
-            <div className="relative h-2 flex-1 rounded bg-muted/40">
-              <div
-                className="absolute left-0 top-0 h-full rounded bg-primary"
-                style={{ width: `${(r.n / max) * 100}%` }}
-              />
-            </div>
-            <span className="w-10 text-right font-mono text-[10px] text-muted-foreground">
-              {r.n}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}

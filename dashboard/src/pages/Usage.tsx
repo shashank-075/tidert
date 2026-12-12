@@ -183,8 +183,7 @@ export default function Usage() {
         }
       />
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className={cn("grid grid-cols-2 gap-3", totals?.upstream_cost_usd !== undefined ? "md:grid-cols-4" : "md:grid-cols-3")}>
         <StatCard
           label="Active users"
           value={summary.data ? summary.data.active_users : "—"}
@@ -203,31 +202,42 @@ export default function Usage() {
           accent="accent"
         />
         <StatCard
+          label="Read from cache"
+          value={totals?.cache_hit_rate !== undefined ? `${(totals.cache_hit_rate * 100).toFixed(0)}%` : "—"}
+          hint={totals?.cache_read_tokens !== undefined ? `${formatBigInt(totals.cache_read_tokens)} input tokens, month-to-date` : "month-to-date"}
+          accent={totals?.cache_hit_rate === undefined ? undefined : totals.cache_hit_rate >= 0.5 ? "accent" : "warning"}
+        />
+        <StatCard
           label="Billed"
           value={totals ? `$${formatCostMTD(totals.billed_usd ?? totals.cost_usd)}` : "—"}
           hint="month-to-date, what your users pay"
           accent={totals && (totals.billed_usd ?? totals.cost_usd) > 100 ? "warning" : undefined}
         />
+        <StatCard
+          label="Cost per request"
+          value={totals && totals.requests > 0 ? `$${formatCostMTD((totals.billed_usd ?? totals.cost_usd) / totals.requests)}` : "—"}
+          hint="billed, on average, month-to-date"
+        />
+        {totals?.upstream_cost_usd !== undefined && (
+          <>
+            <StatCard
+              label="Provider cost"
+              value={`$${formatCostMTD(totals.upstream_cost_usd)}`}
+              hint="month-to-date, what the providers charged"
+            />
+            <StatCard
+              label="Margin"
+              value={`$${formatCostMTD(totals.margin_usd ?? 0)}`}
+              hint={
+                totals.upstream_cost_usd > 0
+                  ? `${(((totals.margin_usd ?? 0) / totals.upstream_cost_usd) * 100).toFixed(1)}% on cost`
+                  : "month-to-date"
+              }
+              accent={(totals.margin_usd ?? 0) < 0 ? "destructive" : "primary"}
+            />
+          </>
+        )}
       </div>
-      {totals?.upstream_cost_usd !== undefined && (
-        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <StatCard
-            label="Provider cost"
-            value={`$${formatCostMTD(totals.upstream_cost_usd)}`}
-            hint="month-to-date, what the providers charged"
-          />
-          <StatCard
-            label="Margin"
-            value={`$${formatCostMTD(totals.margin_usd ?? 0)}`}
-            hint={
-              totals.upstream_cost_usd > 0
-                ? `${(((totals.margin_usd ?? 0) / totals.upstream_cost_usd) * 100).toFixed(1)}% on cost`
-                : "month-to-date"
-            }
-            accent={(totals.margin_usd ?? 0) < 0 ? "destructive" : "primary"}
-          />
-        </div>
-      )}
 
       {/* Filters */}
       <div className="surface mt-6 flex flex-wrap items-center gap-3 rounded-lg p-3">
