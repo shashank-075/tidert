@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { Link } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import type { SessionAnalysis as Analysis, UsageEvent } from "@/lib/api/usage";
@@ -24,6 +25,16 @@ export function SessionAnalysis({ analysis: a, events }: { analysis: Analysis; e
   const notes = a.signals.map((s) => explain(s, a)).filter(Boolean) as Explained[];
   const unused = a.signals.find((s) => s.kind === "background_cost" && n(s.values.peak_share) > 0 && n(s.values.peak_share) < 0.95);
   const maxTurn = Math.max(...a.turns.map((t) => t.cost_usd + t.background_cost_usd), 0.000001);
+  const perTurn = new Map<string, { compactions: number; empty: number; summaries: number }>();
+  for (const r of a.runtime_events ?? []) {
+    const c = perTurn.get(r.trace_id) ?? { compactions: 0, empty: 0, summaries: 0 };
+    if (r.name === "context compacted") {
+      c.compactions++;
+      if (r.values["compact.tokens_freed"] === 0) c.empty++;
+    }
+    if (r.name === "summary prepared" || r.name === "segment summarized") c.summaries++;
+    perTurn.set(r.trace_id, c);
+  }
 
   return (
     <div className="mb-6 grid gap-4">
@@ -99,7 +110,15 @@ export function SessionAnalysis({ analysis: a, events }: { analysis: Analysis; e
             {a.turns.map((t, i) => (
               <li key={t.trace_id}>
                 <Link to={`/traces/${t.trace_id}`} className="grid grid-cols-[96px_minmax(0,1fr)_70px_64px] items-center gap-3 border-b border-border px-4 py-2.5 hover:bg-muted/40 sm:grid-cols-[110px_minmax(0,1fr)_76px_70px_76px_64px]">
-                  <span className="text-sm font-medium">Message {i + 1}</span>
+                  <span className="flex items-center gap-1.5 text-sm font-medium">
+                    Message {i + 1}
+                    {(perTurn.get(t.trace_id)?.compactions ?? 0) > 0 && (
+                      <span
+                        title={`${perTurn.get(t.trace_id)!.compactions} compaction(s)${perTurn.get(t.trace_id)!.empty ? `, ${perTurn.get(t.trace_id)!.empty} freed nothing` : ""}`}
+                        className={cn("inline-block h-2 w-2 rotate-45 rounded-[1px]", perTurn.get(t.trace_id)!.empty ? "bg-destructive" : "bg-[#f5a524]")}
+                      />
+                    )}
+                  </span>
                   <span className="flex h-3 overflow-hidden rounded bg-muted/60" aria-hidden>
                     <i style={{ width: `${(t.cost_usd / maxTurn) * 100}%`, background: roleColor("worker") }} />
                     <i style={{ width: `${(t.background_cost_usd / maxTurn) * 100}%`, background: roleColor("compaction") }} />
@@ -144,6 +163,9 @@ function ContextChart({ analysis: a, events }: { analysis: Analysis; events: Usa
   const fg = pts.filter((e) => !bgRole(e));
   const bg = pts.filter(bgRole);
   const ticks = [0, 0.25, 0.5, 0.75].map((f) => Math.round((top * f) / 1000) * 1000);
+  const rt = (a.runtime_events ?? []).map((r) => ({ ...r, t: new Date(r.at).getTime() })).filter((r) => r.t >= t0 && r.t <= t1);
+  const measured = rt.filter((r) => r.name === "context measured" && (r.values["context.tokens"] ?? 0) > 0);
+  const compactions = rt.filter((r) => r.name === "context compacted");
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-card">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-3">
@@ -151,6 +173,8 @@ function ContextChart({ analysis: a, events }: { analysis: Analysis; events: Usa
         <div className="ml-auto flex flex-wrap gap-3 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5"><i className="h-[3px] w-3 rounded" style={{ background: roleColor("worker") }} />Answer call</span>
           <span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rotate-45 rounded-[2px]" style={{ background: roleColor("compaction") }} />Background call</span>
+          {measured.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-[2px] w-3 rounded bg-foreground/70" />Counted by the runtime</span>}
+          {compactions.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-3 w-[2px] rounded bg-[#f5a524]" />Compaction</span>}
           {a.window_tokens > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-0 w-3 border-t border-dashed border-destructive" />Model window</span>}
         </div>
       </header>
@@ -167,6 +191,14 @@ function ContextChart({ analysis: a, events }: { analysis: Analysis; events: Usa
               <line x1={m.l} x2={w - m.r} y1={Y(a.window_tokens)} y2={Y(a.window_tokens)} stroke="hsl(var(--destructive))" strokeDasharray="4 4" opacity={0.8} />
               <text x={w - m.r} y={Y(a.window_tokens) - 6} textAnchor="end" className="fill-destructive text-[11px]">window {tok(a.window_tokens)}</text>
             </g>
+          )}
+          {compactions.map((c, i) => (
+            <line key={`c${i}`} x1={X(c.t)} x2={X(c.t)} y1={m.t} y2={H - m.b} stroke={c.values["compact.tokens_freed"] === 0 ? "hsl(var(--destructive))" : "#f5a524"} strokeWidth={1.5} opacity={0.75}>
+              <title>{c.values["compact.tokens_freed"] === 0 ? "Compaction freed nothing" : `Compaction freed ${tok(c.values["compact.tokens_freed"] ?? 0)}`}</title>
+            </line>
+          ))}
+          {measured.length > 1 && (
+            <polyline fill="none" stroke="hsl(var(--foreground))" strokeOpacity={0.6} strokeWidth={1.25} strokeDasharray="3 3" points={measured.map((r) => `${X(r.t).toFixed(1)},${Y(Math.min(r.values["context.tokens"], top)).toFixed(1)}`).join(" ")} />
           )}
           <polyline fill="none" stroke={roleColor("worker")} strokeWidth={2} strokeLinejoin="round" points={fg.map((e) => `${X(t(e)).toFixed(1)},${Y(e.prompt_tokens).toFixed(1)}`).join(" ")} />
           {fg.map((e) => (
