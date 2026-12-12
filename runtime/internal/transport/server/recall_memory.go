@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/tidert/tidert/runtime/internal/platform/safego"
 	"log/slog"
 	"path/filepath"
 	"sort"
@@ -187,7 +188,7 @@ func (r *recallService) background(job string, fn func()) {
 	}
 	r.warming[job] = struct{}{}
 	r.mu.Unlock()
-	go func() {
+	safego.Go("server.recall."+job, func() {
 		r.slots <- struct{}{}
 		defer func() {
 			<-r.slots
@@ -196,7 +197,7 @@ func (r *recallService) background(job string, fn func()) {
 			r.mu.Unlock()
 		}()
 		fn()
-	}()
+	})
 }
 
 func (r *recallService) warm(sid string) {
