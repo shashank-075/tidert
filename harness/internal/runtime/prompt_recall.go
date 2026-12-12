@@ -1,7 +1,9 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -25,44 +27,87 @@ const (
 	recallClose = "</recalled>\n\n"
 )
 
-func (e *Engine) withRecall(sessionID string, view []sessionstore.Message, room int) ([]sessionstore.Message, int) {
-	if e.Recall == nil || room <= len(recallOpen)+len(recallClose) || e.RecallMaxHits <= 0 {
-		return view, 0
+type recallMemo struct {
+	seq   uint64
+	block string
+}
+
+func (e *Engine) storedRecalls(snap *sessionstore.SessionSnapshot, view []sessionstore.Message) []sessionstore.Message {
+	if len(snap.Recalls) == 0 {
+		return view
 	}
-	last := -1
+	var out []sessionstore.Message
+	for i := range view {
+		r, ok := sessionstore.RecallFor(snap.Recalls, view[i].Seq)
+		if !ok || view[i].Seq == 0 {
+			continue
+		}
+		if out == nil {
+			out = make([]sessionstore.Message, len(view))
+			copy(out, view)
+		}
+		out[i] = withBlock(out[i], r.Text)
+	}
+	if out == nil {
+		return view
+	}
+	return out
+}
+
+func lastUser(view []sessionstore.Message) int {
 	for i := len(view) - 1; i >= 0; i-- {
 		if view[i].Role == "user" && view[i].Seq > 0 {
-			last = i
-			break
+			return i
 		}
 	}
+	return -1
+}
+
+func (e *Engine) newRecall(ctx context.Context, in TurnInput, snap *sessionstore.SessionSnapshot, view []sessionstore.Message, room int) ([]sessionstore.Message, int) {
+	if e.Recall == nil || e.RecallMaxHits <= 0 {
+		return view, 0
+	}
+	last := lastUser(view)
 	if last < 0 {
 		return view, 0
 	}
-	if pm, ok := e.recallMemo.load(sessionID); ok {
-		if pm.seq == view[last].Seq {
-			if pm.n == 0 || len(pm.block) > room {
-				return view, 0
-			}
-			return injectRecall(view, last, pm.block), pm.n
+	target := view[last].Seq
+	if _, stored := sessionstore.RecallFor(snap.Recalls, target); stored {
+		return view, 0
+	}
+	if pm, ok := e.recallMemo.load(in.SessionID); ok && pm.seq == target {
+		if pm.block == "" || len(pm.block) > room {
+			return view, 0
 		}
+		return withBlockAt(view, last, pm.block), 1
+	}
+	decided := func(block string) {
+		e.recallMemo.store(in.SessionID, recallMemo{seq: target, block: block}, e.SessionCacheSize)
+	}
+	if room <= len(recallOpen)+len(recallClose) {
+		decided("")
+		return view, 0
 	}
 	query := strings.TrimSpace(userText(view[last]))
 	if query == "" {
+		decided("")
 		return view, 0
 	}
-	hits, ready := e.Recall(sessionID, query, e.RecallMaxHits*4)
-	if !ready {
+	hits, ready := e.Recall(in.SessionID, query, e.RecallMaxHits*4)
+	if !ready || len(hits) == 0 {
+		decided("")
 		return view, 0
 	}
-	if len(hits) == 0 {
-		e.recallMemo.store(sessionID, recallMemo{seq: view[last].Seq}, e.SessionCacheSize)
-		return view, 0
-	}
-	inView := make(map[uint64]struct{}, len(view))
+	visible := make(map[uint64]struct{}, len(view))
 	for i := range view {
-		if view[i].Seq > 0 {
-			inView[view[i].Seq] = struct{}{}
+		if view[i].Seq == 0 {
+			continue
+		}
+		visible[view[i].Seq] = struct{}{}
+		if r, ok := sessionstore.RecallFor(snap.Recalls, view[i].Seq); ok {
+			for _, s := range r.Seqs {
+				visible[s] = struct{}{}
+			}
 		}
 	}
 	budget := room - len(recallOpen) - len(recallClose)
@@ -71,7 +116,7 @@ func (e *Engine) withRecall(sessionID string, view []sessionstore.Message, room 
 		if len(picked) >= e.RecallMaxHits {
 			break
 		}
-		if _, ok := inView[h.Seq]; ok {
+		if _, ok := visible[h.Seq]; ok || h.Seq >= target {
 			continue
 		}
 		line := recallLine(h)
@@ -82,7 +127,7 @@ func (e *Engine) withRecall(sessionID string, view []sessionstore.Message, room 
 		picked = append(picked, h)
 	}
 	if len(picked) == 0 {
-		e.recallMemo.store(sessionID, recallMemo{seq: view[last].Seq}, e.SessionCacheSize)
+		decided("")
 		return view, 0
 	}
 	sort.Slice(picked, func(i, j int) bool {
@@ -93,24 +138,34 @@ func (e *Engine) withRecall(sessionID string, view []sessionstore.Message, room 
 	})
 	var b strings.Builder
 	b.WriteString(recallOpen)
+	seqs := make([]uint64, 0, len(picked))
 	for _, h := range picked {
 		b.WriteString(recallLine(h))
+		if len(seqs) == 0 || seqs[len(seqs)-1] != h.Seq {
+			seqs = append(seqs, h.Seq)
+		}
 	}
 	b.WriteString(recallClose)
-	e.recallMemo.store(sessionID, recallMemo{seq: view[last].Seq, block: b.String(), n: len(picked)}, e.SessionCacheSize)
-	return injectRecall(view, last, b.String()), len(picked)
+	block := b.String()
+	decided(block)
+	if _, err := e.Sessions.Append(ctx, sessionstore.Event{
+		Type: sessionstore.EventContextRecalled, SessionID: in.SessionID, AppID: in.AppID, UserID: in.UserID,
+		Recall: &sessionstore.RecallPayload{TargetSeq: target, Text: block, Seqs: seqs},
+	}); err != nil && e.Logger != nil {
+		e.Logger.Warn("runtime: the recalled passages were sent but not recorded in the log",
+			slog.String("session_id", in.SessionID), slog.String("err", err.Error()))
+	}
+	return withBlockAt(view, last, block), len(picked)
 }
 
-type recallMemo struct {
-	seq   uint64
-	block string
-	n     int
-}
-
-func injectRecall(view []sessionstore.Message, last int, block string) []sessionstore.Message {
+func withBlockAt(view []sessionstore.Message, i int, block string) []sessionstore.Message {
 	out := make([]sessionstore.Message, len(view))
 	copy(out, view)
-	m := out[last]
+	out[i] = withBlock(out[i], block)
+	return out
+}
+
+func withBlock(m sessionstore.Message, block string) sessionstore.Message {
 	parts := make([]sessionstore.MessagePart, 0, len(m.Parts)+2)
 	parts = append(parts, sessionstore.MessagePart{Type: sessionstore.PartTypeText, Text: block})
 	if len(m.Parts) > 0 {
@@ -120,8 +175,7 @@ func injectRecall(view []sessionstore.Message, last int, block string) []session
 	}
 	m.Parts = parts
 	m.Content = block + m.Content
-	out[last] = m
-	return out
+	return m
 }
 
 func recallLine(h RecallHit) string {

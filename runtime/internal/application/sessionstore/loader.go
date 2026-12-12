@@ -167,8 +167,10 @@ func hydrateFromSnapshot(s *SessionState, snap *SessionSnapshot) {
 	s.ContextCompaction = cloneContextCompaction(snap.ContextCompaction)
 	s.PreparedSummary = clonePreparedSummary(snap.PreparedSummary)
 	s.SummarySegments = append([]SummarySegment(nil), snap.SummarySegments...)
+	s.Recalls = cloneRecalls(snap.Recalls)
 	if s.ContextCompaction != nil {
 		s.Messages = MessagesAfterCutoffPinned(s.Messages, s.ContextCompaction.CutoffSeq, s.ContextCompaction.PinnedSeqs)
+		s.Recalls = keepRecallsInView(s.Recalls, s.Messages)
 	}
 	s.ContextTokens = snap.ContextTokens
 	s.ContextSystemTokens = snap.ContextSystemTokens

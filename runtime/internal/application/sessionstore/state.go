@@ -1,6 +1,7 @@
 package sessionstore
 
 import (
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -58,6 +59,7 @@ type SessionState struct {
 
 	PreparedSummary *PreparedSummaryState
 	SummarySegments []SummarySegment
+	Recalls         []RecallBlock
 
 	TokensIn  int64
 	TokensOut int64
@@ -411,6 +413,7 @@ func (s *SessionState) Snapshot() SessionSnapshot {
 		ContextCompaction:        cloneContextCompaction(s.ContextCompaction),
 		PreparedSummary:          clonePreparedSummary(s.PreparedSummary),
 		SummarySegments:          append([]SummarySegment(nil), s.SummarySegments...),
+		Recalls:                  cloneRecalls(s.Recalls),
 		CompactionInflight:       s.CompactionInflight,
 		ContextTokens:            s.ContextTokens,
 		ContextTokensGeneration:  s.ContextTokensGeneration,
@@ -549,4 +552,48 @@ func (c *ContextCompactionState) Pinned(seq uint64) bool {
 		}
 	}
 	return false
+}
+
+type RecallBlock struct {
+	TargetSeq uint64   `json:"target_seq"`
+	Text      string   `json:"text"`
+	Seqs      []uint64 `json:"seqs,omitempty"`
+	AtSeq     uint64   `json:"at_seq"`
+}
+
+func cloneRecalls(in []RecallBlock) []RecallBlock {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]RecallBlock, len(in))
+	for i, r := range in {
+		out[i] = r
+		out[i].Seqs = append([]uint64(nil), r.Seqs...)
+	}
+	return out
+}
+
+func RecallFor(recalls []RecallBlock, target uint64) (RecallBlock, bool) {
+	i := sort.Search(len(recalls), func(i int) bool { return recalls[i].TargetSeq >= target })
+	if i < len(recalls) && recalls[i].TargetSeq == target {
+		return recalls[i], true
+	}
+	return RecallBlock{}, false
+}
+
+func keepRecallsInView(recalls []RecallBlock, msgs []Message) []RecallBlock {
+	if len(recalls) == 0 {
+		return recalls
+	}
+	have := make(map[uint64]struct{}, len(msgs))
+	for i := range msgs {
+		have[msgs[i].Seq] = struct{}{}
+	}
+	kept := recalls[:0]
+	for _, r := range recalls {
+		if _, ok := have[r.TargetSeq]; ok {
+			kept = append(kept, r)
+		}
+	}
+	return kept
 }

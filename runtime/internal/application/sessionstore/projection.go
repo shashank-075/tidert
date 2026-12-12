@@ -629,6 +629,18 @@ func applyLocked(s *SessionState, ev *Event) {
 		copy(s.SummarySegments[i+1:], s.SummarySegments[i:])
 		s.SummarySegments[i] = seg
 
+	case EventContextRecalled:
+		if ev.Recall == nil || ev.Recall.TargetSeq == 0 || strings.TrimSpace(ev.Recall.Text) == "" {
+			return
+		}
+		i := sort.Search(len(s.Recalls), func(i int) bool { return s.Recalls[i].TargetSeq >= ev.Recall.TargetSeq })
+		if i < len(s.Recalls) && s.Recalls[i].TargetSeq == ev.Recall.TargetSeq {
+			return
+		}
+		s.Recalls = append(s.Recalls, RecallBlock{})
+		copy(s.Recalls[i+1:], s.Recalls[i:])
+		s.Recalls[i] = RecallBlock{TargetSeq: ev.Recall.TargetSeq, Text: ev.Recall.Text, Seqs: append([]uint64(nil), ev.Recall.Seqs...), AtSeq: ev.Seq}
+
 	case EventContextSummaryPrepared:
 		if ev.CtxSummary == nil || ev.CtxSummary.CoversSeq == 0 || strings.TrimSpace(ev.CtxSummary.Summary) == "" {
 			return
@@ -681,6 +693,7 @@ func applyLocked(s *SessionState, ev *Event) {
 				s.SummarySegments = kept
 			}
 			s.Messages = MessagesAfterCutoffPinned(s.Messages, ev.CtxCompact.CutoffSeq, pins)
+			s.Recalls = keepRecallsInView(s.Recalls, s.Messages)
 			// The compactor already computed the exact token size of the
 			// shortened transcript (system + tools + kept messages) and put it
 			// on the event. Apply it so the used-total drops immediately -

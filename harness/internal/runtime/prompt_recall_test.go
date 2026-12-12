@@ -16,6 +16,27 @@ type recallLLM struct {
 	ceilingLLM
 	mu       sync.Mutex
 	recalled []string
+	requests [][]string
+}
+
+func flatten(req *llm.ChatRequest) []string {
+	out := make([]string, 0, len(req.Messages))
+	for _, m := range req.Messages {
+		var b strings.Builder
+		b.WriteString(m.Role)
+		b.WriteString("|")
+		b.WriteString(m.Content)
+		for _, p := range m.Parts {
+			b.WriteString("|")
+			b.WriteString(p.Text)
+		}
+		for _, tc := range m.ToolCalls {
+			b.WriteString("|" + tc.ID + tc.Name)
+		}
+		b.WriteString("|" + m.ToolCallID)
+		out = append(out, b.String())
+	}
+	return out
 }
 
 func (r *recallLLM) Chat(ctx context.Context, req *llm.ChatRequest) (*llm.ChatResponse, error) {
@@ -31,6 +52,7 @@ func (r *recallLLM) Chat(ctx context.Context, req *llm.ChatRequest) (*llm.ChatRe
 	}
 	r.mu.Lock()
 	r.recalled = append(r.recalled, block)
+	r.requests = append(r.requests, flatten(req))
 	r.mu.Unlock()
 	return r.ceilingLLM.Chat(ctx, req)
 }
@@ -148,5 +170,76 @@ func TestPromptRecall_TheRecalledBlockStaysTheSameForTheWholeTurn(t *testing.T) 
 		if b != lc.recalled[0] || !strings.Contains(b, "version 1") {
 			t.Fatalf("call %d sent a different recalled block, which breaks the provider's prompt cache:\n%s", i, b)
 		}
+	}
+}
+
+func addUser(t *testing.T, sess *projectingSessions, sid, text string) {
+	t.Helper()
+	if _, err := sess.AppendDurable(context.Background(), sessionstore.Event{SessionID: sid, AppID: "rt3-app", UserID: "u", Type: sessionstore.EventUserMessage,
+		Message: &sessionstore.MessagePayload{Role: "user", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: text}}}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPromptRecall_EachRequestStartsWithThePreviousOneByteForByte(t *testing.T) {
+	sid := "sess-recall-prefix"
+	sess := newProjectingSessions(sid)
+	addUser(t, sess, sid, "The warehouse door code is 7319.")
+	seedLongConversation(t, sess, sid, 10, "ok")
+	if _, err := sess.AppendDurable(context.Background(), sessionstore.Event{SessionID: sid, Type: sessionstore.EventContextCompacted,
+		CtxCompact: &sessionstore.ContextCompactPayload{CutoffSeq: 15, Strategy: "summarize", Summary: "earlier: notes about deliveries"}}); err != nil {
+		t.Fatal(err)
+	}
+	recaller := func(sessionID, query string, k int) ([]runtime.RecallHit, bool) {
+		switch {
+		case strings.Contains(query, "door"):
+			return []runtime.RecallHit{{Seq: 1, Role: "user", Text: "The warehouse door code is 7319."}}, true
+		case strings.Contains(query, "invoice"):
+			return []runtime.RecallHit{{Seq: 1, Role: "user", Text: "The warehouse door code is 7319."}, {Seq: 4, Role: "assistant", Text: "noted 1: the invoice amount"}}, true
+		}
+		return nil, true
+	}
+	lc := &recallLLM{ceilingLLM: ceilingLLM{lastAsk: "?"}}
+	newEng := func() *runtime.Engine {
+		e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+		e.ModelWindowLookup = func(string) int { return 200_000 }
+		e.RecallMaxHits, e.RecallShare, e.RecallMaxBytes = 8, 0.1, 16000
+		e.Recall = recaller
+		return e
+	}
+	e := newEng()
+	for _, ask := range []string{"what is the door code?", "and the invoice?", "thanks"} {
+		addUser(t, sess, sid, ask)
+		if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addUser(t, sess, sid, "one more thing")
+	if _, err := newEng().Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(lc.requests) != 4 {
+		t.Fatalf("%d calls, want 4", len(lc.requests))
+	}
+	for k := 1; k < len(lc.requests); k++ {
+		prev, cur := lc.requests[k-1], lc.requests[k]
+		if len(cur) < len(prev) {
+			t.Fatalf("call %d is shorter than call %d", k, k-1)
+		}
+		for i := range prev {
+			if prev[i] != cur[i] {
+				t.Fatalf("call %d changed message %d of call %d, which invalidates the provider's prompt cache:\nbefore: %.300q\nafter:  %.300q", k, i, k-1, prev[i], cur[i])
+			}
+		}
+	}
+	if n := sess.count(sessionstore.EventContextRecalled); n != 2 {
+		t.Fatalf("%d recalled blocks recorded in the log, want 2 (door, invoice)", n)
+	}
+	last := strings.Join(lc.requests[3], "\n")
+	if strings.Count(last, "[seq 1 ") != 1 {
+		t.Fatal("a passage already visible in an earlier block was recalled again")
+	}
+	if !strings.Contains(last, "[seq 4 ") {
+		t.Fatal("the second block should hold only the new passage")
 	}
 }

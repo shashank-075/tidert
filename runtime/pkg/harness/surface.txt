@@ -247,6 +247,7 @@ sessionstore internal/application/sessionstore
 	EventAssistantReasoningEnd
 	EventBackgroundTask
 	EventContextCompacted
+	EventContextRecalled
 	EventContextSummaryPrepared
 	EventError
 	EventFlowEnded
@@ -293,6 +294,9 @@ sessionstore internal/application/sessionstore
 	PartTypeToolCall
 	PartTypeToolResult
 	PartTypeVideo
+	RecallBlock
+	RecallFor
+	RecallPayload
 	RetryPayload
 	SecurityDecisionPayload
 	SessionSnapshot

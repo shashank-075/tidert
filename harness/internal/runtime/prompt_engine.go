@@ -73,10 +73,10 @@ func (e *Engine) preparePrompt(ctx context.Context, in TurnInput, agent *schema.
 		}
 	}
 
-	view := e.viewMessages(*snap, brain, *pi.pressure)
+	view := e.storedRecalls(snap, e.viewMessages(*snap, brain, *pi.pressure))
 	m := l.measure(fixed, view)
 	if pi.guard && e.guardContextPressure(ctx, in, agent, snap, pi.pol, pi.keep, pi.pressure, m.total()) {
-		view = e.viewMessages(*snap, brain, *pi.pressure)
+		view = e.storedRecalls(snap, e.viewMessages(*snap, brain, *pi.pressure))
 		m = l.measure(fixed, view)
 	}
 
@@ -112,7 +112,7 @@ func (e *Engine) preparePrompt(ctx context.Context, in TurnInput, agent *schema.
 		}
 	}
 	if e.Recall != nil {
-		if v, n := e.withRecall(in.SessionID, view, e.recallRoom(ceiling, m.total())); n > 0 {
+		if v, n := e.newRecall(ctx, in, snap, view, e.recallRoom(ceiling, m.total())); n > 0 {
 			view = v
 			m = l.measure(fixed, view)
 		}

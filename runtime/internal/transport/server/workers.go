@@ -776,6 +776,7 @@ func (d *Daemon) startLocalLLM(ctx context.Context) error {
 		BufferSize:             cfg.BufferSize,
 		PerProviderConcurrency: cfg.PerProviderConcurrency,
 		PerProviderBufferSize:  cfg.PerProviderBufferSize,
+		CacheLastMessage:       cacheLastMessage(),
 		Logger:                 d.logger,
 	})
 	if err != nil {
@@ -1013,4 +1014,11 @@ func (d *Daemon) forgetSessionCaches(sid string) {
 	d.ctxParts.Delete(sid)
 	d.compactionAttempt.Delete(sid)
 	d.identityVars.Delete(sid)
+}
+
+func cacheLastMessage() bool {
+	if v := strings.TrimSpace(os.Getenv("TIDE_LLM_CACHE_LAST_MESSAGE")); v != "" {
+		return envOn("TIDE_LLM_CACHE_LAST_MESSAGE")
+	}
+	return envOn("TIDE_CONTEXT_RECALL")
 }
