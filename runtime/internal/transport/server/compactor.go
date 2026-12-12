@@ -130,6 +130,12 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	// forces a real reduction. keepRecent is a comfort floor inside
 	// SafeSplitIndexBudget.
 	msgBudget := contextMessageBudget(cfg, brain, snap, c.modelWindow)
+	treeRecap := 0
+	if c.tree != nil && strategy == contextcompact.StrategySummarize {
+		total := contextBudgetAt(cfg, brain, snap, c.modelWindow, 0, 0)
+		treeRecap = int(float64(total) * c.treeShare)
+		msgBudget = max(total-treeRecap, minMessageBudget)
+	}
 	cut := contextcompact.SafeSplitIndexBudget(snap.Messages, keepRecent, msgBudget)
 
 	// Never cut past the last user message: that message is the instruction the
@@ -190,7 +196,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	case contextcompact.StrategySummarize:
 		applied := false
 		if c.tree != nil {
-			if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, int(float64(msgBudget)*c.treeShare)); ok {
+			if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, treeRecap); ok {
 				res, applied = r, true
 			}
 		}
@@ -368,6 +374,14 @@ func contextMessageBudget(cfg *schema.ContextConfig, brain schema.Brain, snap se
 }
 
 func contextMessageBudgetAt(cfg *schema.ContextConfig, brain schema.Brain, snap sessionstore.SessionSnapshot, modelWindow func(string) int, targetOverride float64) int {
+	summaryReserve := 2048
+	if cfg != nil && cfg.SummaryMaxTokens > 0 {
+		summaryReserve = cfg.SummaryMaxTokens
+	}
+	return contextBudgetAt(cfg, brain, snap, modelWindow, targetOverride, summaryReserve)
+}
+
+func contextBudgetAt(cfg *schema.ContextConfig, brain schema.Brain, snap sessionstore.SessionSnapshot, modelWindow func(string) int, targetOverride float64, recapReserve int) int {
 	brainMax, reserved := 0, 0
 	if cfg != nil {
 		brainMax = cfg.MaxTokens
@@ -406,12 +420,8 @@ func contextMessageBudgetAt(cfg *schema.ContextConfig, brain schema.Brain, snap 
 	if targetOverride > 0 {
 		target = targetOverride
 	}
-	summaryReserve := 2048
-	if cfg != nil && cfg.SummaryMaxTokens > 0 {
-		summaryReserve = cfg.SummaryMaxTokens
-	}
 	fixed := snap.ContextSystemTokens + snap.ContextToolsTokens
-	budget := int(float64(limit)*target) - fixed - summaryReserve
+	budget := int(float64(limit)*target) - fixed - recapReserve
 
 	// Small-window fallback: when system+tools already eat past the target, the
 	// 30% goal is unreachable. Keep a minimal budget so the last exchange

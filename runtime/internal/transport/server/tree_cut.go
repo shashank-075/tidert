@@ -34,8 +34,9 @@ func (b *treeBuilder) cut(snap *sessionstore.SessionSnapshot, wantUpTo uint64, b
 		if !ok {
 			return 0, false
 		}
-		return len(treePiece(n)) + 2, true
+		return contextcompact.TextTokens(treePiece(n) + "\n\n"), true
 	}
+	budget -= contextcompact.TextTokens(contextcompact.FrameSummary(""))
 	bounds := shape.Boundaries()
 	for i := len(bounds) - 1; i >= 0; i-- {
 		upTo := bounds[i]

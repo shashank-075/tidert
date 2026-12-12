@@ -156,4 +156,3 @@ func TestRecallScope_EachAppChoosesBetweenSessionAndSharedMemory(t *testing.T) {
 		f.never("single-app-new", "dog allergic chicken", "Pistache")
 	}
 }
-
