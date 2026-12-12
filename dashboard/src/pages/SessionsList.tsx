@@ -97,7 +97,14 @@ export default function SessionsList() {
   return (
     <PageContainer className="max-w-[1600px]">
       <SectionHeader
-        label="Sessions"
+        title="Sessions"
+        description={
+          userIdFilter
+            ? `Sessions of user ${userIdFilter.slice(0, 12)}...`
+            : appIdFilter
+              ? `Sessions on app ${appIdFilter}`
+              : "Most recent first."
+        }
         action={
           <div className="flex items-center gap-2">
             <div className="flex overflow-hidden rounded-md border border-border/40">

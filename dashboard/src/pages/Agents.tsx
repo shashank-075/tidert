@@ -42,7 +42,8 @@ export default function Agents() {
   return (
     <PageContainer>
       <SectionHeader
-        label="Agents"
+        title="Agents"
+        description="Live runs and 7-day cost."
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Activity, Database, Users as UsersIcon, AlertTriangle, Heart } from 'lucide-react';
 import { PageContainer, SectionHeader } from '@/components/admin/Primitives';
-import { SpendOverview } from '@/components/admin/SpendOverview';
+import { PeriodPicker, SpendOverview } from '@/components/admin/SpendOverview';
 import { UserCell } from '@/components/admin/UserCell';
 import { useUserDirectory } from '@/lib/api/auth';
 import { useUsageLive, useUsageAnomalies } from '@/lib/api/usage';
@@ -15,32 +15,65 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { DollarSign } from 'lucide-react';
 import { Paged } from "@/components/admin/Paged";
+import { TabbedCard, TabCount } from "@/components/admin/TabbedCard";
 
 export default function Overview() {
+  const [days, setDays] = useState(30);
   return (
     <PageContainer>
-      <SectionHeader label="Overview" />
-
-      <SpendOverview />
-
-      <div className="mt-6">
-        <LiveActivityPanel />
-      </div>
-
-      <div className="mt-6">
-        <AnomaliesPanel />
-      </div>
-
-      <div className="mt-6">
-        <CostCapPanel />
-      </div>
-
-      <div className="mt-6">
-        <InfraHealthPanel />
-      </div>
+      <SectionHeader title="Overview" description="Spend, users and trend." action={<PeriodPicker days={days} onChange={setDays} />} />
+      <SpendOverview days={days} afterStats={<OperationsCard />} />
     </PageContainer>
+  );
+}
+
+function OperationsCard() {
+  const live = useUsageLive(60);
+  const anomalies = useUsageAnomalies(14, 2.0, 20);
+  const cap = useCostCap();
+  const healthz = useHealthz();
+  const readyz = useReadyz();
+  const healthy = !!healthz.data?.ok && !!readyz.data?.ok;
+  const anomalyCount = anomalies.data?.anomalies.length ?? 0;
+  const c = cap.data;
+  const capState = !c ? undefined
+    : !c.enforcement_on ? { text: "off", tone: "muted" as const }
+      : c.would_block_next ? { text: "blocking", tone: "destructive" as const }
+        : c.used_percent >= 80 ? { text: `${c.used_percent.toFixed(0)}%`, tone: "warning" as const }
+          : { text: `${c.used_percent.toFixed(0)}%`, tone: "success" as const };
+  return (
+    <TabbedCard
+      label="Operations"
+      tabs={[
+        {
+          value: "live",
+          label: "Live",
+          badge: <span className="relative flex h-2 w-2"><span className="absolute inset-0 animate-ping rounded-full bg-primary opacity-50" /><span className="relative inline-flex h-2 w-2 rounded-full bg-primary" /></span>,
+          action: live.data?.last_event_at ? <span className="font-mono text-[11px] text-muted-foreground">last call {formatAgo(live.data.now, live.data.last_event_at)}</span> : undefined,
+          content: <LiveActivityPanel />,
+        },
+        {
+          value: "anomalies",
+          label: "Anomalies",
+          badge: anomalies.data ? <TabCount value={anomalyCount} tone={anomalyCount > 0 ? "warning" : "muted"} /> : undefined,
+          action: <span className="font-mono text-[11px] text-muted-foreground">yesterday vs 14 days</span>,
+          content: <AnomaliesPanel />,
+        },
+        {
+          value: "cap",
+          label: "Spend cap",
+          badge: capState ? <TabCount value={capState.text} tone={capState.tone} /> : undefined,
+          content: <CostCapPanel />,
+        },
+        {
+          value: "health",
+          label: "Health",
+          badge: <span className={`inline-flex h-2 w-2 rounded-full ${healthy ? "bg-success" : "bg-destructive"}`} aria-label={healthy ? "healthy" : "degraded"} />,
+          content: <InfraHealthPanel />,
+        },
+      ]}
+    />
   );
 }
 
@@ -52,49 +85,14 @@ function InfraHealthPanel() {
   const live = useHealthz();
   const ready = useReadyz();
 
-  const liveOk = !!live.data?.ok;
-  const readyOk = !!ready.data?.ok;
-  const allGreen = liveOk && readyOk;
-
   return (
-    <section className="surface rounded-lg p-5">
-      <header className="mb-4 flex items-center justify-between">
-        <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            infra health
-          </div>
-          <h3 className="text-lg font-semibold tracking-tight">
-            Gateway process
-          </h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Polls /healthz + /readyz every 5s. Reflects process liveness
-            INDEPENDENTLY of the event-derived analytics below.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="relative flex h-2 w-2">
-            <span
-              className={`absolute inset-0 animate-ping rounded-full opacity-50 ${
-                allGreen ? 'bg-success' : 'bg-destructive'
-              }`}
-            />
-            <span
-              className={`relative inline-flex h-2 w-2 rounded-full ${
-                allGreen ? 'bg-success' : 'bg-destructive'
-              }`}
-            />
-          </span>
-          <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-            {allGreen ? 'all green' : 'degraded'}
-          </span>
-        </div>
-      </header>
+    <div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <HealthCell label="/healthz" probe={live.data} icon={Heart} />
         <HealthCell label="/readyz" probe={ready.data} icon={Activity} />
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -158,18 +156,18 @@ function CostCapPanel() {
 
   if (q.isLoading) {
     return (
-      <section className="surface rounded-lg p-5">
+      <div>
         <div className="font-mono text-xs text-muted-foreground">Loading cost cap…</div>
-      </section>
+      </div>
     );
   }
   if (q.error || !q.data) {
     return (
-      <section className="surface rounded-lg p-5">
+      <div>
         <div className="font-mono text-xs text-destructive">
           Failed to load cost cap: {String((q.error as Error)?.message ?? "unknown")}
         </div>
-      </section>
+      </div>
     );
   }
   const s = q.data;
@@ -199,42 +197,10 @@ function CostCapPanel() {
     }
   };
 
-  const tone = !s.enforcement_on
-    ? "border-border/40 bg-card/30"
-    : s.would_block_next
-      ? "border-destructive/60 bg-destructive/5"
-      : s.used_percent >= 80
-        ? "border-warning/60 bg-warning/5"
-        : "border-success/40 bg-success/5";
 
-  const statusLabel = !s.enforcement_on
-    ? { label: "DISABLED", color: "text-muted-foreground" }
-    : s.would_block_next
-      ? { label: "BLOCKING", color: "text-destructive" }
-      : s.used_percent >= 80
-        ? { label: "NEAR CAP", color: "text-warning" }
-        : { label: "ENFORCING", color: "text-success" };
 
   return (
-    <section className={`rounded-lg border p-5 ${tone}`}>
-      <header className="mb-3 flex items-end justify-between gap-4">
-        <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            org-wide spend ceiling
-          </div>
-          <h3 className="text-lg font-semibold tracking-tight">
-            <DollarSign className="mr-1 inline h-4 w-4" />
-            Global cost cap
-          </h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Hard 402 on every chat call once the running total reaches the cap.
-            Refreshes every 10s.
-          </p>
-        </div>
-        <span className={`font-mono text-xs font-semibold uppercase tracking-wider ${statusLabel.color}`}>
-          {statusLabel.label}
-        </span>
-      </header>
+    <div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-md border border-border/30 bg-background/40 p-3">
@@ -325,7 +291,7 @@ function CostCapPanel() {
           {disable.isPending ? "disabling…" : "disable"}
         </Button>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -337,20 +303,7 @@ function AnomaliesPanel() {
   const a = useUsageAnomalies(14, 2.0, 20);
 
   return (
-    <section className="surface rounded-lg p-5">
-      <header className="mb-4 flex items-center justify-between">
-        <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            anomaly detection
-          </div>
-          <h3 className="text-lg font-semibold tracking-tight">
-            Outliers (yesterday vs 14-day baseline, |z| ≥ 2)
-          </h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Spike: cost more than 2σ above mean. Idle: was active, dropped to 0.
-          </p>
-        </div>
-      </header>
+    <div>
 
       {a.isLoading ? (
         <div className="font-mono text-xs text-muted-foreground">Loading...</div>
@@ -404,7 +357,7 @@ function AnomaliesPanel() {
         </TableScroll>
         )}</Paged>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -439,36 +392,7 @@ function LiveActivityPanel() {
   };
 
   return (
-    <section className="surface rounded-lg p-5">
-      <header className="mb-4 flex items-center justify-between">
-        <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            real-time
-          </div>
-          <h3 className="text-lg font-semibold tracking-tight">
-            Live activity
-          </h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Last 60 seconds, refreshes every 5s. Indexed read, zero hot-path cost.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {data?.last_event_at && (
-            <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              last activity {formatAgo(data.now, data.last_event_at)}
-            </span>
-          )}
-          <div className="flex items-center gap-2">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inset-0 animate-ping rounded-full bg-primary opacity-50"></span>
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>
-            </span>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              live
-            </span>
-          </div>
-        </div>
-      </header>
+    <div>
 
       {live.isLoading && !data ? (
         <div className="font-mono text-xs text-muted-foreground">Loading...</div>
@@ -513,7 +437,7 @@ function LiveActivityPanel() {
           </div>
         </>
       )}
-    </section>
+    </div>
   );
 }
 

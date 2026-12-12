@@ -52,7 +52,7 @@ export default function TracesList() {
 
   return (
     <PageContainer>
-      <SectionHeader label="Traces" />
+      <SectionHeader title="Traces" description="One per user message." />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <SearchPicker label="app" placeholder="Any app" options={appOptions} value={appId} onSelect={(v) => { const next = new URLSearchParams(params); if (v) next.set("app_id", v); else next.delete("app_id"); next.delete("session_id"); setParams(next, { replace: true }); setCursors([""]); }} />
         <SearchPicker label="session" placeholder="Any session" options={sessionOptions} value={sessionId} onSelect={(v) => set("session_id", v)} />

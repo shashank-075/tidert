@@ -66,7 +66,11 @@ describe("overview", () => {
     expect(screen.getByText("+50% vs previous ↑")).toBeTruthy();
     expect(screen.getByText("90%")).toBeTruthy();
     expect(screen.getByText("Spend per day")).toBeTruthy();
-    expect(screen.getByText("Latest requests")).toBeTruthy();
+    const requestsTab = screen.getByRole("tab", { name: /Requests/ });
+    expect(screen.getByRole("tab", { name: /Conversations/ }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.mouseDown(requestsTab);
+    expect(requestsTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("All requests →")).toBeTruthy();
     expect(screen.getAllByText("support-assistant").length).toBeGreaterThan(0);
     expect(screen.queryByText(/undefined|NaN/)).toBeNull();
   });
@@ -79,6 +83,7 @@ describe("overview", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Requests/ }));
     expect(screen.getByText(/^page 1/)).toBeTruthy();
     fireEvent.click(screen.getByText("next →"));
     expect(requestPages.at(-1)).toBe("page-2");
@@ -96,4 +101,19 @@ describe("overview", () => {
     expect(change(5, 0)).toBe("new this period");
     expect(change(5, 10)).toBe("-50% vs previous ↓");
   });
+
+  it("groups the operations panels in one card, one tab at a time", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <Overview />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const ops = screen.getByRole("tablist", { name: "Operations" });
+    const names = Array.from(ops.querySelectorAll('[role="tab"]')).map((t) => t.textContent?.replace(/[0-9%]+|off|blocking/g, "").trim());
+    expect(names).toEqual(["Live", "Anomalies", "Spend cap", "Health"]);
+    expect(screen.getAllByRole("tabpanel").length).toBe(2);
+  });
 });
+

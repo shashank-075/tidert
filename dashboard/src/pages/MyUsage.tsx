@@ -30,7 +30,8 @@ export default function MyUsage() {
   return (
     <PageContainer>
       <SectionHeader
-        label="My usage"
+        title="My usage"
+        description="Your apps, sessions and month forecast."
         action={
           <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
             <SelectTrigger className="h-8 w-32 font-mono text-xs">

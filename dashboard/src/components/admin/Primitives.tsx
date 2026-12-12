@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 export function PageContainer({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('mx-auto w-full max-w-7xl p-6', className)}>{children}</div>;
+  return <div className={cn('mx-auto w-full max-w-7xl px-6 pb-6 pt-4', className)}>{children}</div>;
 }
 
 export function SectionHeader({
@@ -27,7 +27,7 @@ export function SectionHeader({
     );
   }
   return (
-    <div className="mb-6 flex items-end justify-between gap-4">
+    <div className="mb-4 flex items-end justify-between gap-4">
       <div className="min-w-0">
         {eyebrow && (
           <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">

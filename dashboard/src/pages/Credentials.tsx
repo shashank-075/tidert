@@ -800,7 +800,8 @@ export default function Credentials() {
   return (
     <PageContainer>
       <SectionHeader
-        label="Credentials"
+        title="Credentials"
+        description="Provider keys and tokens."
         action={
           <Dialog
             open={openNew}

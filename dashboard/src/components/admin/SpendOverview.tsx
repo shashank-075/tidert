@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { ReactNode, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Paged } from "@/components/admin/Paged";
 import { Pager } from "@/components/admin/Pager";
 import { StatCard } from "@/components/admin/Primitives";
+import { TabbedCard, TabCount, TabLink } from "@/components/admin/TabbedCard";
 import { UserCell } from "@/components/admin/UserCell";
 import { TableScroll } from "@/components/ui/table-scroll";
 import { cn } from "@/lib/utils";
@@ -31,8 +32,28 @@ function when(iso: string): string {
   return sameDay ? time : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
 }
 
-export function SpendOverview() {
-  const [days, setDays] = useState<number>(30);
+export function PeriodPicker({ days, onChange }: { days: number; onChange: (days: number) => void }) {
+  return (
+    <div className="flex gap-1" role="group" aria-label="Period">
+      {PERIODS.map((p) => (
+        <button
+          key={p}
+          type="button"
+          onClick={() => onChange(p)}
+          aria-pressed={days === p}
+          className={cn(
+            "rounded-md border px-3 py-1 font-mono text-xs",
+            days === p ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {p} days
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function SpendOverview({ days, afterStats }: { days: number; afterStats?: ReactNode }) {
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [appPage, setAppPage] = useState(0);
   const spend = useUsageTimeline("cost_usd", days * 2);
@@ -55,37 +76,13 @@ export function SpendOverview() {
   const maxApp = appRows[0]?.cost_usd ?? 0;
   const appPages = Math.max(1, Math.ceil(appRows.length / APPS_PER_PAGE));
   const shownApps = appRows.slice(appPage * APPS_PER_PAGE, (appPage + 1) * APPS_PER_PAGE);
-  const choosePeriod = (p: number) => {
-    setDays(p);
+  useEffect(() => {
     setCursors([undefined]);
     setAppPage(0);
-  };
+  }, [days]);
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">consumption</div>
-          <h2 className="text-lg font-semibold">Who spends what</h2>
-        </div>
-        <div className="flex gap-1" role="group" aria-label="Period">
-          {PERIODS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => choosePeriod(p)}
-              aria-pressed={days === p}
-              className={cn(
-                "rounded-md border px-3 py-1 font-mono text-xs",
-                days === p ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {p} days
-            </button>
-          ))}
-        </div>
-      </div>
-
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <StatCard label={`Spend · ${days} days`} value={usd(spendSplit.current)} hint={change(spendSplit.current, spendSplit.previous)} accent="primary" />
         <StatCard label="Requests" value={count(reqSplit.current)} hint={change(reqSplit.current, reqSplit.previous)} />
@@ -97,6 +94,8 @@ export function SpendOverview() {
           accent={cachedShare >= 50 ? "accent" : cachedShare > 0 ? "warning" : undefined}
         />
       </div>
+
+      {afterStats}
 
       <div className="surface rounded-lg p-4">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
@@ -183,13 +182,17 @@ export function SpendOverview() {
         </div>
       </div>
 
-      <div className="surface rounded-lg p-4">
-        <div className="mb-2 flex items-baseline justify-between">
-          <div className="text-sm font-medium">Recent conversations</div>
-          <Link to="/sessions" className="font-mono text-[11px] text-muted-foreground hover:text-foreground">all conversations →</Link>
-        </div>
-        <Paged rows={conversations.data?.sessions ?? []} size={CONVERSATIONS_PER_PAGE}>{(pageRows) => (
-          <TableScroll>
+      <TabbedCard
+        label="Activity"
+        tabs={[
+          {
+            value: "conversations",
+            label: "Conversations",
+            badge: conversations.data ? <TabCount value={conversations.data.sessions.length} /> : undefined,
+            action: <TabLink to="/sessions">All conversations →</TabLink>,
+            content: (
+              <Paged rows={conversations.data?.sessions ?? []} size={CONVERSATIONS_PER_PAGE}>{(pageRows) => (
+          <TableScroll surface={false}>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -223,14 +226,16 @@ export function SpendOverview() {
             </table>
           </TableScroll>
         )}</Paged>
-      </div>
-
-      <div className="surface rounded-lg p-4">
-        <div className="mb-2 flex items-baseline justify-between">
-          <div className="text-sm font-medium">Latest requests</div>
-          <Link to="/usage" className="font-mono text-[11px] text-muted-foreground hover:text-foreground">all requests →</Link>
-        </div>
-        <TableScroll>
+            ),
+          },
+          {
+            value: "requests",
+            label: "Requests",
+            badge: summary ? <TabCount value={summary.requests.toLocaleString()} /> : undefined,
+            action: <TabLink to="/usage">All requests →</TabLink>,
+            content: (
+              <>
+              <TableScroll surface={false}>
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -276,7 +281,11 @@ export function SpendOverview() {
             onNext={() => recent.data?.next_cursor && setCursors((c) => [...c, recent.data!.next_cursor])}
           />
         )}
-      </div>
+              </>
+            ),
+          },
+        ]}
+      />
     </section>
   );
 }

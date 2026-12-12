@@ -64,7 +64,8 @@ export default function ApiKeys() {
   return (
     <PageContainer>
       <SectionHeader
-        label="API Keys"
+        title="API Keys"
+        description="Your tokens for scripts and SDKs (sk-tide-*)."
         action={
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="mr-1 h-4 w-4" /> New key
