@@ -95,7 +95,14 @@ func TranscriptFromParts(snap *SessionSnapshot, events []Event) []Message {
 	}
 	for i := range events {
 		ev := &events[i]
-		if ev.Seq <= cutoff || ev.Message == nil {
+		if ev.Seq <= cutoff {
+			continue
+		}
+		if ev.Type == EventToolResult && ev.Tool != nil && ev.Tool.CallID != "" {
+			out = append(out, toolResultMessage(ev))
+			continue
+		}
+		if ev.Message == nil {
 			continue
 		}
 		switch ev.Type {
