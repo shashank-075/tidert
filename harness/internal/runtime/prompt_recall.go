@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -54,24 +55,74 @@ func (e *Engine) storedRecalls(snap *sessionstore.SessionSnapshot, view []sessio
 	return out
 }
 
-func lastUser(view []sessionstore.Message) int {
+func recallTarget(view []sessionstore.Message, tools bool) int {
 	for i := len(view) - 1; i >= 0; i-- {
-		if view[i].Role == "user" && view[i].Seq > 0 {
+		if view[i].Seq == 0 {
+			continue
+		}
+		if view[i].Role == "user" || (tools && view[i].Role == "tool" && toolResultOf(view[i]) != nil) {
 			return i
 		}
 	}
 	return -1
 }
 
+func toolResultOf(m sessionstore.Message) *sessionstore.ToolResultSpec {
+	for _, p := range m.Parts {
+		if p.Type == sessionstore.PartTypeToolResult && p.ToolResult != nil {
+			return p.ToolResult
+		}
+	}
+	return nil
+}
+
+func toolQuery(view []sessionstore.Message, i, limit int) string {
+	tr := toolResultOf(view[i])
+	var b strings.Builder
+	for j := i - 1; j >= 0 && b.Len() == 0; j-- {
+		for _, p := range view[j].Parts {
+			if p.ToolCall != nil && p.ToolCall.ID == tr.ToolCallID {
+				b.WriteString(p.ToolCall.Name)
+				if raw, err := json.Marshal(p.ToolCall.Args); err == nil {
+					b.WriteByte(' ')
+					b.Write(raw)
+				}
+				b.WriteByte('\n')
+			}
+		}
+	}
+	for _, p := range tr.Parts {
+		if p.Type == sessionstore.PartTypeText {
+			b.WriteString(p.Text)
+			b.WriteByte('\n')
+		}
+		if b.Len() >= limit {
+			break
+		}
+	}
+	s := b.String()
+	if len(s) > limit {
+		s = s[:limit]
+		for len(s) > 0 && s[len(s)-1]&0xC0 == 0x80 {
+			s = s[:len(s)-1]
+		}
+	}
+	return s
+}
+
 func (e *Engine) newRecall(ctx context.Context, in TurnInput, snap *sessionstore.SessionSnapshot, view []sessionstore.Message, room int) ([]sessionstore.Message, int) {
 	if e.Recall == nil || e.RecallMaxHits <= 0 {
 		return view, 0
 	}
-	last := lastUser(view)
+	last := recallTarget(view, e.RecallOnTools)
 	if last < 0 {
 		return view, 0
 	}
 	target := view[last].Seq
+	onTool := view[last].Role == "tool"
+	if onTool && e.RecallToolMaxBytes > 0 && room > e.RecallToolMaxBytes {
+		room = e.RecallToolMaxBytes
+	}
 	if _, stored := sessionstore.RecallFor(snap.Recalls, target); stored {
 		return view, 0
 	}
@@ -89,6 +140,9 @@ func (e *Engine) newRecall(ctx context.Context, in TurnInput, snap *sessionstore
 		return view, 0
 	}
 	query := strings.TrimSpace(userText(view[last]))
+	if onTool {
+		query = strings.TrimSpace(toolQuery(view, last, max(e.RecallQueryBytes, 256)))
+	}
 	if query == "" {
 		decided("")
 		return view, 0
@@ -166,6 +220,22 @@ func withBlockAt(view []sessionstore.Message, i int, block string) []sessionstor
 }
 
 func withBlock(m sessionstore.Message, block string) sessionstore.Message {
+	if m.Role == "tool" {
+		parts := make([]sessionstore.MessagePart, len(m.Parts))
+		copy(parts, m.Parts)
+		for i, p := range parts {
+			if p.Type != sessionstore.PartTypeToolResult || p.ToolResult == nil {
+				continue
+			}
+			tr := *p.ToolResult
+			tr.Parts = append(append([]sessionstore.MessagePart(nil), tr.Parts...), sessionstore.MessagePart{Type: sessionstore.PartTypeText, Text: "\n\n" + block})
+			parts[i].ToolResult = &tr
+			break
+		}
+		m.Parts = parts
+		m.Content += "\n\n" + block
+		return m
+	}
 	parts := make([]sessionstore.MessagePart, 0, len(m.Parts)+2)
 	parts = append(parts, sessionstore.MessagePart{Type: sessionstore.PartTypeText, Text: block})
 	if len(m.Parts) > 0 {

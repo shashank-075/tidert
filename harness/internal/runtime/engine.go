@@ -93,6 +93,9 @@ type Engine struct {
 	RecallMaxHits      int
 	RecallShare        float64
 	RecallMaxBytes     int
+	RecallOnTools      bool
+	RecallToolMaxBytes int
+	RecallQueryBytes   int
 	recallMemo         sessionCache[recallMemo]
 	promptLedgers      sessionCache[*promptLedger]
 	SessionCacheSize   int

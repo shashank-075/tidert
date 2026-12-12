@@ -1030,6 +1030,9 @@ func (d *Daemon) buildEngine() {
 			MaxHits:  envPositiveInt("TIDE_CONTEXT_RECALL_MAX_HITS", 64),
 			Share:    envFloat("TIDE_CONTEXT_RECALL_SHARE", 0.1),
 			MaxBytes: envPositiveInt("TIDE_CONTEXT_RECALL_MAX_BYTES", 16000),
+			OnTools:  os.Getenv("TIDE_CONTEXT_RECALL_TOOLS") == "" || envOn("TIDE_CONTEXT_RECALL_TOOLS"),
+			ToolMax:  envPositiveInt("TIDE_CONTEXT_RECALL_TOOL_MAX_BYTES", 4000),
+			QueryMax: envPositiveInt("TIDE_CONTEXT_RECALL_QUERY_BYTES", 2000),
 		}
 	}
 	host.Hooks = func(caller harness.ToolDispatcher) harness.HookSource {

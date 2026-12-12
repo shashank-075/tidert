@@ -158,6 +158,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 			return out, ready
 		}
 		eng.RecallMaxHits, eng.RecallShare, eng.RecallMaxBytes = rc.MaxHits, rc.Share, rc.MaxBytes
+		eng.RecallOnTools, eng.RecallToolMaxBytes, eng.RecallQueryBytes = rc.OnTools, rc.ToolMax, rc.QueryMax
 		if md, ok := eng.Dispatcher.(*meta.MetaDispatcher); ok && md.History != nil {
 			md.History.Search = func(sessionID, query string, k int) ([]meta.HistoryHit, bool) {
 				hits, ready := search(sessionID, query, k)

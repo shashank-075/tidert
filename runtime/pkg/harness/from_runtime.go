@@ -70,6 +70,9 @@ type Recall struct {
 	MaxHits  int
 	Share    float64
 	MaxBytes int
+	OnTools  bool
+	ToolMax  int
+	QueryMax int
 }
 
 type EmergencyCompactor interface {
