@@ -319,10 +319,14 @@ func TestLiveSessions_ListsTheConversationsWorkingNowWithTheirSubAgents(t *testi
 			CostUSD   float64 `json:"cost_usd"`
 		} `json:"sessions"`
 	}
-	eventually(t, "two live conversations", func() bool {
+	eventually(t, "two live conversations with all their calls", func() bool {
 		_, out := g.do("GET", "/admin/usage/live/sessions", nil, g.adminAuth...)
 		_ = json.Unmarshal(out, &live)
-		return live.Total == 2 && len(live.Sessions) == 2
+		calls := int64(0)
+		for _, s := range live.Sessions {
+			calls += s.Calls
+		}
+		return live.Total == 2 && len(live.Sessions) == 2 && calls == 4
 	})
 	byID := map[string]int{}
 	for i, s := range live.Sessions {
