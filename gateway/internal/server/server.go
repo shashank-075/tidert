@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"github.com/tidert/tidert/gateway/internal/alerts"
+	"github.com/tidert/tidert/gateway/internal/datasets"
 	"net/http"
 	"net/http/pprof"
 	"strings"
@@ -59,6 +60,7 @@ type Deps struct {
 	Prices        *pricecatalog.Checker
 	Traces        *traces.Store
 	Alerts        *alerts.Engine
+	Datasets      *datasets.Store
 }
 
 type Server struct {
@@ -137,6 +139,7 @@ func New(cfg config.Config, deps Deps) *Server {
 		RetentionDays: cfg.Traces.RetentionDays,
 	}
 	alertsHandler := &routes.AlertsHandler{Engine: deps.Alerts, TracesEnabled: deps.Traces != nil}
+	datasetsHandler := &routes.DatasetsHandler{Store: deps.Datasets}
 
 	// Personal API keys handler. Mounted ONLY if the feature is enabled
 	// (cfg.APIKeysEnabled). Routes are added inside the auth-protected
@@ -158,6 +161,7 @@ func New(cfg config.Config, deps Deps) *Server {
 	}
 	tracesHandler.RequireAdmin = adminRoutes.RequireAdmin
 	alertsHandler.RequireAdmin = adminRoutes.RequireAdmin
+	datasetsHandler.RequireAdmin = adminRoutes.RequireAdmin
 
 	adminWrites := &routes.AdminWritesHandler{
 		AdminHandler: adminRoutes,
@@ -403,6 +407,13 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.With(alertsHandler.OnlyAdmins).Get("/admin/alerts", alertsHandler.Overview)
 				pr.With(alertsHandler.OnlyAdmins).Get("/admin/alerts/events", alertsHandler.Events)
 			}
+			if deps.Datasets != nil {
+				pr.With(datasetsHandler.OnlyAdmins).Get("/admin/datasets", datasetsHandler.List)
+				pr.With(datasetsHandler.OnlyAdmins).Get("/admin/datasets/{id}", datasetsHandler.Get)
+				pr.With(datasetsHandler.OnlyAdmins).Get("/admin/datasets/{id}/cases", datasetsHandler.Cases)
+				pr.With(datasetsHandler.OnlyAdmins).Get("/admin/datasets/{id}/cases/{case_id}", datasetsHandler.Case)
+				pr.With(datasetsHandler.OnlyAdmins).Get("/admin/datasets/{id}/cases/{case_id}/events", datasetsHandler.Events)
+			}
 			pr.Get("/admin/usage/summary", adminRoutes.UsageSummaryV2)
 			pr.Get("/admin/usage/timeline", adminRoutes.UsageTimelineV2)
 			pr.Get("/admin/metrics", routes.AdminMetricsHandler)
@@ -462,6 +473,14 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.With(alertsHandler.OnlyAdmins).Patch("/admin/alerts/rules/{id}", alertsHandler.UpdateRule)
 				pr.With(alertsHandler.OnlyAdmins).Delete("/admin/alerts/rules/{id}", alertsHandler.DeleteRule)
 				pr.With(alertsHandler.OnlyAdmins).Post("/admin/alerts/rules/{id}/check", alertsHandler.CheckRule)
+			}
+			if deps.Datasets != nil {
+				pr.With(datasetsHandler.OnlyAdmins).Post("/admin/datasets", datasetsHandler.Create)
+				pr.With(datasetsHandler.OnlyAdmins).Patch("/admin/datasets/{id}", datasetsHandler.Update)
+				pr.With(datasetsHandler.OnlyAdmins).Delete("/admin/datasets/{id}", datasetsHandler.Delete)
+				pr.With(datasetsHandler.OnlyAdmins).Post("/admin/datasets/{id}/cases", datasetsHandler.AddCase)
+				pr.With(datasetsHandler.OnlyAdmins).Delete("/admin/datasets/{id}/cases/{case_id}", datasetsHandler.DeleteCase)
+				pr.With(datasetsHandler.OnlyAdmins).Put("/admin/datasets/{id}/cases/{case_id}/events", datasetsHandler.PutEvents)
 			}
 			if deps.Traces != nil {
 				pr.Post("/admin/traces/{trace_id}/feedback", tracesHandler.AddNote)
