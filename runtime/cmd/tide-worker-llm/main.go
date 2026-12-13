@@ -26,6 +26,8 @@ func main() {
 	cfg := llmbifrost.Config{
 		GatewayURL:             os.Getenv("TIDE_LLM_GATEWAY_URL"),
 		AppNamespace:           os.Getenv("TIDE_LLM_APP_NAMESPACE"),
+		Experiment:             os.Getenv("TIDE_LLM_EXPERIMENT"),
+		ExperimentVariant:      os.Getenv("TIDE_LLM_EXPERIMENT_VARIANT"),
 		ServiceSecret:          firstEnv("TIDE_GATEWAY_SERVICE_SECRET", "TIDE_PHONE_BILLING_SECRET"),
 		Concurrency:            envInt("TIDE_LLM_CONCURRENCY", 4096),
 		BufferSize:             envInt("TIDE_LLM_BUFFER", 16384),

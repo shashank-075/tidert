@@ -141,6 +141,15 @@ request path. To bound how far back a query may reach, set
 `TIDE_GATEWAY_TRACES_RETENTION_DAYS` days (7 by default, `0` keeps them
 forever); the trace list says so, and the dashboard offers windows up to it.
 
+To compare two versions of an agent, tag its model calls with an
+experiment and a variant: a runtime sets `TIDE_LLM_EXPERIMENT` and
+`TIDE_LLM_EXPERIMENT_VARIANT` (any other client sends the
+`X-Runtime-Experiment` and `X-Runtime-Variant` headers). A runtime also
+sends its version (`X-Runtime-Version`) with every call. The dashboard's
+Experiments page then compares the variants side by side (cost per message,
+cache, peak context, latency, errors, conversation by conversation) and
+draws each version's cost per message day by day.
+
 For administrators:
 
 - `GET /admin/traces` lists traces newest first, 50 a page

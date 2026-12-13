@@ -11,6 +11,7 @@ import { TableScroll } from "@/components/ui/table-scroll";
 import { useUsageSession, errorLabel, type UsageEvent } from "@/lib/api/usage";
 import { Paged } from "@/components/admin/Paged";
 import { SessionAnalysis } from "@/components/traces/SessionAnalysis";
+import { AddToExperiment } from "@/components/admin/AddToExperiment";
 import { SessionConversation } from "@/components/traces/SessionConversation";
 
 /**
@@ -60,6 +61,7 @@ export default function SessionDetail() {
             {sessionId.length > 18 ? `${sessionId.slice(0, 18)}…` : sessionId} {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
           </button>
           {first?.user_id && <Link to={`/traces?user_id=${encodeURIComponent(first.user_id)}`} className="hover:text-foreground">Their traces</Link>}
+          <AddToExperiment sessionId={sessionId} />
         </div>
       </header>
 

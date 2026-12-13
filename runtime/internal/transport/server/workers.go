@@ -771,6 +771,8 @@ func (d *Daemon) startLocalLLM(ctx context.Context) error {
 	svc, err := llmbifrost.NewService(ctx, llmbifrost.Config{
 		GatewayURL:             cfg.GatewayURL,
 		AppNamespace:           cfg.AppNamespace,
+		Experiment:             cfg.Experiment,
+		ExperimentVariant:      cfg.ExperimentVariant,
 		ServiceSecret:          firstNonEmptyEnv("TIDE_GATEWAY_SERVICE_SECRET", "TIDE_PHONE_BILLING_SECRET"),
 		Concurrency:            cfg.Concurrency,
 		BufferSize:             cfg.BufferSize,
@@ -823,6 +825,12 @@ func (d *Daemon) startLLMWorker(ctx context.Context) error {
 	}
 	if cfg.AppNamespace != "" {
 		env["TIDE_LLM_APP_NAMESPACE"] = cfg.AppNamespace
+	}
+	if cfg.Experiment != "" {
+		env["TIDE_LLM_EXPERIMENT"] = cfg.Experiment
+	}
+	if cfg.ExperimentVariant != "" {
+		env["TIDE_LLM_EXPERIMENT_VARIANT"] = cfg.ExperimentVariant
 	}
 	if cfg.Concurrency > 0 {
 		env["TIDE_LLM_CONCURRENCY"] = fmt.Sprintf("%d", cfg.Concurrency)

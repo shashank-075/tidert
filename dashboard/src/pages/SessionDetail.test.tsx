@@ -36,6 +36,11 @@ const data = {
   analysis,
 };
 const current = { data };
+const added: unknown[] = [];
+vi.mock("@/lib/api/experiments", () => ({
+  useExperiments: () => ({ data: { experiments: [{ experiment: "memory-tree" }] } }),
+  useAddToExperiment: () => ({ mutate: (v: unknown) => added.push(v), reset: () => {}, isPending: false, isError: false, isSuccess: added.length > 0 }),
+}));
 const pageArgs: Record<string, unknown>[] = [];
 vi.mock("@/lib/api/traces", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/traces")>()),
@@ -154,6 +159,22 @@ describe("Sessions", () => {
     expect(screen.getByText("billing")).toBeInTheDocument();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(screen.getByRole("button", { name: /With errors/ })).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+describe("Adding a conversation to an experiment", () => {
+  it("sends the experiment, the variant and the conversation it replays", () => {
+    render(
+      <MemoryRouter initialEntries={["/sessions/s1"]}>
+        <Routes><Route path="/sessions/:sessionId" element={<SessionDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Add to an experiment/ }));
+    fireEvent.change(screen.getByLabelText("Experiment"), { target: { value: "memory-tree" } });
+    fireEvent.change(screen.getByLabelText("Variant"), { target: { value: "tree-on" } });
+    fireEvent.change(screen.getByLabelText("Replay of (optional)"), { target: { value: "nicolas-prod" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(added).toEqual([{ experiment: "memory-tree", session_id: "s1", variant: "tree-on", source_session_id: "nicolas-prod" }]);
   });
 });
 

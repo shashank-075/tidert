@@ -123,3 +123,27 @@ func TestAModelCallOfATurnSendsItsTraceParentNextToTheAttribution(t *testing.T) 
 		t.Fatal("a call outside a turn sent a traceparent")
 	}
 }
+
+func TestRunHeaders_VersionAndExperimentRideEveryCallWithoutAllocating(t *testing.T) {
+	s := &Service{runHeaders: runHeaders(Config{Experiment: "memory-tree", ExperimentVariant: "recall-on"})}
+	bc, cancel := schemas.NewBifrostContextWithTimeout(context.Background(), time.Second)
+	defer cancel()
+	setAttributionHeaders(bc, "app", "", "s1", "", "", "")
+	s.setRunHeaders(bc)
+	hdrs, _ := bc.Value(schemas.BifrostContextKeyExtraHeaders).(map[string][]string)
+	if hdrs["X-Runtime-Experiment"][0] != "memory-tree" || hdrs["X-Runtime-Variant"][0] != "recall-on" || hdrs["X-Runtime-Version"][0] == "" || hdrs["X-Runtime-Session-Id"][0] != "s1" {
+		t.Fatalf("headers = %v", hdrs)
+	}
+	if n := testing.AllocsPerRun(100, func() { s.setRunHeaders(bc) }); n != 0 {
+		t.Fatalf("adding the run headers allocates %v times per call", n)
+	}
+	plain := &Service{runHeaders: runHeaders(Config{})}
+	bc2, cancel2 := schemas.NewBifrostContextWithTimeout(context.Background(), time.Second)
+	defer cancel2()
+	setAttributionHeaders(bc2, "app", "", "", "", "", "")
+	plain.setRunHeaders(bc2)
+	hdrs2, _ := bc2.Value(schemas.BifrostContextKeyExtraHeaders).(map[string][]string)
+	if _, ok := hdrs2["X-Runtime-Experiment"]; ok {
+		t.Fatal("a daemon outside an experiment tags its calls with one")
+	}
+}

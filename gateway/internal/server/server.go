@@ -416,6 +416,9 @@ func New(cfg config.Config, deps Deps) *Server {
 			pr.Get("/admin/usage/forecast/{user_id}", adminRoutes.UsageForecast)
 			pr.Get("/admin/usage/conversations", adminRoutes.UsageConversations)
 			pr.Get("/admin/usage/sessions", adminRoutes.UsageSessionsList)
+			pr.Get("/admin/usage/versions", adminRoutes.UsageByVersion)
+			pr.Get("/admin/experiments", adminRoutes.ListExperiments)
+			pr.Get("/admin/experiments/{experiment}", adminRoutes.GetExperiment)
 			pr.Get("/admin/usage/anomalies", adminRoutes.UsageAnomalies)
 			pr.Get("/admin/usage/pivot", adminRoutes.UsagePivot)
 			pr.Get("/admin/usage/compare-aliases", adminRoutes.UsageCompareAliases)
@@ -438,6 +441,8 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.Delete("/admin/api-keys/{id}", apiKeysRoutes.AdminRevoke)
 			}
 
+			pr.Post("/admin/experiments/{experiment}/sessions", adminRoutes.AddExperimentSession)
+			pr.Delete("/admin/experiments/{experiment}/sessions/{session}", adminRoutes.RemoveExperimentSession)
 			pr.Post("/admin/providers", adminWrites.CreateProvider)
 			pr.Patch("/admin/providers/{slug}", adminWrites.PatchProvider)
 			pr.Delete("/admin/providers/{slug}", adminWrites.ArchiveProvider)

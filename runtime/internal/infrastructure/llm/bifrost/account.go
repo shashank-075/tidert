@@ -39,6 +39,8 @@ const ServiceHeader = "X-Runtime-Service"
 type Config struct {
 	GatewayURL             string
 	AppNamespace           string
+	Experiment             string
+	ExperimentVariant      string
 	ServiceSecret          string
 	Concurrency            int
 	BufferSize             int

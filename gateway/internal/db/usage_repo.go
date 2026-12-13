@@ -49,6 +49,9 @@ type UsageEvent struct {
 	EndUser              *string // end user of a published project; nil otherwise
 	TraceID              *string
 	ParentSpanID         *string
+	ClientVersion        *string
+	Experiment           *string
+	Variant              *string
 	FinishReason         string
 	FirstTokenMS         int64
 	Temperature          *float64
@@ -82,7 +85,8 @@ INSERT INTO gateway_usage_events (
     effective_tokens_total,
     error_code, upstream_status, error_detail,
     end_user, project_account, upstream_cost_usd,
-    trace_id, parent_span_id
+    trace_id, parent_span_id,
+    client_version, experiment, variant
 ) VALUES (
     CASE WHEN $30::text IS NULL THEN $1
          ELSE (SELECT owner_user_id FROM gateway_project_accounts WHERE id = $30::text) END,
@@ -97,7 +101,8 @@ INSERT INTO gateway_usage_events (
     $25,
     $26, $27, $28,
     $29, $30::text, $31,
-    $32, $33
+    $32, $33,
+    $34, $35, $36
 )
 `
 
@@ -113,7 +118,7 @@ func (r *UsageRepo) Insert(ctx context.Context, e UsageEvent) error {
 	return err
 }
 
-// usageArgs are the 33 parameters of one usage row, in insertUsageEventSQL order.
+// usageArgs are the 36 parameters of one usage row, in insertUsageEventSQL order.
 func usageArgs(e UsageEvent) []any {
 	if len(e.CostBreakdown) == 0 && e.TotalCostUSD > 0 {
 		provider := e.Provider
@@ -152,10 +157,11 @@ func usageArgs(e UsageEvent) []any {
 		e.ErrorCode, e.UpstreamStatus, e.ErrorDetail,
 		e.EndUser, project, e.UpstreamCostUSD,
 		e.TraceID, e.ParentSpanID,
+		e.ClientVersion, e.Experiment, e.Variant,
 	}
 }
 
-const usageArgCount = 33
+const usageArgCount = 36
 
 // MaxUsageBatch is the most rows one InsertBatch writes in a statement.
 const MaxUsageBatch = 256

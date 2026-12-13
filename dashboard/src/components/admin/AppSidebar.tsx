@@ -1,7 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { BrandMark } from '@/components/admin/BrandMark';
 import { appConfig } from '@/lib/appConfig';
-import { Activity, ArrowLeftRight, Boxes, GanttChart, Grid3x3, History, Key, KeyRound, Layers3, LayoutDashboard, Layers, LogOut, MessagesSquare, Network, Server, Settings as SettingsIcon, Stethoscope, Tag, Users as UsersIcon } from 'lucide-react';
+import { FlaskConical, Activity, ArrowLeftRight, Boxes, GanttChart, Grid3x3, History, Key, KeyRound, Layers3, LayoutDashboard, Layers, LogOut, MessagesSquare, Network, Server, Settings as SettingsIcon, Stethoscope, Tag, Users as UsersIcon } from 'lucide-react';
 import {
   Sidebar,
   SidebarContent,
@@ -44,6 +44,7 @@ const groups = [
   {
     label: 'Analyze',
     items: [
+      { title: 'Experiments', url: '/experiments', icon: FlaskConical },
       { title: 'Pivot', url: '/pivot', icon: Grid3x3 },
       { title: 'Compare', url: '/compare', icon: ArrowLeftRight },
     ],

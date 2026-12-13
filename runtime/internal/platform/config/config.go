@@ -212,6 +212,8 @@ type WorkerLLM struct {
 	BinaryPath             string         `koanf:"binary_path"`
 	GatewayURL             string         `koanf:"gateway_url"`
 	AppNamespace           string         `koanf:"app_namespace"`
+	Experiment             string         `koanf:"experiment"`
+	ExperimentVariant      string         `koanf:"experiment_variant"`
 	DecisionModel          string         `koanf:"decision_model"`
 	DecisionTimeout        time.Duration  `koanf:"decision_timeout"`
 	Concurrency            int            `koanf:"concurrency"`

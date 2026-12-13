@@ -19,6 +19,9 @@ var sqliteColumns = []struct{ table, column, decl string }{
 	{"gateway_usage_events", "parent_span_id", "TEXT"},
 	{"gateway_trace_spans", "user_id", "TEXT"},
 	{"gateway_trace_spans", "events", "TEXT"},
+	{"gateway_usage_events", "client_version", "TEXT"},
+	{"gateway_usage_events", "experiment", "TEXT"},
+	{"gateway_usage_events", "variant", "TEXT"},
 }
 
 func ensureSQLiteColumns(ctx context.Context, p *Pool) error {

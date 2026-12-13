@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/tidert/tidert/runtime/internal/platform/version"
 	"log/slog"
 	"os"
 	"strings"
@@ -79,7 +80,8 @@ type Service struct {
 	cfg     Config
 	plugins *PluginSet
 
-	admission *semaphore.Weighted
+	admission  *semaphore.Weighted
+	runHeaders []runHeader
 }
 
 func NewService(ctx context.Context, cfg Config) (*Service, error) {
@@ -105,10 +107,11 @@ func NewService(ctx context.Context, cfg Config) (*Service, error) {
 		return nil, fmt.Errorf("bifrost init: %w", err)
 	}
 	return &Service{
-		client:    client,
-		cfg:       cfg,
-		plugins:   plugins,
-		admission: semaphore.NewWeighted(int64(cfg.BufferSize)),
+		runHeaders: runHeaders(cfg),
+		client:     client,
+		cfg:        cfg,
+		plugins:    plugins,
+		admission:  semaphore.NewWeighted(int64(cfg.BufferSize)),
 	}, nil
 }
 
@@ -596,6 +599,7 @@ func (s *Service) buildAudioContext(parent context.Context, r audioRoute) (*sche
 	}
 	if !r.BYOK {
 		setAttributionHeaders(bc, s.gatewayAppID(r.AppID), "", r.SessionID, r.AgentID, r.AgentRole, r.CorrelationID)
+		s.setRunHeaders(bc)
 	}
 	return bc, cancel, route
 }
@@ -630,6 +634,7 @@ func (s *Service) buildContext(parent context.Context, req *llm.ChatRequest, def
 	}
 	if !req.BYOK || req.Attribution {
 		setAttributionHeaders(bc, s.gatewayAppID(req.AppID), req.AppOrigin, req.SessionID, req.AgentID, req.AgentRole, req.CorrelationID)
+		s.setRunHeaders(bc)
 		setTraceParent(bc, req.TraceParent)
 		if req.Attribution {
 			putEndUserHeader(bc, req.UserID)
@@ -1147,4 +1152,30 @@ func textEmbeddingInput(texts []string) []schemas.EmbeddingInputItem {
 		items[i] = schemas.EmbeddingInputItem{Content: schemas.EmbeddingContent{{Type: schemas.EmbeddingContentPartTypeText, Text: &texts[i]}}}
 	}
 	return items
+}
+
+type runHeader struct {
+	name  string
+	value []string
+}
+
+func runHeaders(cfg Config) []runHeader {
+	out := []runHeader{{"X-Runtime-Version", []string{version.Version}}}
+	if cfg.Experiment != "" {
+		out = append(out, runHeader{"X-Runtime-Experiment", []string{cfg.Experiment}})
+		if cfg.ExperimentVariant != "" {
+			out = append(out, runHeader{"X-Runtime-Variant", []string{cfg.ExperimentVariant}})
+		}
+	}
+	return out
+}
+
+func (s *Service) setRunHeaders(bc *schemas.BifrostContext) {
+	hdrs, _ := bc.Value(schemas.BifrostContextKeyExtraHeaders).(map[string][]string)
+	if hdrs == nil {
+		return
+	}
+	for _, h := range s.runHeaders {
+		hdrs[h.name] = h.value
+	}
 }

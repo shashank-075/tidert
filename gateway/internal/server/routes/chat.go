@@ -618,17 +618,21 @@ func truncationMsgsToOpenAI(msgs []truncation.Message) []openAIChatMessage {
 type chatAttr struct {
 	RunID, AgentID, AgentRole, AppID, SessionID, EndUser string
 	TraceID, ParentSpanID                                string
+	ClientVersion, Experiment, Variant                   string
 	body                                                 []byte
 }
 
 func chatAttribution(r *http.Request) chatAttr {
 	attr := chatAttr{
-		RunID:     wire.Header(r.Header, "Run-Id"),
-		AgentID:   wire.Header(r.Header, "Agent-Id"),
-		AgentRole: wire.Header(r.Header, "Agent-Role"),
-		AppID:     wire.Header(r.Header, "App-Id"),
-		SessionID: wire.Header(r.Header, "Session-Id"),
-		EndUser:   wire.Header(r.Header, "End-User"),
+		RunID:         wire.Header(r.Header, "Run-Id"),
+		AgentID:       wire.Header(r.Header, "Agent-Id"),
+		AgentRole:     wire.Header(r.Header, "Agent-Role"),
+		AppID:         wire.Header(r.Header, "App-Id"),
+		SessionID:     wire.Header(r.Header, "Session-Id"),
+		EndUser:       wire.Header(r.Header, "End-User"),
+		ClientVersion: wire.Header(r.Header, "Version"),
+		Experiment:    wire.Header(r.Header, "Experiment"),
+		Variant:       wire.Header(r.Header, "Variant"),
 	}
 	attr.TraceID, attr.ParentSpanID = traceParent(r.Header.Get("traceparent"))
 	return attr
@@ -1628,6 +1632,18 @@ func attachAttribution(e *db.UsageEvent, attr chatAttr) {
 	if attr.SessionID != "" {
 		v := attr.SessionID
 		e.ExternalSID = &v
+	}
+	if attr.ClientVersion != "" {
+		v := attr.ClientVersion
+		e.ClientVersion = &v
+	}
+	if attr.Experiment != "" {
+		v := attr.Experiment
+		e.Experiment = &v
+		if attr.Variant != "" {
+			w := attr.Variant
+			e.Variant = &w
+		}
 	}
 	if attr.TraceID != "" {
 		t, p := attr.TraceID, attr.ParentSpanID
