@@ -342,7 +342,7 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
                             title={`${m.label} · +${dur(ev.at)}`}
                             aria-label={m.label}
                             className="absolute top-[11px] z-[1] h-3 w-3 -translate-x-1/2 rotate-45 rounded-[2px] border-2 border-card shadow"
-                            style={{ left: `${pct(ev.at)}%`, background: m.color }}
+                            style={{ left: `${Math.min(pct(ev.at), 99.4)}%`, background: m.color }}
                           />
                         ) : null;
                       })}

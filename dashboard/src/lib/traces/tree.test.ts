@@ -86,3 +86,16 @@ describe("detectors", () => {
     expect(detect(churn).find((i) => i.title.startsWith("Cache rewritten"))?.title).toBe("Cache rewritten on 3 calls");
   });
 });
+
+describe("context work after a turn", () => {
+  it("is folded into the turn as events, without stretching the trace", () => {
+    const base = { trace_id: "t", service: "tide", status_code: 0, is_error: false, cost_usd: 0 };
+    const t = buildTrace([
+      { ...base, span_id: "turn", name: "agent turn", start_ns: 0, end_ns: 2e9, attributes: { "tide.agent_id": "assistant", "tide.turn_id": "t1" } },
+      { ...base, span_id: "after", parent_span_id: "turn", name: "summary prepared", start_ns: 9e9, end_ns: 9e9, attributes: {}, events: [{ name: "summary prepared", time_ns: 9e9, attributes: { "tide.summary.input_tokens": 90000 } }] },
+    ]);
+    expect(t.steps.size).toBe(1);
+    expect(t.duration).toBe(2000);
+    expect(t.roots[0].events.map((e) => [e.name, e.at])).toEqual([["summary prepared", 9000]]);
+  });
+});

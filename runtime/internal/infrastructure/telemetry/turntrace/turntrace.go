@@ -83,14 +83,20 @@ type openTurn struct {
 	lastSeen time.Time
 }
 
+type endedTurn struct {
+	ctx context.Context
+	at  time.Time
+}
+
 type Recorder struct {
 	tracer trace.Tracer
 	turns  map[string]*openTurn
+	ended  map[string]endedTurn
 	now    func() time.Time
 }
 
 func NewRecorder(tracer trace.Tracer) *Recorder {
-	return &Recorder{tracer: tracer, turns: map[string]*openTurn{}, now: time.Now}
+	return &Recorder{tracer: tracer, turns: map[string]*openTurn{}, ended: map[string]endedTurn{}, now: time.Now}
 }
 
 func (r *Recorder) Observe(ev sessionstore.Event) {
@@ -108,9 +114,13 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 	}
 	t := r.turns[ev.SessionID]
 	if t == nil {
+		r.afterTurn(ev, at)
 		return
 	}
 	t.lastSeen = at
+	if name, attrs, ok := contextEvent(ev); ok {
+		t.span.AddEvent(name, trace.WithTimestamp(at), trace.WithAttributes(attrs...))
+	}
 	switch ev.Type {
 	case sessionstore.EventToolCall:
 		r.startTool(t, ev, at)
@@ -132,43 +142,6 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 				attribute.Int("tide.context.limit", c.Limit),
 				attribute.Float64("tide.context.pressure", c.Pressure),
 			)
-			t.span.AddEvent("context measured", trace.WithTimestamp(at), trace.WithAttributes(
-				attribute.Int("tide.context.tokens", c.Total),
-				attribute.Int("tide.context.limit", c.Limit),
-				attribute.Int("tide.context.window", c.Window),
-				attribute.Float64("tide.context.pressure", c.Pressure),
-			))
-		}
-	case sessionstore.EventContextCompacting:
-		if c := ev.CtxCompact; c != nil {
-			t.span.AddEvent("context compacting", trace.WithTimestamp(at), trace.WithAttributes(
-				attribute.String("tide.compact.strategy", c.Strategy),
-				attribute.Int("tide.compact.messages_dropped", c.MessagesDropped),
-			))
-		}
-	case sessionstore.EventContextCompacted:
-		if c := ev.CtxCompact; c != nil {
-			t.span.AddEvent("context compacted", trace.WithTimestamp(at), trace.WithAttributes(
-				attribute.Int("tide.compact.tokens_before", c.TokensBefore),
-				attribute.Int("tide.compact.tokens_freed", c.TokensFreed),
-				attribute.Int("tide.compact.tokens_after", c.NewContextTokens),
-				attribute.Int("tide.compact.messages_dropped", c.MessagesDropped),
-				attribute.Int("tide.compact.keep_recent", c.KeepRecent),
-				attribute.String("tide.compact.strategy", c.Strategy),
-				attribute.Bool("tide.compact.recover", c.Recover),
-			))
-		}
-	case sessionstore.EventContextSummaryPrepared, sessionstore.EventContextSegmentSummarized:
-		if c := ev.CtxSummary; c != nil {
-			name := "summary prepared"
-			if ev.Type == sessionstore.EventContextSegmentSummarized {
-				name = "segment summarized"
-			}
-			t.span.AddEvent(name, trace.WithTimestamp(at), trace.WithAttributes(
-				attribute.Int("tide.summary.input_tokens", c.InputTokens),
-				attribute.Int("tide.summary.bytes", len(c.Summary)),
-				attribute.String("tide.summary.model", c.Model),
-			))
 		}
 	case sessionstore.EventTurnRetry:
 		if p := ev.Retry; p != nil {
@@ -241,6 +214,74 @@ func (r *Recorder) endTurn(ev sessionstore.Event, at time.Time) {
 	}
 	r.close(t, at, code, message)
 	delete(r.turns, ev.SessionID)
+	r.ended[ev.SessionID] = endedTurn{ctx: t.ctx, at: at}
+}
+
+// afterTurn draws what the runtime does to a session's context once its turn
+// has ended (the recount, a background compaction, the next summary) as a
+// short span under that turn, so it stays in the turn's trace.
+func (r *Recorder) afterTurn(ev sessionstore.Event, at time.Time) {
+	last, ok := r.ended[ev.SessionID]
+	if !ok || at.Sub(last.at) > staleAfter {
+		return
+	}
+	name, attrs, ok := contextEvent(ev)
+	if !ok {
+		return
+	}
+	_, span := r.tracer.Start(last.ctx, name, trace.WithTimestamp(at), trace.WithAttributes(attrs...))
+	span.AddEvent(name, trace.WithTimestamp(at), trace.WithAttributes(attrs...))
+	span.End(trace.WithTimestamp(at))
+}
+
+func contextEvent(ev sessionstore.Event) (string, []attribute.KeyValue, bool) {
+	switch ev.Type {
+	case sessionstore.EventTokenUsage:
+		if c := ev.Cost; c != nil && c.ContextTokens > 0 {
+			return "context measured", []attribute.KeyValue{attribute.Int64("tide.context.tokens", c.ContextTokens)}, true
+		}
+	case sessionstore.EventContextTokens:
+		if c := ev.CtxTokens; c != nil {
+			return "context measured", []attribute.KeyValue{
+				attribute.Int("tide.context.tokens", c.Total),
+				attribute.Int("tide.context.limit", c.Limit),
+				attribute.Int("tide.context.window", c.Window),
+				attribute.Float64("tide.context.pressure", c.Pressure),
+			}, true
+		}
+	case sessionstore.EventContextCompacting:
+		if c := ev.CtxCompact; c != nil {
+			return "context compacting", []attribute.KeyValue{
+				attribute.String("tide.compact.strategy", c.Strategy),
+				attribute.Int("tide.compact.messages_dropped", c.MessagesDropped),
+			}, true
+		}
+	case sessionstore.EventContextCompacted:
+		if c := ev.CtxCompact; c != nil {
+			return "context compacted", []attribute.KeyValue{
+				attribute.Int("tide.compact.tokens_before", c.TokensBefore),
+				attribute.Int("tide.compact.tokens_freed", c.TokensFreed),
+				attribute.Int("tide.compact.tokens_after", c.NewContextTokens),
+				attribute.Int("tide.compact.messages_dropped", c.MessagesDropped),
+				attribute.Int("tide.compact.keep_recent", c.KeepRecent),
+				attribute.String("tide.compact.strategy", c.Strategy),
+				attribute.Bool("tide.compact.recover", c.Recover),
+			}, true
+		}
+	case sessionstore.EventContextSummaryPrepared, sessionstore.EventContextSegmentSummarized:
+		if c := ev.CtxSummary; c != nil {
+			name := "summary prepared"
+			if ev.Type == sessionstore.EventContextSegmentSummarized {
+				name = "segment summarized"
+			}
+			return name, []attribute.KeyValue{
+				attribute.Int("tide.summary.input_tokens", c.InputTokens),
+				attribute.Int("tide.summary.bytes", len(c.Summary)),
+				attribute.String("tide.summary.model", c.Model),
+			}, true
+		}
+	}
+	return "", nil, false
 }
 
 func (r *Recorder) startTool(t *openTurn, ev sessionstore.Event, at time.Time) {
@@ -288,6 +329,11 @@ func (r *Recorder) close(t *openTurn, at time.Time, code codes.Code, message str
 }
 
 func (r *Recorder) sweep(at time.Time) {
+	for sid, e := range r.ended {
+		if at.Sub(e.at) > staleAfter || len(r.ended) > maxOpenTurns {
+			delete(r.ended, sid)
+		}
+	}
 	for sid, t := range r.turns {
 		if at.Sub(t.lastSeen) > staleAfter || len(r.turns) > maxOpenTurns {
 			r.close(t, at, codes.Error, "no end of turn was seen")

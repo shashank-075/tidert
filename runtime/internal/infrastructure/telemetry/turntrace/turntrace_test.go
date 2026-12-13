@@ -305,3 +305,45 @@ func TestTurnTrace_ContextCompactionAndSummariesAreMarkedOnTheTurn(t *testing.T)
 		t.Fatalf("the context event is at %s, not when it was measured", got["context measured"].Time)
 	}
 }
+
+func TestTurnTrace_TheContextWorkAfterATurnStaysInItsTrace(t *testing.T) {
+	rec, spans := recorder(t)
+	turn := &sessionstore.TurnPayload{TurnID: "turn-1", AgentID: "assistant"}
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "s1", TsUnixNano: at(0), Turn: turn},
+		{Type: sessionstore.EventTokenUsage, SessionID: "s1", TsUnixNano: at(1), Cost: &sessionstore.CostPayload{TokensIn: 300000, TokensOut: 900, ContextTokens: 101000}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(2), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
+		{Type: sessionstore.EventContextTokens, SessionID: "s1", TsUnixNano: at(3), CtxTokens: &sessionstore.ContextTokensPayload{Total: 101500, Limit: 251904, Pressure: 0.4}},
+		{Type: sessionstore.EventContextSummaryPrepared, SessionID: "s1", TsUnixNano: at(9), CtxSummary: &sessionstore.ContextSummaryPayload{Summary: "recap", InputTokens: 90000}},
+		{Type: sessionstore.EventContextSummaryPrepared, SessionID: "other", TsUnixNano: at(9), CtxSummary: &sessionstore.ContextSummaryPayload{Summary: "recap"}},
+	} {
+		rec.Observe(ev)
+	}
+	byName := map[string]sdktrace.ReadOnlySpan{}
+	for _, s := range spans.Ended() {
+		byName[s.Name()] = s
+	}
+	root := byName["agent turn"]
+	if root == nil || len(spans.Ended()) != 3 {
+		t.Fatalf("spans = %v, want the turn and its two after-turn steps", byName)
+	}
+	measured := false
+	for _, e := range root.Events() {
+		if e.Name == "context measured" {
+			for _, kv := range e.Attributes {
+				if kv.Key == "tide.context.tokens" && kv.Value.AsInt64() == 101000 {
+					measured = true
+				}
+			}
+		}
+	}
+	if !measured {
+		t.Fatalf("the turn does not carry its last call's context: %v", root.Events())
+	}
+	for _, name := range []string{"context measured", "summary prepared"} {
+		s := byName[name]
+		if s == nil || s.Parent().SpanID() != root.SpanContext().SpanID() || s.SpanContext().TraceID() != root.SpanContext().TraceID() || len(s.Events()) != 1 {
+			t.Fatalf("%q after the turn is not a step of the turn's trace: %+v", name, s)
+		}
+	}
+}

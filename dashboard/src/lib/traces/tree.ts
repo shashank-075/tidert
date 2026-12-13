@@ -74,7 +74,17 @@ function classify(s: TraceSpan): Pick<Step, "kind" | "label" | "detail"> {
   return { kind: "span", label: s.name, detail: s.service };
 }
 
-export function buildTrace(spans: TraceSpan[]): Trace {
+const CONTEXT_STEPS = new Set(["context measured", "context compacting", "context compacted", "summary prepared", "segment summarized"]);
+
+export function buildTrace(input: TraceSpan[]): Trace {
+  const ids = new Set(input.map((s) => s.span_id));
+  const folded = new Map<string, NonNullable<TraceSpan["events"]>>();
+  const spans = input.filter((s) => {
+    if (!CONTEXT_STEPS.has(s.name) || !s.parent_span_id || !ids.has(s.parent_span_id)) return true;
+    const evs = s.events?.length ? s.events : [{ name: s.name, time_ns: s.start_ns, attributes: s.attributes }];
+    folded.set(s.parent_span_id, [...(folded.get(s.parent_span_id) ?? []), ...evs]);
+    return false;
+  });
   const t0 = spans.length ? Math.min(...spans.map((s) => s.start_ns)) : 0;
   const steps = new Map<string, Step>();
   for (const s of spans) {
@@ -99,7 +109,7 @@ export function buildTrace(spans: TraceSpan[]): Trace {
       cacheWrite: num(a["gateway.usage.cache_write_tokens"]),
       provider: str(a["gateway.served_by"]) || str(a["gen_ai.system"]),
       attributes: a,
-      events: (s.events ?? []).map((e) => ({ name: e.name, at: (e.time_ns - t0) / 1e6, attributes: e.attributes ?? {} })).sort((x, y) => x.at - y.at),
+      events: [...(s.events ?? []), ...(folded.get(s.span_id) ?? [])].map((e) => ({ name: e.name, at: (e.time_ns - t0) / 1e6, attributes: e.attributes ?? {} })).sort((x, y) => x.at - y.at),
       children: [],
     });
   }
