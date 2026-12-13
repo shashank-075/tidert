@@ -101,6 +101,28 @@ measured for the replays, or the estimate of the replays already run when
 that is higher, since the gateway records its costs a few seconds late. If
 the spend cannot be read, the run stops.
 
+## Run replays from the dashboard
+
+Started from the dashboard, a replay waits for a runner: `tided eval-runner`,
+next to the runtime the replays should run on (for example a staging
+runtime). It asks the gateway for a queued run every `-poll` (10 seconds),
+replays its cases as `tided eval` does, and reports each conversation and its
+tool call comparison back.
+
+```bash
+TIDE_EVAL_GATEWAY=https://gateway.example.com \
+TIDE_EVAL_GATEWAY_KEY=…   # an API key with the evals:run scope
+TIDE_EVAL_TOKEN=…         # a runtime token with agents:run
+TIDE_EVAL_RUNTIME=http://127.0.0.1:8000 \
+  tided eval-runner -agent assistant
+```
+
+Before each message it reads the run's spend from the gateway and stops when
+the budget is reached, when someone pressed Stop, or when the spend cannot be
+read. A stopped case keeps the messages it replayed. `-once` plays the next
+queued run, if any, and exits. Only a runtime with `replay.live` takes a run
+whose tools run for real; on any other, its cases fail with `live_replay_off`.
+
 ## How a recorded replay answers a tool call
 
 | Match | When |

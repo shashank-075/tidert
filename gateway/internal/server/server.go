@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/tidert/tidert/gateway/internal/alerts"
 	"github.com/tidert/tidert/gateway/internal/datasets"
+	"github.com/tidert/tidert/gateway/internal/evals"
 	"net/http"
 	"net/http/pprof"
 	"strings"
@@ -61,6 +62,7 @@ type Deps struct {
 	Traces        *traces.Store
 	Alerts        *alerts.Engine
 	Datasets      *datasets.Store
+	Evals         *evals.Store
 }
 
 type Server struct {
@@ -140,6 +142,7 @@ func New(cfg config.Config, deps Deps) *Server {
 	}
 	alertsHandler := &routes.AlertsHandler{Engine: deps.Alerts, TracesEnabled: deps.Traces != nil}
 	datasetsHandler := &routes.DatasetsHandler{Store: deps.Datasets}
+	evalsHandler := &routes.EvalsHandler{Store: deps.Evals}
 
 	// Personal API keys handler. Mounted ONLY if the feature is enabled
 	// (cfg.APIKeysEnabled). Routes are added inside the auth-protected
@@ -162,6 +165,7 @@ func New(cfg config.Config, deps Deps) *Server {
 	tracesHandler.RequireAdmin = adminRoutes.RequireAdmin
 	alertsHandler.RequireAdmin = adminRoutes.RequireAdmin
 	datasetsHandler.RequireAdmin = adminRoutes.RequireAdmin
+	evalsHandler.RequireAdmin = adminRoutes.RequireAdmin
 
 	adminWrites := &routes.AdminWritesHandler{
 		AdminHandler: adminRoutes,
@@ -279,6 +283,15 @@ func New(cfg config.Config, deps Deps) *Server {
 		if deps.Traces != nil {
 			pr.With(mw.RequireScope("chat:write")).Post("/v1/traces", tracesHandler.Ingest)
 			pr.With(mw.RequireScope("chat:write")).Post("/v1/feedback", tracesHandler.SendFeedback)
+		}
+		if deps.Evals != nil {
+			runner := pr.With(evalsHandler.OnlyRunners)
+			runner.Post("/v1/evals/claim", evalsHandler.Claim)
+			runner.Get("/v1/evals/runs/{id}", evalsHandler.Get)
+			runner.Get("/v1/evals/runs/{id}/cases/{case_id}/source", evalsHandler.Source)
+			runner.Post("/v1/evals/runs/{id}/cases/{case_id}/start", evalsHandler.CaseStarted)
+			runner.Post("/v1/evals/runs/{id}/cases/{case_id}/finish", evalsHandler.CaseFinished)
+			runner.Post("/v1/evals/runs/{id}/finish", evalsHandler.Finish)
 		}
 		countTokensChain := pr.With(mw.RequireScope("count_tokens:write"))
 		countTokensChain.Post("/v1/count_tokens", countTokensHandler.CountTokens)
@@ -414,6 +427,12 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.With(datasetsHandler.OnlyAdmins).Get("/admin/datasets/{id}/cases/{case_id}", datasetsHandler.Case)
 				pr.With(datasetsHandler.OnlyAdmins).Get("/admin/datasets/{id}/cases/{case_id}/events", datasetsHandler.Events)
 			}
+			if deps.Evals != nil {
+				pr.With(evalsHandler.OnlyAdmins).Get("/admin/evals/estimate", evalsHandler.Estimate)
+				pr.With(evalsHandler.OnlyAdmins).Get("/admin/evals/runs", evalsHandler.List)
+				pr.With(evalsHandler.OnlyAdmins).Get("/admin/evals/runs/{id}", evalsHandler.Get)
+				pr.With(evalsHandler.OnlyAdmins).Get("/admin/evals/runs/{id}/cases/{case_id}", evalsHandler.Compare)
+			}
 			pr.Get("/admin/usage/summary", adminRoutes.UsageSummaryV2)
 			pr.Get("/admin/usage/timeline", adminRoutes.UsageTimelineV2)
 			pr.Get("/admin/metrics", routes.AdminMetricsHandler)
@@ -481,6 +500,10 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.With(datasetsHandler.OnlyAdmins).Post("/admin/datasets/{id}/cases", datasetsHandler.AddCase)
 				pr.With(datasetsHandler.OnlyAdmins).Delete("/admin/datasets/{id}/cases/{case_id}", datasetsHandler.DeleteCase)
 				pr.With(datasetsHandler.OnlyAdmins).Put("/admin/datasets/{id}/cases/{case_id}/events", datasetsHandler.PutEvents)
+			}
+			if deps.Evals != nil {
+				pr.With(evalsHandler.OnlyAdmins).Post("/admin/evals/runs", evalsHandler.Create)
+				pr.With(evalsHandler.OnlyAdmins).Post("/admin/evals/runs/{id}/stop", evalsHandler.Stop)
 			}
 			if deps.Traces != nil {
 				pr.Post("/admin/traces/{trace_id}/feedback", tracesHandler.AddNote)

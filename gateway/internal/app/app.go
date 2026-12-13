@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/tidert/tidert/gateway/internal/alerts"
 	"github.com/tidert/tidert/gateway/internal/datasets"
+	"github.com/tidert/tidert/gateway/internal/evals"
 	"slices"
 	"time"
 
@@ -293,6 +294,10 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		datasetStore = datasets.NewStore(pool)
 		datasetStore.MaxEventsBytes = cfg.Datasets.MaxEventsBytes
 	}
+	var evalStore *evals.Store
+	if datasetStore != nil {
+		evalStore = evals.NewStore(pool, datasetStore)
+	}
 	var alertEngine *alerts.Engine
 	if pool != nil {
 		alertEngine = &alerts.Engine{
@@ -449,6 +454,7 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		Traces:        traceStore,
 		Alerts:        alertEngine,
 		Datasets:      datasetStore,
+		Evals:         evalStore,
 	})
 
 	ok = true

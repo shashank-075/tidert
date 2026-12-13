@@ -23,6 +23,7 @@ import SessionDetail from "./pages/SessionDetail";
 import SessionsList from "./pages/SessionsList";
 import RunDetail from "./pages/RunDetail";
 import Experiments, { ExperimentDetail } from "./pages/Experiments";
+import Replays, { ReplayDetail } from "./pages/Replays";
 import Alerts from "./pages/Alerts";
 import Datasets, { DatasetDetail } from "./pages/Datasets";
 import TracesList from "./pages/TracesList";
@@ -81,6 +82,8 @@ const App = () => (
               <Route path="/sessions" element={<SessionsList />} />
               <Route path="/sessions/:sessionId" element={<SessionDetail />} />
               <Route path="/runs/:runId" element={<RunDetail />} />
+              <Route path="/replays" element={<Replays />} />
+              <Route path="/replays/:id" element={<ReplayDetail />} />
               <Route path="/experiments" element={<Experiments />} />
               <Route path="/experiments/:name" element={<ExperimentDetail />} />
               <Route path="/traces" element={<TracesList />} />

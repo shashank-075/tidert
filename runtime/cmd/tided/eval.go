@@ -155,7 +155,7 @@ func runEval(args []string, stdout, stderr io.Writer) int {
 		if ro.agent == "" {
 			ro.agent = it.src.agent
 		}
-		conv, rep, err := replayOnce(ro, it.src, it.src.messages, stdout)
+		conv, rep, err := replayOnce(ro, it.src, it.src.messages, stdout, nil)
 		if rep != nil {
 			for k, v := range rep.Verdicts {
 				verdicts[k] += v

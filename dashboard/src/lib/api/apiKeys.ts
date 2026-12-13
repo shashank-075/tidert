@@ -143,6 +143,7 @@ export const AVAILABLE_SCOPES: { value: string; label: string; help: string }[] 
   { value: "videos:write", label: "Videos write", help: "POST /v1/videos/generations" },
   { value: "realtime:write", label: "Realtime write", help: "GET /v1/realtime (WebSocket duplex voice)" },
   { value: "decisions:write", label: "Decisions write", help: "POST /v1/decisions (decision models such as clef-flash)" },
+  { value: "evals:run", label: "Run replays", help: "/v1/evals/* only: a replay runner claims the runs started from the dashboard and reports their results" },
   { value: "keys:read", label: "Keys read", help: "List your API keys (rare on programmatic keys)" },
   { value: "keys:manage", label: "Keys manage", help: "Create / revoke / rotate keys (rare; usually session-only)" },
 ];
