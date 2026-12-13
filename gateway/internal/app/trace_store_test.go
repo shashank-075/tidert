@@ -1122,3 +1122,130 @@ func TestTraceStore_EachFailureOfACauseSaysWhoWhereAndWhichCallsHoldItsArguments
 		t.Fatalf("a non-admin read the failures: %d", code)
 	}
 }
+
+func TestFeedback_UsersRateTheirTracesAndReviewersWorkThroughTheNegativeOnes(t *testing.T) {
+	id := newIssuer(t)
+	g := newGateway(t, func(c *config.Config) { id.trust(c); c.Traces.Enabled = true })
+	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	user, other := bearer(id.token(t, "c1")), bearer(id.token(t, "c2"))
+	if code := g.export(runtimeExport(t), user...); code != 200 {
+		t.Fatalf("export: %d", code)
+	}
+	eventually(t, "the trace", func() bool {
+		code, _ := g.do("GET", "/admin/traces/"+storedTrace, nil, g.adminAuth...)
+		return code == 200
+	})
+	type fb struct {
+		ID         int64   `json:"id"`
+		TraceID    string  `json:"trace_id"`
+		SpanID     string  `json:"span_id"`
+		Kind       string  `json:"kind"`
+		Score      *int    `json:"score"`
+		Label      string  `json:"label"`
+		Comment    string  `json:"comment"`
+		Author     string  `json:"author"`
+		UserID     string  `json:"user_id"`
+		SessionID  string  `json:"session_id"`
+		AppID      string  `json:"app_id"`
+		ReviewedAt *string `json:"reviewed_at"`
+		ReviewedBy string  `json:"reviewed_by"`
+	}
+	type page struct {
+		Items      []fb   `json:"items"`
+		NextBefore string `json:"next_before"`
+	}
+	list := func(path string) page {
+		t.Helper()
+		code, out := g.do("GET", path, nil, g.adminAuth...)
+		var p page
+		if code != 200 || json.Unmarshal(out, &p) != nil {
+			t.Fatalf("%s: %d %s", path, code, out)
+		}
+		return p
+	}
+
+	for _, c := range []struct {
+		who  []string
+		body map[string]any
+		want int
+	}{
+		{user, map[string]any{"trace_id": storedTrace, "score": -1, "comment": "It wrote to the wrong promoter"}, 201},
+		{user, map[string]any{"session_id": "s1", "score": 1}, 201},
+		{other, map[string]any{"trace_id": storedTrace, "score": -1}, 404},
+		{other, map[string]any{"session_id": "s1", "score": -1}, 404},
+		{user, map[string]any{"trace_id": storedTrace, "score": 5}, 400},
+		{user, map[string]any{"trace_id": storedTrace}, 400},
+		{user, map[string]any{"trace_id": "nothex", "score": 1}, 400},
+		{user, map[string]any{"trace_id": storedTrace, "score": 1, "extra": true}, 400},
+	} {
+		if code, out := g.do("POST", "/v1/feedback", c.body, c.who...); code != c.want {
+			t.Fatalf("feedback %v: %d, want %d: %s", c.body, code, c.want, out)
+		}
+	}
+
+	neg := list("/admin/feedback?rating=negative&status=to_review")
+	if len(neg.Items) != 1 {
+		t.Fatalf("the review queue: %+v", neg)
+	}
+	bad := neg.Items[0]
+	if bad.Kind != "feedback" || *bad.Score != -1 || bad.Comment != "It wrote to the wrong promoter" || bad.TraceID != storedTrace || bad.UserID != "acme:ada" || bad.SessionID != "s1" || bad.AppID != "support" || bad.Author == "" || bad.ReviewedAt != nil {
+		t.Fatalf("a user's rating: %+v", bad)
+	}
+
+	code, out := g.do("POST", "/admin/traces/"+storedTrace+"/feedback", map[string]any{"span_id": storedTurn, "label": "wrong recipient", "comment": "find_deal matched two deals", "score": -1}, g.adminAuth...)
+	if code != 201 {
+		t.Fatalf("a reviewer's note: %d %s", code, out)
+	}
+	if code, _ := g.do("POST", "/admin/traces/"+strings.Repeat("0", 32)+"/feedback", map[string]any{"comment": "x"}, g.adminAuth...); code != 404 {
+		t.Fatalf("a note on a missing trace: %d", code)
+	}
+	onTrace := list("/admin/traces/" + storedTrace + "/feedback")
+	if len(onTrace.Items) != 3 || onTrace.Items[0].Kind != "note" || onTrace.Items[0].SpanID != storedTurn || onTrace.Items[0].Label != "wrong recipient" {
+		t.Fatalf("everything said about the trace, newest first: %+v", onTrace)
+	}
+
+	var sum struct {
+		Summary struct {
+			Positive int            `json:"positive"`
+			Negative int            `json:"negative"`
+			Notes    int            `json:"notes"`
+			ToReview int            `json:"to_review"`
+			Labels   map[string]int `json:"labels"`
+		} `json:"summary"`
+	}
+	_, out = g.do("GET", "/admin/feedback/summary", nil, g.adminAuth...)
+	if json.Unmarshal(out, &sum) != nil || sum.Summary.Positive != 1 || sum.Summary.Negative != 1 || sum.Summary.Notes != 1 || sum.Summary.ToReview != 1 || sum.Summary.Labels["wrong recipient"] != 1 {
+		t.Fatalf("summary: %s", out)
+	}
+
+	code, out = g.do("PATCH", "/admin/feedback/"+strconv.FormatInt(bad.ID, 10), map[string]any{"reviewed": true, "label": "wrong recipient"}, g.adminAuth...)
+	var reviewed fb
+	if code != 200 || json.Unmarshal(out, &reviewed) != nil || reviewed.ReviewedAt == nil || reviewed.ReviewedBy == "" || reviewed.Label != "wrong recipient" {
+		t.Fatalf("review: %d %s", code, out)
+	}
+	if got := list("/admin/feedback?rating=negative&status=to_review"); len(got.Items) != 0 {
+		t.Fatalf("a reviewed rating left the queue: %+v", got)
+	}
+	if got := list("/admin/feedback?status=reviewed&label=" + url.QueryEscape("wrong recipient")); len(got.Items) != 1 {
+		t.Fatalf("reviewed, by label: %+v", got)
+	}
+	first := list("/admin/feedback?limit=2")
+	second := list("/admin/feedback?limit=2&before=" + first.NextBefore)
+	if len(first.Items) != 2 || first.NextBefore == "" || len(second.Items) != 1 || second.NextBefore != "" {
+		t.Fatalf("pages: %+v %+v", first, second)
+	}
+	if code, _ := g.do("DELETE", "/admin/feedback/"+strconv.FormatInt(bad.ID, 10), nil, g.adminAuth...); code != 204 {
+		t.Fatalf("delete: %d", code)
+	}
+	if code, _ := g.do("DELETE", "/admin/feedback/"+strconv.FormatInt(bad.ID, 10), nil, g.adminAuth...); code != 404 {
+		t.Fatalf("delete twice: %d", code)
+	}
+	for _, path := range []string{"/admin/feedback", "/admin/feedback/summary", "/admin/traces/" + storedTrace + "/feedback"} {
+		if code, _ := g.do("GET", path, nil, user...); code != http.StatusForbidden {
+			t.Fatalf("a non-admin read %s: %d", path, code)
+		}
+	}
+	if code, _ := g.do("PATCH", "/admin/feedback/1", map[string]any{"reviewed": true}, user...); code != http.StatusForbidden {
+		t.Fatalf("a non-admin reviewed: %d", code)
+	}
+}

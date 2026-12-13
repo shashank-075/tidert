@@ -270,6 +270,7 @@ func New(cfg config.Config, deps Deps) *Server {
 		}
 		if deps.Traces != nil {
 			pr.With(mw.RequireScope("chat:write")).Post("/v1/traces", tracesHandler.Ingest)
+			pr.With(mw.RequireScope("chat:write")).Post("/v1/feedback", tracesHandler.SendFeedback)
 		}
 		countTokensChain := pr.With(mw.RequireScope("count_tokens:write"))
 		countTokensChain.Post("/v1/count_tokens", countTokensHandler.CountTokens)
@@ -390,6 +391,9 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.Get("/admin/traces/failures/occurrences", tracesHandler.FailureOccurrences)
 				pr.Get("/admin/traces/{trace_id}", tracesHandler.Get)
 				pr.Get("/admin/traces/{trace_id}/content/{span_id}", tracesHandler.Content)
+				pr.Get("/admin/traces/{trace_id}/feedback", tracesHandler.ListFeedback)
+				pr.Get("/admin/feedback", tracesHandler.ListFeedback)
+				pr.Get("/admin/feedback/summary", tracesHandler.FeedbackSummary)
 			}
 			pr.Get("/admin/usage/summary", adminRoutes.UsageSummaryV2)
 			pr.Get("/admin/usage/timeline", adminRoutes.UsageTimelineV2)
@@ -442,6 +446,11 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.Delete("/admin/api-keys/{id}", apiKeysRoutes.AdminRevoke)
 			}
 
+			if deps.Traces != nil {
+				pr.Post("/admin/traces/{trace_id}/feedback", tracesHandler.AddNote)
+				pr.Patch("/admin/feedback/{id}", tracesHandler.ReviewFeedback)
+				pr.Delete("/admin/feedback/{id}", tracesHandler.DeleteFeedback)
+			}
 			pr.Post("/admin/experiments/{experiment}/sessions", adminRoutes.AddExperimentSession)
 			pr.Delete("/admin/experiments/{experiment}/sessions/{session}", adminRoutes.RemoveExperimentSession)
 			pr.Post("/admin/providers", adminWrites.CreateProvider)

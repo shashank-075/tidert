@@ -1,6 +1,8 @@
 import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
 import { CartesianGrid, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import { TabbedCard, TabCount } from "@/components/admin/TabbedCard";
+import { useTraceFeedback } from "@/lib/api/feedback";
+import { TraceFeedback } from "./TraceFeedback";
 import { cn } from "@/lib/utils";
 import { agentColor, dur, tok, usd } from "@/lib/traces/format";
 import { agentOf, contextSeries, costByAgent, costByModel, errorGroups, eventValue, moneyMix, runtimeEvents, tokenMix, type Insight, type PriceBook, type Windows } from "@/lib/traces/insights";
@@ -181,8 +183,10 @@ function ErrorsPanel({ trace, onFocus }: { trace: Trace; onFocus: (id: string) =
   );
 }
 
-export function TraceTabs({ trace, prices, windows, onFocus, tab, onTab, steps }: { trace: Trace; prices: PriceBook; windows: Windows; onFocus: (id: string) => void; tab: string; onTab: (t: string) => void; steps: React.ReactNode }) {
+export function TraceTabs({ trace, prices, windows, onFocus, tab, onTab, steps, selected }: { trace: Trace; prices: PriceBook; windows: Windows; onFocus: (id: string) => void; tab: string; onTab: (t: string) => void; steps: React.ReactNode; selected?: string | null }) {
   const errs = errorGroups(trace).reduce((a, g) => a + g.steps.length, 0);
+  const said = useTraceFeedback(trace.id).data?.items ?? [];
+  const bad = said.filter((f) => (f.score ?? 0) < 0).length;
   return (
     <TabbedCard
       label="Trace views"
@@ -193,6 +197,7 @@ export function TraceTabs({ trace, prices, windows, onFocus, tab, onTab, steps }
         { value: "cost", label: "Cost", badge: <TabCount value={usd(trace.cost)} />, content: <CostPanel trace={trace} prices={prices} /> },
         { value: "context", label: "Context", content: <ContextPanel trace={trace} windows={windows} onFocus={onFocus} /> },
         { value: "errors", label: "Errors", badge: <TabCount value={errs} tone={errs ? "destructive" : "muted"} />, content: <ErrorsPanel trace={trace} onFocus={onFocus} /> },
+        { value: "feedback", label: "Feedback", badge: <TabCount value={said.length} tone={bad ? "destructive" : "muted"} />, content: <TraceFeedback trace={trace} selected={selected} onFocus={onFocus} /> },
       ]}
     />
   );

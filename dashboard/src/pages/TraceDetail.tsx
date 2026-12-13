@@ -50,8 +50,10 @@ export default function TraceDetail() {
     setTab("steps");
     setFocus((f) => ({ id: stepId, n: (f?.n ?? 0) + 1 }));
   }, []);
+  const [lastStep, setLastStep] = useState<string | null>(() => params.get("step"));
   const onSelect = useCallback(
     (stepId: string | null) => {
+      if (stepId) setLastStep(stepId);
       setParams(
         (p) => {
           const n = new URLSearchParams(p);
@@ -159,6 +161,7 @@ export default function TraceDetail() {
             onFocus={focusOn}
             tab={tab}
             onTab={setTab}
+            selected={lastStep}
             steps={<TraceWaterfall trace={trace} focus={focus} onSelect={onSelect} bare windowOf={windows} />}
           />
         </>

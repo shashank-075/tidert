@@ -150,6 +150,22 @@ Experiments page then compares the variants side by side (cost per message,
 cache, peak context, latency, errors, conversation by conversation) and
 draws each version's cost per message day by day.
 
+To learn which answers your users found bad, have your application send
+their ratings to `POST /v1/feedback` with the user's own token:
+
+```json
+{"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "score": -1, "comment": "It wrote to the wrong person"}
+```
+
+`score` is `-1`, `0` or `1`, and a rating needs a score or a comment.
+Instead of `trace_id`, send `session_id` to rate the latest message of a
+conversation. A user can only rate their own traces: any other trace
+answers 404. The gateway records who sent the rating, the conversation and
+the application, taken from the trace. In the dashboard, the Traces page's
+Feedback tab lists the bad ratings nobody has reviewed yet. Reviewers mark
+them reviewed, label them (for example "wrong recipient") and add their
+own notes from a trace's Feedback tab, on the whole trace or on one step.
+
 For administrators:
 
 - `GET /admin/traces` lists traces newest first, 50 a page
@@ -157,6 +173,15 @@ For administrators:
   `app_id`, `session_id`, `errors=true` or `hours`, with each trace's
   span count, errors and cost.
 - `GET /admin/traces/{trace_id}` returns every span of one trace.
+- `GET /admin/feedback` lists ratings and notes newest first, 50 a page
+  (`limit`, `before` = the previous page's `next_before`), filtered by
+  `hours`, `kind` (`feedback` or `note`), `rating` (`negative`,
+  `positive`), `status` (`to_review`, `reviewed`), `label`, `app_id` and
+  `user_id`. `GET /admin/feedback/summary` counts them, by label and by day.
+- `GET` and `POST /admin/traces/{trace_id}/feedback` read a trace's
+  ratings and add a reviewer's note (`span_id`, `score`, `label`,
+  `comment`); `PATCH /admin/feedback/{id}` sets `reviewed` and `label`;
+  `DELETE /admin/feedback/{id}` removes one.
 - `GET /admin/usage/sessions/{session_id}` returns the session's calls
   (with cache reads and writes, the call's role and its trace id) and an
   `analysis`: cost by role (answers, summaries kept for compaction,

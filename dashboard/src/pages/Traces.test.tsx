@@ -48,6 +48,21 @@ vi.mock("@/lib/api/config", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/config")>()),
   useModels: () => ({ data: { rows: [{ alias: "anthropic/claude-sonnet-5.5", cost_per_1k_input_tokens: 0.002, cost_per_1k_output_tokens: 0.01, cost_per_1k_cache_read_tokens: 0.0001, cost_per_1k_cache_write_tokens: 0.0025, max_context_tokens: 200000 }] } }),
 }));
+const feedback = {
+  added: [] as unknown[],
+  reviewed: [] as unknown[],
+  list: [] as unknown[],
+  lastFilter: undefined as unknown,
+};
+const rating = { id: 7, trace_id: T, kind: "feedback", score: -1, comment: "It wrote to the wrong promoter", author: "app", user_id: "u1", session_id: "s1", app_id: "support", created_at: "2026-12-13T05:00:00Z" };
+vi.mock("@/lib/api/feedback", () => ({
+  useFeedbackSummary: () => ({ data: { summary: { positive: 3, negative: 2, notes: 1, to_review: 1, labels: { "wrong recipient": 2 }, per_day: {} } } }),
+  useFeedbackList: (_h: number, f: unknown) => { feedback.lastFilter = f; return { isLoading: false, error: null, isFetching: false, data: { items: feedback.list } }; },
+  useTraceFeedback: () => ({ isLoading: false, error: null, data: { items: [rating] } }),
+  useAddNote: () => ({ mutate: (n: unknown) => feedback.added.push(n), isPending: false, error: null }),
+  useReviewFeedback: () => ({ mutate: (r: unknown) => feedback.reviewed.push(r) }),
+  useDeleteFeedback: () => ({ mutate: vi.fn() }),
+}));
 vi.mock("@/lib/api/traces", async (orig) => {
   const real = await orig<typeof import("@/lib/api/traces")>();
   return { ...real, useTraces: (f: unknown) => { state.lastFilters = f; return state.list; }, useTrace: () => state.detail, useTraceStats: () => state.stats, useTraceFailures: () => ({ data: { causes: [] } }), useCallContent: (_t: string, span: string) => (state.contents as Record<string, unknown>)[span] ?? state.content };
@@ -427,5 +442,48 @@ describe("A problem the agent reported", () => {
     expect(section).toHaveTextContent("Trying toAnswer the Lyon offer");
     expect(section).toHaveTextContent("Blocked bygmail_create_draft says: Write this mail in English");
     expect(section).toHaveTextContent("NeedsThe contact's language");
+  });
+});
+
+describe("Feedback", () => {
+  it("shows a user's bad rating on its trace and adds a reviewer's note on the selected step", () => {
+    state.detail = { isLoading: false, error: null, data: { trace_id: T, spans, truncated: false }, refetch: vi.fn() };
+    feedback.added = [];
+    feedback.reviewed = [];
+    render(
+      <MemoryRouter initialEntries={[`/traces/${T}?step=wd`]}>
+        <Routes><Route path="/traces/:traceId" element={<TraceDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Feedback/ }));
+    expect(screen.getByText("It wrote to the wrong promoter")).toBeInTheDocument();
+    expect(screen.getByText("Rating from ada@example.com")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+    expect(feedback.reviewed).toEqual([{ id: 7, reviewed: true }]);
+
+    const form = screen.getByRole("form", { name: "Add a note" });
+    expect(within(form).getByRole("button", { name: "Add note" })).toBeDisabled();
+    fireEvent.click(within(form).getByRole("button", { name: /bad/ }));
+    fireEvent.change(within(form).getByLabelText("Label"), { target: { value: "wrong recipient" } });
+    fireEvent.change(within(form).getByLabelText("Comment"), { target: { value: "find_deal matched two deals" } });
+    expect(within(form).getByText(/gmail_create_draft/)).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole("button", { name: "Add note" }));
+    expect(feedback.added).toEqual([{ score: -1, label: "wrong recipient", comment: "find_deal matched two deals", span_id: "wd" }]);
+  });
+
+  it("lists the bad ratings left to review, with who sent them, and marks one reviewed", () => {
+    feedback.list = [rating];
+    feedback.reviewed = [];
+    render(<MemoryRouter initialEntries={["/traces?view=feedback"]}><TracesList /></MemoryRouter>);
+    expect(screen.getByRole("tab", { name: /Feedback/ })).toHaveTextContent("1 to review");
+    expect(feedback.lastFilter).toEqual(expect.objectContaining({ rating: "negative", status: "to_review" }));
+    const row = screen.getByText("It wrote to the wrong promoter").closest("tr")!;
+    expect(within(row).getByText(/ada@example.com/)).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: "Open trace" })).toHaveAttribute("href", `/traces/${T}`);
+    expect(within(row).getByRole("link", { name: "s1" })).toHaveAttribute("href", "/sessions/s1");
+    fireEvent.click(within(row).getByRole("button", { name: /Mark reviewed/ }));
+    expect(feedback.reviewed).toEqual([{ id: 7, reviewed: true }]);
+    fireEvent.click(screen.getByRole("radio", { name: "Reviewers' notes" }));
+    expect(feedback.lastFilter).toEqual(expect.objectContaining({ kind: "note" }));
   });
 });
