@@ -255,7 +255,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.version.outputs.tag }}
-            org.opencontainers.image.licenses=Elastic-2.0
+            org.opencontainers.image.licenses=FSL-1.1-ALv2
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
