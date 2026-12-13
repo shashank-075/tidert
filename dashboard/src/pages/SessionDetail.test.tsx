@@ -172,9 +172,9 @@ describe("Adding a conversation to an experiment", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add to an experiment/ }));
     fireEvent.change(screen.getByLabelText("Experiment"), { target: { value: "memory-tree" } });
     fireEvent.change(screen.getByLabelText("Variant"), { target: { value: "tree-on" } });
-    fireEvent.change(screen.getByLabelText("Replay of (optional)"), { target: { value: "nicolas-prod" } });
+    fireEvent.change(screen.getByLabelText("Replay of (optional)"), { target: { value: "ada-prod" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(added).toEqual([{ experiment: "memory-tree", session_id: "s1", variant: "tree-on", source_session_id: "nicolas-prod" }]);
+    expect(added).toEqual([{ experiment: "memory-tree", session_id: "s1", variant: "tree-on", source_session_id: "ada-prod" }]);
   });
 });
 
