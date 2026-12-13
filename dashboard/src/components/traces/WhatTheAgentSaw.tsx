@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { GatewayApiError } from "@/lib/api/client";
+import { Paged } from "@/components/admin/Paged";
 import { useCallContent } from "@/lib/api/traces";
 import { diffMessages, readInput, readOutput, toolExchange } from "@/lib/traces/content";
+import { fieldsOf, findToolDef, inferSchema, parseLoose, readToolDefs, shapeOf, validateArgs, type Issue, type ToolDef } from "@/lib/traces/schema";
+import { JsonView } from "./JsonView";
 import type { Step, Trace } from "@/lib/traces/tree";
 import { cn } from "@/lib/utils";
 
@@ -40,23 +43,14 @@ export function ToolExchange({ trace, step }: { trace: Trace; step: Step }) {
   const req = useCallContent(trace.id, request?.id ?? "", open && !!request);
   const nxt = useCallContent(trace.id, next?.id ?? "", open && !!next);
   if (!request) return null;
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className="text-[12.5px] text-primary hover:underline">Show its arguments and the result the model received</button>;
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="text-[12.5px] text-primary hover:underline">Show its schema, its arguments and the result the model received</button>;
   if (req.isLoading || (next && nxt.isLoading)) return <p className="text-[12.5px] text-muted-foreground">Loading…</p>;
   if (req.error instanceof GatewayApiError && req.error.status === 404) return <p className="text-[12.5px] italic text-muted-foreground">{OFF}</p>;
   const callId = String(Object.entries(step.attributes).find(([k]) => k.endsWith("tool.call_id"))?.[1] ?? "");
   const ex = toolExchange(readOutput(req.data?.output ?? ""), nxt.data ? readInput(nxt.data.input)?.messages ?? null : null, callId, step.detail || step.label);
-  return (
-    <div className="space-y-2">
-      <div>
-        <div className="mb-0.5 text-[11.5px] text-muted-foreground">Arguments</div>
-        {ex.args ? <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/60 p-2 font-mono text-[11px]">{pretty(ex.args)}</pre> : <p className="text-[12px] text-muted-foreground">Not found in the model's answer.</p>}
-      </div>
-      <div>
-        <div className="mb-0.5 text-[11.5px] text-muted-foreground">Result the model received{ex.result != null ? ` · ${ex.result.length.toLocaleString()} characters` : ""}</div>
-        {ex.result != null ? <Long text={ex.result} mono /> : <p className="text-[12px] text-muted-foreground">{next ? "Not found in the next call's messages." : "No later model call in this turn."}</p>}
-      </div>
-    </div>
-  );
+  const def = findToolDef(readToolDefs(req.data?.input ?? ""), step.detail || step.label);
+  const issues = ex.args != null && def ? validateArgs(ex.args, def.parameters) : [];
+  return <ToolCallTabs def={def} issues={issues} args={ex.args} result={ex.result} hasNext={!!next} />;
 }
 
 const KIND = { added: "text-emerald-400", changed: "text-amber-400", removed: "text-destructive" } as const;
@@ -96,6 +90,213 @@ export function ContextDiff({ trace, step }: { trace: Trace; step: Step }) {
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/** The tool as the model saw it: what it is for, and each parameter with its type, whether it is required and what it means. */
+function ToolSchema({ def, issues }: { def: ToolDef | undefined; issues: Issue[] }) {
+  if (!def) return <p className="text-[12px] text-muted-foreground">This tool was not among the tools the model was offered in this call.</p>;
+  const fields = fieldsOf(def.parameters);
+  const flagged = new Set(issues.map((i) => i.path));
+  return (
+    <div>
+      <div className="mb-0.5 text-[11.5px] text-muted-foreground">{fields.filter((f) => f.depth === 0).length} parameters</div>
+      {fields.length > 0 ? (
+        <Paged rows={fields}>{(page) => (
+        <table className="mt-1.5 w-full text-[11.5px]">
+          <tbody>
+            {page.map((f) => (
+              <tr key={f.path} className={cn("border-t border-border/60 align-top", flagged.has(f.path) && "bg-destructive/10")}>
+                <td className="py-1 pr-2 font-mono" style={{ paddingLeft: f.depth * 12 }}>
+                  {f.path.split(".").pop()}
+                  {f.required && <span className="ml-1 text-destructive" title="required">*</span>}
+                </td>
+                <td className="whitespace-nowrap py-1 pr-2 font-mono text-sky-400/90">{f.enum ? f.enum.map((e) => JSON.stringify(e)).join(" | ") : f.type}</td>
+                <td className="py-1 text-muted-foreground">{f.description}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        )}</Paged>
+      ) : (
+        <p className="text-[12px] text-muted-foreground">No parameters.</p>
+      )}
+    </div>
+  );
+}
+
+/** The structure of a JSON result, key by key, so a missing or empty field shows at a glance. */
+function ResultShape({ text, open: always }: { text: string; open?: boolean }) {
+  const [opened, setOpen] = useState(false);
+  const open = always || opened;
+  const shape = shapeOf(text);
+  if (!shape?.length) return null;
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-1 text-[11px] text-primary hover:underline">Show the result's structure ({shape.length} fields)</button>;
+  return (
+    <Paged rows={shape}>{(page) => (
+    <table className="mt-1.5 w-full text-[11.5px]">
+      <tbody>
+        {page.map((f, n) => (
+          <tr key={n} className="border-t border-border/60 align-top">
+            <td className="py-1 pr-2 font-mono" style={{ paddingLeft: f.depth * 12 }}>{f.path.split(".").pop()}</td>
+            <td className="whitespace-nowrap py-1 pr-2 font-mono text-sky-400/90">{f.type}</td>
+            <td className={cn("break-all py-1 font-mono", f.sample === "null" || f.sample === '""' ? "text-amber-400" : "text-muted-foreground")}>{f.sample}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    )}</Paged>
+  );
+}
+
+type Tab = "input" | "output" | "schema";
+
+function Toggle<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return (
+    <span role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-border p-0.5 text-[11px]">
+      {options.map(([v, text]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)} className={cn("rounded px-1.5 py-px", value === v ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>{text}</button>
+      ))}
+    </span>
+  );
+}
+
+function valueAt(root: unknown, path: string): { found: boolean; value?: unknown } {
+  if (path.includes("[]")) return { found: false };
+  let cur: unknown = root;
+  for (const k of path.split(".")) {
+    if (cur === null || typeof cur !== "object" || !(k in (cur as Record<string, unknown>))) return { found: false };
+    cur = (cur as Record<string, unknown>)[k];
+  }
+  return { found: true, value: cur };
+}
+
+function short(v: unknown): string {
+  const t = typeof v === "string" ? JSON.stringify(v) : JSON.stringify(v) ?? "";
+  return t.length > 80 ? `${t.slice(0, 80)}…` : t;
+}
+
+/** A tool call as three views, like a trace viewer's run panel: what went in, what came out, and the contract between them. */
+function ToolCallTabs({ def, issues, args, result, hasNext }: { def: ToolDef | undefined; issues: Issue[]; args?: string; result?: string; hasNext: boolean }) {
+  const [tab, setTab] = useState<Tab>("input");
+  const [inView, setInView] = useState<"json" | "table">("json");
+  const [outView, setOutView] = useState<"json" | "text" | "shape">("json");
+  const [schemaView, setSchemaView] = useState<"table" | "json">("table");
+  let parsedArgs: unknown;
+  let argsOk = false;
+  try {
+    parsedArgs = args != null ? JSON.parse(args || "{}") : undefined;
+    argsOk = args != null;
+  } catch {
+    parsedArgs = args;
+  }
+  const parsedResult = result != null ? parseLoose(result) : undefined;
+  const resultIsJson = result != null && parsedResult !== result;
+  const outEffective = !resultIsJson && outView !== "text" ? "text" : outView;
+  const flagged = new Set(issues.map((i) => i.path));
+  const bad = issues.some((i) => i.kind !== "unknown");
+  const fields = fieldsOf(def?.parameters ?? null);
+  const tabs: [Tab, string][] = [["input", "Input"], ["output", "Output"], ["schema", "Schema"]];
+  return (
+    <div className="space-y-2">
+      <div role="tablist" aria-label="Tool call" className="flex items-center gap-3 border-b border-border text-[12px]">
+        {tabs.map(([t, text]) => (
+          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn("-mb-px border-b-2 px-0.5 pb-1", tab === t ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+            {text}
+            {t === "input" && def && args != null && <span className={cn("ml-1 inline-block h-1.5 w-1.5 rounded-full align-middle", bad ? "bg-destructive" : "bg-emerald-400")} />}
+          </button>
+        ))}
+      </div>
+
+      {tab === "input" && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11.5px] text-muted-foreground">
+              Arguments the model sent
+              {def && args != null && (bad ? <span className="ml-2 rounded border border-destructive/40 px-1.5 text-[10.5px] text-destructive">do not match the schema</span> : <span className="ml-2 rounded border border-emerald-500/40 px-1.5 text-[10.5px] text-emerald-400">match the schema</span>)}
+            </span>
+            {args != null && <Toggle<"json" | "table"> label="Input view" value={inView} onChange={setInView} options={[["json", "JSON"], ["table", "Table"]]} />}
+          </div>
+          {args == null ? (
+            <p className="text-[12px] text-muted-foreground">Not found in the model's answer.</p>
+          ) : inView === "json" ? (
+            argsOk ? <JsonView value={parsedArgs} label="Input" /> : <pre className="whitespace-pre-wrap break-all rounded bg-muted/60 p-2 font-mono text-[11px]">{args}</pre>
+          ) : fields.length ? (
+            <Paged rows={fields}>{(page) => (
+              <table className="w-full text-[11.5px]">
+                <thead className="text-left text-muted-foreground"><tr><th className="py-1 pr-2 font-normal">Parameter</th><th className="py-1 pr-2 font-normal">Type</th><th className="py-1 font-normal">Sent</th></tr></thead>
+                <tbody>
+                  {page.map((f) => {
+                    const v = valueAt(parsedArgs, f.path);
+                    return (
+                      <tr key={f.path} className={cn("border-t border-border/60 align-top", flagged.has(f.path) && "bg-destructive/10")}>
+                        <td className="py-1 pr-2 font-mono" style={{ paddingLeft: f.depth * 12 }}>{f.path.split(".").pop()}{f.required && <span className="ml-1 text-destructive" title="required">*</span>}</td>
+                        <td className="whitespace-nowrap py-1 pr-2 font-mono text-sky-400/90">{f.enum ? f.enum.map((e) => JSON.stringify(e)).join(" | ") : f.type}</td>
+                        <td className={cn("break-all py-1 font-mono", v.found ? "" : "text-muted-foreground")}>{v.found ? short(v.value) : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}</Paged>
+          ) : (
+            <p className="text-[12px] text-muted-foreground">No schema to lay the arguments against.</p>
+          )}
+          {issues.length > 0 && (
+            <ul className="space-y-0.5">
+              {issues.map((i, n) => <li key={n} className={cn("text-[12px]", i.kind === "unknown" ? "text-amber-400" : "text-destructive")}>• {i.message}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {tab === "output" && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11.5px] text-muted-foreground">Result the model received{result != null ? ` · ${result.length.toLocaleString()} characters` : ""}</span>
+            {result != null && resultIsJson && <Toggle<"json" | "text" | "shape"> label="Output view" value={outEffective} onChange={setOutView} options={[["json", "JSON"], ["text", "Text"], ["shape", "Structure"]]} />}
+          </div>
+          {result == null ? (
+            <p className="text-[12px] text-muted-foreground">{hasNext ? "Not found in the next call's messages." : "No later model call in this turn."}</p>
+          ) : outEffective === "json" ? (
+            <JsonView value={parsedResult} label="Output" />
+          ) : outEffective === "shape" ? (
+            <ResultShape text={result} open />
+          ) : (
+            <Long text={result} mono />
+          )}
+        </div>
+      )}
+
+      {tab === "schema" && (
+        <div className="space-y-3">
+          {!def ? (
+            <p className="text-[12px] text-muted-foreground">This tool was not among the tools the model was offered in this call.</p>
+          ) : (
+            <>
+              <div>
+                <div className="mb-0.5 text-[11.5px] text-muted-foreground">Description the model saw</div>
+                {def.description ? <Long text={def.description} limit={300} /> : <p className="text-[12px] italic text-muted-foreground">No description.</p>}
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11.5px] text-muted-foreground">Input schema</span>
+                  <Toggle<"table" | "json"> label="Input schema view" value={schemaView} onChange={setSchemaView} options={[["table", "Table"], ["json", "JSON"]]} />
+                </div>
+                {schemaView === "json" ? <JsonView value={def.parameters ?? {}} label="Input schema" openDepth={3} /> : <ToolSchema def={def} issues={issues} />}
+              </div>
+              <div className="space-y-1">
+                <div className="text-[11.5px] text-muted-foreground">
+                  Output schema
+                  <span className="ml-1.5">{def.output ? "· declared by the tool" : resultIsJson ? "· not declared by the tool, inferred from this result" : "· not declared by the tool"}</span>
+                </div>
+                {def.output ? <JsonView value={def.output} label="Output schema" openDepth={3} /> : resultIsJson ? <JsonView value={inferSchema(parsedResult)} label="Output schema" openDepth={3} /> : <p className="text-[12px] text-muted-foreground">The result is plain text.</p>}
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -199,3 +199,24 @@ describe("context added by tools that run together", () => {
   });
 });
 
+
+describe("a tool's schema", () => {
+  it("finds the tool the model was offered, checks the arguments against it and reads the result's structure", async () => {
+    const { readToolDefs, findToolDef, validateArgs, fieldsOf, shapeOf } = await import("./schema");
+    const input = JSON.stringify({
+      messages: [],
+      tools: [{ type: "function", function: { name: "mcp_crm_search_directory", description: "Find promoters", parameters: {
+        type: "object", required: ["query", "kind"], additionalProperties: false,
+        properties: { query: { type: "string", description: "What to look for" }, kind: { type: "string", enum: ["promoter", "venue"] }, limit: { type: "integer", minimum: 1, maximum: 50 }, filters: { type: "object", properties: { city: { type: "string" } } } },
+      } } }],
+    });
+    const def = findToolDef(readToolDefs(input), "mcp_crm.search_directory")!;
+    expect(def.description).toBe("Find promoters");
+    expect(fieldsOf(def.parameters).map((f) => [f.path, f.type, f.required])).toEqual([["query", "string", true], ["kind", "enum", true], ["limit", "integer", false], ["filters", "object", false], ["filters.city", "string", false]]);
+    expect(validateArgs('{"query":"Lyon","kind":"promoter","limit":10}', def.parameters)).toEqual([]);
+    expect(validateArgs('{"query":3,"kind":"club","limit":90,"town":"Lyon"}', def.parameters).map((i) => [i.path, i.kind])).toEqual([["query", "type"], ["kind", "enum"], ["limit", "range"], ["town", "unknown"]]);
+    expect(validateArgs('{"kind":"venue"}', def.parameters).map((i) => i.kind)).toEqual(["missing"]);
+    expect(validateArgs("{not json", def.parameters)[0].kind).toBe("unparsable");
+    expect(shapeOf('{"results":[{"name":"Le Sucre","email":null}],"total":1}')?.map((f) => [f.path, f.type, f.sample])).toEqual([["results", "array of 1", ""], ["results[].name", "string", '"Le Sucre"'], ["results[].email", "null", "null"], ["total", "integer", "1"]]);
+  });
+});
