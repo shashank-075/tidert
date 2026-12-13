@@ -24,14 +24,15 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
 const OUT = join(ROOT, "static");
-const SITE = "https://docs.tidert.dev";
+const SITE = (process.env.DOCS_URL || "https://tidert.github.io/tidert/").replace(/\/+$/, "");
 const BASE = "/docs";
 
 const SITE_TITLE = "TideRT";
 const SITE_BLURB =
-  "Declarative AI agent runtime. Build, run and ship AI agents in YAML: " +
-  "a powerful daemon runtime, a desktop app, a CLI and a Hub of ready-to-run " +
-  "agents, with access to frontier models through one gateway.";
+  "The complete agent backend, ready to plug into your product. One Go " +
+  "runtime for agents in production: API and live events, durable sessions, " +
+  "end users, MCP tools, human approvals, channels, and a model gateway with " +
+  "costs per customer, traces and replays.";
 
 const EXCLUDE = [/(^|\/)_/, /(^|\/)archive(\/|$)/, /(^|\/)__/];
 

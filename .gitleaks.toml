@@ -2,10 +2,9 @@
 useDefault = true
 
 [allowlist]
-description = "Fake values in tests and documentation examples; the IndexNow key is public by design"
+description = "Fake values in tests and documentation examples"
 paths = [
   '''_test\.go$''',
   '''docs/tutorial/advanced-05-middleware\.md$''',
   '''docs-site/static/llms(-full)?\.txt$''',
-  '''docs-site/scripts/indexnow-submit\.js$''',
 ]

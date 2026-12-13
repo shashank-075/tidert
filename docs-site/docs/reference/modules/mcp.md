@@ -34,9 +34,9 @@ tools:
       - module: mcp
 ```
 
-Hub catalog and OAuth helpers exist in the daemon and Hub - prefer
-the live Hub install flow over hand-written server entries when one
-is available.
+Servers in the runtime's catalog, OAuth ones included, can be
+installed once per user and referenced by short name; see
+[Install an MCP server](../../howtos/install-an-mcp-server.md).
 
 ## Remote servers
 

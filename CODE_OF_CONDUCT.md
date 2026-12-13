@@ -6,8 +6,8 @@ someone represents the project.
 
 ## Reporting
 
-Report behaviour that breaks it to conduct@tidert.dev, or privately to any maintainer listed in
-[MAINTAINERS.md](MAINTAINERS.md). Reports are read by the maintainers only, and the reporter's identity is not shared
+Report behaviour that breaks it privately to any maintainer listed in
+[MAINTAINERS.md](MAINTAINERS.md), by a direct message on GitHub or at the address on their profile. Reports are read by the maintainers only, and the reporter's identity is not shared
 without their consent. A maintainer involved in a report takes no part in handling it.
 
 ## Enforcement

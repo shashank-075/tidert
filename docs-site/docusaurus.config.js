@@ -1,18 +1,20 @@
 // @ts-check
 const { themes: prismThemes } = require("prism-react-renderer");
 
+const site = new URL(process.env.DOCS_URL || "https://tidert.github.io/tidert/");
+
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "TideRT",
-  tagline: "Build, run and ship AI agents",
+  tagline: "The complete agent backend, ready to plug into your product.",
   favicon: "img/favicon.ico",
 
-  url: "https://docs.tidert.dev",
-  baseUrl: "/",
+  url: site.origin,
+  baseUrl: site.pathname.endsWith("/") ? site.pathname : `${site.pathname}/`,
   trailingSlash: false,
 
-  organizationName: "tide",
-  projectName: "tide",
+  organizationName: "tidert",
+  projectName: "tidert",
 
   // Fail the build on missing pages (keeps deploy from shipping a blank/broken nav).
   onBrokenLinks: "throw",
@@ -47,19 +49,6 @@ const config = {
       }),
     ],
   ],
-
-  customFields: {
-    // Key for the "Ask AI" widget, scoped to the tide-docs app.
-    //
-    // It is meant to be public: the iframe URL carries it, so any visitor can
-    // read it from the page source. What bounds it is the key itself — it can
-    // only ever open this one app, everything it does is billed to its owner,
-    // and it dies the moment it is revoked from the app's settings.
-    askAiKey: process.env.TIDE_DOCS_KEY || "",
-    // Point the Ask AI panel at another web app (a local build, a preview).
-    // Empty keeps the production origin.
-    embedBase: process.env.TIDE_EMBED_BASE || "",
-  },
 
   presets: [
     [
@@ -103,24 +92,22 @@ const config = {
         {
           name: "description",
           content:
-            "TideRT - build AI agent apps in YAML. Multi-agent apps, MCP, hooks, credentials, and a clear module toolkit.",
+            "One Go runtime for agents in production: API and live events, durable sessions, end users, MCP tools, approvals, a model gateway with costs per customer, traces and replays.",
         },
-        { name: "keywords", content: "AI agents, LLM, YAML, MCP, multi-agent, declarative, OpenAI, Anthropic, DeepSeek" },
-        { name: "theme-color", content: "#A78BFA" },
+        { name: "keywords", content: "AI agents, agent runtime, LLM gateway, MCP, multi-agent, observability, evals, Go, OpenAI, Anthropic" },
+        { name: "theme-color", content: "#0D9488" },
         { name: "robots", content: "index, follow" },
-        { name: "msvalidate.01", content: "BC6F5335D6247EA4DA70816F635BDD2B" },
         { name: "twitter:card", content: "summary_large_image" },
-        { name: "twitter:title", content: "TideRT - AI agent apps in YAML" },
-        { name: "twitter:description", content: "Write TideRT applications in YAML: agents, tools, MCP, hooks, security." },
+        { name: "twitter:title", content: "TideRT - the complete agent backend" },
+        { name: "twitter:description", content: "One Go runtime for agents in production: API and live events, durable sessions, end users, MCP tools, approvals, a model gateway with costs per customer, traces and replays." },
         { property: "og:type", content: "website" },
         { property: "og:site_name", content: "TideRT" },
-        { property: "og:title", content: "TideRT - AI agent apps in YAML" },
-        { property: "og:description", content: "Write TideRT applications in YAML: agents, tools, MCP, hooks, security." },
+        { property: "og:title", content: "TideRT - the complete agent backend" },
+        { property: "og:description", content: "One Go runtime for agents in production: API and live events, durable sessions, end users, MCP tools, approvals, a model gateway with costs per customer, traces and replays." },
       ],
 
       navbar: {
-        // The logo (ribbon "D") plays the initial → reads "TideRT".
-        title: "igitorn",
+        title: "TideRT",
         logo: {
           alt: "TideRT",
           src: "img/tide-mark-light.svg",
@@ -229,7 +216,7 @@ const config = {
             // Brand palette
             primaryColor: "#1A1A1A",
             primaryTextColor: "#E6E6E6",
-            primaryBorderColor: "#A78BFA",
+            primaryBorderColor: "#0D9488",
             secondaryColor: "#141414",
             secondaryTextColor: "#E6E6E6",
             secondaryBorderColor: "#3B82F6",
@@ -243,7 +230,7 @@ const config = {
             // Default node colors (used when no classDef is applied)
             mainBkg: "#1A1A1A",
             secondBkg: "#141414",
-            nodeBorder: "#A78BFA",
+            nodeBorder: "#0D9488",
             nodeTextColor: "#E6E6E6",
             // Subgraph / cluster colors
             clusterBkg: "rgba(167, 139, 250, 0.05)",
@@ -251,20 +238,20 @@ const config = {
             titleColor: "#E6E6E6",
             // Sequence diagram specifics
             actorBkg: "#1A1A1A",
-            actorBorder: "#A78BFA",
+            actorBorder: "#0D9488",
             actorTextColor: "#E6E6E6",
             actorLineColor: "#7C7C8A",
             signalColor: "#E6E6E6",
             signalTextColor: "#E6E6E6",
             labelBoxBkgColor: "#1A1A1A",
-            labelBoxBorderColor: "#A78BFA",
+            labelBoxBorderColor: "#0D9488",
             labelTextColor: "#E6E6E6",
             loopTextColor: "#E6E6E6",
             noteBkgColor: "#0D0D0D",
             noteBorderColor: "#3B82F6",
             noteTextColor: "#E6E6E6",
             activationBkgColor: "#1A1A1A",
-            activationBorderColor: "#A78BFA",
+            activationBorderColor: "#0D9488",
             sequenceNumberColor: "#0D0D0D",
             // Page background stays transparent so the card sits on
             // the docs surface without a hard rectangle.

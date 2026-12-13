@@ -1,10 +1,8 @@
 /**
  * TideRT Documentation Theme — TideRT (monochrome)
  *
- * Mirrors the default theme of tide_web (theme-cursor / "TideRT").
- * All hex values match `tide_web/src/theme/themes.ts` (cursor +
- * cursor-light). Monochrome: near-white accent on near-black in dark,
- * near-black accent on white in light. No teal/magenta, no colored glow.
+ * Monochrome: near-white accent on near-black in dark, near-black accent
+ * on white in light.
  *
  *   Dark  — bg #0B0B0B · surface #131313 · accent #FAFAFA · on-accent #0B0B0B
  *   Light — bg #FFFFFF · surface #FAFAFA · accent #111111 · on-accent #FFFFFF
@@ -16,47 +14,47 @@
 @import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap");
 
 /* ===========================================================
- * 1. Brand tokens — light mode (cursor-light)
- *    The --digi-* names are kept; only the values change. The
+ * 1. Brand tokens — light mode
+ *    The --tide-* names are kept; only the values change. The
  *    "accent" is monochrome (near-black in light), so the old
- *    --digi-teal / --digi-magenta names now both point at the
+ *    --tide-teal / --tide-magenta names now both point at the
  *    single accent ramp.
  * =========================================================== */
 
 :root {
   /* Accent (monochrome) */
-  --digi-accent:      #111111;
-  --digi-accent-2:    #333333;
-  --digi-on-accent:   #FFFFFF;
+  --tide-accent:      #111111;
+  --tide-accent-2:    #333333;
+  --tide-on-accent:   #FFFFFF;
   /* Back-compat aliases (older rules referenced teal/magenta) */
-  --digi-teal:        #111111;
-  --digi-teal-dark:   #000000;
-  --digi-magenta:     #333333;
-  --digi-magenta-dark:#000000;
+  --tide-teal:        #111111;
+  --tide-teal-dark:   #000000;
+  --tide-magenta:     #333333;
+  --tide-magenta-dark:#000000;
 
   /* Semantic */
-  --digi-green:  #16A34A;
-  --digi-red:    #DC2626;
-  --digi-orange: #B45309;
-  --digi-blue:   #2563EB;
-  --digi-cyan:   #0891B2;
-  --digi-purple: #7C3AED;
+  --tide-green:  #16A34A;
+  --tide-red:    #DC2626;
+  --tide-orange: #B45309;
+  --tide-blue:   #2563EB;
+  --tide-cyan:   #0891B2;
+  --tide-purple: #7C3AED;
 
   /* Surfaces — light */
-  --digi-bg:           #FFFFFF;
-  --digi-surface:      #FAFAFA;
-  --digi-surface-alt:  #F2F2F2;
-  --digi-border:       #E6E6E6;
-  --digi-border-hover: #C6C6C6;
+  --tide-bg:           #FFFFFF;
+  --tide-surface:      #FAFAFA;
+  --tide-surface-alt:  #F2F2F2;
+  --tide-border:       #E6E6E6;
+  --tide-border-hover: #C6C6C6;
 
   /* Text — light */
-  --digi-text:        #2A2A2A;
-  --digi-text-bright: #0A0A0A;
-  --digi-text-muted:  #6B6B6B;
-  --digi-text-dim:    #9A9A9A;
+  --tide-text:        #2A2A2A;
+  --tide-text-bright: #0A0A0A;
+  --tide-text-muted:  #6B6B6B;
+  --tide-text-dim:    #9A9A9A;
 
   /* Neutral shadow (no colored glow in the monochrome theme) */
-  --digi-glow: rgba(0, 0, 0, 0.10);
+  --tide-glow: rgba(0, 0, 0, 0.10);
 
   /* Docusaurus mappings — primary follows the monochrome accent */
   --ifm-color-primary:         #111111;
@@ -67,12 +65,12 @@
   --ifm-color-primary-lighter: #4D4D4D;
   --ifm-color-primary-lightest:#666666;
 
-  --ifm-background-color:         var(--digi-bg);
-  --ifm-background-surface-color: var(--digi-surface);
-  --ifm-toc-border-color:         var(--digi-border);
-  --ifm-color-content:            var(--digi-text);
-  --ifm-color-content-secondary:  var(--digi-text-muted);
-  --ifm-link-color:               var(--digi-text-bright);
+  --ifm-background-color:         var(--tide-bg);
+  --ifm-background-surface-color: var(--tide-surface);
+  --ifm-toc-border-color:         var(--tide-border);
+  --ifm-color-content:            var(--tide-text);
+  --ifm-color-content-secondary:  var(--tide-text-muted);
+  --ifm-link-color:               var(--tide-text-bright);
 
   /* Typography */
   --ifm-font-family-base:
@@ -108,13 +106,13 @@
   --ifm-navbar-shadow: none;
 
   /* Footer */
-  --ifm-footer-background-color: var(--digi-surface);
-  --ifm-footer-color: var(--digi-text-muted);
-  --ifm-footer-link-color: var(--digi-text);
-  --ifm-footer-title-color: var(--digi-text-bright);
+  --ifm-footer-background-color: var(--tide-surface);
+  --ifm-footer-color: var(--tide-text-muted);
+  --ifm-footer-link-color: var(--tide-text);
+  --ifm-footer-title-color: var(--tide-text-bright);
 
   /* Sidebar */
-  --ifm-menu-color: var(--digi-text);
+  --ifm-menu-color: var(--tide-text);
   --ifm-menu-color-background-active: rgba(0, 0, 0, 0.05);
   --ifm-menu-color-background-hover:  rgba(0, 0, 0, 0.035);
 
@@ -123,37 +121,37 @@
 }
 
 /* ===========================================================
- * 2. Dark mode — TideRT (cursor), the default
+ * 2. Dark mode, the default
  * =========================================================== */
 
 [data-theme="dark"] {
-  --digi-accent:      #FAFAFA;
-  --digi-accent-2:    #E5E5E5;
-  --digi-on-accent:   #0B0B0B;
-  --digi-teal:        #FAFAFA;
-  --digi-teal-dark:   #E5E5E5;
-  --digi-magenta:     #E5E5E5;
-  --digi-magenta-dark:#C6C6C6;
+  --tide-accent:      #FAFAFA;
+  --tide-accent-2:    #E5E5E5;
+  --tide-on-accent:   #0B0B0B;
+  --tide-teal:        #FAFAFA;
+  --tide-teal-dark:   #E5E5E5;
+  --tide-magenta:     #E5E5E5;
+  --tide-magenta-dark:#C6C6C6;
 
-  --digi-green:  #22C55E;
-  --digi-red:    #EF4444;
-  --digi-orange: #F59E0B;
-  --digi-blue:   #4C8DFF;
-  --digi-cyan:   #22D3EE;
-  --digi-purple: #A78BFA;
+  --tide-green:  #22C55E;
+  --tide-red:    #EF4444;
+  --tide-orange: #F59E0B;
+  --tide-blue:   #4C8DFF;
+  --tide-cyan:   #22D3EE;
+  --tide-purple: #A78BFA;
 
-  --digi-bg:           #0B0B0B;
-  --digi-surface:      #131313;
-  --digi-surface-alt:  #1B1B1B;
-  --digi-border:       #242424;
-  --digi-border-hover: #3A3A3A;
+  --tide-bg:           #0B0B0B;
+  --tide-surface:      #131313;
+  --tide-surface-alt:  #1B1B1B;
+  --tide-border:       #242424;
+  --tide-border-hover: #3A3A3A;
 
-  --digi-text:        #D6D6D6;
-  --digi-text-bright: #FAFAFA;
-  --digi-text-muted:  #8C8C8C;
-  --digi-text-dim:    #5C5C5C;
+  --tide-text:        #D6D6D6;
+  --tide-text-bright: #FAFAFA;
+  --tide-text-muted:  #8C8C8C;
+  --tide-text-dim:    #5C5C5C;
 
-  --digi-glow: rgba(0, 0, 0, 0.55);
+  --tide-glow: rgba(0, 0, 0, 0.55);
 
   --ifm-color-primary:         #FAFAFA;
   --ifm-color-primary-dark:    #E5E5E5;
@@ -163,20 +161,20 @@
   --ifm-color-primary-lighter: #FFFFFF;
   --ifm-color-primary-lightest:#FFFFFF;
 
-  --ifm-background-color:         var(--digi-bg);
-  --ifm-background-surface-color: var(--digi-surface);
-  --ifm-toc-border-color:         var(--digi-border);
-  --ifm-color-content:            var(--digi-text);
-  --ifm-color-content-secondary:  var(--digi-text-muted);
-  --ifm-link-color:               var(--digi-text-bright);
+  --ifm-background-color:         var(--tide-bg);
+  --ifm-background-surface-color: var(--tide-surface);
+  --ifm-toc-border-color:         var(--tide-border);
+  --ifm-color-content:            var(--tide-text);
+  --ifm-color-content-secondary:  var(--tide-text-muted);
+  --ifm-link-color:               var(--tide-text-bright);
 
   --ifm-navbar-background-color: rgba(11, 11, 11, 0.78);
   --ifm-footer-background-color: #0B0B0B;
-  --ifm-footer-color: var(--digi-text-muted);
-  --ifm-footer-link-color: var(--digi-text-bright);
-  --ifm-footer-title-color: var(--digi-text-bright);
+  --ifm-footer-color: var(--tide-text-muted);
+  --ifm-footer-link-color: var(--tide-text-bright);
+  --ifm-footer-title-color: var(--tide-text-bright);
 
-  --ifm-menu-color: var(--digi-text);
+  --ifm-menu-color: var(--tide-text);
   --ifm-menu-color-background-active: rgba(255, 255, 255, 0.08);
   --ifm-menu-color-background-hover:  rgba(255, 255, 255, 0.05);
 
@@ -198,12 +196,12 @@ article p { margin-bottom: 1.25rem; }
   display: block;
   margin: 1.75rem auto;
   border-radius: 12px;
-  border: 1px solid var(--digi-border);
+  border: 1px solid var(--tide-border);
 }
 
 h1, h2, h3, h4, h5, h6 {
   letter-spacing: -0.018em;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -218,11 +216,11 @@ h1 {
 h2 {
   font-size: 1.55rem;
   padding-bottom: 0.55rem;
-  border-bottom: 1px solid var(--digi-border);
+  border-bottom: 1px solid var(--tide-border);
 }
 
 h3 { font-size: 1.2rem; }
-h4 { font-size: 1.025rem; color: var(--digi-text); }
+h4 { font-size: 1.025rem; color: var(--tide-text); }
 
 .markdown > h1 { margin-bottom: 1.3rem !important; }
 .markdown > h2 { margin-top: 2.6rem !important; margin-bottom: 1rem !important; }
@@ -241,7 +239,7 @@ article h4 { margin-top: 1.6rem; margin-bottom: 0.65rem; }
 .markdown > h5 + *,
 .markdown > h6 + * { padding-top: 0.15rem !important; }
 
-p { color: var(--digi-text); }
+p { color: var(--tide-text); }
 
 a {
   text-decoration: none;
@@ -254,7 +252,7 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
  * give body links a subtle underline that brightens on hover. */
 article a:not(.card):not(.button) {
   text-decoration: underline;
-  text-decoration-color: var(--digi-border-hover);
+  text-decoration-color: var(--tide-border-hover);
   text-underline-offset: 3px;
 }
 article a:not(.card):not(.button):hover {
@@ -274,9 +272,9 @@ article li > p { margin-bottom: 0.6rem; }
  * =========================================================== */
 
 code {
-  border: 1px solid var(--digi-border);
-  background: var(--digi-surface-alt);
-  color: var(--digi-text-bright);
+  border: 1px solid var(--tide-border);
+  background: var(--tide-surface-alt);
+  color: var(--tide-text-bright);
   padding: 2px 7px;
   font-size: 0.86em;
   border-radius: 6px;
@@ -284,13 +282,13 @@ code {
 
 [data-theme="dark"] code {
   background: #141414;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
   border-color: #2A2A2A;
 }
 
 .prism-code,
 pre.prism-code {
-  border: 1px solid var(--digi-border);
+  border: 1px solid var(--tide-border);
   font-size: 0.875rem !important;
   line-height: 1.7;
 }
@@ -339,38 +337,38 @@ table {
   border-collapse: separate;
   border-spacing: 0;
   margin: 1.75rem 0;
-  border: 1px solid var(--digi-border);
+  border: 1px solid var(--tide-border);
   border-radius: 10px;
   overflow: hidden;
   font-size: 0.92rem;
 }
 
 table th {
-  background: var(--digi-surface-alt);
+  background: var(--tide-surface-alt);
   font-weight: 600;
   text-align: left;
   padding: 0.85rem 1.1rem;
-  border-bottom: 1px solid var(--digi-border);
-  color: var(--digi-text-bright);
+  border-bottom: 1px solid var(--tide-border);
+  color: var(--tide-text-bright);
   line-height: 1.5;
 }
 
 table td {
   padding: 0.85rem 1.1rem;
-  border-bottom: 1px solid var(--digi-border);
+  border-bottom: 1px solid var(--tide-border);
   vertical-align: top;
   line-height: 1.65;
 }
 
 table tr:last-child td { border-bottom: none; }
-table tr:hover td { background: var(--digi-surface-alt); }
+table tr:hover td { background: var(--tide-surface-alt); }
 
 /* ===========================================================
  * 6. Sidebar
  * =========================================================== */
 
 .theme-doc-sidebar-container {
-  border-right: 1px solid var(--digi-border) !important;
+  border-right: 1px solid var(--tide-border) !important;
 }
 
 .menu {
@@ -393,7 +391,7 @@ table tr:hover td { background: var(--digi-surface-alt); }
 .menu__link--active:not(.menu__link--sublist) {
   background: var(--ifm-menu-color-background-active);
   font-weight: 600;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
 }
 
 .menu__list-item-collapsible > .menu__link {
@@ -401,14 +399,14 @@ table tr:hover td { background: var(--digi-surface-alt); }
   font-size: 0.78rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--digi-text-muted);
+  color: var(--tide-text-muted);
   padding-top: 1.5rem;
   padding-bottom: 0.6rem;
 }
 
 .menu__list-item-collapsible > .menu__link:hover {
   background: transparent;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
 }
 
 /* ===========================================================
@@ -418,17 +416,14 @@ table tr:hover td { background: var(--digi-surface-alt); }
 .navbar {
   backdrop-filter: saturate(180%) blur(12px);
   -webkit-backdrop-filter: saturate(180%) blur(12px);
-  border-bottom: 1px solid var(--digi-border);
+  border-bottom: 1px solid var(--tide-border);
 }
 
 .navbar__brand { font-weight: 700; letter-spacing: -0.02em; }
 
-/* Flat mark — no gradient box; recolor the logo image to match the theme
- * text (white in dark, black in light), mirroring tide_web's masked
- * brand mark (logo-filter token). */
-/* Logo (ribbon "D") sits tight against the "igitorn" title so it reads as
-   one word "TideRT", the mark plays the capital D. */
-.navbar__logo { height: 30px; width: 30px; margin-right: 0; }
+/* Flat mark: recolor the logo image to match the theme text
+ * (white in dark, black in light). */
+.navbar__logo { height: 30px; width: 30px; margin-right: 0.5rem; }
 .navbar__logo img,
 .brand-logo { filter: brightness(0); }
 [data-theme="dark"] .navbar__logo img,
@@ -442,11 +437,10 @@ table tr:hover td { background: var(--digi-surface-alt); }
   font-size: 1rem;
   font-weight: 600;
   letter-spacing: -0.015em;
-  margin-left: -2px;
 }
 
 .navbar__link { font-weight: 500; font-size: 0.92rem; }
-.navbar__link--active { color: var(--digi-text-bright); }
+.navbar__link--active { color: var(--tide-text-bright); }
 
 /* Search bar — centered in the navbar and clearly visible (not a tiny icon
    stuck at the far right). Absolute-centered on desktop; falls back to the
@@ -465,28 +459,28 @@ input[class*="searchInput"],
   width: 340px;
   max-width: 38vw;
   height: 38px;
-  background-color: var(--digi-surface-alt);
+  background-color: var(--tide-surface-alt);
   /* magnifier icon, dark for light mode (overridden in dark below) */
   background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='16'%20height='16'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%230A0A0A'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='11'%20cy='11'%20r='8'/%3E%3Cpath%20d='m21%2021-4.3-4.3'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: 13px center;
   background-size: 16px;
-  border: 1px solid var(--digi-border);
+  border: 1px solid var(--tide-border);
   border-radius: 10px;
   padding-left: 38px;
   font-size: 0.9rem;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 [data-theme="dark"] .navbar__search-input,
 [data-theme="dark"] input[class*="searchInput"] {
   background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='16'%20height='16'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23FAFAFA'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='11'%20cy='11'%20r='8'/%3E%3Cpath%20d='m21%2021-4.3-4.3'/%3E%3C/svg%3E");
 }
-.navbar__search-input::placeholder { color: var(--digi-text-muted); }
+.navbar__search-input::placeholder { color: var(--tide-text-muted); }
 .navbar__search-input:focus,
 input[class*="searchInput"]:focus {
-  border-color: var(--digi-border-hover);
-  background-color: var(--digi-surface);
+  border-color: var(--tide-border-hover);
+  background-color: var(--tide-surface);
   outline: none;
 }
 
@@ -504,98 +498,6 @@ input[class*="searchInput"]:focus {
 }
 
 /* ===========================================================
- * 7b. "Ask AI" docked panel — push content left + collapse sidebar
- *     (Cursor-style). Driven by html[data-askai="open"], set by the
- *     AskAi widget. The panel itself is fixed-positioned in the widget.
- * =========================================================== */
-
-:root {
-  --askai-width: 440px;
-}
-
-#__docusaurus {
-  transition: padding-right 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-html[data-askai="open"] #__docusaurus {
-  padding-right: var(--askai-width);
-}
-
-/* Collapse the docs sidebar so the article keeps a comfortable width.
-   The doc layout is flex (main = flex:1), so zeroing the sidebar width
-   lets the content reflow into the freed space. */
-.theme-doc-sidebar-container {
-  transition:
-    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    min-width 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms ease;
-}
-html[data-askai="open"] .theme-doc-sidebar-container {
-  width: 0 !important;
-  min-width: 0 !important;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-/* Zeroing the sidebar's width is not enough: Docusaurus sizes the doc's main
-   column with `max-width: calc(100% - var(--doc-sidebar-width))`, so the space
-   stays reserved for a sidebar that is no longer drawn — the article stopped
-   ~300px short of the panel and left a hole. Collapsing the variable makes
-   every rule derived from it agree that the sidebar is gone. */
-html[data-askai="open"] {
-  --doc-sidebar-width: 0px;
-}
-
-/* Hide + collapse the right-hand "On this page" TOC and let the article
-   reclaim the freed column while the chat is docked.
-   Structure (Docusaurus v3 DocItem/Layout):
-     .row > .col.docItemCol_* (article, max-width:75%) + .col.col--3 (TOC)
-   No :has() on purpose: a selector list containing an unsupported :has()
-   gets the WHOLE rule dropped, which previously killed these overrides. */
-.theme-doc-toc-desktop {
-  transition: opacity 160ms ease;
-}
-.row > .col--3,
-[class*="docItemCol"] {
-  transition:
-    max-width 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    flex-basis 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-html[data-askai="open"] .theme-doc-toc-desktop {
-  opacity: 0;
-  pointer-events: none;
-}
-/* collapse the TOC column (.col--3 in the doc row). display:none is used for
-   reliability (removed from the flex flow so the article can take 100%); the
-   transition is sacrificed but the result is guaranteed. */
-html[data-askai="open"] .row > .col--3 {
-  display: none !important;
-}
-/* article column fills the freed width (overrides .docItemCol max-width:75%) */
-@media (min-width: 997px) {
-  html[data-askai="open"] .row > [class*="docItemCol"],
-  html[data-askai="open"] [class*="docItemCol"] {
-    max-width: none !important;
-    flex: 1 1 auto !important;
-  }
-}
-
-/* On narrow screens the panel overlays instead of pushing. */
-@media (max-width: 996px) {
-  html[data-askai="open"] #__docusaurus {
-    padding-right: 0;
-  }
-}
-
-/* While the panel is being dragged wider, the eased padding lags a frame
-   behind the pointer and the edge visibly rubber-bands. The panel and the
-   page must move together, so both transitions are dropped for the drag. */
-html[data-askai-resizing="1"] #__docusaurus,
-html[data-askai-resizing="1"] .theme-doc-sidebar-container {
-  transition: none !important;
-}
-
-/* ===========================================================
  * 8. Admonitions / callouts
  * =========================================================== */
 
@@ -603,9 +505,9 @@ html[data-askai-resizing="1"] .theme-doc-sidebar-container {
 .theme-admonition {
   border-radius: 10px;
   border-left: 4px solid var(--ifm-color-primary);
-  border-top: 1px solid var(--digi-border);
-  border-right: 1px solid var(--digi-border);
-  border-bottom: 1px solid var(--digi-border);
+  border-top: 1px solid var(--tide-border);
+  border-right: 1px solid var(--tide-border);
+  border-bottom: 1px solid var(--tide-border);
   padding: 1.15rem 1.4rem;
   margin: 1.75rem 0;
   line-height: 1.75;
@@ -624,16 +526,16 @@ html[data-askai-resizing="1"] .theme-doc-sidebar-container {
 }
 
 .theme-admonition-info,
-.theme-admonition-note { border-left-color: var(--digi-blue); }
+.theme-admonition-note { border-left-color: var(--tide-blue); }
 .theme-admonition-tip,
-.theme-admonition-success { border-left-color: var(--digi-green); }
+.theme-admonition-success { border-left-color: var(--tide-green); }
 .theme-admonition-warning,
-.theme-admonition-caution { border-left-color: var(--digi-orange); }
-.theme-admonition-danger { border-left-color: var(--digi-red); }
+.theme-admonition-caution { border-left-color: var(--tide-orange); }
+.theme-admonition-danger { border-left-color: var(--tide-red); }
 
 /* ===========================================================
  * 9. Mermaid — locked to a dark card in both color modes, so all
- *    values are HARDCODED dark-palette (never var(--digi-*), which
+ *    values are HARDCODED dark-palette (never var(--tide-*), which
  *    flips in light mode and would render dark-on-dark).
  * =========================================================== */
 
@@ -751,7 +653,7 @@ blockquote {
   padding: 1.15rem 1.4rem;
   margin: 1.5rem 0;
   border-radius: 0 10px 10px 0;
-  color: var(--digi-text);
+  color: var(--tide-text);
   font-style: normal;
   line-height: 1.75;
 }
@@ -769,8 +671,8 @@ blockquote p:last-child { margin-bottom: 0; }
   display: block;
   padding: 1.5rem;
   border-radius: 12px;
-  border: 1px solid var(--digi-border);
-  background: var(--digi-surface);
+  border: 1px solid var(--tide-border);
+  background: var(--tide-surface);
   transition: transform 200ms ease, box-shadow 200ms ease,
     border-color 200ms ease;
   height: 100%;
@@ -779,8 +681,8 @@ blockquote p:last-child { margin-bottom: 0; }
 }
 
 .feature-card:hover {
-  border-color: var(--digi-border-hover);
-  box-shadow: 0 12px 32px -10px var(--digi-glow);
+  border-color: var(--tide-border-hover);
+  box-shadow: 0 12px 32px -10px var(--tide-glow);
   transform: translateY(-2px);
   text-decoration: none;
 }
@@ -792,9 +694,9 @@ blockquote p:last-child { margin-bottom: 0; }
   width: 40px;
   height: 40px;
   border-radius: 11px;
-  border: 1px solid var(--digi-border);
-  background: var(--digi-surface-alt);
-  color: var(--digi-text-bright);
+  border: 1px solid var(--tide-border);
+  background: var(--tide-surface-alt);
+  color: var(--tide-text-bright);
   font-size: 1.2rem;
   margin-bottom: 0.85rem;
 }
@@ -803,13 +705,13 @@ blockquote p:last-child { margin-bottom: 0; }
   font-size: 1rem;
   font-weight: 600;
   margin-bottom: 0.4rem;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
   letter-spacing: -0.01em;
 }
 
 .feature-card__description {
   font-size: 0.875rem;
-  color: var(--digi-text-muted);
+  color: var(--tide-text-muted);
   line-height: 1.55;
   margin: 0;
 }
@@ -841,13 +743,13 @@ blockquote p:last-child { margin-bottom: 0; }
   font-size: 3.5rem;
   font-weight: 700;
   letter-spacing: -0.03em;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
   margin-bottom: 1rem;
 }
 
 .hero__subtitle {
   font-size: 1.25rem;
-  color: var(--digi-text-muted);
+  color: var(--tide-text-muted);
   max-width: 640px;
   margin: 0 auto 2rem;
   line-height: 1.55;
@@ -870,24 +772,24 @@ blockquote p:last-child { margin-bottom: 0; }
 }
 
 .hero__cta--primary {
-  background: var(--digi-accent);
-  color: var(--digi-on-accent) !important;
+  background: var(--tide-accent);
+  color: var(--tide-on-accent) !important;
 }
 
 .hero__cta--primary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 12px 28px -8px var(--digi-glow);
+  box-shadow: 0 12px 28px -8px var(--tide-glow);
 }
 
 .hero__cta--ghost {
-  border: 1px solid var(--digi-border);
-  color: var(--digi-text-bright) !important;
-  background: var(--digi-surface);
+  border: 1px solid var(--tide-border);
+  color: var(--tide-text-bright) !important;
+  background: var(--tide-surface);
 }
 
 .hero__cta--ghost:hover {
-  border-color: var(--digi-border-hover);
-  background: var(--digi-surface-alt);
+  border-color: var(--tide-border-hover);
+  background: var(--tide-surface-alt);
 }
 
 /* ===========================================================
@@ -895,7 +797,7 @@ blockquote p:last-child { margin-bottom: 0; }
  * =========================================================== */
 
 .pagination-nav__link {
-  border: 1px solid var(--digi-border);
+  border: 1px solid var(--tide-border);
   border-radius: 12px;
   padding: 1rem 1.25rem;
   transition: border-color 120ms ease, transform 120ms ease,
@@ -903,8 +805,8 @@ blockquote p:last-child { margin-bottom: 0; }
 }
 
 .pagination-nav__link:hover {
-  border-color: var(--digi-border-hover);
-  box-shadow: 0 8px 22px -10px var(--digi-glow);
+  border-color: var(--tide-border-hover);
+  box-shadow: 0 8px 22px -10px var(--tide-glow);
   transform: translateY(-1px);
 }
 
@@ -912,13 +814,13 @@ blockquote p:last-child { margin-bottom: 0; }
   font-size: 0.78rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--digi-text-muted);
+  color: var(--tide-text-muted);
 }
 
 .pagination-nav__label {
   font-weight: 600;
   font-size: 1rem;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
 }
 
 /* ===========================================================
@@ -927,14 +829,14 @@ blockquote p:last-child { margin-bottom: 0; }
 
 .table-of-contents {
   font-size: 0.85rem;
-  border-left-color: var(--digi-border);
+  border-left-color: var(--tide-border);
   line-height: 1.55;
 }
 
 .table-of-contents ul { padding-left: 0.75rem; }
 
 .table-of-contents__link {
-  color: var(--digi-text-muted);
+  color: var(--tide-text-muted);
   transition: color 120ms ease;
   padding: 0.3rem 0.5rem !important;
   display: block;
@@ -945,7 +847,7 @@ blockquote p:last-child { margin-bottom: 0; }
 
 .table-of-contents__link:hover,
 .table-of-contents__link--active {
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
   font-weight: 600;
 }
 
@@ -954,11 +856,11 @@ blockquote p:last-child { margin-bottom: 0; }
  * =========================================================== */
 
 [data-theme="dark"] ::-webkit-scrollbar { width: 10px; height: 10px; }
-[data-theme="dark"] ::-webkit-scrollbar-track { background: var(--digi-bg); }
+[data-theme="dark"] ::-webkit-scrollbar-track { background: var(--tide-bg); }
 [data-theme="dark"] ::-webkit-scrollbar-thumb {
   background: #242424;
   border-radius: 8px;
-  border: 2px solid var(--digi-bg);
+  border: 2px solid var(--tide-bg);
 }
 [data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: #3A3A3A; }
 
@@ -983,7 +885,7 @@ blockquote p:last-child { margin-bottom: 0; }
   display: block;
   width: 22px;
   height: 22px;
-  background-color: var(--digi-text-bright);
+  background-color: var(--tide-text-bright);
   -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.28-.01-1.02-.02-2.01-3.2.69-3.87-1.54-3.87-1.54-.52-1.33-1.27-1.69-1.27-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.69 1.25 3.34.96.1-.74.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.16 1.18.92-.26 1.91-.39 2.89-.39.98 0 1.97.13 2.89.39 2.2-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.81 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.07.78 2.16 0 1.56-.01 2.81-.01 3.19 0 .31.21.67.8.56 4.56-1.52 7.85-5.83 7.85-10.91C23.5 5.65 18.35.5 12 .5z'/></svg>");
   mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.28-.01-1.02-.02-2.01-3.2.69-3.87-1.54-3.87-1.54-.52-1.33-1.27-1.69-1.27-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.69 1.25 3.34.96.1-.74.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.16 1.18.92-.26 1.91-.39 2.89-.39.98 0 1.97.13 2.89.39 2.2-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.81 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.07.78 2.16 0 1.56-.01 2.81-.01 3.19 0 .31.21.67.8.56 4.56-1.52 7.85-5.83 7.85-10.91C23.5 5.65 18.35.5 12 .5z'/></svg>");
   -webkit-mask-size: contain;

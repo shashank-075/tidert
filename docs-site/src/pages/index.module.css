@@ -11,145 +11,17 @@
   text-align: center;
   background: radial-gradient(
     ellipse at 50% -20%,
-    color-mix(in srgb, var(--digi-text-bright) 7%, transparent),
+    color-mix(in srgb, var(--tide-text-bright) 7%, transparent),
     transparent 60%
   );
   overflow: hidden;
 }
 
-.heroBrandWrap {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 1.5rem;
-}
-
-/* Composite brand mark, mirrors the BrandMark component used by Flutter
-   and the web client: gradient tile + soft top-left highlight + the brain
-   logo tinted to onAccent (white). */
-.heroBrand {
-  position: relative;
-  overflow: hidden;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--digi-border);
-  box-shadow: 0 18px 48px -14px var(--digi-glow);
-}
-
-.heroBrandTile {
-  position: absolute;
-  inset: 0;
-  background: var(--digi-surface-alt);
-}
-
-.heroBrandGloss {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0) 50%
-  );
-}
-
-.heroBrandMark {
-  position: relative;
-  object-fit: contain;
-  filter: brightness(0);
-}
-
-:global([data-theme="dark"]) .heroBrandMark {
-  filter: brightness(0) invert(1);
-}
-
-/* Ribbon-D brand mark (hero) */
-.heroMark {
-  color: var(--digi-text-bright);
+.heroLogo {
   display: block;
-}
-.heroMark path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 21;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.heroMarkGhost {
-  opacity: 0.2;
-}
-.heroMarkInk {
-  stroke-dasharray: 60 260;
-}
-
-/* Hero wordmark: the ribbon "D" plays the initial, inline before "igitorn". */
-.heroWordmark {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-.heroWordmarkMark {
-  height: 0.94em;
+  height: 1.6em;
   width: auto;
-  margin-right: 0.03em;
-  color: inherit;
-  flex: 0 0 auto;
-}
-.heroWordmarkMark path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 21;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* Opening splash: the ribbon draws itself, then fades to reveal the page */
-.splash {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--ifm-background-color);
-  transition: opacity 0.5s ease;
-}
-.splashLeaving {
-  opacity: 0;
-  pointer-events: none;
-}
-.splashMark {
-  width: 132px;
-  height: 132px;
-  color: var(--digi-text-bright);
-}
-.splashMark path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 21;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.splashGhost {
-  opacity: 0.2;
-}
-.splashInk {
-  stroke-dasharray: 0 260;
-  animation: digiDraw 1.5s cubic-bezier(0.35, 0, 0.15, 1) forwards;
-}
-@keyframes digiDraw {
-  from {
-    stroke-dasharray: 0 260;
-  }
-  to {
-    stroke-dasharray: 60 260;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .splashInk {
-    stroke-dasharray: 60 260;
-    animation: none;
-  }
+  margin: 0 auto;
 }
 
 .heroTitle {
@@ -157,14 +29,14 @@
   font-weight: 800;
   letter-spacing: -0.04em;
   margin-bottom: 1rem;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
   line-height: 1.05;
 }
 
 .heroSubtitle {
   font-size: 1.2rem;
   line-height: 1.55;
-  color: var(--digi-text-muted);
+  color: var(--tide-text-muted);
   max-width: 640px;
   margin: 0 auto 2.5rem;
 }
@@ -194,51 +66,25 @@
 }
 
 .heroCtaPrimary {
-  color: var(--digi-on-accent) !important;
-  background: var(--digi-accent);
+  color: var(--tide-on-accent) !important;
+  background: var(--tide-accent);
 }
 
 .heroCtaPrimary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 14px 32px -10px var(--digi-glow);
+  box-shadow: 0 14px 32px -10px var(--tide-glow);
 }
 
 .heroCtaGhost {
-  color: var(--digi-text-bright) !important;
-  background: var(--digi-surface);
-  border: 1px solid var(--digi-border);
+  color: var(--tide-text-bright) !important;
+  background: var(--tide-surface);
+  border: 1px solid var(--tide-border);
 }
 
 .heroCtaGhost:hover {
-  border-color: var(--digi-border-hover);
-  background: var(--digi-surface-alt);
+  border-color: var(--tide-border-hover);
+  background: var(--tide-surface-alt);
   transform: translateY(-1px);
-}
-
-.heroShot {
-  display: block;
-  max-width: 1000px;
-  margin: 3rem auto 0;
-  border-radius: 14px;
-  overflow: hidden;
-  border: 1px solid var(--digi-border);
-  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.6);
-  transition:
-    transform 200ms ease,
-    border-color 200ms ease,
-    box-shadow 200ms ease;
-}
-
-.heroShot:hover {
-  border-color: var(--digi-border-hover);
-  box-shadow: 0 28px 70px -20px var(--digi-glow);
-  transform: translateY(-2px);
-}
-
-.heroShot img {
-  display: block;
-  width: 100%;
-  height: auto;
 }
 
 /* ─── Feature grid ────────────────────────────────────────── */
@@ -259,8 +105,8 @@
   display: block;
   padding: 1.6rem;
   border-radius: 14px;
-  border: 1px solid var(--digi-border);
-  background: var(--digi-surface);
+  border: 1px solid var(--tide-border);
+  background: var(--tide-surface);
   text-decoration: none !important;
   color: inherit;
   transition:
@@ -270,23 +116,9 @@
 }
 
 .featureCard:hover {
-  border-color: var(--digi-border-hover);
-  box-shadow: 0 14px 36px -12px var(--digi-glow);
+  border-color: var(--tide-border-hover);
+  box-shadow: 0 14px 36px -12px var(--tide-glow);
   transform: translateY(-2px);
-}
-
-.featureIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 11px;
-  font-size: 1.35rem;
-  background: var(--digi-surface-alt);
-  border: 1px solid var(--digi-border);
-  color: var(--digi-text-bright);
-  margin-bottom: 1rem;
 }
 
 .featureTitle {
@@ -294,13 +126,13 @@
   font-weight: 600;
   margin: 0 0 0.4rem;
   letter-spacing: -0.01em;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
 }
 
 .featureDescription {
   font-size: 0.9rem;
   line-height: 1.55;
-  color: var(--digi-text-muted);
+  color: var(--tide-text-muted);
   margin: 0;
 }
 
@@ -308,8 +140,8 @@
 
 .example {
   padding: 4rem 0 5rem;
-  border-top: 1px solid var(--digi-border);
-  background: var(--digi-surface);
+  border-top: 1px solid var(--tide-border);
+  background: var(--tide-surface);
 }
 
 .exampleGrid {
@@ -326,12 +158,12 @@
   font-weight: 700;
   letter-spacing: -0.025em;
   margin-bottom: 1rem;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
 }
 
 .exampleLead {
   font-size: 1.025rem;
-  color: var(--digi-text-muted);
+  color: var(--tide-text-muted);
   line-height: 1.6;
   margin-bottom: 1.75rem;
 }
@@ -348,12 +180,12 @@
   gap: 0.75rem;
   align-items: flex-start;
   font-size: 0.95rem;
-  color: var(--digi-text);
+  color: var(--tide-text);
   line-height: 1.55;
 }
 
 .exampleBullets strong {
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
   font-weight: 600;
 }
 
@@ -364,8 +196,8 @@
   height: 8px;
   margin-top: 0.6rem;
   border-radius: 50%;
-  background: var(--digi-accent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--digi-text-bright) 10%, transparent);
+  background: var(--tide-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--tide-text-bright) 10%, transparent);
 }
 
 .exampleActions {
@@ -456,8 +288,8 @@
   gap: 2.5rem;
   padding: 2.5rem;
   border-radius: 18px;
-  background: var(--digi-surface);
-  border: 1px solid var(--digi-border);
+  background: var(--tide-surface);
+  border: 1px solid var(--tide-border);
 }
 
 .stabilityCol {
@@ -470,14 +302,14 @@
   font-size: 1.35rem;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--digi-text-bright);
+  color: var(--tide-text-bright);
   margin: 0;
 }
 
 .stabilityBody {
   font-size: 0.95rem;
   line-height: 1.6;
-  color: var(--digi-text);
+  color: var(--tide-text);
   margin: 0;
 }
 

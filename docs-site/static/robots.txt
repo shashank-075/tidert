@@ -1,5 +1,5 @@
 # https://www.robotstxt.org/
-# Allow crawlers full access; point them to the sitemap.
+# Allow crawlers full access.
 
 User-agent: *
 Allow: /
@@ -9,4 +9,3 @@ Disallow: /404
 Disallow: /search
 Disallow: /*?_=*
 
-Sitemap: https://docs.tidert.dev/sitemap.xml

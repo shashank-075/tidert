@@ -4,8 +4,8 @@ id: client-manifest
 
 # Client Manifest (`ui:`)
 
-Everything under `ui:` shapes what the chat client (tide_web,
-CLI, embed widget) renders for this app. Unknown keys are
+Everything under `ui:` shapes what the chat client (your web app,
+the CLI, an embedded chat) renders for this app. Unknown keys are
 rejected at compile time, so a typo fails loud instead of silently.
 
 Almost all of `ui:` is client-only. The daemon compiles it and

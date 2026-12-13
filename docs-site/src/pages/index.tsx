@@ -1,52 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "@docusaurus/Link";
 import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 import Layout from "@theme/Layout";
 import Heading from "@theme/Heading";
+import ThemedImage from "@theme/ThemedImage";
+import useBaseUrl from "@docusaurus/useBaseUrl";
 
 import styles from "./index.module.css";
-
-const D_MARK = "M34 96 L34 24 L60 24 A36 36 0 0 1 60 96 Z";
-
-let splashPlayed = false;
-
-function HomeSplash(): ReactNode {
-  const [active, setActive] = useState(!splashPlayed);
-  const [leaving, setLeaving] = useState(false);
-  useEffect(() => {
-    if (splashPlayed) {
-      setActive(false);
-      return;
-    }
-    splashPlayed = true;
-    const reduce =
-      typeof window !== "undefined" &&
-      window.matchMedia &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) {
-      setActive(false);
-      return;
-    }
-    const t1 = window.setTimeout(() => setLeaving(true), 1600);
-    const t2 = window.setTimeout(() => setActive(false), 2150);
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-    };
-  }, []);
-  if (!active) return null;
-  return (
-    <div
-      className={`${styles.splash} ${leaving ? styles.splashLeaving : ""}`}
-      aria-hidden="true"
-    >
-      <svg className={styles.splashMark} viewBox="0 0 120 120">
-        <path className={styles.splashGhost} pathLength={100} d={D_MARK} />
-        <path className={styles.splashInk} pathLength={100} d={D_MARK} />
-      </svg>
-    </div>
-  );
-}
 
 function Hero() {
   const { siteConfig } = useDocusaurusContext();
@@ -58,13 +18,14 @@ function Hero() {
           className={styles.heroTitle}
           aria-label={siteConfig.title}
         >
-          <span className={styles.heroWordmark} aria-hidden="true">
-            <svg className={styles.heroWordmarkMark} viewBox="15 10 100 100">
-              <path className={styles.heroMarkGhost} pathLength={100} d={D_MARK} />
-              <path className={styles.heroMarkInk} pathLength={100} d={D_MARK} />
-            </svg>
-            igitorn
-          </span>
+          <ThemedImage
+            className={styles.heroLogo}
+            alt=""
+            sources={{
+              light: useBaseUrl("/img/tide-logo-light.svg"),
+              dark: useBaseUrl("/img/tide-logo-dark.svg"),
+            }}
+          />
         </Heading>
         <p className={styles.heroSubtitle}>
           The complete agent backend, ready to plug into your product.
@@ -308,10 +269,9 @@ export default function Home(): ReactNode {
       title="Home"
       description={
         siteConfig.tagline ||
-        "TideRT, a declarative AI agent runtime. Build apps in YAML."
+        "TideRT, the complete agent backend."
       }
     >
-      <HomeSplash />
       <main>
         <Hero />
         <Features />
