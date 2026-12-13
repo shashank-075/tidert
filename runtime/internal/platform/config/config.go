@@ -45,6 +45,9 @@ type Replay struct {
 	Enabled bool `koanf:"enabled"`
 	// MaxBytes caps the recording a replay may upload. 0 = no cap.
 	MaxBytes int64 `koanf:"max_bytes"`
+	// Live lets a replay run its tools for real (?mode=live). Off by default:
+	// turn it on only where the tools reach test systems, such as staging.
+	Live bool `koanf:"live"`
 }
 
 // PublicAPI gates TideRT-as-a-backend (published projects, end users, pk_/sk_

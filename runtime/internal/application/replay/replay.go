@@ -1,6 +1,8 @@
-// Package replay runs a conversation again with its tools answered from what
-// the original conversation recorded. A replay can then test another model or
-// another runtime on the same requests without reaching any real system.
+// Package replay runs a conversation again to compare a new runtime, model or
+// prompt with the original. A recorded replay answers the tools from what the
+// original recorded, so it reaches no real system. A live replay runs the
+// tools for real, on a runtime whose tools reach test systems, and compares
+// each call with the original's.
 package replay
 
 import (
@@ -17,10 +19,11 @@ import (
 
 // Match says how a replayed call found its answer.
 const (
-	MatchExact   = "exact"
-	MatchInOrder = "same_tool_in_order"
-	MatchRepeat  = "repeat"
-	MatchNone    = "not_recorded"
+	MatchExact    = "exact"
+	MatchDiverged = "diverged"
+	MatchLive     = "live"
+	MatchRepeat   = "repeat"
+	MatchNone     = "not_recorded"
 )
 
 type recorded struct {
@@ -32,9 +35,49 @@ type recorded struct {
 }
 
 type recording struct {
-	mu      sync.Mutex
-	calls   []*recorded
-	matches map[string]int
+	mu       sync.Mutex
+	live     bool
+	calls    []*recorded
+	matches  map[string]int
+	compared []Comparison
+}
+
+// Outcome is what a tool call returned, in short.
+type Outcome struct {
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+	Text   string `json:"text,omitempty"`
+}
+
+// Verdicts compare a live call with the original's.
+const (
+	VerdictFixed        = "fixed"
+	VerdictBroke        = "broke"
+	VerdictStillFailing = "still_failing"
+	VerdictSame         = "both_completed"
+	VerdictNewCall      = "new_call"
+	VerdictNotCalled    = "not_called"
+)
+
+// Comparison sets a live call beside the original call it stands for.
+type Comparison struct {
+	Tool     string   `json:"tool"`
+	Args     string   `json:"args"`
+	Original *Outcome `json:"original,omitempty"`
+	Replay   *Outcome `json:"replay,omitempty"`
+	SameArgs bool     `json:"same_args"`
+	Verdict  string   `json:"verdict"`
+}
+
+func outcomeOf(out harness.ToolOutcome) *Outcome {
+	o := &Outcome{Status: out.Status, Error: out.Error}
+	for _, p := range out.Parts {
+		o.Text += p.Text
+	}
+	if o.Status == "error" {
+		o.Status = "errored"
+	}
+	return o
 }
 
 // Summary describes a loaded recording.
@@ -143,7 +186,19 @@ var ErrEmpty = errors.New("the recording holds no tool result")
 // conversation sessionID, replacing any earlier recording for it. Only
 // tool_result events are read; their order is the order calls are matched in.
 func (s *Store) Load(sessionID string, events []sessionstore.Event) (Summary, error) {
-	rec := &recording{matches: map[string]int{}}
+	return s.load(sessionID, events, false)
+}
+
+// LoadLive makes a conversation a live replay: its tools run for real and
+// each call is compared with the original's. The person-facing tools still
+// answer from the recording. A recording without tool results is accepted:
+// every call is then new.
+func (s *Store) LoadLive(sessionID string, events []sessionstore.Event) (Summary, error) {
+	return s.load(sessionID, events, true)
+}
+
+func (s *Store) load(sessionID string, events []sessionstore.Event, live bool) (Summary, error) {
+	rec := &recording{matches: map[string]int{}, live: live}
 	sum := Summary{Tools: map[string]int{}}
 	for _, ev := range events {
 		if ev.Type != sessionstore.EventToolResult || ev.Tool == nil || ev.Tool.Name == "" {
@@ -164,7 +219,7 @@ func (s *Store) Load(sessionID string, events []sessionstore.Event) (Summary, er
 		sum.Tools[Key(name)]++
 	}
 	sum.ToolCalls = len(rec.calls)
-	if sum.ToolCalls == 0 {
+	if sum.ToolCalls == 0 && !live {
 		return sum, ErrEmpty
 	}
 	s.update(func(m map[string]*recording) { m[root(sessionID)] = rec })
@@ -174,6 +229,85 @@ func (s *Store) Load(sessionID string, events []sessionstore.Event) (Summary, er
 // Drop forgets a conversation's recording.
 func (s *Store) Drop(sessionID string) {
 	s.update(func(m map[string]*recording) { delete(m, root(sessionID)) })
+}
+
+// Live says whether a replayed conversation runs its tools for real.
+func (s *Store) Live(sessionID string) bool {
+	rec := s.lookup(sessionID)
+	return rec != nil && rec.live
+}
+
+// Observe records what a tool of a live replay returned, beside the original
+// call it stands for: an unused call of the same tool with the same
+// arguments, else the next unused call of the same tool.
+func (s *Store) Observe(sessionID, tool string, args map[string]any, got harness.ToolOutcome) {
+	rec := s.lookup(sessionID)
+	if rec == nil || !rec.live {
+		return
+	}
+	name, args := unwrap(tool, args)
+	key, want := Key(name), canonicalArgs(args)
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	var orig *recorded
+	for _, sameArgs := range []bool{true, false} {
+		for _, c := range rec.calls {
+			if !c.used && sameTool(c.key, key) && (!sameArgs || c.args == want) {
+				orig = c
+				break
+			}
+		}
+		if orig != nil {
+			break
+		}
+	}
+	cmp := Comparison{Tool: name, Args: want, Replay: outcomeOf(got)}
+	if orig != nil {
+		orig.used = true
+		cmp.Original, cmp.SameArgs = outcomeOf(orig.out), orig.args == want
+	}
+	cmp.Verdict = verdict(cmp.Original, cmp.Replay)
+	rec.matches[MatchLive]++
+	rec.compared = append(rec.compared, cmp)
+}
+
+func verdict(orig, got *Outcome) string {
+	switch {
+	case orig == nil:
+		return VerdictNewCall
+	case got == nil:
+		return VerdictNotCalled
+	}
+	failedThen, failsNow := orig.Status == "errored", got.Status == "errored"
+	switch {
+	case failedThen && !failsNow:
+		return VerdictFixed
+	case !failedThen && failsNow:
+		return VerdictBroke
+	case failedThen:
+		return VerdictStillFailing
+	}
+	return VerdictSame
+}
+
+// Comparisons lists a live replay's calls beside the original's, then the
+// original calls the replay never made.
+func (s *Store) Comparisons(sessionID string) ([]Comparison, bool) {
+	rec := s.lookup(sessionID)
+	if rec == nil {
+		return nil, false
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	out := append([]Comparison{}, rec.compared...)
+	if rec.live {
+		for _, c := range rec.calls {
+			if !c.used {
+				out = append(out, Comparison{Tool: c.name, Args: c.args, Original: outcomeOf(c.out), Verdict: VerdictNotCalled})
+			}
+		}
+	}
+	return out, true
 }
 
 // Matches counts how the replayed calls of a conversation found their answers.
@@ -191,11 +325,12 @@ func (s *Store) Matches(sessionID string) (map[string]int, bool) {
 	return out, true
 }
 
-// Replay answers a call of a replayed conversation, sub-agents included. It
-// prefers an unused recorded call of the same tool with the same arguments,
-// then the next unused call of the same tool, then a call already answered
-// with the same arguments. A tool the original never called is refused: a
-// replay never reaches a real system.
+// Replay answers a call of a replayed conversation, sub-agents included, with
+// an unused recorded call of the same tool with the same arguments, or else a
+// call already answered with the same arguments. A call with other arguments
+// is refused rather than answered with another call's result, and so is a
+// tool the original never called: a recorded replay never reaches a real
+// system and never answers wrongly.
 func (s *Store) Replay(sessionID, tool string, args map[string]any) (harness.ToolOutcome, bool) {
 	rec := s.lookup(sessionID)
 	if rec == nil {
@@ -216,17 +351,21 @@ func (s *Store) Replay(sessionID, tool string, args map[string]any) (harness.Too
 	match := MatchExact
 	c := pick(func(c *recorded) bool { return !c.used && sameTool(c.key, key) && c.args == want })
 	if c == nil {
-		match = MatchInOrder
-		c = pick(func(c *recorded) bool { return !c.used && sameTool(c.key, key) })
-	}
-	if c == nil {
 		match = MatchRepeat
 		c = pick(func(c *recorded) bool { return sameTool(c.key, key) && c.args == want })
 	}
-	rec.matches[match]++
+	if c == nil {
+		if other := pick(func(c *recorded) bool { return !c.used && sameTool(c.key, key) }); other != nil {
+			rec.matches[MatchDiverged]++
+			return harness.ToolOutcome{
+				Status:   "errored",
+				Error:    fmt.Sprintf("tool=%s: not available during a replay: the original conversation called this tool with other arguments (%s), so its result would not answer this call", name, other.args),
+				Metadata: map[string]any{"replay": MatchDiverged},
+			}, true
+		}
+	}
 	if c == nil {
 		rec.matches[MatchNone]++
-		rec.matches[match]--
 		why := "the original conversation never called this tool"
 		if pick(func(c *recorded) bool { return sameTool(c.key, key) }) != nil {
 			why = "the original conversation called this tool fewer times, and never with these arguments"
@@ -237,8 +376,11 @@ func (s *Store) Replay(sessionID, tool string, args map[string]any) (harness.Too
 			Metadata: map[string]any{"replay": MatchNone},
 		}, true
 	}
+	rec.matches[match]++
 	c.used = true
 	out := c.out
 	out.Metadata = map[string]any{"replay": match, "replay_tool": c.name}
 	return out, true
 }
+
+var _ harness.LiveToolReplayer = (*Store)(nil)

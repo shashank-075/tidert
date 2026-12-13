@@ -176,10 +176,19 @@ func (m *MetaDispatcher) Dispatch(ctx context.Context, call runtime.ToolInvocati
 	}
 
 	if m.Replay != nil && m.Replay.Active(call.SessionID) && replayed(canonical) {
+		if live, ok := m.Replay.(runtime.LiveToolReplayer); ok && live.Live(call.SessionID) && !needsThePerson(canonical) {
+			out := m.run(ctx, canonical, call)
+			live.Observe(call.SessionID, canonical, call.Args, out)
+			return out
+		}
 		if out, ok := m.Replay.Replay(call.SessionID, canonical, call.Args); ok {
 			return out
 		}
 	}
+	return m.run(ctx, canonical, call)
+}
+
+func (m *MetaDispatcher) run(ctx context.Context, canonical string, call runtime.ToolInvocation) runtime.ToolOutcome {
 	if name, ok := toolname.ClientToolName(canonical); ok {
 		return m.handleClientTool(ctx, name, call)
 	}
@@ -779,6 +788,19 @@ func jsonOutcome(obj map[string]any) runtime.ToolOutcome {
 			Text: string(b),
 		}},
 	}
+}
+
+// needsThePerson says whether a tool waits on the person or their device:
+// a live replay still answers it from the recording, since nobody is there.
+func needsThePerson(canonical string) bool {
+	if _, ok := toolname.ClientToolName(canonical); ok {
+		return true
+	}
+	switch strings.TrimPrefix(canonical, "context_builder.") {
+	case "ask_user", "request_connection", "request_secret", "attach_file", "reply":
+		return IsContextBuilderMeta(canonical)
+	}
+	return false
 }
 
 // replayed says whether a replay answers this tool from the recording. Tools

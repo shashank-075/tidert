@@ -30,7 +30,41 @@ type replayOpts struct {
 	priceOut   float64
 	turns      int
 	turnWait   time.Duration
+	mode       string
 	yes        bool
+}
+
+// replayCall is one tool call of a live replay beside the original's.
+type replayCall struct {
+	Tool     string `json:"tool"`
+	Args     string `json:"args"`
+	Original *struct {
+		Status string `json:"status"`
+		Error  string `json:"error"`
+	} `json:"original"`
+	Replay *struct {
+		Status string `json:"status"`
+		Error  string `json:"error"`
+	} `json:"replay"`
+	Verdict string `json:"verdict"`
+}
+
+type replayReport struct {
+	Mode     string         `json:"mode"`
+	Matches  map[string]int `json:"matches"`
+	Verdicts map[string]int `json:"verdicts"`
+	Calls    []replayCall   `json:"calls"`
+}
+
+func modeFlag(fs *flag.FlagSet, o *replayOpts) {
+	fs.StringVar(&o.mode, "mode", "live", "live: the tools run for real, on a runtime that allows it (replay.live, a staging runtime); recorded: they answer from the original's results")
+}
+
+func checkMode(mode string) error {
+	if mode != "live" && mode != "recorded" {
+		return fmt.Errorf("-mode is live or recorded, not %q", mode)
+	}
+	return nil
 }
 
 type sourceEvent struct {
@@ -63,6 +97,8 @@ type source struct {
 	tokensIn  int64
 	tokensOut int64
 	upTo      []tokens
+	costUSD   float64
+	costUpTo  []float64
 	results   bytes.Buffer
 }
 
@@ -96,8 +132,13 @@ func runReplay(args []string, stdout, stderr io.Writer) int {
 	fs.Float64Var(&o.priceOut, "price-out", 0, "USD per million output tokens of the replay model, for the estimate")
 	fs.IntVar(&o.turns, "turns", 0, "replay only the first N user messages (0 = all)")
 	fs.DurationVar(&o.turnWait, "turn-timeout", 0, "give up on a turn after this long (0 = wait)")
+	modeFlag(fs, &o)
 	fs.BoolVar(&o.yes, "yes", false, "run the replay (it calls models: it costs money)")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if err := checkMode(o.mode); err != nil {
+		fmt.Fprintf(stderr, "replay: %v\n", err)
 		return 2
 	}
 	if o.events == "" {
@@ -135,32 +176,12 @@ func runReplay(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "replay: -token (or TIDE_REPLAY_TOKEN) is required to run")
 		return 2
 	}
-	c := &replayClient{base: strings.TrimRight(o.runtime, "/"), token: o.token, http: &http.Client{}}
-	conv, err := c.create(o.agent, o.model, "Replay of "+src.session)
+	fmt.Fprintln(stdout)
+	conv, _, err := replayOnce(o, src, messages, stdout)
 	if err != nil {
-		fmt.Fprintf(stderr, "replay: create the conversation: %v\n", err)
+		fmt.Fprintf(stderr, "replay: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "\nconversation %s\n", conv)
-	if err := c.load(conv, src.results.Bytes()); err != nil {
-		fmt.Fprintf(stderr, "replay: load the recording: %v\n", err)
-		return 1
-	}
-	var seq uint64
-	for i, m := range messages {
-		started := time.Now()
-		seq, err = c.turn(conv, m, seq, o.turnWait)
-		if err != nil {
-			fmt.Fprintf(stderr, "replay: turn %d: %v\n", i+1, err)
-			return 1
-		}
-		fmt.Fprintf(stdout, "turn %d/%d done in %s\n", i+1, len(messages), time.Since(started).Round(100*time.Millisecond))
-	}
-	matches, err := c.matches(conv)
-	if err == nil {
-		fmt.Fprintf(stdout, "tool answers: %s\n", formatCounts(matches))
-	}
-	_ = c.end(conv)
 	if o.experiment != "" {
 		if err := addToExperiment(o, conv, src.session); err != nil {
 			fmt.Fprintf(stderr, "replay: add to experiment %q: %v\n", o.experiment, err)
@@ -169,6 +190,62 @@ func runReplay(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "added to experiment %q as %q (replay of %s)\n", o.experiment, o.variant, src.session)
 	}
 	return 0
+}
+
+// replayOnce runs the messages of one recorded conversation on a new
+// conversation of the runtime. Live, its tools run for real and each call is
+// compared with the original's; recorded, they answer from the original's.
+func replayOnce(o replayOpts, src *source, messages []string, stdout io.Writer) (string, *replayReport, error) {
+	if o.mode != "live" && src.toolCalls == 0 {
+		return "", nil, errors.New("the original conversation holds no tool result: a replay would let its tools reach real systems")
+	}
+	c := &replayClient{base: strings.TrimRight(o.runtime, "/"), token: o.token, http: &http.Client{}}
+	conv, err := c.create(o.agent, o.model, "Replay of "+src.session)
+	if err != nil {
+		return "", nil, fmt.Errorf("create the conversation: %w", err)
+	}
+	fmt.Fprintf(stdout, "conversation %s\n", conv)
+	if err := c.load(conv, src.results.Bytes(), o.mode); err != nil {
+		return conv, nil, fmt.Errorf("load the recording: %w", err)
+	}
+	defer func() { _ = c.end(conv) }()
+	var seq uint64
+	for i, m := range messages {
+		started := time.Now()
+		seq, err = c.turn(conv, m, seq, o.turnWait)
+		if err != nil {
+			return conv, nil, fmt.Errorf("turn %d: %w", i+1, err)
+		}
+		fmt.Fprintf(stdout, "turn %d/%d done in %s\n", i+1, len(messages), time.Since(started).Round(100*time.Millisecond))
+	}
+	rep, err := c.report(conv)
+	if err != nil {
+		return conv, nil, fmt.Errorf("read the comparison: %w", err)
+	}
+	printReport(stdout, rep)
+	return conv, rep, nil
+}
+
+func printReport(w io.Writer, rep *replayReport) {
+	if rep.Mode != "live" {
+		fmt.Fprintf(w, "tool answers: %s\n", formatCounts(rep.Matches))
+		return
+	}
+	fmt.Fprintf(w, "tool calls against the original: %s\n", formatCounts(rep.Verdicts))
+	for _, c := range rep.Calls {
+		switch c.Verdict {
+		case "fixed":
+			fmt.Fprintf(w, "  fixed          %s: failed with %q, now %s\n", c.Tool, c.Original.Error, c.Replay.Status)
+		case "broke":
+			fmt.Fprintf(w, "  broke          %s: %s before, now fails with %q\n", c.Tool, c.Original.Status, c.Replay.Error)
+		case "still_failing":
+			fmt.Fprintf(w, "  still failing  %s: %q\n", c.Tool, c.Replay.Error)
+		case "new_call":
+			fmt.Fprintf(w, "  new call       %s %s: %s\n", c.Tool, c.Args, c.Replay.Status)
+		case "not_called":
+			fmt.Fprintf(w, "  not called     %s %s (the original called it)\n", c.Tool, c.Args)
+		}
+	}
 }
 
 func readSource(path string) (*source, error) {
@@ -183,8 +260,27 @@ func readSource(path string) (*source, error) {
 		defer f.Close()
 		r = f
 	}
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	return parseSource(raw)
+}
+
+// parseSource reads an original conversation: its session events, one JSON
+// object per line, or a dataset case in the tide.case.v1 format.
+func parseSource(raw []byte) (*source, error) {
+	var head struct {
+		Format string `json:"format"`
+	}
+	if json.Unmarshal(raw, &head) == nil && head.Format != "" {
+		if head.Format != caseFormat {
+			return nil, fmt.Errorf("unknown recording format %q (want session events or %s)", head.Format, caseFormat)
+		}
+		return caseSource(raw)
+	}
 	src := &source{tools: map[string]int{}}
-	rd := bufio.NewReaderSize(r, 64<<10)
+	rd := bufio.NewReaderSize(bytes.NewReader(raw), 64<<10)
 	for {
 		line, err := rd.ReadBytes('\n')
 		if t := bytes.TrimSpace(line); len(t) > 0 {
@@ -252,21 +348,44 @@ func printPlan(w io.Writer, o replayOpts, src *source, turns int) {
 	}
 	fmt.Fprintf(w, "original    %s (agent %s)\n", src.session, src.agent)
 	fmt.Fprintf(w, "replay      %d of %d user messages on %s, agent %s, model %s\n", turns, len(src.messages), o.runtime, o.agent, model)
-	fmt.Fprintf(w, "tools       %d recorded results answer the tools; a tool the original never called is refused\n", src.toolCalls)
+	if o.mode == "live" {
+		fmt.Fprintf(w, "tools       run for real on %s, each call compared with the %d the original made\n", o.runtime, src.toolCalls)
+	} else {
+		fmt.Fprintf(w, "tools       %d recorded results answer the tools; a call the original did not make with the same arguments is refused\n", src.toolCalls)
+	}
 	used := tokens{src.tokensIn, src.tokensOut}
 	if turns > 0 && turns <= len(src.upTo) {
 		used = src.upTo[turns-1]
 	}
 	fmt.Fprintf(w, "original    %d input and %d output tokens for these messages (%d and %d in all)\n", used.in, used.out, src.tokensIn, src.tokensOut)
-	if o.priceIn > 0 || o.priceOut > 0 {
-		cost := (float64(used.in)*o.priceIn + float64(used.out)*o.priceOut) / 1e6
-		fmt.Fprintf(w, "estimate    about $%.2f if the replay uses as many tokens as the original (cache reads make it lower)\n", cost)
+	if cost, how := src.estimate(o, turns); how != "" {
+		fmt.Fprintf(w, "estimate    about $%.2f %s\n", cost, how)
 	} else {
 		fmt.Fprintln(w, "estimate    pass -price-in and -price-out (USD per million tokens) for a cost estimate")
 	}
 	if o.experiment != "" {
 		fmt.Fprintf(w, "experiment  %s, variant %s\n", o.experiment, o.variant)
 	}
+}
+
+// estimate prices the first turns of a replay from what the original used:
+// its tokens at the given prices, or else what the original cost.
+func (src *source) estimate(o replayOpts, turns int) (float64, string) {
+	used := tokens{src.tokensIn, src.tokensOut}
+	if turns > 0 && turns <= len(src.upTo) {
+		used = src.upTo[turns-1]
+	}
+	if (o.priceIn > 0 || o.priceOut > 0) && used.in+used.out > 0 {
+		return (float64(used.in)*o.priceIn + float64(used.out)*o.priceOut) / 1e6, "if the replay uses as many tokens as the original (cache reads make it lower)"
+	}
+	if src.costUSD > 0 {
+		cost := src.costUSD
+		if turns > 0 && turns <= len(src.costUpTo) {
+			cost = src.costUpTo[turns-1]
+		}
+		return cost, "if the replay costs what the original cost"
+	}
+	return 0, ""
 }
 
 func formatCounts(m map[string]int) string {
@@ -346,19 +465,22 @@ func (c *replayClient) create(agent, model, title string) (string, error) {
 	return out.ID, nil
 }
 
-func (c *replayClient) load(conv string, results []byte) error {
+func (c *replayClient) load(conv string, results []byte, mode string) error {
 	var out struct {
 		ToolCalls int `json:"tool_calls"`
 	}
-	return c.do(http.MethodPost, "/v1/conversations/"+url.PathEscape(conv)+"/replay", "application/x-ndjson", bytes.NewReader(results), &out)
+	return c.do(http.MethodPost, "/v1/conversations/"+url.PathEscape(conv)+"/replay?mode="+url.QueryEscape(mode), "application/x-ndjson", bytes.NewReader(results), &out)
 }
 
-func (c *replayClient) matches(conv string) (map[string]int, error) {
-	var out struct {
-		Matches map[string]int `json:"matches"`
+func (c *replayClient) report(conv string) (*replayReport, error) {
+	var out replayReport
+	if err := c.do(http.MethodGet, "/v1/conversations/"+url.PathEscape(conv)+"/replay", "", nil, &out); err != nil {
+		return nil, err
 	}
-	err := c.do(http.MethodGet, "/v1/conversations/"+url.PathEscape(conv)+"/replay", "", nil, &out)
-	return out.Matches, err
+	if out.Mode == "" {
+		out.Mode = "recorded"
+	}
+	return &out, nil
 }
 
 func (c *replayClient) end(conv string) error {
