@@ -150,19 +150,7 @@ func (d *Daemon) githubTokenFor(ctx context.Context, userID string) string {
 }
 
 func (d *Daemon) githubOAuthCredsCtx(ctx context.Context) (clientID, clientSecret string) {
-	if d.mcpHub != nil {
-		if sys, err := d.mcpHub.PiecesSystemConfig(ctx, githubProviderKey); err == nil && sys != nil {
-			clientID, _ = sys.TideRTProvided["oauth_client_id"].(string)
-			clientSecret, _ = sys.TideRTProvided["oauth_client_secret"].(string)
-		}
-	}
-	if clientID == "" {
-		clientID = os.Getenv("TIDE_GITHUB_CLIENT_ID")
-	}
-	if clientSecret == "" {
-		clientSecret = os.Getenv("TIDE_GITHUB_CLIENT_SECRET")
-	}
-	return clientID, clientSecret
+	return os.Getenv("TIDE_GITHUB_CLIENT_ID"), os.Getenv("TIDE_GITHUB_CLIENT_SECRET")
 }
 
 // githubRefreshToken renews a GitHub token from its refresh token (GitHub App

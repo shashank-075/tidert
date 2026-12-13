@@ -48,7 +48,7 @@ func TestResolveFromManaged_ResolvesOwnInstall(t *testing.T) {
 	m := New()
 	m.managed = store
 	servers, _ := schema.NormalizeServers(map[string]any{"my-internal-tool": map[string]any{}})
-	spec, ok := m.resolveServer(ctxForUser("user-A"), "my-internal-tool", servers["my-internal-tool"], false)
+	spec, ok := m.resolveServer(ctxForUser("user-A"), "my-internal-tool", servers["my-internal-tool"])
 	if !ok {
 		t.Fatal("bare ref to the caller's own managed install should resolve")
 	}
@@ -74,10 +74,10 @@ func TestResolveFromManaged_NeverCrossesUsers(t *testing.T) {
 	m.managed = store
 	servers, _ := schema.NormalizeServers(map[string]any{"shared-name": map[string]any{}})
 
-	if _, ok := m.resolveServer(ctxForUser("user-B"), "shared-name", servers["shared-name"], false); ok {
+	if _, ok := m.resolveServer(ctxForUser("user-B"), "shared-name", servers["shared-name"]); ok {
 		t.Fatal("user-B must not resolve user-A's managed install")
 	}
-	if _, ok := m.resolveServer(context.Background(), "shared-name", servers["shared-name"], false); ok {
+	if _, ok := m.resolveServer(context.Background(), "shared-name", servers["shared-name"]); ok {
 		t.Fatal("an unauthenticated caller must not resolve any managed install")
 	}
 }
@@ -99,45 +99,18 @@ func TestResolveFromManaged_ExplicitConfigWins(t *testing.T) {
 	servers, _ := schema.NormalizeServers(map[string]any{
 		"github": map[string]any{"command": "from-yaml", "args": []any{"--flag"}},
 	})
-	spec, ok := m.resolveServer(ctxForUser("user-A"), "github", servers["github"], false)
+	spec, ok := m.resolveServer(ctxForUser("user-A"), "github", servers["github"])
 	if !ok || spec.Command != "from-yaml" {
 		t.Fatalf("explicit YAML config should win over the vault: %+v", spec)
 	}
 }
 
-// A managed install takes priority over the static catalog for the SAME id
-// when the caller has one - a personally-connected credential is more
-// likely to actually work than a catalog entry expecting a host env var.
-func TestResolveFromManaged_WinsOverCatalog(t *testing.T) {
-	store := newTestManagedStore(t)
-	if _, err := store.Install(context.Background(), "user-A", mcpservers.Spec{
-		ServerID: "github", DisplayName: "GitHub (mine)", Source: "hub",
-		Transport: "stdio", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-github"},
-		Secrets: map[string]string{"GITHUB_PERSONAL_ACCESS_TOKEN": "real-user-token"},
-	}); err != nil {
-		t.Fatalf("install: %v", err)
-	}
-
+// With nothing installed under that id, a bare reference resolves to nothing.
+func TestResolveFromManaged_BareRefWithoutInstallIsSkipped(t *testing.T) {
 	m := New()
-	m.managed = store
-	servers, _ := schema.NormalizeServers(map[string]any{"github": map[string]any{}})
-	spec, ok := m.resolveServer(ctxForUser("user-A"), "github", servers["github"], false)
-	if !ok {
-		t.Fatal("should resolve")
-	}
-	if spec.Env["GITHUB_PERSONAL_ACCESS_TOKEN"] != "real-user-token" {
-		t.Fatalf("expected the user's own managed token, not a catalog env passthrough: %+v", spec.Env)
-	}
-}
-
-// Nothing installed, no managed store, or an anonymous caller: catalog
-// resolution must still work exactly as before this change.
-func TestResolveFromManaged_FallsBackToCatalogWhenNoInstall(t *testing.T) {
-	m := New()
-	m.managed = newTestManagedStore(t) // wired, but nothing installed under this id
+	m.managed = newTestManagedStore(t)
 	servers, _ := schema.NormalizeServers(map[string]any{"sequential_thinking": map[string]any{}})
-	spec, ok := m.resolveServer(ctxForUser("user-A"), "sequential_thinking", servers["sequential_thinking"], false)
-	if !ok || spec.Command != "npx" {
-		t.Fatalf("catalog fallback should still work: %+v", spec)
+	if _, ok := m.resolveServer(ctxForUser("user-A"), "sequential_thinking", servers["sequential_thinking"]); ok {
+		t.Fatal("a bare reference with no install must not resolve")
 	}
 }

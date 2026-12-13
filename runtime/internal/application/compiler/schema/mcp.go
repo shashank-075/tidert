@@ -9,11 +9,10 @@ import (
 )
 
 type McpModuleConfig struct {
-	Workspace   string           `yaml:"workspace,omitempty" json:"workspace,omitempty"`
-	Servers     any              `yaml:"servers,omitempty" json:"servers,omitempty"`
-	Cache       MCPCacheConfig   `yaml:"cache,omitempty" json:"cache,omitempty"`
-	Middleware  []map[string]any `yaml:"middleware,omitempty" json:"middleware,omitempty"`
-	AutoInstall bool             `yaml:"auto_install,omitempty" json:"auto_install,omitempty"`
+	Workspace  string           `yaml:"workspace,omitempty" json:"workspace,omitempty"`
+	Servers    any              `yaml:"servers,omitempty" json:"servers,omitempty"`
+	Cache      MCPCacheConfig   `yaml:"cache,omitempty" json:"cache,omitempty"`
+	Middleware []map[string]any `yaml:"middleware,omitempty" json:"middleware,omitempty"`
 }
 
 type MCPServerConfig struct {

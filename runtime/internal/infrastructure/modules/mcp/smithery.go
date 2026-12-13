@@ -9,20 +9,24 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 )
 
+const (
+	smitheryConnectBase = "https://api.smithery.ai/connect"
+	smitheryProxyBase   = "https://server.smithery.ai"
+)
+
+var standardKeys = map[string]bool{
+	"transport": true, "command": true, "args": true, "env": true, "url": true,
+	"headers": true, "timeout": true, "buffer_size": true, "auth": true,
+	"examples": true, "rate_limit_rpm": true, "via": true,
+	"smithery_key": true, "smithery_namespace": true, "smithery_slug": true,
+}
+
 func resolveSmithery(id string, sc schema.MCPServerConfig) (connectSpec, error) {
 	key := sc.SmitheryKey
 	if key == "" {
 		return connectSpec{}, fmt.Errorf("mcp: server %q uses via:smithery but no smithery_key", id)
 	}
-	entry, hasEntry := catalogLookup(id)
-
 	slug := sc.SmitherySlug
-	if slug == "" && hasEntry {
-		slug = entry.SmitherySlug
-	}
-	if slug == "" {
-		slug = smitherySlugs[id]
-	}
 	if slug == "" {
 		slug = id
 	}
@@ -39,18 +43,7 @@ func resolveSmithery(id string, sc schema.MCPServerConfig) (connectSpec, error) 
 		if standardKeys[k] {
 			continue
 		}
-		s := fmt.Sprintf("%v", v)
-		if hasEntry {
-			if envVar, ok := entry.EnvMapping[k]; ok {
-				if envVar != argAppend {
-					cfg[envVar] = s
-				} else {
-					cfg[k] = s
-				}
-				continue
-			}
-		}
-		cfg[k] = s
+		cfg[k] = fmt.Sprintf("%v", v)
 	}
 	if len(cfg) > 0 {
 		b, err := json.Marshal(cfg)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -19,92 +18,6 @@ import (
 
 const managedMCPAppID = "@mcp-managed"
 
-func (d *Daemon) mcpCatalogList(w http.ResponseWriter, r *http.Request) {
-	if d.mcpHub != nil {
-		if entries, err := d.mcpHub.Featured(r.Context()); err == nil && len(entries) > 0 {
-			out := make([]mcp.CatalogInfo, 0, len(entries))
-			for _, e := range entries {
-				out = append(out, mcp.HubCatalogInfo(e))
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"servers": out, "count": len(out), "source": "hub"})
-			return
-		}
-	}
-	entries := mcp.CatalogList()
-	writeJSON(w, http.StatusOK, map[string]any{"servers": entries, "count": len(entries), "source": "static"})
-}
-
-func (d *Daemon) mcpCatalogGet(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	if d.mcpHub != nil {
-		if e, ok, err := d.mcpHub.FeaturedByID(r.Context(), id); err == nil && ok {
-			writeJSON(w, http.StatusOK, mcp.HubCatalogInfo(e))
-			return
-		}
-	}
-	entry, ok := mcp.CatalogGet(id)
-	if !ok {
-		writeError(w, http.StatusNotFound, "not_found", "no catalog server "+id)
-		return
-	}
-	writeJSON(w, http.StatusOK, entry)
-}
-
-func (d *Daemon) mcpSearch(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query().Get("q")
-	if q == "" {
-		q = r.URL.Query().Get("query")
-	}
-	results := mcp.Search(r.Context(), q)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"query":   q,
-		"results": results,
-		"count":   len(results),
-	})
-}
-
-func (d *Daemon) mcpRegistryBrowse(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query().Get("q")
-	cursor := r.URL.Query().Get("cursor")
-	limit := 50
-	if v := r.URL.Query().Get("limit"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			limit = n
-		}
-	}
-	if d.mcpHub != nil {
-		if servers, next, err := d.mcpHub.RegistryBrowse(r.Context(), q, cursor, limit); err == nil {
-			out := make([]mcp.SearchResult, 0, len(servers))
-			for _, s := range servers {
-				out = append(out, mcp.SearchResult{
-					ServerID: s.ServerID, Name: s.Name, Description: s.Description,
-					Source: "registry", Runtime: s.Runtime, Package: s.Package, Transport: s.Transport,
-				})
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"results": out, "count": len(out), "next_cursor": next, "via": "hub"})
-			return
-		}
-	}
-	results, next := mcp.RegistryBrowse(r.Context(), q, cursor, limit)
-	writeJSON(w, http.StatusOK, map[string]any{"results": results, "count": len(results), "next_cursor": next, "via": "upstream"})
-}
-
-func (d *Daemon) mcpRequirements(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	if d.mcpHub != nil {
-		if e, ok, err := d.mcpHub.FeaturedByID(r.Context(), id); err == nil && ok {
-			writeJSON(w, http.StatusOK, mcp.HubRequirements(e))
-			return
-		}
-	}
-	req, ok := mcp.Requirements(r.Context(), id)
-	if !ok {
-		writeError(w, http.StatusNotFound, "not_found", "no server "+id+" in catalog or registry")
-		return
-	}
-	writeJSON(w, http.StatusOK, req)
-}
-
 func (d *Daemon) managedReady(w http.ResponseWriter) bool {
 	if d.managedMCP == nil {
 		writeError(w, http.StatusServiceUnavailable, "mcp_servers_unavailable", "managed MCP servers are not configured on this daemon")
@@ -115,7 +28,6 @@ func (d *Daemon) managedReady(w http.ResponseWriter) bool {
 
 type mcpInstallReq struct {
 	ServerID    string            `json:"server_id"`
-	From        string            `json:"from"`
 	DisplayName string            `json:"display_name"`
 	Transport   string            `json:"transport"`
 	Command     string            `json:"command"`
@@ -142,52 +54,14 @@ func (d *Daemon) mcpInstallServer(w http.ResponseWriter, r *http.Request) {
 	}
 	userID := userIDOf(r.Context())
 
-	custom := req.From == "custom" || (req.From == "" && (req.Command != "" || req.URL != ""))
-	var spec mcpservers.Spec
-	switch {
-	case custom:
-		spec = mcpservers.Spec{
-			ServerID: req.ServerID, DisplayName: req.DisplayName, Source: "custom",
-			Transport: req.Transport, Command: req.Command, Args: req.Args, URL: req.URL,
-			Env: req.Env, Secrets: mergeStrMaps(req.Credentials, req.Secrets), AuthType: req.AuthType,
-		}
-	case req.From == "hub":
-		if d.mcpHub == nil {
-			writeError(w, http.StatusServiceUnavailable, "hub_unavailable", "the hub client is not configured")
-			return
-		}
-		e, found, err := d.mcpHub.FeaturedByID(r.Context(), req.ServerID)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, "hub_error", err.Error())
-			return
-		}
-		if !found {
-			writeError(w, http.StatusNotFound, "not_found", "hub has no featured server "+req.ServerID)
-			return
-		}
-		res, ok := mcp.ResolveInstallHub(r.Context(), e, req.Credentials)
-		if !ok {
-			writeError(w, http.StatusUnprocessableEntity, "unresolvable", "hub entry "+req.ServerID+" could not be resolved")
-			return
-		}
-		spec = mcpservers.Spec{
-			ServerID: req.ServerID, DisplayName: firstNonEmptyStr(req.DisplayName, res.DisplayName), Source: "hub",
-			Transport: res.Transport, Command: res.Command, Args: res.Args, URL: res.URL,
-			Env: mergeStrMaps(res.Env, req.Env), Secrets: mergeStrMaps(res.Secrets, req.Secrets),
-			AuthType: firstNonEmptyStr(req.AuthType, res.AuthType), Package: res.Package,
-		}
-	default:
-		res, ok := mcp.ResolveInstall(r.Context(), req.ServerID, req.Credentials)
-		if !ok {
-			writeError(w, http.StatusNotFound, "not_found", "no server "+req.ServerID+" in catalog or registry (pass command/url + from=custom for a raw spec)")
-			return
-		}
-		spec = mcpservers.Spec{
-			ServerID: req.ServerID, DisplayName: firstNonEmptyStr(req.DisplayName, res.DisplayName), Source: res.Source,
-			Transport: res.Transport, Command: res.Command, Args: res.Args, URL: res.URL,
-			Env: mergeStrMaps(res.Env, req.Env), Secrets: mergeStrMaps(res.Secrets, req.Secrets),
-			AuthType: firstNonEmptyStr(req.AuthType, res.AuthType), Package: res.Package,
-		}
+	if req.Command == "" && req.URL == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "command or url is required")
+		return
+	}
+	spec := mcpservers.Spec{
+		ServerID: req.ServerID, DisplayName: req.DisplayName, Source: "custom",
+		Transport: req.Transport, Command: req.Command, Args: req.Args, URL: req.URL,
+		Env: req.Env, Secrets: mergeStrMaps(req.Credentials, req.Secrets), AuthType: req.AuthType,
 	}
 
 	server, err := d.managedMCP.Install(r.Context(), userID, spec)

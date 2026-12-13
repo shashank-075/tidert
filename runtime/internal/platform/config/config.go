@@ -130,7 +130,6 @@ type LiveKit struct {
 
 type Apps struct {
 	Root          string         `koanf:"root"`
-	Hub           AppsHub        `koanf:"hub"`
 	Channel       string         `koanf:"channel"`
 	AdminOnly     []string       `koanf:"admin_only"`
 	Install       []string       `koanf:"install"`
@@ -147,14 +146,6 @@ type AppsEnv struct {
 type RetiredModel struct {
 	From string `koanf:"from"`
 	To   string `koanf:"to"`
-}
-
-type AppsHub struct {
-	URL             string        `koanf:"url"`
-	Timeout         time.Duration `koanf:"timeout"`
-	VerifySSL       bool          `koanf:"verify_ssl"`
-	MaxArchiveBytes int64         `koanf:"max_archive_bytes"`
-	DaemonKey       string        `koanf:"daemon_key"`
 }
 
 type Workers struct {
@@ -635,12 +626,6 @@ func Defaults() Config {
 		},
 		Apps: Apps{
 			Root: defaultAppsRoot(),
-			Hub: AppsHub{
-				URL:             "",
-				Timeout:         60 * time.Second,
-				VerifySSL:       true,
-				MaxArchiveBytes: 100 * 1024 * 1024,
-			},
 		},
 		Sessions: Sessions{
 			Root:                   defaultSessionsRoot(),

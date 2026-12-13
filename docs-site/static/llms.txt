@@ -37,7 +37,7 @@
 - [Advanced 19 - Slash commands: built-ins and templates](https://tidert.github.io/tidert/docs/tutorial/advanced-19-slash-commands): The chat composer's /<word palette mixes two different things: a fixed set of client-side commands every app gets for free (help, model switch, compact, stop, …), and app-declared templates under ui.s
 - [Advanced 20 - Multimodal image input](https://tidert.github.io/tidert/docs/tutorial/advanced-20-multimodal-image): The chat API accepts image attachments on every user message.
 - [Advanced 21 - RAG knowledge base query](https://tidert.github.io/tidert/docs/tutorial/advanced-21-rag-kb): The rag module ships a complete retrieval-augmented generation pipeline: pluggable vector backend (Qdrant, pgvector, Elasticsearch), embeddings worker embeddings, hybrid search (semantic + BM25), chun
-- [Advanced 22 - MCP tool integration (Sequential Thinking)](https://tidert.github.io/tidert/docs/tutorial/advanced-22-mcp): The mcp module connects an app to any Model Context Protocol server: official Anthropic servers (Sequential Thinking, Memory, Filesystem, Fetch), community catalog entries (GitHub, Notion, Slack), or 
+- [Advanced 22 - MCP tool integration (Sequential Thinking)](https://tidert.github.io/tidert/docs/tutorial/advanced-22-mcp): The mcp module connects an app to any Model Context Protocol server: the reference servers (Sequential Thinking, Memory, Filesystem, Fetch), community servers (GitHub, Notion, Slack), or your own.
 - [Advanced tutorials](https://tidert.github.io/tidert/docs/tutorial/advanced-index): The first seven tutorials covered the basic shape of a TideRT app: a YAML, a brain, a few tools, capabilities, deploy, chat.
 - [Tutorial](https://tidert.github.io/tidert/docs/tutorial): A linear path from "hello world" to a production-shape multi-agent app.
 - [Security 1 - Human-in-the-loop approval](https://tidert.github.io/tidert/docs/tutorial/security-01-approval): A capability grant says "the agent may call this without asking".
@@ -101,7 +101,7 @@
 - [Attach files to a chat session](https://tidert.github.io/tidert/docs/howtos/attach-files-to-chat): The chat composer ships with a paperclip menu that lets the user drag-drop or pick files for the current message.
 - [Build a RAG bot](https://tidert.github.io/tidert/docs/howtos/build-a-rag-bot): A RAG bot answers questions from a folder of documents.
 - [How-tos](https://tidert.github.io/tidert/docs/howtos): Task-oriented recipes.
-- [How to install an MCP server](https://tidert.github.io/tidert/docs/howtos/install-an-mcp-server): TideRT ships a catalog of well-known MCP servers.
+- [How to install an MCP server](https://tidert.github.io/tidert/docs/howtos/install-an-mcp-server): An MCP server reaches your agents in one of two ways: declared in the app's app.yaml, the same for every user, or installed by one user for themselves, with their own credentials.
 - [Let installers customize a module](https://tidert.github.io/tidert/docs/howtos/let-installers-customize-modules): Decide, module by module, whether the people who install your app can see and change its settings for their own copy.
 - [Replay a conversation on a new runtime or model](https://tidert.github.io/tidert/docs/howtos/replay-a-conversation): A replay sends the user messages of a past conversation again, in order, to a new conversation, to compare a new runtime version, model or prompt with the original on the same work.
 - [How to write a module](https://tidert.github.io/tidert/docs/howtos/write-a-module): A module gives your agents new tools.

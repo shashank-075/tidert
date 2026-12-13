@@ -10,7 +10,6 @@
 /runtime/internal/infrastructure/llm/                          @tidert/models-gateway
 /gateway/                                       @tidert/models-gateway
 /runtime/internal/modules/                      @tidert/tools-integrations
-/runtime/internal/infrastructure/mcphub/                       @tidert/tools-integrations
 /runtime/internal/transport/server/channel_*              @tidert/tools-integrations
 /runtime/internal/transport/server/whatsapp*              @tidert/tools-integrations
 /runtime/internal/transport/server/telegram*              @tidert/tools-integrations

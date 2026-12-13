@@ -41,7 +41,8 @@ tools:
       config:
         servers:
           filesystem:                     # ← your local id for this server
-            path: "/tmp/mcp-workspace"    # ← shorthand, mapped to args
+            command: npx
+            args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp/mcp-workspace"]
             timeout: 90.0
   capabilities:
     default_policy: auto
@@ -50,10 +51,9 @@ tools:
 ```
 
 The `filesystem:` key is your local ID for this server (it
-appears in tool prefixes). `path:` is the shorthand for the
-official `@modelcontextprotocol/server-filesystem` package -
-the daemon catalog maps it to
-`npx -y @modelcontextprotocol/server-filesystem <path>`.
+appears in tool prefixes). `command` and `args` start the
+reference `@modelcontextprotocol/server-filesystem` package on the
+directory it may read.
 
 Virtual tools are granted via `module: mcp`.
 
@@ -62,48 +62,32 @@ package downloads it (>30s on a cold cache); bump to 90s for
 your first deploy or pre-warm with a manual
 `npx -y @modelcontextprotocol/server-filesystem /tmp` run.
 
-## Catalog - shorthand for popular servers
+## Other servers
 
-TideRT ships with ~30 pre-configured MCP server entries.
-You write one or two fields, the catalog fills the rest:
+Any MCP server is declared the same way: a command for a local
+process, a URL for a remote one, and its secrets in `env`.
 
 ```yaml
 servers:
   github:
-    token: "{{env.GITHUB_PERSONAL_ACCESS_TOKEN}}"
-  notion:
-    token: "{{env.NOTION_API_KEY}}"
-  slack:
-    bot_token: "{{env.SLACK_BOT_TOKEN}}"
-    team_id: "{{env.SLACK_TEAM_ID}}"
-  filesystem:
-    path: "/srv/data"
-  postgres:
-    connection_string: "{{env.POSTGRES_URL}}"
-  brave_search:
-    api_key: "{{env.BRAVE_API_KEY}}"
-```
-
-For production, replace `{{env.X}}` with the
-[centralised credentials vault](../reference/runtime/credentials.md)
-(`credential:` block on the server entry).
-
-Each entry resolves to the official npm/pip package with the
-right `command`, `args`, `env`, transport, and (when
-applicable) OAuth flow.
-
-For a server **not** in the catalog, declare the full config
-yourself:
-
-```yaml
-servers:
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: "{{secret.GITHUB_TOKEN}}"
   my_custom:
     command: python
     args: ["-m", "my_mcp_server"]
-    env: {API_KEY: "..."}
+    env: {API_KEY: "{{secret.MY_KEY}}"}
     transport: stdio        # or sse, streamable_http
     timeout: 60
+  remote:
+    transport: streamable_http
+    url: https://mcp.example.com/mcp
 ```
+
+For production, keep secrets in the
+[credentials vault](../reference/runtime/credentials.md)
+(`credential:` block on the server entry).
 
 ## The agent's view
 
@@ -117,8 +101,8 @@ So the filesystem server's `read_text_file` tool becomes
 `mcp_filesystem__read_text_file` in the agent's tool schema.
 **These names are not stable across server versions** - if
 the upstream MCP server renames a tool, your agent's prompt
-breaks too. For production, pin the package version in your
-catalog override.
+breaks too. For production, pin the package version in
+`args` (`@modelcontextprotocol/server-filesystem@<version>`).
 
 ## Sample interaction
 
@@ -211,5 +195,5 @@ servers you can't audit*.
 - The full MCP module reference (action list, transports,
   OAuth flow):
   [mcp module](../reference/modules/mcp.md).
-- The catalog of pre-configured servers (GitHub, Notion,
-  Slack, ...) is bundled with the daemon.
+- Native integrations for Gmail, Slack and others, without an
+  MCP server: [connector module](../reference/modules/connector.md).

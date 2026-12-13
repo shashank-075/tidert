@@ -95,20 +95,14 @@ func New() *Module {
 
 func (m *Module) Init(ctx context.Context, cfg map[string]any) error {
 	servers, _ := schema.NormalizeServers(cfg["servers"])
-	autoInstall := autoInstallEnabled(cfg)
 	for id, sc := range servers {
-		spec, ok := m.resolveServer(ctx, id, sc, autoInstall)
+		spec, ok := m.resolveServer(ctx, id, sc)
 		if !ok {
 			continue
 		}
 		_, _ = m.pool.connect(ctx, id, spec)
 	}
 	return nil
-}
-
-func autoInstallEnabled(cfg map[string]any) bool {
-	v, _ := cfg["auto_install"].(bool)
-	return v
 }
 
 func (m *Module) Start(ctx context.Context) error {
@@ -391,7 +385,6 @@ func (m *Module) ensureConnected(ctx context.Context, onlyServer string) map[str
 		return keys
 	}
 	servers, _ := schema.NormalizeServers(cfg["servers"])
-	autoInstall := autoInstallEnabled(cfg)
 	userID := callerUserID(ctx)
 	authCtx, _ := module.AuthContextFrom(ctx)
 	listingAuth := module.ListingAuthFrom(ctx)
@@ -399,7 +392,7 @@ func (m *Module) ensureConnected(ctx context.Context, onlyServer string) map[str
 		if onlyServer != "" && id != onlyServer {
 			continue
 		}
-		spec, ok := m.resolveServer(ctx, id, sc, autoInstall)
+		spec, ok := m.resolveServer(ctx, id, sc)
 		if !ok {
 			continue
 		}
@@ -408,8 +401,7 @@ func (m *Module) ensureConnected(ctx context.Context, onlyServer string) map[str
 
 		perUser := sc.Auth.PerUser() && userID != ""
 		if perUser && isStdioOAuth(sc) {
-			ce, _ := catalogLookup(id)
-			spec = m.applyServerAuth(spec, id, sc, ce, authCtx)
+			spec = m.applyServerAuth(spec, sc, authCtx)
 		} else if perUser {
 			ac := authCtx
 			if listed, has := listingAuth[id]; has {

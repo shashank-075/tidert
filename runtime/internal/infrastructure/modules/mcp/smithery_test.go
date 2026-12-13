@@ -12,12 +12,12 @@ func smitheryFromRaw(t *testing.T, id string, raw map[string]any) (connectSpec, 
 	t.Helper()
 	servers, _ := schema.NormalizeServers(map[string]any{id: raw})
 	m := New()
-	return m.resolveServer(context.Background(), id, servers[id], false)
+	return m.resolveServer(context.Background(), id, servers[id])
 }
 
 func TestSmithery_ProxyURL(t *testing.T) {
 	spec, ok := smitheryFromRaw(t, "github", map[string]any{
-		"via": "smithery", "smithery_key": "SK",
+		"via": "smithery", "smithery_key": "SK", "smithery_slug": "@smithery-ai/github",
 	})
 	if !ok {
 		t.Fatal("smithery should resolve")
@@ -49,9 +49,8 @@ func TestSmithery_ConfigPacking(t *testing.T) {
 	if !strings.Contains(spec.URL, "?config=") {
 		t.Fatalf("non-standard key not packed into config: %q", spec.URL)
 	}
-
-	if !strings.Contains(spec.URL, "GITHUB_PERSONAL_ACCESS_TOKEN") {
-		t.Fatalf("env_mapping not applied in smithery config: %q", spec.URL)
+	if !strings.Contains(spec.URL, "token") || !strings.Contains(spec.URL, "TKN") {
+		t.Fatalf("config key not passed through: %q", spec.URL)
 	}
 }
 

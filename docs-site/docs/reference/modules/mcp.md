@@ -15,7 +15,7 @@ HTTP). Remote tools appear as virtual TideRT tools
 |----------|-------|
 | Module id | `mcp` |
 | Fixed RegisterTool list | none (dynamic virtual tools) |
-| Config | `servers` map (+ optional `auto_install`) |
+| Config | `servers` map |
 
 ## Enable
 
@@ -34,8 +34,8 @@ tools:
       - module: mcp
 ```
 
-Servers in the runtime's catalog, OAuth ones included, can be
-installed once per user and referenced by short name; see
+A user can also install a server once for themselves and apps then
+reference it by its id; see
 [Install an MCP server](../../howtos/install-an-mcp-server.md).
 
 ## Remote servers

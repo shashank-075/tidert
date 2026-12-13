@@ -227,11 +227,6 @@ func (d *Daemon) MountAPI() {
 		r.Get("/api/github/repos", d.githubRepos)
 
 		r.Route("/api/mcp", func(r chi.Router) {
-			r.Get("/catalog", d.mcpCatalogList)
-			r.Get("/catalog/{id}", d.mcpCatalogGet)
-			r.Get("/search", d.mcpSearch)
-			r.Get("/registry/browse", d.mcpRegistryBrowse)
-			r.Get("/requirements/{id}", d.mcpRequirements)
 
 			r.Post("/probe", d.mcpProbe)
 			r.Post("/probe/call", d.mcpProbeCall)

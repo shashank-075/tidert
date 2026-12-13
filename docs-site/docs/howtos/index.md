@@ -16,7 +16,7 @@ to the full module reference instead of repeating it.
 | Build a RAG bot over a folder of markdowns       | [Build a RAG bot](build-a-rag-bot.md)               |
 | Attach files to a chat session (paperclip menu)  | [Attach files to chat](attach-files-to-chat.md)     |
 | Replay a conversation on a new runtime or model | [Replay a conversation](replay-a-conversation.md) |
-| Install an MCP server (catalog or custom)        | [Install an MCP server](install-an-mcp-server.md)   |
+| Install an MCP server (app or per user)          | [Install an MCP server](install-an-mcp-server.md)   |
 
 ## Linked recipes
 

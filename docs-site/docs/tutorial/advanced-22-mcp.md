@@ -5,23 +5,18 @@ sidebar_label: "Advanced 22: MCP server"
 ---
 
 The `mcp` module connects an app to any Model Context Protocol
-server: official Anthropic servers (Sequential Thinking, Memory,
-Filesystem, Fetch), community catalog entries (GitHub, Notion,
-Slack), or anything published to the public MCP registry. This
-tutorial wires Anthropic's `sequential-thinking` server (no
-auth, no secrets) and demonstrates the catalog shorthand.
+server: the reference servers (Sequential Thinking, Memory,
+Filesystem, Fetch), community servers (GitHub, Notion, Slack), or
+your own. This tutorial wires the `sequential-thinking` reference
+server, which needs no auth and no secrets.
 
 ## What gets wired up
 
 | Layer | Component |
 |---|---|
-| Server install | `npx -y @modelcontextprotocol/server-sequential-thinking` (catalog entry resolves the shorthand) |
+| Server install | `npx -y @modelcontextprotocol/server-sequential-thinking` |
 | Transport | `stdio` (subprocess + JSON-RPC over stdin/stdout) |
 | Tool exposed to the LLM | `mcp_sequential_thinking__sequentialthinking` (`mcp_<server>__<tool>`) |
-
-The catalog ships ~30 server entries covering the popular ones;
-for anything not in the catalog, spell out `command`/`args`/
-`env`/`url` directly.
 
 ## The YAML
 
@@ -64,13 +59,10 @@ tools:
     mcp:
       config:
         servers:
-          # Shorthand reference to the catalog entry for
-          # sequential_thinking (no auth, just
-          # `npx -y @modelcontextprotocol/server-sequential-thinking`).
-          # An empty {} is enough - the catalog entry supplies the
-          # command/args, there's nothing else to configure for a
-          # server that takes no credentials.
-          sequential_thinking: {}
+          sequential_thinking:
+            transport: stdio
+            command: npx
+            args: ["-y", "@modelcontextprotocol/server-sequential-thinking"]
   capabilities:
     default_policy: auto
     max_risk_level: medium
@@ -81,9 +73,8 @@ tools:
 
 Three things to know:
 
-- **The shorthand `sequential_thinking: {}`** resolves through
-  the daemon catalog to the full subprocess config. Anything not
-  in the catalog needs the full config spelled out instead:
+- **Each server is declared in full**: `command`/`args` for a
+  local process, `url` for a remote one, and its secrets in `env`:
 
   ```yaml
   my_server:
@@ -180,29 +171,23 @@ remain. Closing at 440 km/h: 700 / 440 = 1.59091 h = 95 min 27 s.
 Meeting at 14:30 + 1:35:27 = 16:05:27. Distance from Paris:
 100 + 200 × 1.59091 = 418.18 km.
 
-## Other catalog entries you can swap in
+## Other servers you can swap in
 
-Just replace `sequential_thinking` with one of these:
-
-| Catalog id | Server | Auth field |
-|---|---|---|
-| `fetch` | Anthropic Fetch (HTTP GET) | none |
-| `puppeteer` | Anthropic Puppeteer (browser automation) | none |
-| `memory` | Anthropic Memory (KV store) | none |
-| `filesystem` | Anthropic Filesystem (path-scoped) | `path:` (passed as a CLI arg) |
-| `github` | GitHub repos / issues / PRs | `token:` → `GITHUB_PERSONAL_ACCESS_TOKEN` env |
-| `notion` | Notion pages / databases | `token:` → `NOTION_API_KEY` env |
-| `slack` | Slack messages / channels | `bot_token:` + `team_id:` → `SLACK_BOT_TOKEN` + `SLACK_TEAM_ID` env |
-| `postgres` | PostgreSQL read-only queries | `connection_string:` (passed as a CLI arg, not an env var) |
-
-For servers that need credentials, use the catalog entry's own
-shorthand fields (each maps to the real env var, or a CLI arg
-for entries like `postgres`/`filesystem` that take it that way):
+Replace the `sequential_thinking` entry with another server:
 
 ```yaml
 servers:
+  fetch:
+    command: uvx
+    args: ["mcp-server-fetch"]
   github:
-    token: "{{secret.GITHUB_TOKEN}}"
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: "{{secret.GITHUB_TOKEN}}"
+  postgres:
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-postgres", "{{secret.DATABASE_URL}}"]
 ```
 
 ## When to reach for MCP

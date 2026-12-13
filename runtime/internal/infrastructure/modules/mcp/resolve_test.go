@@ -11,41 +11,10 @@ func resolveFromRaw(t *testing.T, id string, raw map[string]any) (connectSpec, b
 	t.Helper()
 	servers, _ := schema.NormalizeServers(map[string]any{id: raw})
 	m := New()
-	return m.resolveServer(context.Background(), id, servers[id], false)
+	return m.resolveServer(context.Background(), id, servers[id])
 }
 
-func TestResolve_BareRefFromCatalog(t *testing.T) {
-	spec, ok := resolveFromRaw(t, "sequential_thinking", map[string]any{})
-	if !ok {
-		t.Fatal("bare catalog ref should resolve")
-	}
-	if spec.Command != "npx" || len(spec.Args) != 2 || spec.Args[1] != "@modelcontextprotocol/server-sequential-thinking" {
-		t.Fatalf("bad resolved spec: %+v", spec)
-	}
-}
-
-func TestResolve_EnvMappingShorthand(t *testing.T) {
-	spec, ok := resolveFromRaw(t, "github", map[string]any{"token": "TKN"})
-	if !ok {
-		t.Fatal("github should resolve")
-	}
-	if spec.Env["GITHUB_PERSONAL_ACCESS_TOKEN"] != "TKN" {
-		t.Fatalf("token not mapped to env: %+v", spec.Env)
-	}
-}
-
-func TestResolve_ArgAppendShorthand(t *testing.T) {
-	spec, ok := resolveFromRaw(t, "filesystem", map[string]any{"path": "/data"})
-	if !ok {
-		t.Fatal("filesystem should resolve")
-	}
-	last := spec.Args[len(spec.Args)-1]
-	if last != "/data" {
-		t.Fatalf("path not appended as positional arg: %+v", spec.Args)
-	}
-}
-
-func TestResolve_ExplicitBypassesCatalog(t *testing.T) {
+func TestResolve_ExplicitConfig(t *testing.T) {
 	spec, ok := resolveFromRaw(t, "anything", map[string]any{
 		"command": "my-server", "args": []any{"--flag"},
 	})
@@ -60,15 +29,16 @@ func TestResolve_UnknownBareRefSkipped(t *testing.T) {
 	}
 }
 
-func TestResolve_StandardOverrides(t *testing.T) {
+func TestResolve_ExplicitEnvAndArgs(t *testing.T) {
 	spec, ok := resolveFromRaw(t, "github", map[string]any{
-		"token": "TKN",
-		"env":   map[string]any{"EXTRA": "1"},
+		"command": "npx",
+		"args":    []any{"-y", "@modelcontextprotocol/server-github"},
+		"env":     map[string]any{"GITHUB_PERSONAL_ACCESS_TOKEN": "TKN"},
 	})
 	if !ok {
 		t.Fatal("resolve")
 	}
-	if spec.Env["EXTRA"] != "1" || spec.Env["GITHUB_PERSONAL_ACCESS_TOKEN"] != "TKN" {
-		t.Fatalf("explicit env not merged over catalog: %+v", spec.Env)
+	if spec.Env["GITHUB_PERSONAL_ACCESS_TOKEN"] != "TKN" || len(spec.Args) != 2 {
+		t.Fatalf("explicit env and args not kept: %+v", spec)
 	}
 }

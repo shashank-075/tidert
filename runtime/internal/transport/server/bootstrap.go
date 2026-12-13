@@ -54,7 +54,6 @@ import (
 	"github.com/tidert/tidert/runtime/internal/infrastructure/connector"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/embeddings"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/llm"
-	"github.com/tidert/tidert/runtime/internal/infrastructure/mcphub"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/mcpservers"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/middlewareplugin"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/module/gateway"
@@ -157,7 +156,6 @@ type Daemon struct {
 	credResolver   *credentials.Resolver
 	sealer         credentials.Sealer
 	moduleSettings *modulesettings.Store
-	mcpHub         *mcphub.Client
 
 	harnessFactory   harness.Factory
 	engine           harness.Runner
@@ -461,10 +459,6 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 		appSecrets = newPersistedSecretStore(gdb, sealer)
 	}
 
-	if cfg.Apps.Hub.DaemonKey != "" && os.Getenv("TIDE_DAEMON_KEY") == "" {
-		_ = os.Setenv("TIDE_DAEMON_KEY", cfg.Apps.Hub.DaemonKey)
-	}
-
 	d := &Daemon{
 		cfg:                 cfg,
 		harnessFactory:      factory,
@@ -504,7 +498,6 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 		moduleSettings:      moduleSettings,
 		secrets:             appSecrets,
 		modelDefaults:       newModelDefaultsStore(gdb),
-		mcpHub:              mcphub.NewClient(cfg.Apps.Hub.URL, cfg.Apps.Hub.Timeout, cfg.Apps.Hub.VerifySSL),
 	}
 	built.Store(d)
 	if newContactDesk != nil {

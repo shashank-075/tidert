@@ -1703,7 +1703,7 @@ to the full module reference instead of repeating it.
 | Build a RAG bot over a folder of markdowns       | [Build a RAG bot](build-a-rag-bot.md)               |
 | Attach files to a chat session (paperclip menu)  | [Attach files to chat](attach-files-to-chat.md)     |
 | Replay a conversation on a new runtime or model | [Replay a conversation](replay-a-conversation.md) |
-| Install an MCP server (catalog or custom)        | [Install an MCP server](install-an-mcp-server.md)   |
+| Install an MCP server (app or per user)          | [Install an MCP server](install-an-mcp-server.md)   |
 
 ## Linked recipes
 
@@ -1742,60 +1742,62 @@ Source: https://tidert.github.io/tidert/docs/howtos/install-an-mcp-server
 
 # How to install an MCP server
 
-TideRT ships a catalog of well-known MCP servers. You install one
-once for your user, give it the credential it needs, and your agents
-reference it from any `app.yaml` by its short name. For anything else,
-declare the server inline in YAML.
+An MCP server reaches your agents in one of two ways: declared in
+the app's `app.yaml`, the same for every user, or installed by one
+user for themselves, with their own credentials.
 
-This page covers both paths end-to-end.
+## Path 1 - Declare the server in `app.yaml`
 
-## Path 1 - Install from the catalog
+The usual path. Declare the full config under
+`tools.modules.mcp.config.servers`:
 
-The right path when the server you want is in the catalog: the runtime
-already knows its package, transport and credentials, and only asks for
-your own token.
-
-These calls go to a local runtime; on one that asks for a key, add
-`-H "Authorization: Bearer <key>"`. List the catalog, then read what
-one server needs:
-
-```bash
-curl http://127.0.0.1:8000/api/mcp/catalog
-curl http://127.0.0.1:8000/api/mcp/requirements/github
+```yaml
+tools:
+  modules:
+    mcp:
+      config:
+        servers:
+          github:
+            transport: stdio                  # stdio | sse | streamable_http
+            command: npx
+            args: ["-y", "@modelcontextprotocol/server-github"]
+            env:
+              GITHUB_PERSONAL_ACCESS_TOKEN: "{{secret.GITHUB_TOKEN}}"
+            rate_limit_rpm: 30
+          docs:
+            transport: streamable_http
+            url: https://mcp.example.com/mcp
+  capabilities:
+    grant:
+      - module: mcp
 ```
 
-Install it with its credentials:
+The runtime starts each local server (`npx` and `uvx` fetch the
+package on first use) and connects on the first agent turn.
+
+## Path 2 - Install a server for one user
+
+When each user brings their own account, the user installs the
+server once through the runtime API. These calls go to a local
+runtime; on one that asks for a key, add
+`-H "Authorization: Bearer <key>"`.
 
 ```bash
 curl http://127.0.0.1:8000/api/mcp/servers \
   -H "Content-Type: application/json" \
-  -d '{"server_id":"github","credentials":{"token":"ghp_..."}}'
+  -d '{"server_id":"github","command":"npx",
+       "args":["-y","@modelcontextprotocol/server-github"],
+       "secrets":{"GITHUB_PERSONAL_ACCESS_TOKEN":"ghp_..."}}'
 ```
 
-Servers come in three flavours:
+`secrets` are stored sealed, never returned. For a remote server,
+send `url` instead of `command`; with `"auth_type":"oauth2"`, the
+answer carries a `connect_url` that finishes the browser round-trip.
+`POST /api/mcp/servers/{id}/test` checks that the server starts and
+lists its tools.
 
-- **No auth needed** (`fetch`, `memory`, `sequential_thinking`): nothing
-  to send. `filesystem`, `git` and `sqlite` only ask for a path.
-- **Personal token** (`github`, `notion`, `linear`, `clickup`, `stripe`,
-  `vercel`, `cloudflare`, `apify`, ...): the requirements answer names
-  the key to send.
-- **OAuth** (`gmail`, `google_drive`, `google_calendar`, `slack`,
-  `notion`): `POST /api/mcp/servers/{id}/connect` returns the URL that
-  finishes the browser round-trip.
-
-After the install the runtime probes the server; `POST
-/api/mcp/servers/{id}/test` runs the probe again.
-
-To serve your own catalog to every runtime of a team, point
-`apps.hub.url` in the runtime config at a catalog server. It is empty by
-default, and the built-in catalog is used.
-
-## Path 2 - Inline custom server in `app.yaml`
-
-For servers that aren't (yet) in the catalog or that have very
-specific needs (private internal server, forked package, custom
-flags), declare the full config under `modules.mcp.config.servers`
-in your `app.yaml`.
+The app then references the server by its id, without repeating its
+configuration:
 
 ```yaml
 tools:
@@ -1803,67 +1805,13 @@ tools:
     mcp:
       config:
         servers:
-          my-internal-server:
-            transport: stdio                  # stdio | sse | streamable_http
-            command: npx
-            args: ["-y", "@my-org/private-mcp"]
-            env:
-              MYORG_API_KEY: "{{secret.MYORG_KEY}}"
-            rate_limit_rpm: 30
-            middleware: []
+          - github                # this user's own install
 ```
 
-The daemon installs the npm/pip package, registers the server,
-and connects on first agent turn. The same `rate_limit_rpm` /
-`middleware` knobs as catalog servers apply.
-
-## Referencing installed servers from `app.yaml`
-
-Once a server is installed via Path 1, **you don't repeat its
-configuration** in your `app.yaml`. Use the short name:
-
-```yaml
-tools:
-  modules:
-    mcp:
-      config:
-        servers:
-          - github                # reference daemon-managed install
-          - notion
-          - filesystem
-```
-
-Or as a dict (lets you tack on per-server overrides):
-
-```yaml
-tools:
-  modules:
-    mcp:
-      config:
-        servers:
-          github: {}              # reference, no overrides
-          notion:
-            rate_limit_rpm: 30    # only override the rate limit
-          my-internal-server:     # inline custom (Path 2 above)
-            transport: stdio
-            command: ...
-```
-
-A bare id in YAML resolves **per caller**: first against a server
-*you* installed (never another user's install,
-even if they used the same id), then against TideRT's built-in
-catalog defaults. A teammate running the same app without having
-installed `github` themselves falls through to the catalog entry
-(or gets nothing, if `github` isn't a catalog id) - installing is
-personal, not something one install does for the whole app. If
-nothing matches for that caller, the server's tools are simply
-missing from the agent (check `GET /api/mcp/servers`).
-
-## Discovering what's referenceable
-
-`GET /api/mcp/servers` lists the servers you installed, and
-`GET /api/mcp/catalog` the catalog. Use their `server_id` values in
-your app YAML.
+A bare id resolves **per caller**, to the server *that user*
+installed, never another user's install, even with the same id. A
+user who has not installed it gets no tools from it.
+`GET /api/mcp/servers` lists the caller's installs.
 
 ## Reasoning models - bump `max_tokens`
 
@@ -1895,7 +1843,7 @@ Common cases and their fixes:
 |---|---|---|
 | `'uvx' is not on PATH` | `uv` not installed on the host | macOS: `brew install uv` ⋅ Linux: `curl -LsSf https://astral.sh/uv/install.sh \| sh` ⋅ Windows: `powershell -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
 | `'npx' is not on PATH` | Node.js missing on the host | Install Node.js from [nodejs.org](https://nodejs.org/) or your package manager |
-| `npm install failed: 404` | Upstream package was removed or renamed | Pick a different catalog entry or use Path 2 with the correct package name |
+| `npm install failed: 404` | Upstream package was removed or renamed | Fix the package name in `args` |
 | `HTTP 401 Unauthorized` | Server requires auth not yet provided | Send the credentials again: `PUT /api/mcp/servers/{id}` |
 | `HTTP 404 ... (SDK reports "Session terminated")` | The MCP endpoint URL is incorrect or has been retired | Verify the URL with the publisher; remove + reinstall with the correct address |
 | `MCP error -32603: Invalid response format` | Transport mismatch - server speaks legacy HTTP+SSE but client opened `streamable_http` (or vice versa) | Switch `transport:` to the form the server actually speaks (`sse` ↔ `streamable_http`) |
@@ -3877,7 +3825,6 @@ tools:
   modules:
     mcp:
       config:
-        auto_install: false
         servers:
           filesystem:
             transport: stdio
@@ -3888,8 +3835,8 @@ tools:
       - module: mcp
 ```
 
-Servers in the runtime's catalog can be installed once per user and
-referenced by short name; see
+A user can also install a server once for themselves and apps then
+reference it by its id; see
 [Install an MCP server](../howtos/install-an-mcp-server.md).
 
 ## Remote servers (SSE / streamable HTTP)
@@ -3921,7 +3868,7 @@ secret is referenced (`{{secret.X}}`).
 For a server that needs a real OAuth exchange rather than a static bearer
 token, an inline `auth:` block (`type`, `client_id`, `client_secret`,
 `scopes`, `authorize_url`, `token_url`, `pkce`, ...) exists for advanced
-cases, but prefer the catalog's managed OAuth install flow first - it's what
+cases, but prefer a per-user install with its OAuth connect flow - it's what
 the [install howto](../howtos/install-an-mcp-server.md) covers, and it
 avoids hand-rolling a token refresh cycle in your own app.
 
@@ -11605,7 +11552,7 @@ HTTP). Remote tools appear as virtual TideRT tools
 |----------|-------|
 | Module id | `mcp` |
 | Fixed RegisterTool list | none (dynamic virtual tools) |
-| Config | `servers` map (+ optional `auto_install`) |
+| Config | `servers` map |
 
 ## Enable
 
@@ -11624,8 +11571,8 @@ tools:
       - module: mcp
 ```
 
-Servers in the runtime's catalog, OAuth ones included, can be
-installed once per user and referenced by short name; see
+A user can also install a server once for themselves and apps then
+reference it by its id; see
 [Install an MCP server](../../howtos/install-an-mcp-server.md).
 
 ## Remote servers
@@ -16773,7 +16720,8 @@ tools:
       config:
         servers:
           filesystem:                     # ← your local id for this server
-            path: "/tmp/mcp-workspace"    # ← shorthand, mapped to args
+            command: npx
+            args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp/mcp-workspace"]
             timeout: 90.0
   capabilities:
     default_policy: auto
@@ -16782,10 +16730,9 @@ tools:
 ```
 
 The `filesystem:` key is your local ID for this server (it
-appears in tool prefixes). `path:` is the shorthand for the
-official `@modelcontextprotocol/server-filesystem` package -
-the daemon catalog maps it to
-`npx -y @modelcontextprotocol/server-filesystem <path>`.
+appears in tool prefixes). `command` and `args` start the
+reference `@modelcontextprotocol/server-filesystem` package on the
+directory it may read.
 
 Virtual tools are granted via `module: mcp`.
 
@@ -16794,48 +16741,32 @@ package downloads it (>30s on a cold cache); bump to 90s for
 your first deploy or pre-warm with a manual
 `npx -y @modelcontextprotocol/server-filesystem /tmp` run.
 
-## Catalog - shorthand for popular servers
+## Other servers
 
-TideRT ships with ~30 pre-configured MCP server entries.
-You write one or two fields, the catalog fills the rest:
+Any MCP server is declared the same way: a command for a local
+process, a URL for a remote one, and its secrets in `env`.
 
 ```yaml
 servers:
   github:
-    token: "{{env.GITHUB_PERSONAL_ACCESS_TOKEN}}"
-  notion:
-    token: "{{env.NOTION_API_KEY}}"
-  slack:
-    bot_token: "{{env.SLACK_BOT_TOKEN}}"
-    team_id: "{{env.SLACK_TEAM_ID}}"
-  filesystem:
-    path: "/srv/data"
-  postgres:
-    connection_string: "{{env.POSTGRES_URL}}"
-  brave_search:
-    api_key: "{{env.BRAVE_API_KEY}}"
-```
-
-For production, replace `{{env.X}}` with the
-[centralised credentials vault](../reference/runtime/credentials.md)
-(`credential:` block on the server entry).
-
-Each entry resolves to the official npm/pip package with the
-right `command`, `args`, `env`, transport, and (when
-applicable) OAuth flow.
-
-For a server **not** in the catalog, declare the full config
-yourself:
-
-```yaml
-servers:
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: "{{secret.GITHUB_TOKEN}}"
   my_custom:
     command: python
     args: ["-m", "my_mcp_server"]
-    env: {API_KEY: "..."}
+    env: {API_KEY: "{{secret.MY_KEY}}"}
     transport: stdio        # or sse, streamable_http
     timeout: 60
+  remote:
+    transport: streamable_http
+    url: https://mcp.example.com/mcp
 ```
+
+For production, keep secrets in the
+[credentials vault](../reference/runtime/credentials.md)
+(`credential:` block on the server entry).
 
 ## The agent's view
 
@@ -16849,8 +16780,8 @@ So the filesystem server's `read_text_file` tool becomes
 `mcp_filesystem__read_text_file` in the agent's tool schema.
 **These names are not stable across server versions** - if
 the upstream MCP server renames a tool, your agent's prompt
-breaks too. For production, pin the package version in your
-catalog override.
+breaks too. For production, pin the package version in
+`args` (`@modelcontextprotocol/server-filesystem@<version>`).
 
 ## Sample interaction
 
@@ -16943,8 +16874,8 @@ servers you can't audit*.
 - The full MCP module reference (action list, transports,
   OAuth flow):
   [mcp module](../reference/modules/mcp.md).
-- The catalog of pre-configured servers (GitHub, Notion,
-  Slack, ...) is bundled with the daemon.
+- Native integrations for Gmail, Slack and others, without an
+  MCP server: [connector module](../reference/modules/connector.md).
 
 
 ========================================================================
@@ -18841,23 +18772,18 @@ Source: https://tidert.github.io/tidert/docs/tutorial/advanced-22-mcp
 ========================================================================
 
 The `mcp` module connects an app to any Model Context Protocol
-server: official Anthropic servers (Sequential Thinking, Memory,
-Filesystem, Fetch), community catalog entries (GitHub, Notion,
-Slack), or anything published to the public MCP registry. This
-tutorial wires Anthropic's `sequential-thinking` server (no
-auth, no secrets) and demonstrates the catalog shorthand.
+server: the reference servers (Sequential Thinking, Memory,
+Filesystem, Fetch), community servers (GitHub, Notion, Slack), or
+your own. This tutorial wires the `sequential-thinking` reference
+server, which needs no auth and no secrets.
 
 ## What gets wired up
 
 | Layer | Component |
 |---|---|
-| Server install | `npx -y @modelcontextprotocol/server-sequential-thinking` (catalog entry resolves the shorthand) |
+| Server install | `npx -y @modelcontextprotocol/server-sequential-thinking` |
 | Transport | `stdio` (subprocess + JSON-RPC over stdin/stdout) |
 | Tool exposed to the LLM | `mcp_sequential_thinking__sequentialthinking` (`mcp_<server>__<tool>`) |
-
-The catalog ships ~30 server entries covering the popular ones;
-for anything not in the catalog, spell out `command`/`args`/
-`env`/`url` directly.
 
 ## The YAML
 
@@ -18900,13 +18826,10 @@ tools:
     mcp:
       config:
         servers:
-          # Shorthand reference to the catalog entry for
-          # sequential_thinking (no auth, just
-          # `npx -y @modelcontextprotocol/server-sequential-thinking`).
-          # An empty {} is enough - the catalog entry supplies the
-          # command/args, there's nothing else to configure for a
-          # server that takes no credentials.
-          sequential_thinking: {}
+          sequential_thinking:
+            transport: stdio
+            command: npx
+            args: ["-y", "@modelcontextprotocol/server-sequential-thinking"]
   capabilities:
     default_policy: auto
     max_risk_level: medium
@@ -18917,9 +18840,8 @@ tools:
 
 Three things to know:
 
-- **The shorthand `sequential_thinking: {}`** resolves through
-  the daemon catalog to the full subprocess config. Anything not
-  in the catalog needs the full config spelled out instead:
+- **Each server is declared in full**: `command`/`args` for a
+  local process, `url` for a remote one, and its secrets in `env`:
 
   ```yaml
   my_server:
@@ -19016,29 +18938,23 @@ remain. Closing at 440 km/h: 700 / 440 = 1.59091 h = 95 min 27 s.
 Meeting at 14:30 + 1:35:27 = 16:05:27. Distance from Paris:
 100 + 200 × 1.59091 = 418.18 km.
 
-## Other catalog entries you can swap in
+## Other servers you can swap in
 
-Just replace `sequential_thinking` with one of these:
-
-| Catalog id | Server | Auth field |
-|---|---|---|
-| `fetch` | Anthropic Fetch (HTTP GET) | none |
-| `puppeteer` | Anthropic Puppeteer (browser automation) | none |
-| `memory` | Anthropic Memory (KV store) | none |
-| `filesystem` | Anthropic Filesystem (path-scoped) | `path:` (passed as a CLI arg) |
-| `github` | GitHub repos / issues / PRs | `token:` → `GITHUB_PERSONAL_ACCESS_TOKEN` env |
-| `notion` | Notion pages / databases | `token:` → `NOTION_API_KEY` env |
-| `slack` | Slack messages / channels | `bot_token:` + `team_id:` → `SLACK_BOT_TOKEN` + `SLACK_TEAM_ID` env |
-| `postgres` | PostgreSQL read-only queries | `connection_string:` (passed as a CLI arg, not an env var) |
-
-For servers that need credentials, use the catalog entry's own
-shorthand fields (each maps to the real env var, or a CLI arg
-for entries like `postgres`/`filesystem` that take it that way):
+Replace the `sequential_thinking` entry with another server:
 
 ```yaml
 servers:
+  fetch:
+    command: uvx
+    args: ["mcp-server-fetch"]
   github:
-    token: "{{secret.GITHUB_TOKEN}}"
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    env:
+      GITHUB_PERSONAL_ACCESS_TOKEN: "{{secret.GITHUB_TOKEN}}"
+  postgres:
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-postgres", "{{secret.DATABASE_URL}}"]
 ```
 
 ## When to reach for MCP

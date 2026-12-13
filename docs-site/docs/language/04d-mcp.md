@@ -22,7 +22,6 @@ tools:
   modules:
     mcp:
       config:
-        auto_install: false
         servers:
           filesystem:
             transport: stdio
@@ -33,8 +32,8 @@ tools:
       - module: mcp
 ```
 
-Servers in the runtime's catalog can be installed once per user and
-referenced by short name; see
+A user can also install a server once for themselves and apps then
+reference it by its id; see
 [Install an MCP server](../howtos/install-an-mcp-server.md).
 
 ## Remote servers (SSE / streamable HTTP)
@@ -66,7 +65,7 @@ secret is referenced (`{{secret.X}}`).
 For a server that needs a real OAuth exchange rather than a static bearer
 token, an inline `auth:` block (`type`, `client_id`, `client_secret`,
 `scopes`, `authorize_url`, `token_url`, `pkce`, ...) exists for advanced
-cases, but prefer the catalog's managed OAuth install flow first - it's what
+cases, but prefer a per-user install with its OAuth connect flow - it's what
 the [install howto](../howtos/install-an-mcp-server.md) covers, and it
 avoids hand-rolling a token refresh cycle in your own app.
 
