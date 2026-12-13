@@ -3,6 +3,7 @@ package turntrace
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"log/slog"
 	"os"
 	"strconv"
@@ -242,9 +243,11 @@ func (r *Recorder) endTurn(ev sessionstore.Event, at time.Time) {
 		}
 		switch p.Status {
 		case "errored":
-			code, message = codes.Error, clip(firstNonEmpty(p.Reason, p.Detail, p.Code, "the turn failed"))
+			code, message = codes.Error, clip(turnFailure(p))
 		case "interrupted":
-			t.span.SetAttributes(attribute.String("tide.turn.interrupted_by", clip(p.Reason)))
+			reason := firstNonEmpty(p.Reason, p.Detail, "no reason was given")
+			t.span.SetAttributes(attribute.String("tide.turn.interrupted_by", clip(reason)))
+			t.span.AddEvent("turn.interrupted", trace.WithTimestamp(at), trace.WithAttributes(attribute.String("reason", clip(reason)), attribute.String("phase", p.Phase)))
 		}
 	}
 	r.close(t, at, code, message)
@@ -350,6 +353,11 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 		span.SetAttributes(attribute.String("tide.tool.error", message))
 		span.SetStatus(codes.Error, message)
 		t.span.SetAttributes(attribute.Bool("tide.turn.tool_failed", true))
+	} else if message := firstNonEmpty(errorInOutput(ev.Tool.Output), errorInOutput(textOfParts(ev.Tool.Parts))); message != "" {
+		message = clip(message)
+		span.SetAttributes(attribute.String("tide.tool.error", message), attribute.Bool("tide.tool.error_in_result", true))
+		span.SetStatus(codes.Error, message)
+		t.span.SetAttributes(attribute.Bool("tide.turn.tool_failed", true))
 	}
 	span.End(trace.WithTimestamp(at))
 }
@@ -427,6 +435,92 @@ func randomIDs() (trace.TraceID, trace.SpanID) {
 	_, _ = rand.Read(t[:])
 	_, _ = rand.Read(s[:])
 	return t, s
+}
+
+func turnFailure(p *sessionstore.TurnPayload) string {
+	reason := firstNonEmpty(p.Reason, p.Code)
+	switch {
+	case reason != "" && p.Detail != "" && p.Detail != reason:
+		return reason + " — " + p.Detail
+	case reason != "":
+		return reason
+	case p.Detail != "":
+		return p.Detail
+	case p.Phase != "":
+		return "the turn failed while " + p.Phase + ", without a reason"
+	}
+	return "the turn failed without a reason"
+}
+
+const maxInspected = 64 << 10
+
+func errorInOutput(out any) string {
+	switch v := out.(type) {
+	case map[string]any:
+		return errorInMap(v)
+	case string:
+		text := strings.TrimSpace(v)
+		if len(text) > maxInspected || !strings.HasPrefix(text, "{") || !strings.Contains(text, "error") {
+			return ""
+		}
+		var m map[string]any
+		if json.Unmarshal([]byte(text), &m) != nil {
+			return ""
+		}
+		return errorInMap(m)
+	}
+	return ""
+}
+
+func errorInMap(m map[string]any) string {
+	failed := m["isError"] == true || m["is_error"] == true
+	if s, ok := m["status"].(string); ok && (s == "error" || s == "failed") {
+		failed = true
+	}
+	e := m["error"]
+	if !failed && (e == nil || e == "" || e == false) {
+		return ""
+	}
+	switch v := e.(type) {
+	case string:
+		if v != "" {
+			return v
+		}
+	case map[string]any:
+		b, _ := json.Marshal(map[string]any{"status": "error", "error": v})
+		return string(b)
+	}
+	if text := textOfContent(m["content"]); text != "" {
+		return text
+	}
+	if msg, ok := m["message"].(string); ok && msg != "" {
+		return msg
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+func textOfContent(c any) string {
+	items, ok := c.([]any)
+	if !ok {
+		return ""
+	}
+	var parts []string
+	for _, it := range items {
+		if m, ok := it.(map[string]any); ok {
+			if t, ok := m["text"].(string); ok && t != "" {
+				parts = append(parts, t)
+			}
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func textOfParts(parts []sessionstore.MessagePart) string {
+	if len(parts) != 1 || parts[0].Type != sessionstore.PartTypeText {
+		return ""
+	}
+	return parts[0].Text
 }
 
 func resultChars(t *sessionstore.ToolPayload) int {

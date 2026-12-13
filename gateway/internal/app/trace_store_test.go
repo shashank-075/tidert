@@ -582,6 +582,30 @@ func TestTraceStore_SearchAcrossTracesAndSumUpEachTool(t *testing.T) {
 	if code, _ := g.do("GET", "/admin/traces/stats", nil, user...); code != http.StatusForbidden {
 		t.Fatalf("a non-admin read the stats: %d", code)
 	}
+
+	var failures struct {
+		Causes []struct {
+			Kind     string   `json:"kind"`
+			Step     string   `json:"step"`
+			Code     string   `json:"code"`
+			Message  string   `json:"message"`
+			Count    int      `json:"count"`
+			Traces   int      `json:"traces"`
+			Sessions int      `json:"sessions"`
+			Recent   []string `json:"recent_traces"`
+		} `json:"causes"`
+	}
+	_, out = g.do("GET", "/admin/traces/failures", nil, g.adminAuth...)
+	if err := json.Unmarshal(out, &failures); err != nil || len(failures.Causes) == 0 {
+		t.Fatalf("failures: %v %s", err, out)
+	}
+	draft := failures.Causes[0]
+	if draft.Kind != "tool" || draft.Step != "mcp.gmail_create_draft" || draft.Message != "Write this mail in English" || draft.Count != 1 || draft.Sessions != 1 || draft.Recent[0] != failed {
+		t.Fatalf("the draft's failure: %+v", failures.Causes)
+	}
+	if code, _ := g.do("GET", "/admin/traces/failures", nil, user...); code != http.StatusForbidden {
+		t.Fatalf("a non-admin read the failures: %d", code)
+	}
 }
 
 func TestAnalytics_AnyPeriodByDefaultAndACapOnlyWhenConfigured(t *testing.T) {

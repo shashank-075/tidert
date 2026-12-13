@@ -223,6 +223,31 @@ func (h *TracesHandler) Stats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "tools": tools, "models": models, "spans": sampled, "complete": sampled < limit})
 }
 
+func (h *TracesHandler) Failures(w http.ResponseWriter, r *http.Request) {
+	if !h.RequireAdmin(w, r) {
+		return
+	}
+	limit, ok := mustLimit(w, r, 50000, 500000)
+	if !ok {
+		return
+	}
+	hours := h.windowHours()
+	if v := r.URL.Query().Get("hours"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "hours must be a positive number"))
+			return
+		}
+		hours = min(n, hours)
+	}
+	causes, sampled, err := h.Store.Failures(r.Context(), time.Now().Add(-time.Duration(hours)*time.Hour).UnixNano(), limit)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not group the failures"))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "causes": causes, "spans": sampled, "complete": sampled < limit})
+}
+
 func (h *TracesHandler) windowHours() int {
 	if h.RetentionDays > 0 {
 		return h.RetentionDays * 24

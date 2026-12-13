@@ -418,3 +418,59 @@ func TestTurnTrace_AToolSaysHowMuchItsResultAddsToTheContext(t *testing.T) {
 	}
 	t.Fatal("no tool span")
 }
+
+func TestTurnTrace_AToolThatSaysOKButReturnsAnErrorIsAFailure(t *testing.T) {
+	rec, spans := recorder(t)
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "s1", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t1", AgentID: "writer"}},
+		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "find_deal"}},
+		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "find_deal", Status: "ok", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: `{"status":"error","error":{"code":"not_found","message":"No deal matches G03"}}`}}}},
+		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(3), Tool: &sessionstore.ToolPayload{CallID: "c2", Name: "search"}},
+		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(4), Tool: &sessionstore.ToolPayload{CallID: "c2", Name: "search", Status: "ok", Output: map[string]any{"isError": true, "content": []any{map[string]any{"type": "text", "text": "index unavailable"}}}}},
+		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(5), Tool: &sessionstore.ToolPayload{CallID: "c3", Name: "list"}},
+		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(6), Tool: &sessionstore.ToolPayload{CallID: "c3", Name: "list", Status: "ok", Output: `{"items":[],"error":null,"note":"no error"}`}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(7), Turn: &sessionstore.TurnPayload{TurnID: "t1", Status: "done", Phase: "done"}},
+	} {
+		rec.Observe(ev)
+	}
+	got := map[string]string{}
+	for _, s := range spans.Ended() {
+		if s.Status().Code == codes.Error {
+			got[s.Name()] = s.Status().Description
+		}
+	}
+	if !strings.Contains(got["tool find_deal"], "No deal matches G03") || got["tool search"] != "index unavailable" {
+		t.Fatalf("errors in results: %v", got)
+	}
+	if _, ok := got["tool list"]; ok {
+		t.Fatalf("a result without an error was marked failed: %v", got)
+	}
+}
+
+func TestTurnTrace_AFailedOrInterruptedTurnAlwaysSaysWhy(t *testing.T) {
+	rec, spans := recorder(t)
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "a", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t1", AgentID: "writer"}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "a", TsUnixNano: at(1), Turn: &sessionstore.TurnPayload{TurnID: "t1", Status: "errored", Phase: "calling the model", Reason: "model_timeout", Detail: "no answer after 120 s"}},
+		{Type: sessionstore.EventTurnStarted, SessionID: "b", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t2", AgentID: "writer"}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "b", TsUnixNano: at(1), Turn: &sessionstore.TurnPayload{TurnID: "t2", Status: "errored", Phase: "running tools"}},
+		{Type: sessionstore.EventTurnStarted, SessionID: "c", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t3", AgentID: "writer"}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "c", TsUnixNano: at(1), Turn: &sessionstore.TurnPayload{TurnID: "t3", Status: "interrupted", Phase: "calling the model"}},
+	} {
+		rec.Observe(ev)
+	}
+	var descs []string
+	interrupted := false
+	for _, s := range spans.Ended() {
+		descs = append(descs, s.Status().Description)
+		for _, e := range s.Events() {
+			if e.Name == "turn.interrupted" {
+				interrupted = true
+			}
+		}
+	}
+	all := strings.Join(descs, "|")
+	if !strings.Contains(all, "model_timeout — no answer after 120 s") || !strings.Contains(all, "the turn failed while running tools, without a reason") || !interrupted {
+		t.Fatalf("turn ends: %q, interrupted event: %v", all, interrupted)
+	}
+}
