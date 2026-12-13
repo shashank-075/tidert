@@ -61,6 +61,7 @@ var validScopes = map[string]bool{
 	"videos:write":    true,
 	"realtime:write":  true,
 	"decisions:write": true,
+	"evals:run":       true,
 	"keys:read":       true,
 	"keys:manage":     true,
 }

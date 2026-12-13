@@ -177,7 +177,7 @@ func runReplay(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	fmt.Fprintln(stdout)
-	conv, _, err := replayOnce(o, src, messages, stdout)
+	conv, _, err := replayOnce(o, src, messages, stdout, nil)
 	if err != nil {
 		fmt.Fprintf(stderr, "replay: %v\n", err)
 		return 1
@@ -192,10 +192,24 @@ func runReplay(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// replayHooks let a caller follow a replay: started gets the new
+// conversation, beforeTurn may end the replay before a message (errStopped),
+// turnStarted gets when each message was sent.
+type replayHooks struct {
+	started     func(conv string) error
+	beforeTurn  func(turn int) error
+	turnStarted func(turn int, at time.Time)
+}
+
+var errStopped = errors.New("stopped")
+
 // replayOnce runs the messages of one recorded conversation on a new
 // conversation of the runtime. Live, its tools run for real and each call is
 // compared with the original's; recorded, they answer from the original's.
-func replayOnce(o replayOpts, src *source, messages []string, stdout io.Writer) (string, *replayReport, error) {
+func replayOnce(o replayOpts, src *source, messages []string, stdout io.Writer, hooks *replayHooks) (string, *replayReport, error) {
+	if hooks == nil {
+		hooks = &replayHooks{}
+	}
 	if o.mode != "live" && src.toolCalls == 0 {
 		return "", nil, errors.New("the original conversation holds no tool result: a replay would let its tools reach real systems")
 	}
@@ -205,13 +219,29 @@ func replayOnce(o replayOpts, src *source, messages []string, stdout io.Writer) 
 		return "", nil, fmt.Errorf("create the conversation: %w", err)
 	}
 	fmt.Fprintf(stdout, "conversation %s\n", conv)
+	if hooks.started != nil {
+		if err := hooks.started(conv); err != nil {
+			_ = c.end(conv)
+			return conv, nil, err
+		}
+	}
 	if err := c.load(conv, src.results.Bytes(), o.mode); err != nil {
 		return conv, nil, fmt.Errorf("load the recording: %w", err)
 	}
 	defer func() { _ = c.end(conv) }()
 	var seq uint64
+	var stopped error
 	for i, m := range messages {
+		if hooks.beforeTurn != nil {
+			if err := hooks.beforeTurn(i + 1); err != nil {
+				stopped = err
+				break
+			}
+		}
 		started := time.Now()
+		if hooks.turnStarted != nil {
+			hooks.turnStarted(i+1, started)
+		}
 		seq, err = c.turn(conv, m, seq, o.turnWait)
 		if err != nil {
 			return conv, nil, fmt.Errorf("turn %d: %w", i+1, err)
@@ -223,7 +253,7 @@ func replayOnce(o replayOpts, src *source, messages []string, stdout io.Writer) 
 		return conv, nil, fmt.Errorf("read the comparison: %w", err)
 	}
 	printReport(stdout, rep)
-	return conv, rep, nil
+	return conv, rep, stopped
 }
 
 func printReport(w io.Writer, rep *replayReport) {

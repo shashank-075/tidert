@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowLeft, CheckCircle2, Database, Plus, Trash2, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Database, Play, Plus, Trash2, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
 import { Paged } from "@/components/admin/Paged";
@@ -23,6 +23,7 @@ import {
   type DatasetCase,
 } from "@/lib/api/datasets";
 import { dur, usd } from "@/lib/traces/format";
+import { StartReplayDialog } from "@/pages/Replays";
 import { cn } from "@/lib/utils";
 
 const field = "h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm";
@@ -204,6 +205,7 @@ export function DatasetDetail() {
   const q = useDatasetCases(id, cursors.at(-1));
   const [open, setOpen] = useState<DatasetCase | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [replaying, setReplaying] = useState(false);
   const removeCase = useDeleteCase();
   const removeDataset = useDeleteDataset();
   const items = q.data?.items ?? [];
@@ -215,7 +217,12 @@ export function DatasetDetail() {
       <SectionHeader
         title={d.data?.name ?? "Dataset"}
         description={d.data ? `${d.data.description ? `${d.data.description} · ` : ""}${d.data.cases} case${d.data.cases === 1 ? "" : "s"}, ${d.data.complete_cases} complete` : undefined}
-        action={d.data && <Button variant="outline" size="sm" onClick={() => setConfirmDelete(true)}><Trash2 className="mr-1 h-4 w-4" /> Delete</Button>}
+        action={d.data && (
+          <div className="flex gap-2">
+            <Button size="sm" disabled={!d.data.cases} onClick={() => setReplaying(true)}><Play className="mr-1 h-4 w-4" /> Replay</Button>
+            <Button variant="outline" size="sm" onClick={() => setConfirmDelete(true)}><Trash2 className="mr-1 h-4 w-4" /> Delete</Button>
+          </div>
+        )}
       />
       {d.error ? <TableEmpty title="No such dataset" description="It may have been deleted." /> : q.isLoading ? <TableLoading rows={6} /> : q.error ? <TableError title="Could not load the cases" onRetry={() => q.refetch()} /> : !items.length ? (
         <TableEmpty title="No case yet" description="Open a trace, a session, a failure or a bad rating and use “Add to a dataset”." />
@@ -279,6 +286,7 @@ export function DatasetDetail() {
         </div>
       )}
       <CaseSheet dataset={id} c={open} onClose={() => setOpen(null)} />
+      {replaying && <StartReplayDialog dataset={id} name={d.data?.name ?? "dataset"} open={replaying} onClose={() => setReplaying(false)} />}
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <DialogContent>
           <DialogHeader>

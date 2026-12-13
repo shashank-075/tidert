@@ -201,6 +201,28 @@ per line), which a replay prefers.
 |----------|-------|
 | `TIDE_GATEWAY_DATASETS_MAX_EVENTS_BYTES` | Largest runtime recording accepted for a case, in bytes (no limit by default) |
 
+### Replays
+
+The dashboard's Replays page plays a dataset again on another version of an
+agent and sets each message beside its original: cost, input tokens, model
+calls, compaction and cache reads. Press Replay on a dataset, pick the model,
+how tools answer (from the recording, or for real on a runtime that allows
+it), how many messages of each conversation, and a budget. The estimate is
+shown before anything starts: the original's tokens at the model's prices,
+or at the cost per token the gateway measured for the original.
+
+The gateway never calls a runtime. A run waits until a runner next to the
+runtime under test takes it (`tided eval-runner`, see
+[Replay a conversation](../howtos/replay-a-conversation.md#run-replays-from-the-dashboard)).
+The runner reports each conversation as it starts, so the page follows the
+run live, and reads the run's spend before each message: the run stops at
+its budget, or when someone presses Stop. Each replay and its original also
+join the experiment `eval-ID`.
+
+The runner authenticates with an API key holding the `evals:run` scope,
+which reaches only `/v1/evals/*`: it claims runs, reads their cases and
+reports results.
+
 ### Alerts
 
 The dashboard's Alerts page tells your team when something needs a look.
