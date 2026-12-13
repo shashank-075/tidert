@@ -16,6 +16,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { setApiToken } from '@/lib/api/client';
+import { useAlerts } from '@/lib/api/alerts';
 
 const groups = [
   {
@@ -23,7 +24,6 @@ const groups = [
     items: [
       { title: 'Overview', url: '/', icon: LayoutDashboard },
       { title: 'Traces', url: '/traces', icon: GanttChart },
-      { title: 'Alerts', url: '/alerts', icon: BellRing },
       { title: 'Sessions', url: '/sessions', icon: MessagesSquare },
       { title: 'Usage', url: '/usage', icon: Activity },
       { title: 'Users', url: '/users', icon: UsersIcon },
@@ -53,6 +53,7 @@ const groups = [
   {
     label: 'System',
     items: [
+      { title: 'Alerts', url: '/alerts', icon: BellRing },
       { title: 'Audit', url: '/audit', icon: History },
       { title: 'Diagnostics', url: '/diagnostics', icon: Stethoscope },
       { title: 'Settings', url: '/settings', icon: SettingsIcon },
@@ -60,7 +61,14 @@ const groups = [
   },
 ];
 
+/** How many enabled rules are firing now: Alerts sits low in System, so a firing rule shows on every page. */
+function useFiringRules() {
+  const q = useAlerts();
+  return (q.data?.rules ?? []).filter((r) => r.enabled && r.state === 'firing').length;
+}
+
 export function AppSidebar() {
+  const firing = useFiringRules();
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
   const { pathname } = useLocation();
@@ -90,8 +98,18 @@ export function AppSidebar() {
                   <SidebarMenuItem key={item.url}>
                     <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={collapsed ? item.title : undefined}>
                       <NavLink to={item.url} end={item.url === '/'} className="group">
-                        <item.icon className="h-4 w-4" />
+                        <span className="relative">
+                          <item.icon className="h-4 w-4" />
+                          {collapsed && item.url === '/alerts' && firing > 0 && (
+                            <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive" aria-hidden />
+                          )}
+                        </span>
                         {!collapsed && <span className="text-[13px]">{item.title}</span>}
+                        {!collapsed && item.url === '/alerts' && firing > 0 && (
+                          <span className="ml-auto rounded-full bg-destructive/15 px-1.5 text-[10px] font-medium text-destructive" title={`${firing} rule${firing === 1 ? '' : 's'} firing`}>
+                            {firing} firing
+                          </span>
+                        )}
                       </NavLink>
                     </SidebarMenuButton>
                   </SidebarMenuItem>

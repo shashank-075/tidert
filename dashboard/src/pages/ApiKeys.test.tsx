@@ -11,6 +11,12 @@ const everyone = [
   { id: "k2", prefix: "sk-tide-other", name: "billing-sync", scopes: ["chat:write"], last_used_at: null, expires_at: null, created_at: "2026-12-02T00:00:00Z", revoked_at: null, user_id: "u2", total_calls: 9, total_tokens: 900, total_cost_usd: 0.4 },
 ];
 
+const alerts = vi.hoisted(() => ({ rules: [] as { enabled: boolean; state: string }[] }));
+vi.mock("@/lib/api/alerts", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api/alerts")>()),
+  useAlerts: () => ({ data: { rules: alerts.rules } }),
+}));
+
 vi.mock("@/lib/api/apiKeys", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/apiKeys")>()),
   useApiKeys: () => ({ data: mine, isLoading: false, error: null }),
@@ -53,5 +59,19 @@ describe("Sidebar", () => {
     for (const g of ["Monitor", "Configure", "Analyze", "System"]) expect(screen.getByText(g)).toBeTruthy();
     expect(screen.getAllByRole("link", { name: /API Keys/ }).map((a) => a.getAttribute("href"))).toEqual(["/api-keys"]);
     expect(screen.queryByText(/My Usage/)).toBeNull();
+  });
+
+  it("keeps Alerts with the system pages and shows on every page how many rules are firing", () => {
+    alerts.rules = [];
+    const { unmount } = render(<MemoryRouter><SidebarProvider><AppSidebar /></SidebarProvider></MemoryRouter>);
+    const system = screen.getByText("System").closest("[data-sidebar=group]") as HTMLElement;
+    expect(within(system).getByRole("link", { name: /Alerts/ }).getAttribute("href")).toBe("/alerts");
+    expect(within(screen.getByText("Monitor").closest("[data-sidebar=group]") as HTMLElement).queryByRole("link", { name: /Alerts/ })).toBeNull();
+    expect(screen.queryByText(/firing/)).toBeNull();
+    unmount();
+
+    alerts.rules = [{ enabled: true, state: "firing" }, { enabled: true, state: "ok" }, { enabled: false, state: "firing" }];
+    render(<MemoryRouter><SidebarProvider><AppSidebar /></SidebarProvider></MemoryRouter>);
+    expect(screen.getByRole("link", { name: /Alerts/ })).toHaveTextContent("1 firing");
   });
 });
