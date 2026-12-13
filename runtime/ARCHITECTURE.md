@@ -70,7 +70,7 @@ A module is a set of tools the agents can call: `filesystem`, `bash`, `http`, `m
 - The daemon includes a module through a blank import in `cmd/tided/main.go`; a module that may run in a worker is also imported in `cmd/tide-worker/main.go`.
 - An app enables it under `tools.modules` and grants its tools under `tools.capabilities.grant`.
 
-To write one, follow [Write a module](docs-site/docs/howtos/write-a-module.md). For tools that live in your own product, you do not need a module: expose them over MCP and use the `mcp` module.
+To write one, follow [Write a module](../docs-site/docs/howtos/write-a-module.md). For tools that live in your own product, you do not need a module: expose them over MCP and use the `mcp` module.
 
 ## Where things live
 
