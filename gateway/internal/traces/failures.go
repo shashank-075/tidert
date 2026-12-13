@@ -2,6 +2,7 @@ package traces
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
 	"sort"
 	"strings"
@@ -21,6 +22,10 @@ type Cause struct {
 	LastNs   int64          `json:"last_ns"`
 	PerDay   map[string]int `json:"per_day"`
 	Recent   []string       `json:"recent_traces"`
+	Tried    string         `json:"tried,omitempty"`
+	Blocker  string         `json:"blocker,omitempty"`
+	Needs    string         `json:"needs,omitempty"`
+	Reporter string         `json:"reporter,omitempty"`
 	traces   map[string]bool
 	sessions map[string]bool
 	users    map[string]bool
@@ -64,9 +69,9 @@ func messageOf(kind, msg string) string {
 
 func (s *Store) Failures(ctx context.Context, sinceNs int64, limit int) ([]Cause, int, error) {
 	rows, err := s.pool.Query(ctx, `WITH e AS (
-			SELECT trace_id, name, start_ns, status_message, session_id, user_id
+			SELECT trace_id, name, start_ns, status_message, session_id, user_id, CASE WHEN is_error THEN NULL ELSE attributes END AS attributes
 			FROM gateway_trace_spans
-			WHERE start_ns >= $1 AND is_error
+			WHERE start_ns >= $1 AND (is_error OR name LIKE 'tool %report_problem')
 			ORDER BY start_ns DESC LIMIT $2
 		), t AS (
 			SELECT trace_id, MAX(session_id) AS session_id, MAX(user_id) AS user_id
@@ -75,7 +80,7 @@ func (s *Store) Failures(ctx context.Context, sinceNs int64, limit int) ([]Cause
 			GROUP BY trace_id
 		)
 		SELECT e.trace_id, e.name, e.start_ns, COALESCE(e.status_message, ''),
-		       COALESCE(NULLIF(e.session_id, ''), t.session_id, ''), COALESCE(NULLIF(e.user_id, ''), t.user_id, '')
+		       COALESCE(NULLIF(e.session_id, ''), t.session_id, ''), COALESCE(NULLIF(e.user_id, ''), t.user_id, ''), e.attributes
 		FROM e LEFT JOIN t ON t.trace_id = e.trace_id
 		ORDER BY e.start_ns DESC`, sinceNs, limit)
 	if err != nil {
@@ -87,21 +92,35 @@ func (s *Store) Failures(ctx context.Context, sinceNs int64, limit int) ([]Cause
 	for rows.Next() {
 		var traceID, name, msg, session, user string
 		var start int64
-		if err := rows.Scan(&traceID, &name, &start, &msg, &session, &user); err != nil {
+		var attrs []byte
+		if err := rows.Scan(&traceID, &name, &start, &msg, &session, &user, &attrs); err != nil {
 			return nil, 0, err
 		}
 		sampled++
+		var report *problemReport
+		if len(attrs) > 0 {
+			report = reportOf(attrs)
+			if report == nil {
+				continue
+			}
+		}
 		kind, step := stepOf(name)
 		code := codeOf(kind, msg)
 		message := messageOf(kind, msg)
 		if strings.TrimSpace(msg) == "" {
 			message = "no reason recorded"
 		}
+		if report != nil {
+			kind, step, code, message = "reported", report.Tool, report.Severity, errorKey(report.Summary)
+		}
 		k := [4]string{kind, step, code, message}
 		c := byKey[k]
 		if c == nil {
 			c = &Cause{Kind: kind, Step: step, Code: code, Message: message, FirstNs: start, LastNs: start, PerDay: map[string]int{}, Recent: []string{}, traces: map[string]bool{}, sessions: map[string]bool{}, users: map[string]bool{}}
 			byKey[k] = c
+			if report != nil {
+				c.Tried, c.Blocker, c.Needs, c.Reporter = report.Tried, report.Blocker, report.Needs, strings.TrimPrefix(name, "tool ")
+			}
 		}
 		c.Count++
 		c.FirstNs = min(c.FirstNs, start)
@@ -136,4 +155,32 @@ func (s *Store) Failures(ctx context.Context, sinceNs int64, limit int) ([]Cause
 		return out[i].LastNs > out[j].LastNs
 	})
 	return out, sampled, nil
+}
+
+type problemReport struct {
+	Summary, Tried, Blocker, Severity, Needs, Tool string
+}
+
+func reportOf(raw []byte) *problemReport {
+	var a map[string]any
+	if json.Unmarshal(raw, &a) != nil {
+		return nil
+	}
+	text := func(k string) string {
+		for key, v := range a {
+			if strings.HasSuffix(key, ".report."+k) {
+				s, _ := v.(string)
+				return strings.TrimSpace(s)
+			}
+		}
+		return ""
+	}
+	r := &problemReport{Summary: text("summary"), Tried: text("tried"), Blocker: text("blocker"), Severity: text("severity"), Needs: text("needs"), Tool: text("tool")}
+	if r.Summary == "" {
+		return nil
+	}
+	if r.Tool == "" {
+		r.Tool = "the agent"
+	}
+	return r
 }

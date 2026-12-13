@@ -571,12 +571,18 @@ func TestTraceStore_SearchAcrossTracesAndSumUpEachTool(t *testing.T) {
 		}
 		return s
 	}
+	reported := tool(0xbb, 3, "context_builder__report_problem", "")
+	reported.Attributes = []*commonpb.KeyValue{
+		sv("runtime.report.summary", "The draft tool refuses every mail to this promoter"), sv("runtime.report.tried", "Answer the Lyon offer"),
+		sv("runtime.report.blocker", "gmail_create_draft says: Write this mail in English"), sv("runtime.report.severity", "blocking"),
+		sv("runtime.report.needs", "The contact's language"), sv("runtime.report.tool", "mcp.gmail_create_draft"),
+	}
 	refused := `tool=mcp.gmail_create_draft: {"status":"error","error":{"code":"invalid_input","message":"Write this mail in English: no thread or saved language"}}`
 	body, err := proto.Marshal(&coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
 		Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{sv("service.name", "tide")}},
 		ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{
 			turn(0xaa, 40), tool(0xaa, 1, "mcp.gmail_create_draft", refused), tool(0xaa, 2, "mcp.search_directory", ""),
-			turn(0xbb, 5), tool(0xbb, 1, "mcp.search_directory", ""), tool(0xbb, 2, "mcp.gmail_create_draft", ""),
+			turn(0xbb, 5), tool(0xbb, 1, "mcp.search_directory", ""), tool(0xbb, 2, "mcp.gmail_create_draft", ""), reported,
 		}}},
 	}}})
 	if err != nil {
@@ -631,7 +637,7 @@ func TestTraceStore_SearchAcrossTracesAndSumUpEachTool(t *testing.T) {
 		Complete bool `json:"complete"`
 	}
 	_, out := g.do("GET", "/admin/traces/stats", nil, g.adminAuth...)
-	if err := json.Unmarshal(out, &stats); err != nil || !stats.Complete || len(stats.Tools) != 2 {
+	if err := json.Unmarshal(out, &stats); err != nil || !stats.Complete || len(stats.Tools) != 3 {
 		t.Fatalf("stats: %v %s", err, out)
 	}
 	for _, tl := range stats.Tools {
@@ -653,13 +659,24 @@ func TestTraceStore_SearchAcrossTracesAndSumUpEachTool(t *testing.T) {
 			Traces   int      `json:"traces"`
 			Sessions int      `json:"sessions"`
 			Recent   []string `json:"recent_traces"`
+			Tried    string   `json:"tried"`
+			Blocker  string   `json:"blocker"`
+			Needs    string   `json:"needs"`
+			Reporter string   `json:"reporter"`
 		} `json:"causes"`
 	}
 	_, out = g.do("GET", "/admin/traces/failures", nil, g.adminAuth...)
-	if err := json.Unmarshal(out, &failures); err != nil || len(failures.Causes) == 0 {
+	if err := json.Unmarshal(out, &failures); err != nil || len(failures.Causes) != 2 {
 		t.Fatalf("failures: %v %s", err, out)
 	}
-	draft := failures.Causes[0]
+	draft, report := failures.Causes[0], failures.Causes[1]
+	if draft.Kind == "reported" {
+		draft, report = report, draft
+	}
+	if report.Kind != "reported" || report.Step != "mcp.gmail_create_draft" || report.Code != "blocking" || report.Message != "The draft tool refuses every mail to this promoter" ||
+		report.Tried != "Answer the Lyon offer" || report.Needs != "The contact's language" || !strings.Contains(report.Blocker, "Write this mail in English") || report.Recent[0] != quick || report.Reporter != "context_builder__report_problem" {
+		t.Fatalf("the agent's report: %+v", report)
+	}
 	if draft.Kind != "tool" || draft.Step != "mcp.gmail_create_draft" || draft.Message != "Write this mail in English" || draft.Count != 1 || draft.Sessions != 1 || draft.Recent[0] != failed {
 		t.Fatalf("the draft's failure: %+v", failures.Causes)
 	}
