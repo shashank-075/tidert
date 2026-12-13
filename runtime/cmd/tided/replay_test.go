@@ -57,7 +57,7 @@ func (f *fakeRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && r.URL.Path == "/v1/conversations/rep-1/replay/history":
 		f.history = append(f.history, r.URL.Query().Get("before"))
 		fmt.Fprint(w, `{"messages":1}`)
-		case r.Method == "POST" && r.URL.Path == "/v1/conversations/rep-1/replay":
+	case r.Method == "POST" && r.URL.Path == "/v1/conversations/rep-1/replay":
 		f.recording = string(body)
 		f.loaded = append(f.loaded, string(body))
 		f.modes = append(f.modes, r.URL.Query().Get("mode"))
