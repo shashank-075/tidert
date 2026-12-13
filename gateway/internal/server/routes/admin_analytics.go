@@ -1576,6 +1576,7 @@ func (h *AdminHandler) UsageSessionsList(w http.ResponseWriter, r *http.Request)
 	if !h.requireAdmin(w, r) {
 		return
 	}
+	q := r.URL.Query()
 	days := parseDays(r, 7, h.MaxDays)
 	if days < 1 {
 		days = 7
@@ -1584,66 +1585,90 @@ func (h *AdminHandler) UsageSessionsList(w http.ResponseWriter, r *http.Request)
 	if !okL {
 		return
 	}
-	userID := r.URL.Query().Get("user_id")
-	appID := r.URL.Query().Get("app_id")
-	since := time.Now().UTC().AddDate(0, 0, -days)
-
+	offset := 0
+	if v := q.Get("offset"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"detail": "offset must be a whole number of at least 0"})
+			return
+		}
+		offset = n
+	}
+	byUser := q.Get("group") == "user"
+	order, ok := sessionOrder(q.Get("sort"), q.Get("order"), byUser)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"detail": "sort must be one of last_seen, cost, tokens, events, errors, agents, sessions; order asc or desc"})
+		return
+	}
+	root := `CASE WHEN position('::' IN external_sid) > 0 THEN substring(external_sid FROM 1 FOR position('::' IN external_sid) - 1) ELSE external_sid END`
 	conditions := []string{"created_at >= $1", "external_sid IS NOT NULL"}
-	args := []any{since}
-	idx := 2
+	args := []any{time.Now().UTC().AddDate(0, 0, -days)}
+	add := func(cond string, v any) {
+		args = append(args, v)
+		conditions = append(conditions, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))
+	}
+	userID, appID := q.Get("user_id"), q.Get("app_id")
 	if userID != "" {
-		conditions = append(conditions, fmt.Sprintf("user_id = $%d", idx))
-		args = append(args, userID)
-		idx++
+		add("user_id = ?", userID)
 	}
 	if appID != "" {
-		conditions = append(conditions, fmt.Sprintf("app_id = $%d", idx))
-		args = append(args, appID)
-		idx++
+		add("app_id = ?", appID)
 	}
-	args = append(args, limit)
-
-	sql := fmt.Sprintf(`
+	if text := strings.TrimSpace(strings.ToLower(q.Get("q"))); text != "" {
+		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(text) + "%"
+		args = append(args, like)
+		n := strconv.Itoa(len(args))
+		conditions = append(conditions, "(LOWER(external_sid) LIKE $"+n+" ESCAPE '\\' OR LOWER(COALESCE(app_id, '')) LIKE $"+n+" ESCAPE '\\' OR LOWER(COALESCE(user_id, '')) LIKE $"+n+" ESCAPE '\\')")
+	}
+	having := ""
+	if q.Get("errors") == "true" {
+		having = "HAVING COUNT(*) FILTER (WHERE error_class IS NOT NULL AND error_class <> '') > 0"
+	}
+	key, group := root, root
+	if byUser {
+		key, group = "COALESCE(user_id, 'unknown')", "COALESCE(user_id, 'unknown')"
+	}
+	args = append(args, limit+1, offset)
+	sql := `
 		SELECT
-			external_sid AS session_id,
-			(array_agg(user_id ORDER BY created_at))[1] AS user_id,
-			(array_agg(app_id ORDER BY created_at))[1] AS app_id,
+			` + key + ` AS k,
+			MAX(user_id) AS user_id,
+			MAX(app_id) AS app_id,
 			MIN(created_at) AS first_seen_at,
 			MAX(created_at) AS last_seen_at,
 			COUNT(*) AS events,
 			COALESCE(SUM(prompt_tokens), 0)::bigint AS prompt_tokens,
 			COALESCE(SUM(completion_tokens), 0)::bigint AS completion_tokens,
 			COALESCE(SUM(total_cost_usd), 0)::float8 AS cost_usd,
-			COUNT(DISTINCT agent_id) FILTER (WHERE agent_id IS NOT NULL) AS distinct_agents,
+			COUNT(DISTINCT external_sid) AS distinct_agents,
+			COUNT(DISTINCT ` + root + `) AS sessions,
 			COUNT(*) FILTER (WHERE error_class IS NOT NULL AND error_class <> '') AS errors,
 			COUNT(*) FILTER (WHERE cache_hit) AS cache_hits,
 			COUNT(*) FILTER (WHERE attempts > 1) AS failovers
 		FROM gateway_usage_events
-		WHERE %s
-		GROUP BY external_sid
-		ORDER BY MAX(created_at) DESC
-		LIMIT $%d
-	`, strings.Join(conditions, " AND "), idx)
-
+		WHERE ` + strings.Join(conditions, " AND ") + `
+		GROUP BY ` + group + `
+		` + having + `
+		ORDER BY ` + order + `
+		LIMIT $` + strconv.Itoa(len(args)-1) + ` OFFSET $` + strconv.Itoa(len(args))
 	rows, err := h.DB.Query(r.Context(), sql, args...)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
 	}
 	defer rows.Close()
-	sessions := []map[string]any{}
+	out := []map[string]any{}
 	for rows.Next() {
-		var sessionID string
+		var k string
 		var uid, aid *string
 		var firstSeen, lastSeen *time.Time
-		var events, promptTok, complTok, distinctAgents, errCount, cacheHits, failovers int64
+		var events, promptTok, complTok, distinctAgents, sessionCount, errCount, cacheHits, failovers int64
 		var costUSD float64
-		if err := rows.Scan(&sessionID, &uid, &aid, &firstSeen, &lastSeen,
-			&events, &promptTok, &complTok, &costUSD, &distinctAgents, &errCount, &cacheHits, &failovers); err != nil {
+		if err := rows.Scan(&k, &uid, &aid, &firstSeen, &lastSeen,
+			&events, &promptTok, &complTok, &costUSD, &distinctAgents, &sessionCount, &errCount, &cacheHits, &failovers); err != nil {
 			continue
 		}
-		sessions = append(sessions, map[string]any{
-			"session_id":        sessionID,
+		row := map[string]any{
 			"user_id":           ptrStr(uid),
 			"app_id":            ptrStr(aid),
 			"first_seen_at":     ptrTime(firstSeen),
@@ -1651,27 +1676,36 @@ func (h *AdminHandler) UsageSessionsList(w http.ResponseWriter, r *http.Request)
 			"events":            events,
 			"prompt_tokens":     promptTok,
 			"completion_tokens": complTok,
-			"cost_usd":          round2(costUSD),
+			"cost_usd":          round6(costUSD),
 			"distinct_agents":   distinctAgents,
+			"sessions":          sessionCount,
 			"errors":            errCount,
 			"cache_hits":        cacheHits,
 			"failovers":         failovers,
-		})
+		}
+		if !byUser {
+			row["session_id"] = k
+		}
+		out = append(out, row)
 	}
-	uidOut := any(nil)
-	if userID != "" {
-		uidOut = userID
+	more := len(out) > limit
+	if more {
+		out = out[:limit]
 	}
-	aidOut := any(nil)
-	if appID != "" {
-		aidOut = appID
+	resp := map[string]any{"days": days, "user_id": nilIfEmpty(userID), "app_id": nilIfEmpty(appID), "has_more": more, "offset": offset}
+	if byUser {
+		resp["users"] = out
+	} else {
+		resp["sessions"] = out
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"days":     days,
-		"user_id":  uidOut,
-		"app_id":   aidOut,
-		"sessions": sessions,
-	})
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func nilIfEmpty(v string) any {
+	if v == "" {
+		return nil
+	}
+	return v
 }
 
 func (h *AdminHandler) UsageAnomalies(w http.ResponseWriter, r *http.Request) {
@@ -2889,4 +2923,33 @@ func roundN(v float64, n int) float64 {
 func subSessionPattern(sid string) string {
 	r := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
 	return r.Replace(sid) + "::%"
+}
+
+var sessionSortColumns = map[string]string{
+	"last_seen": "MAX(created_at)",
+	"cost":      "COALESCE(SUM(total_cost_usd), 0)",
+	"tokens":    "COALESCE(SUM(prompt_tokens + completion_tokens), 0)",
+	"events":    "COUNT(*)",
+	"errors":    "COUNT(*) FILTER (WHERE error_class IS NOT NULL AND error_class <> '')",
+	"agents":    "COUNT(DISTINCT external_sid)",
+}
+
+func sessionOrder(sort, order string, byUser bool) (string, bool) {
+	if sort == "" {
+		sort = "last_seen"
+	}
+	col, ok := sessionSortColumns[sort]
+	if sort == "sessions" && byUser {
+		col, ok = "COUNT(DISTINCT CASE WHEN position('::' IN external_sid) > 0 THEN substring(external_sid FROM 1 FOR position('::' IN external_sid) - 1) ELSE external_sid END)", true
+	}
+	if !ok {
+		return "", false
+	}
+	switch order {
+	case "", "desc":
+		return col + " DESC, MAX(created_at) DESC", true
+	case "asc":
+		return col + " ASC, MAX(created_at) DESC", true
+	}
+	return "", false
 }

@@ -4,6 +4,8 @@ import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
 import { TabbedCard, TabCount } from "@/components/admin/TabbedCard";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
 import { Paged } from "@/components/admin/Paged";
+import { SortHeader } from "@/components/admin/SortHeader";
+import { useSort, useSorted } from "@/lib/sort";
 import { TableScroll } from "@/components/ui/table-scroll";
 import { tracesDisabled, useTraceStats, type StepStats } from "@/lib/api/traces";
 import { dur, usd } from "@/lib/traces/format";
@@ -27,7 +29,23 @@ function Rate({ errors, calls }: { errors: number; calls: number }) {
   );
 }
 
-function StatsTable({ rows, kind, hours }: { rows: StepStats[]; kind: "tool" | "model"; hours: number }) {
+type StatKey = "name" | "calls" | "failed" | "p50" | "p95" | "max" | "cost";
+
+function statValue(r: StepStats, k: StatKey): number | string {
+  switch (k) {
+    case "name": return r.name;
+    case "calls": return r.calls;
+    case "failed": return r.calls ? r.errors / r.calls : 0;
+    case "p50": return r.p50_ms;
+    case "p95": return r.p95_ms;
+    case "max": return r.max_ms;
+    default: return r.cost_usd;
+  }
+}
+
+function StatsTable({ rows: input, kind, hours }: { rows: StepStats[]; kind: "tool" | "model"; hours: number }) {
+  const [sort, onSort] = useSort<StatKey>({ key: "calls", dir: "desc" });
+  const rows = useSorted(input, sort, statValue);
   if (!rows.length) return <TableEmpty title={`No ${kind} call in this window`} description="Calls appear here once traces are stored." />;
   const link = (r: StepStats, failed = false) => `/traces?hours=${hours}&${kind}=${encodeURIComponent(r.name)}${failed && kind === "tool" ? "&tool_failed=true" : ""}`;
   return (
@@ -36,13 +54,13 @@ function StatsTable({ rows, kind, hours }: { rows: StepStats[]; kind: "tool" | "
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-muted-foreground">
             <tr className="border-b border-border">
-              <th className="px-3 py-2 font-normal">{kind === "tool" ? "Tool" : "Model"}</th>
-              <th className="px-3 py-2 text-right font-normal">Calls</th>
-              <th className="px-3 py-2 font-normal">Failed</th>
-              <th className="px-3 py-2 text-right font-normal">p50</th>
-              <th className="px-3 py-2 text-right font-normal">p95</th>
-              <th className="px-3 py-2 text-right font-normal">Slowest</th>
-              {kind === "model" && <th className="px-3 py-2 text-right font-normal">Cost</th>}
+              <SortHeader label={kind === "tool" ? "Tool" : "Model"} sortKey="name" sort={sort} onSort={onSort} />
+              <SortHeader label="Calls" sortKey="calls" sort={sort} onSort={onSort} align="right" />
+              <SortHeader label="Failed" sortKey="failed" sort={sort} onSort={onSort} />
+              <SortHeader label="p50" sortKey="p50" sort={sort} onSort={onSort} align="right" />
+              <SortHeader label="p95" sortKey="p95" sort={sort} onSort={onSort} align="right" />
+              <SortHeader label="Slowest" sortKey="max" sort={sort} onSort={onSort} align="right" />
+              {kind === "model" && <SortHeader label="Cost" sortKey="cost" sort={sort} onSort={onSort} align="right" />}
               <th className="px-3 py-2 font-normal">Most frequent error</th>
               <th className="px-3 py-2" />
             </tr>

@@ -659,3 +659,79 @@ func TestTraceStore_AModelCallSaysWhyItStoppedAndWithWhichSettings(t *testing.T)
 		}
 	}
 }
+
+func TestSessions_ASubAgentIsPartOfItsConversationAndTheListSorts(t *testing.T) {
+	id := newIssuer(t)
+	up := newUpstream(t)
+	g := newGateway(t, func(c *config.Config) { id.trust(c) })
+	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	g.routePriced(up, "m1", "gpt-4o", "openai_compat", gpt4o)
+	up.reply = usageCostReply(false, 0.004)
+	user := bearer(id.token(t, "c1"))
+	as := func(sid string) []string { return append(append([]string{}, user...), "X-Runtime-Session-Id", sid) }
+	g.do("POST", "/v1/chat/completions", chatOf("one"), as("s-solo")...)
+	g.do("POST", "/v1/chat/completions", chatOf("plan"), as("s-team")...)
+	g.do("POST", "/v1/chat/completions", chatOf("draft"), as("s-team::agent::w1")...)
+	g.do("POST", "/v1/chat/completions", chatOf("draft"), as("s-team::agent::w2")...)
+
+	type row struct {
+		SessionID string  `json:"session_id"`
+		Events    int     `json:"events"`
+		Agents    int     `json:"distinct_agents"`
+		CostUSD   float64 `json:"cost_usd"`
+	}
+	list := func(q string) []row {
+		var l struct {
+			Sessions []row `json:"sessions"`
+		}
+		_, out := g.do("GET", "/admin/usage/sessions"+q, nil, g.adminAuth...)
+		_ = json.Unmarshal(out, &l)
+		return l.Sessions
+	}
+	eventually(t, "two conversations with all their calls", func() bool {
+		l := list("")
+		return len(l) == 2 && l[0].Events+l[1].Events == 4
+	})
+	byCost := list("?sort=cost")
+	if byCost[0].SessionID != "s-team" || byCost[0].Events != 3 || byCost[0].Agents != 3 || byCost[0].CostUSD <= byCost[1].CostUSD {
+		t.Fatalf("by cost: %+v", byCost)
+	}
+	if asc := list("?sort=events&order=asc"); asc[0].SessionID != "s-solo" {
+		t.Fatalf("fewest calls first: %+v", asc)
+	}
+	if code, _ := g.do("GET", "/admin/usage/sessions?sort=name", nil, g.adminAuth...); code != 400 {
+		t.Fatalf("an unknown sort: %d", code)
+	}
+	var page struct {
+		Sessions []row `json:"sessions"`
+		HasMore  bool  `json:"has_more"`
+	}
+	_, out := g.do("GET", "/admin/usage/sessions?sort=cost&limit=1", nil, g.adminAuth...)
+	_ = json.Unmarshal(out, &page)
+	if len(page.Sessions) != 1 || page.Sessions[0].SessionID != "s-team" || !page.HasMore {
+		t.Fatalf("first page: %s", out)
+	}
+	_, out = g.do("GET", "/admin/usage/sessions?sort=cost&limit=1&offset=1", nil, g.adminAuth...)
+	page.Sessions, page.HasMore = nil, false
+	_ = json.Unmarshal(out, &page)
+	if len(page.Sessions) != 1 || page.Sessions[0].SessionID != "s-solo" || page.HasMore {
+		t.Fatalf("second page: %s", out)
+	}
+	if l := list("?q=TEAM"); len(l) != 1 || l[0].SessionID != "s-team" {
+		t.Fatalf("search: %+v", l)
+	}
+	if l := list("?errors=true"); len(l) != 0 {
+		t.Fatalf("errors only, none failed: %+v", l)
+	}
+	var users struct {
+		Users []struct {
+			UserID   string `json:"user_id"`
+			Sessions int    `json:"sessions"`
+			Events   int    `json:"events"`
+		} `json:"users"`
+	}
+	_, out = g.do("GET", "/admin/usage/sessions?group=user&sort=sessions", nil, g.adminAuth...)
+	if err := json.Unmarshal(out, &users); err != nil || len(users.Users) != 1 || users.Users[0].Sessions != 2 || users.Users[0].Events != 4 {
+		t.Fatalf("by user: %s", out)
+	}
+}

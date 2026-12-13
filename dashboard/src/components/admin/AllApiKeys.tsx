@@ -15,6 +15,8 @@ import {
   type AdminApiKey,
 } from "@/lib/api/apiKeys";
 import { Paged } from "@/components/admin/Paged";
+import { SortHeader } from "@/components/admin/SortHeader";
+import { useSort, useSorted } from "@/lib/sort";
 
 function fmtTs(ts: string | null): string {
   if (!ts) return "-";
@@ -48,6 +50,7 @@ export function AllApiKeys() {
   const revoke = useAdminRevokeApiKey();
   const dir = useUserDirectory();
 
+  const [keySort, toggleKeySort] = useSort<"last_used" | "calls" | "tokens" | "cost">({ key: "cost", dir: "desc" });
   const filtered = (keys ?? []).filter((k) => {
     if (!search.trim()) return true;
     const q = search.trim().toLowerCase();
@@ -60,6 +63,7 @@ export function AllApiKeys() {
       (u?.display_name ?? "").toLowerCase().includes(q)
     );
   });
+  const sorted = useSorted(filtered, keySort, keyValue);
 
   return (
     <>
@@ -102,7 +106,7 @@ export function AllApiKeys() {
           </p>
         </div>
       ) : (
-        <Paged rows={filtered}>{(pageRows) => (
+        <Paged rows={sorted}>{(pageRows) => (
         <TableScroll maxHeight="70vh" className="mt-4">
           <table className="w-full text-sm">
             <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground backdrop-blur">
@@ -113,10 +117,10 @@ export function AllApiKeys() {
                 <th className="px-4 py-3 min-w-[160px]">scopes</th>
                 <th className="px-4 py-3 min-w-[110px]">status</th>
                 <th className="px-4 py-3 min-w-[150px]">created</th>
-                <th className="px-4 py-3 min-w-[150px]">last used</th>
-                <th className="px-4 py-3 min-w-[80px] text-right" title="Total calls over the last 30 days">calls 30d</th>
-                <th className="px-4 py-3 min-w-[90px] text-right" title="Total tokens over the last 30 days">tokens 30d</th>
-                <th className="px-4 py-3 min-w-[80px] text-right" title="Total cost over the last 30 days">cost 30d</th>
+                <SortHeader label="last used" sortKey="last_used" sort={keySort} onSort={toggleKeySort} className="px-4 py-3" />
+                <SortHeader label="calls 30d" sortKey="calls" sort={keySort} onSort={toggleKeySort} align="right" className="px-4 py-3" />
+                <SortHeader label="tokens 30d" sortKey="tokens" sort={keySort} onSort={toggleKeySort} align="right" className="px-4 py-3" />
+                <SortHeader label="cost 30d" sortKey="cost" sort={keySort} onSort={toggleKeySort} align="right" className="px-4 py-3" />
                 <th className="px-4 py-3 min-w-[80px] text-right">actions</th>
               </tr>
             </thead>
@@ -207,3 +211,13 @@ export function AllApiKeys() {
     </>
   );
 }
+
+function keyValue(k: AdminApiKey, key: "last_used" | "calls" | "tokens" | "cost"): number | string | null {
+  switch (key) {
+    case "last_used": return k.last_used_at;
+    case "calls": return k.total_calls;
+    case "tokens": return k.total_tokens;
+    default: return k.total_cost_usd;
+  }
+}
+

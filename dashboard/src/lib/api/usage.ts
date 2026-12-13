@@ -6,7 +6,7 @@
  * keep the charts fresh without making the dashboard chatty.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 import type {
   UsageByMonth,
@@ -662,13 +662,18 @@ export function useUsageSessionsList(
   limit: number = 50,
   userId?: string,
   appId?: string,
+  sort?: { key: string; dir: "asc" | "desc" },
 ) {
   return useQuery({
-    queryKey: ["usage", "sessions-list", days, limit, userId ?? null, appId ?? null],
+    queryKey: ["usage", "sessions-list", days, limit, userId ?? null, appId ?? null, sort?.key ?? null, sort?.dir ?? null],
     queryFn: () => {
       const qs = new URLSearchParams({ days: String(days), limit: String(limit) });
       if (userId) qs.set("user_id", userId);
       if (appId) qs.set("app_id", appId);
+      if (sort) {
+        qs.set("sort", sort.key);
+        qs.set("order", sort.dir);
+      }
       return api<UsageSessionsList>(`/admin/usage/sessions?${qs.toString()}`);
     },
     refetchInterval: 30_000,
@@ -992,3 +997,44 @@ export function useUsagePivot(opts: {
     enabled: !!row && !!col && !!value && row !== col,
   });
 }
+
+export type SessionsQuery = {
+  days: number;
+  userId?: string;
+  appId?: string;
+  q?: string;
+  errorsOnly?: boolean;
+  group?: "session" | "user";
+  sort?: { key: string; dir: "asc" | "desc" };
+  offset?: number;
+  limit?: number;
+};
+
+export type SessionsPage = UsageSessionsList & {
+  users?: (Omit<UsageSessionRow, "session_id"> & { sessions: number })[];
+  has_more: boolean;
+  offset: number;
+};
+
+/** One page of conversations, or of users, filtered, searched and sorted by the gateway over every session of the period. */
+export function useSessionsPage(f: SessionsQuery) {
+  return useQuery({
+    queryKey: ["usage", "sessions-page", f],
+    queryFn: () => {
+      const qs = new URLSearchParams({ days: String(f.days), limit: String(f.limit ?? 50), offset: String(f.offset ?? 0) });
+      if (f.userId) qs.set("user_id", f.userId);
+      if (f.appId) qs.set("app_id", f.appId);
+      if (f.q) qs.set("q", f.q);
+      if (f.errorsOnly) qs.set("errors", "true");
+      if (f.group === "user") qs.set("group", "user");
+      if (f.sort) {
+        qs.set("sort", f.sort.key);
+        qs.set("order", f.sort.dir);
+      }
+      return api<SessionsPage>(`/admin/usage/sessions?${qs.toString()}`);
+    },
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+  });
+}
+
