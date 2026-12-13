@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Bot, ChevronDown, GitFork, Pause, Play, RotateCcw, Search, Sparkles, Wrench, X, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { reportOf } from "@/lib/traces/failures";
 import { defaultOpen, visibleRows, type Step, type Trace } from "@/lib/traces/tree";
 import { StepCard } from "./StepCard";
 import { ContextLanes } from "./ContextLanes";
@@ -371,6 +372,7 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
                     {s.detail && s.kind !== "tool" && <span className="ml-1.5 font-normal text-muted-foreground">{s.detail}</span>}
                   </span>
                   {s.endedOnError && !running && <span className="ml-auto flex-none text-xs text-destructive">ended on an error</span>}
+                  {reportOf(s) && <span className={cn("flex-none text-xs text-amber-400", !s.endedOnError && "ml-auto")} title={reportOf(s)!.summary}>reported a problem</span>}
                 </div>
                 <div className="relative h-full" style={{ backgroundImage: "linear-gradient(to right, hsl(var(--border) / .5) 1px, transparent 1px)", backgroundSize: "20% 100%" }}>
                   {s.start <= now && (

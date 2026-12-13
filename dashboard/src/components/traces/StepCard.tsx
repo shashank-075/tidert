@@ -4,7 +4,8 @@ import { cn } from "@/lib/utils";
 import type { Step, Trace } from "@/lib/traces/tree";
 import { dur, markOf, tok, usd } from "@/lib/traces/format";
 import { freshInput } from "@/lib/traces/insights";
-import { failedUnder } from "@/lib/traces/failures";
+import { failedUnder, reportOf, reportsUnder } from "@/lib/traces/failures";
+import { ProblemReportDetails, ReportedProblems } from "./ProblemReport";
 import { FailedSteps, FailureDetails } from "./FailureDetails";
 import { CallContent } from "./CallContent";
 import type { ContextPoint, ToolContext } from "@/lib/traces/context";
@@ -144,6 +145,16 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
       {(s.error || s.endedOnError || s.events.some((e) => e.name === "exception" || e.name === "turn.interrupted")) && (
         <Section title="Why it failed">
           <FailureDetails step={s} />
+        </Section>
+      )}
+      {reportOf(s) && (
+        <Section title="Problem reported by the agent">
+          <ProblemReportDetails report={reportOf(s)!} />
+        </Section>
+      )}
+      {(s.kind === "agent" || s.kind === "handoff") && reportsUnder(s).length > 0 && (
+        <Section title={`Problems reported (${reportsUnder(s).length})`}>
+          <ReportedProblems step={s} trace={trace} onOpen={onOpen} />
         </Section>
       )}
       {toolContext && (

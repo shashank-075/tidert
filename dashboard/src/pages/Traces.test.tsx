@@ -401,3 +401,31 @@ describe("A red segment in an agent's bar", () => {
   });
 });
 
+
+describe("A problem the agent reported", () => {
+  it("marks its step, shows the report on it and lists it on the agent that made it", async () => {
+    const report = sp("wr", "w", "tool context_builder__report_problem", 3600, 3610, { attributes: {
+      "runtime.report.summary": "The draft tool refuses every mail to this promoter", "runtime.report.tried": "Answer the Lyon offer",
+      "runtime.report.blocker": "gmail_create_draft says: Write this mail in English", "runtime.report.severity": "blocking", "runtime.report.needs": "The contact's language",
+    } });
+    state.list = { data: { items: [], has_more: false } };
+    state.detail = { isLoading: false, error: null, data: { trace_id: T, spans: [...spans, report], truncated: false }, refetch: vi.fn() };
+    render(
+      <MemoryRouter initialEntries={[`/traces/${T}`]}>
+        <Routes><Route path="/traces/:traceId" element={<TraceDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    const tree = screen.getByRole("tree", { name: "Trace steps" });
+    expect(within(tree).getByText("reported a problem")).toBeInTheDocument();
+    fireEvent.click(within(tree).getByText("mail_writer").closest("[role=treeitem]")!);
+    const agent = screen.getByRole("dialog", { name: "Step mail_writer" });
+    expect(within(agent).getByText("Problems reported (1)")).toBeInTheDocument();
+    fireEvent.click(within(agent).getByRole("button", { name: /refuses every mail/ }));
+    const step = await screen.findByRole("dialog", { name: /Step .*report_problem/ });
+    const section = within(step).getByText("Problem reported by the agent").parentElement!;
+    expect(within(section).getByText("blocking")).toBeInTheDocument();
+    expect(section).toHaveTextContent("Trying toAnswer the Lyon offer");
+    expect(section).toHaveTextContent("Blocked bygmail_create_draft says: Write this mail in English");
+    expect(section).toHaveTextContent("NeedsThe contact's language");
+  });
+});

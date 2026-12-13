@@ -68,7 +68,8 @@ export default function TracesList() {
   const toolStats = useTraceStats(hours);
   const failingTools = (toolStats.data?.tools ?? []).filter((t) => t.errors > 0).length;
   const failures = useTraceFailures(hours);
-  const failedSteps = (failures.data?.causes ?? []).reduce((n, c) => n + c.count, 0);
+  const failedSteps = (failures.data?.causes ?? []).filter((c) => c.kind !== "reported").reduce((n, c) => n + c.count, 0);
+  const reportedProblems = (failures.data?.causes ?? []).filter((c) => c.kind === "reported").reduce((n, c) => n + c.count, 0);
   const pick = (k: string, v: string, clears: string[] = []) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
@@ -109,6 +110,7 @@ export default function TracesList() {
             {v.label}
             {v.value === "tools" && failingTools > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 font-mono text-[10px] text-amber-400">{failingTools} failing</span>}
             {v.value === "failures" && failedSteps > 0 && <span className="rounded-full bg-destructive/15 px-1.5 font-mono text-[10px] text-destructive">{failedSteps.toLocaleString()}</span>}
+            {v.value === "failures" && reportedProblems > 0 && <span title="Problems reported by agents" className="rounded-full bg-amber-500/15 px-1.5 font-mono text-[10px] text-amber-400">{reportedProblems.toLocaleString()}</span>}
           </button>
         ))}
       </div>

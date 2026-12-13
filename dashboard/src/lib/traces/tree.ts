@@ -175,7 +175,7 @@ export type Row = { step: Step; depth: number; open: boolean; hasChildren: boole
 export function visibleRows(trace: Trace, open: Set<string>, opts: { query?: string; errorsOnly?: boolean } = {}): Row[] {
   const q = (opts.query ?? "").trim().toLowerCase();
   const hit = (s: Step) =>
-    (!opts.errorsOnly || s.error || s.endedOnError) && (!q || `${s.label} ${s.detail}`.toLowerCase().includes(q));
+    (!opts.errorsOnly || s.error || s.endedOnError || reported(s)) && (!q || `${s.label} ${s.detail}`.toLowerCase().includes(q));
   const keep = (s: Step): boolean => hit(s) || s.children.some(keep);
   const filtering = !!q || !!opts.errorsOnly;
   const out: Row[] = [];
@@ -189,13 +189,20 @@ export function visibleRows(trace: Trace, open: Set<string>, opts: { query?: str
   return out;
 }
 
+const reported = (s: Step) => !!String(attr(s.attributes, "report.summary") ?? "").trim();
+
 export function defaultOpen(trace: Trace): Set<string> {
   const open = new Set<string>();
-  const go = (s: Step, depth: number) => {
+  const go = (s: Step, depth: number): boolean => {
     if (depth === 0 || s.kind === "handoff" || s.endedOnError || s.children.length <= 12) {
       if (depth < 2 || s.endedOnError) open.add(s.id);
     }
-    s.children.forEach((c) => go(c, depth + 1));
+    let holdsReport = false;
+    s.children.forEach((c) => {
+      if (go(c, depth + 1) || reported(c)) holdsReport = true;
+    });
+    if (holdsReport) open.add(s.id);
+    return holdsReport;
   };
   trace.roots.forEach((r) => go(r, 0));
   return open;

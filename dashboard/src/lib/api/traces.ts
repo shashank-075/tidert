@@ -133,7 +133,7 @@ export function useTraceStats(hours?: number) {
 
 
 export type FailureCause = {
-  kind: "tool" | "model" | "agent" | "runtime";
+  kind: "tool" | "model" | "agent" | "runtime" | "reported";
   step: string;
   code: string;
   message: string;
@@ -145,6 +145,10 @@ export type FailureCause = {
   last_ns: number;
   per_day: Record<string, number>;
   recent_traces: string[];
+  tried?: string;
+  blocker?: string;
+  needs?: string;
+  reporter?: string;
 };
 
 /** Every failed step of the window, grouped by what failed, its code and its message. */

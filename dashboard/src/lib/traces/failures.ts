@@ -88,3 +88,35 @@ export function agentOfStep(t: Trace, s: Step): string {
   while (p && p.kind !== "agent") p = p.parentId ? t.steps.get(p.parentId) : undefined;
   return p?.label ?? "";
 }
+
+export type Severity = "low" | "medium" | "high" | "blocking";
+
+export type ProblemReport = { summary: string; tried: string; blocker: string; severity: Severity | string; needs: string; tool: string };
+
+/** The problem an agent reported through report_problem on this step, if it is such a call. */
+export function reportOf(s: Step): ProblemReport | null {
+  const a = s.attributes;
+  const text = (k: string) => String(Object.entries(a).find(([key]) => key.endsWith(`.report.${k}`))?.[1] ?? "").trim();
+  const summary = text("summary");
+  if (!summary) return null;
+  return { summary, tried: text("tried"), blocker: text("blocker"), severity: text("severity").toLowerCase(), needs: text("needs"), tool: text("tool") };
+}
+
+/** Every problem reported in a step's subtree, with the step that carries it. */
+export function reportsUnder(s: Step): { step: Step; report: ProblemReport }[] {
+  const out: { step: Step; report: ProblemReport }[] = [];
+  const walk = (x: Step) => {
+    const r = reportOf(x);
+    if (r) out.push({ step: x, report: r });
+    x.children.forEach(walk);
+  };
+  s.children.forEach(walk);
+  return out;
+}
+
+export const SEVERITY_TONE: Record<string, string> = {
+  blocking: "border-destructive/50 text-destructive",
+  high: "border-orange-500/50 text-orange-400",
+  medium: "border-amber-500/50 text-amber-400",
+  low: "border-sky-500/40 text-sky-400",
+};
