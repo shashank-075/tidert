@@ -75,7 +75,7 @@ func FromUsage(e db.UsageEvent) Span {
 	}
 	start := end.Add(-time.Duration(e.LatencyMS) * time.Millisecond)
 	s := Span{
-		SpanID:  randomHex(8),
+		SpanID:  e.CallID,
 		OwnerID: e.UserID,
 		Service: "gateway",
 		Name:    "chat " + e.Model,
@@ -124,6 +124,9 @@ func FromUsage(e db.UsageEvent) Span {
 			s.StatusMessage += ": " + *e.ErrorCode
 		}
 		s.Attributes["error.type"] = *e.ErrorClass
+	}
+	if s.SpanID == "" {
+		s.SpanID = randomHex(8)
 	}
 	s.derive()
 	return s

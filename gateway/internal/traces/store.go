@@ -23,6 +23,8 @@ type Options struct {
 	Workers          int
 	BatchSize        int
 	MaxSpansPerTrace int
+	ContentQueue     int
+	ContentMaxBytes  int
 	Now              func() time.Time
 }
 
@@ -30,6 +32,7 @@ type Store struct {
 	pool    *db.Pool
 	opt     Options
 	queue   chan []Span
+	content chan Content
 	wg      sync.WaitGroup
 	stopped atomic.Bool
 	closing sync.RWMutex
@@ -60,6 +63,7 @@ func NewStore(pool *db.Pool, opt Options) *Store {
 		s.wg.Add(1)
 		safego.Go("traces.store.worker", s.worker)
 	}
+	s.startContent()
 	return s
 }
 
@@ -110,6 +114,9 @@ func (s *Store) Shutdown() {
 	s.closing.Lock()
 	if !s.stopped.Swap(true) {
 		close(s.queue)
+		if s.content != nil {
+			close(s.content)
+		}
 	}
 	s.closing.Unlock()
 	s.wg.Wait()

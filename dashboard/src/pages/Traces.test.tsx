@@ -25,6 +25,7 @@ const state = {
   list: {} as Record<string, unknown>,
   detail: {} as Record<string, unknown>,
   lastFilters: undefined as unknown,
+  content: {} as Record<string, unknown>,
   stats: { isLoading: false, error: null, data: { hours: 168, spans: 40, complete: true, tools: [draftStats, { ...draftStats, name: "mcp.search_directory", errors: 0, top_errors: [] }], models: [{ ...draftStats, name: "anthropic/claude-sonnet-5.5", errors: 0, top_errors: [], cost_usd: 1.2 }] } } as Record<string, unknown>,
 };
 vi.mock("@/lib/api/usage", async (orig) => ({
@@ -49,7 +50,7 @@ vi.mock("@/lib/api/config", async (orig) => ({
 }));
 vi.mock("@/lib/api/traces", async (orig) => {
   const real = await orig<typeof import("@/lib/api/traces")>();
-  return { ...real, useTraces: (f: unknown) => { state.lastFilters = f; return state.list; }, useTrace: () => state.detail, useTraceStats: () => state.stats };
+  return { ...real, useTraces: (f: unknown) => { state.lastFilters = f; return state.list; }, useTrace: () => state.detail, useTraceStats: () => state.stats, useCallContent: () => state.content };
 });
 
 beforeEach(() => {
@@ -250,5 +251,32 @@ describe("Traces window", () => {
     render(<MemoryRouter><TracesList /></MemoryRouter>);
     const options = Array.from((screen.getByLabelText(/window/i) as HTMLSelectElement).options).map((o) => o.textContent);
     expect(options).toEqual(["Last hour", "Last 24 hours", "Last 7 days", "Everything kept (30 days)"]);
+  });
+});
+
+describe("Call content", () => {
+  it("shows what a model call received and answered, message by message, when the gateway keeps it", async () => {
+    state.list = { data: { items: [], has_more: false } };
+    state.detail = { isLoading: false, error: null, data: { trace_id: T, spans, truncated: false }, refetch: vi.fn() };
+    state.content = {
+      isLoading: false,
+      error: null,
+      data: {
+        input: JSON.stringify({ model: "m", tools: [{}, {}], messages: [{ role: "system", content: "You are the booking assistant." }, { role: "user", content: "Confirm Lyon by mail" }] }),
+        output: JSON.stringify([{ message: { role: "assistant", content: "", tool_calls: [{ function: { name: "gmail_create_draft", arguments: "{\"to\":\"lyon@club.test\"}" } }] } }]),
+        input_bytes: 200, output_bytes: 120, truncated: false,
+      },
+    };
+    render(
+      <MemoryRouter initialEntries={[`/traces/${T}`]}>
+        <Routes><Route path="/traces/:traceId" element={<TraceDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(within(screen.getByRole("tree", { name: "Trace steps" })).getByText("Model call").closest("[role=treeitem]")!);
+    const card = screen.getByRole("dialog", { name: "Step Model call" });
+    fireEvent.click(within(card).getByText("Show what the model received and answered"));
+    expect(within(card).getByText(/2 messages · 2 tools offered/)).toBeInTheDocument();
+    expect(within(card).getByText("Confirm Lyon by mail")).toBeInTheDocument();
+    expect(within(card).getByText(/gmail_create_draft\(\{"to":"lyon@club.test"\}\)/)).toBeInTheDocument();
   });
 });

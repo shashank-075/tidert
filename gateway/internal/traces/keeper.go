@@ -40,6 +40,7 @@ func (s *Store) KeepOnce(ctx context.Context) {
 	now := s.opt.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	cutoff := today.AddDate(0, 0, -s.opt.RetentionDays)
+	s.sweepContent(ctx, cutoff.UnixNano())
 	if s.pool.Dialect() != db.Postgres {
 		if _, err := s.pool.Exec(ctx, `DELETE FROM gateway_trace_spans WHERE start_ns < $1`, cutoff.UnixNano()); err != nil {
 			log.Warn().Err(err).Msg("traces: retention sweep failed")

@@ -128,3 +128,15 @@ func TestRuntimeSignals_FrequentCompactionsAndSummariesAfterEveryMessage(t *test
 		t.Fatalf("two compactions in twenty messages raised %v", quiet)
 	}
 }
+
+func TestAnalyzeSession_ABackgroundCallRecordedJustBeforeTheFirstMessageBelongsToIt(t *testing.T) {
+	t0 := time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC)
+	events := []usageDetailEvent{
+		ev("compaction", "", t0.Add(500*time.Millisecond), 20000, 0, 3000, 0.1),
+		ev("worker", "a000000000000000000000000000000f", t0.Add(2*time.Second), 60000, 50000, 500, 0.06),
+	}
+	a := analyzeSession(events, 256000)
+	if len(a.Turns) != 1 || a.Turns[0].BackgroundCalls != 1 || a.Turns[0].BackgroundCostUSD != 0.1 {
+		t.Fatalf("a background call just before the first message is lost: %+v", a.Turns)
+	}
+}

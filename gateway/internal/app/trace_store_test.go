@@ -412,6 +412,79 @@ func TestSessionAnalysis_TheSessionShowsItsCompactionsAndFlagsOneThatFreedNothin
 	}
 }
 
+func TestTraceContent_TheGatewayKeepsWhatACallReceivedAndAnsweredOnlyWhenAsked(t *testing.T) {
+	id := newIssuer(t)
+	up := newUpstream(t)
+	g := newGateway(t, func(c *config.Config) {
+		id.trust(c)
+		c.Traces.Enabled, c.Traces.Content, c.Traces.ContentQueue, c.Traces.ContentMaxBytes = true, true, 64, 1<<16
+	})
+	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	g.routePriced(up, "m1", "gpt-4o", "openai_compat", gpt4o)
+	user := bearer(id.token(t, "c1"))
+	traced := func(span string) []string {
+		return append(append([]string{}, user...), "traceparent", "00-"+storedTrace+"-"+span+"-01")
+	}
+	up.reply = usageCostReply(false, 0.004)
+	if code, out := g.do("POST", "/v1/chat/completions", chatOf("Draft the confirmation to Lyon"), traced("00000000000000a1")...); code != 200 {
+		t.Fatalf("chat: %d %s", code, out)
+	}
+	up.reply = usageCostReply(true, 0.004)
+	stream := chatOf("Stream the reply to Paris")
+	stream["stream"] = true
+	if code, _ := g.do("POST", "/v1/chat/completions", stream, traced("00000000000000a2")...); code != 200 {
+		t.Fatalf("stream: %d", code)
+	}
+
+	var detail struct {
+		Spans []struct {
+			SpanID       string `json:"span_id"`
+			ParentSpanID string `json:"parent_span_id"`
+			Service      string `json:"service"`
+		} `json:"spans"`
+	}
+	eventually(t, "both calls in the trace", func() bool {
+		_, out := g.do("GET", "/admin/traces/"+storedTrace, nil, g.adminAuth...)
+		_ = json.Unmarshal(out, &detail)
+		return len(detail.Spans) == 2
+	})
+	byParent := map[string]string{}
+	for _, s := range detail.Spans {
+		byParent[s.ParentSpanID] = s.SpanID
+	}
+	type content struct {
+		Input, Output string
+	}
+	read := func(span string) (int, content) {
+		code, out := g.do("GET", "/admin/traces/"+storedTrace+"/content/"+span, nil, g.adminAuth...)
+		var c content
+		_ = json.Unmarshal(out, &c)
+		return code, c
+	}
+	var unary, streamed content
+	eventually(t, "both calls' content", func() bool {
+		c1, u := read(byParent["00000000000000a1"])
+		c2, s := read(byParent["00000000000000a2"])
+		unary, streamed = u, s
+		return c1 == 200 && c2 == 200
+	})
+	if !strings.Contains(unary.Input, "Draft the confirmation to Lyon") || !strings.Contains(unary.Output, "hi") {
+		t.Fatalf("unary content: %+v", unary)
+	}
+	if !strings.Contains(streamed.Input, "Stream the reply to Paris") || streamed.Output != "hi" {
+		t.Fatalf("streamed content: %+v", streamed)
+	}
+	if code, _ := g.do("GET", "/admin/traces/"+storedTrace+"/content/"+byParent["00000000000000a1"], nil, user...); code != http.StatusForbidden {
+		t.Fatalf("a non-admin read a call's content: %d", code)
+	}
+
+	off := newGateway(t, func(c *config.Config) { id.trust(c); c.Traces.Enabled = true })
+	off.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	if code, out := off.do("GET", "/admin/traces/"+storedTrace+"/content/00000000000000a1", nil, off.adminAuth...); code != 404 || !strings.Contains(string(out), "content_off") {
+		t.Fatalf("content capture off: %d %s", code, out)
+	}
+}
+
 func TestTraceStore_SearchAcrossTracesAndSumUpEachTool(t *testing.T) {
 	id := newIssuer(t)
 	g := newGateway(t, func(c *config.Config) { id.trust(c); c.Traces.Enabled = true })

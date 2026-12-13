@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import type { Step, Trace } from "@/lib/traces/tree";
 import { dur, markOf, tok, usd } from "@/lib/traces/format";
 import { freshInput, parseToolError } from "@/lib/traces/insights";
+import { CallContent } from "./CallContent";
 
 function useCopy(): [string | null, (key: string, text: string) => void] {
   const [done, setDone] = useState<string | null>(null);
@@ -132,6 +133,11 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose }: Pr
             {err.code && <span className="mb-1 inline-block rounded border border-destructive/40 px-1.5 font-mono text-[11px] text-destructive">{err.code}</span>}
             <p className="whitespace-pre-wrap text-[13px] text-destructive">{err.message}</p>
           </div>
+        </Section>
+      )}
+      {s.kind === "model" && (
+        <Section title="Input and output">
+          <CallContent traceId={trace.id} spanId={s.id} />
         </Section>
       )}
       {s.events.length > 0 && (

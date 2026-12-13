@@ -124,6 +124,9 @@ type TracesConfig struct {
 	MaxValueBytes    int
 	MaxEvents        int
 	MaxSpansPerTrace int
+	Content          bool
+	ContentQueue     int
+	ContentMaxBytes  int
 }
 
 func Load() Config {
@@ -212,6 +215,9 @@ func Load() Config {
 			MaxValueBytes:    getInt("TIDE_GATEWAY_TRACES_MAX_VALUE_BYTES", 4096),
 			MaxEvents:        getInt("TIDE_GATEWAY_TRACES_MAX_EVENTS", 128),
 			MaxSpansPerTrace: getInt("TIDE_GATEWAY_TRACES_MAX_SPANS_PER_TRACE", 10000),
+			Content:          strings.EqualFold(getString("TIDE_GATEWAY_TRACES_CONTENT", ""), "true"),
+			ContentQueue:     getInt("TIDE_GATEWAY_TRACES_CONTENT_QUEUE", 1024),
+			ContentMaxBytes:  getInt("TIDE_GATEWAY_TRACES_CONTENT_MAX_BYTES", 262144),
 		},
 	}
 }

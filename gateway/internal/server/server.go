@@ -104,6 +104,7 @@ func New(cfg config.Config, deps Deps) *Server {
 	}
 
 	chatHandler := &routes.ChatHandler{
+		Content:       contentSink(deps.Traces),
 		Client:        deps.Client,
 		Recorder:      deps.Recorder,
 		Credentials:   deps.Credentials,
@@ -386,6 +387,7 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.Get("/admin/traces", tracesHandler.List)
 				pr.Get("/admin/traces/stats", tracesHandler.Stats)
 				pr.Get("/admin/traces/{trace_id}", tracesHandler.Get)
+				pr.Get("/admin/traces/{trace_id}/content/{span_id}", tracesHandler.Content)
 			}
 			pr.Get("/admin/usage/summary", adminRoutes.UsageSummaryV2)
 			pr.Get("/admin/usage/timeline", adminRoutes.UsageTimelineV2)
@@ -598,3 +600,10 @@ func (s *Server) Shutdown() error {
 func (s *Server) Handler() http.Handler { return s.httpServer.Handler }
 
 func (s *Server) Routes() chi.Routes { return s.router }
+
+func contentSink(s *traces.Store) routes.ContentSink {
+	if s == nil {
+		return nil
+	}
+	return s
+}

@@ -116,6 +116,9 @@ func analyzeSession(events []usageDetailEvent, window int64) sessionAnalysis {
 			}
 			owner = t
 		}
+		if owner == nil {
+			owner = byStart[0]
+		}
 		if owner != nil {
 			owner.BackgroundCalls++
 			owner.BackgroundCostUSD += e.cost

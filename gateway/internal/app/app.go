@@ -210,11 +210,13 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 				Workers:          cfg.Traces.Workers,
 				BatchSize:        cfg.Traces.BatchSize,
 				MaxSpansPerTrace: cfg.Traces.MaxSpansPerTrace,
+				ContentQueue:     contentQueue(cfg.Traces),
+				ContentMaxBytes:  cfg.Traces.ContentMaxBytes,
 			})
 			traceStore.Keep(ctx)
 			recorder.Observe(func(e db.UsageEvent) { traceStore.Record([]traces.Span{traces.FromUsage(e)}) })
 			a.onClose(traceStore.Shutdown)
-			log.Info().Int("retention_days", cfg.Traces.RetentionDays).Msg("traces are stored and shown in the dashboard")
+			log.Info().Int("retention_days", cfg.Traces.RetentionDays).Bool("content", cfg.Traces.Content).Msg("traces are stored and shown in the dashboard")
 		}
 		a.onClose(recorder.Shutdown)
 	}
@@ -514,3 +516,10 @@ func (s dbRowsShim) Next() bool          { return s.rows.Next() }
 func (s dbRowsShim) Scan(d ...any) error { return s.rows.Scan(d...) }
 func (s dbRowsShim) Close()              { s.rows.Close() }
 func (s dbRowsShim) Err() error          { return s.rows.Err() }
+
+func contentQueue(t config.TracesConfig) int {
+	if !t.Content {
+		return 0
+	}
+	return t.ContentQueue
+}

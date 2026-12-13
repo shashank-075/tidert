@@ -34,6 +34,7 @@ import (
 	"github.com/tidert/tidert/gateway/internal/responsecache"
 	"github.com/tidert/tidert/gateway/internal/routehealth"
 	"github.com/tidert/tidert/gateway/internal/routing"
+	"github.com/tidert/tidert/gateway/internal/traces"
 	"github.com/tidert/tidert/gateway/internal/truncation"
 	"github.com/tidert/tidert/gateway/internal/usage"
 )
@@ -104,6 +105,7 @@ type ctxKey int
 const routeBlockedByPlanKey ctxKey = 1
 
 type ChatHandler struct {
+	Content       ContentSink
 	Client        *bifrost.Bifrost
 	Recorder      *usage.Recorder
 	Credentials   *credentials.Repo
@@ -118,6 +120,7 @@ type ChatHandler struct {
 }
 
 type usageAccumulator struct {
+	output     *generatedText
 	prompt     int
 	completion int
 	cacheRead  int
@@ -528,6 +531,7 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	attr := chatAttribution(r)
+	attr.body = body
 
 	started := time.Now()
 	if req.Stream {
@@ -612,6 +616,7 @@ func truncationMsgsToOpenAI(msgs []truncation.Message) []openAIChatMessage {
 type chatAttr struct {
 	RunID, AgentID, AgentRole, AppID, SessionID, EndUser string
 	TraceID, ParentSpanID                                string
+	body                                                 []byte
 }
 
 func chatAttribution(r *http.Request) chatAttr {
@@ -1261,8 +1266,8 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 		return
 	}
 
-	acc := usageAccumulator{}
 	var generated generatedText
+	acc := usageAccumulator{output: &generated}
 
 	// xmlBuffer accumulates the assistant's content across stream
 	// chunks. When the stream terminates we scan it for `<tool_call>`
@@ -1585,6 +1590,7 @@ func (h *ChatHandler) recordResponseWithTrail(
 	}
 	event.EffectiveTokensTotal = event.PromptTokens + event.CompletionTokens
 	attachCost(&event, m, reportedCost(resp.Usage, resp.ExtraFields))
+	h.offerContent(&event, started, attr, resp.Choices)
 	h.Recorder.Record(event)
 	h.incrementQuota(r, event, m)
 	if h.GlobalCost != nil && event.UpstreamCostUSD > 0 {
@@ -1653,6 +1659,9 @@ func (h *ChatHandler) recordStream(r *http.Request, req *schemas.BifrostChatRequ
 		event.ServedBy = acc.servedBy
 	}
 	attachCost(&event, m, acc.reported)
+	if acc.output != nil {
+		h.offerContent(&event, started, attr, acc.output.b.String())
+	}
 	h.Recorder.Record(event)
 	if errClass == "" || event.PromptTokens+event.CompletionTokens > 0 {
 		h.incrementQuota(r, event, m)
@@ -2734,4 +2743,23 @@ func webSearchesIn(u *schemas.BifrostLLMUsage) int {
 		return max(*u.CompletionTokensDetails.NumSearchQueries, 0)
 	}
 	return 0
+}
+
+// ContentSink keeps what a model call received and answered, when the
+// gateway is configured to; it never makes the caller wait.
+type ContentSink interface {
+	ContentEnabled() bool
+	OfferContent(traces.Content)
+}
+
+func (h *ChatHandler) offerContent(event *db.UsageEvent, started time.Time, attr chatAttr, output any) {
+	if h.Content == nil || !h.Content.ContentEnabled() {
+		return
+	}
+	event.CallID = traces.NewCallID()
+	trace := ""
+	if event.TraceID != nil {
+		trace = *event.TraceID
+	}
+	h.Content.OfferContent(traces.Content{SpanID: event.CallID, TraceID: trace, StartNs: started.UnixNano(), Input: attr.body, Output: output})
 }

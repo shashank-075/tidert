@@ -173,6 +173,31 @@ func (h *TracesHandler) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"trace_id": id, "spans": spans, "truncated": truncated})
 }
 
+func (h *TracesHandler) Content(w http.ResponseWriter, r *http.Request) {
+	if !h.RequireAdmin(w, r) {
+		return
+	}
+	span := strings.ToLower(pathParam(r, "span_id"))
+	if len(span) != 16 || strings.Trim(span, "0123456789abcdef") != "" {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "span_id must be 16 hexadecimal characters"))
+		return
+	}
+	if !h.Store.ContentEnabled() {
+		writeJSON(w, http.StatusNotFound, errPayload("content_off", "this gateway does not keep what model calls receive and answer; set TIDE_GATEWAY_TRACES_CONTENT=true to keep it"))
+		return
+	}
+	c, err := h.Store.CallContent(r.Context(), span)
+	if errors.Is(err, traces.ErrNoContent) {
+		writeJSON(w, http.StatusNotFound, errPayload("not_found", "no content is kept for this call: it may be past the retention, or it was not a model call made through this gateway"))
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not load the call's content"))
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
 func (h *TracesHandler) Stats(w http.ResponseWriter, r *http.Request) {
 	if !h.RequireAdmin(w, r) {
 		return

@@ -49,6 +49,7 @@ type UsageEvent struct {
 	EndUser              *string // end user of a published project; nil otherwise
 	TraceID              *string
 	ParentSpanID         *string
+	CallID               string
 	At                   time.Time
 }
 
