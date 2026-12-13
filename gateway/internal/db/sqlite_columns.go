@@ -17,6 +17,8 @@ var sqliteColumns = []struct{ table, column, decl string }{
 	{"gateway_models", "cost_per_image", "REAL NOT NULL DEFAULT 0"},
 	{"gateway_usage_events", "trace_id", "TEXT"},
 	{"gateway_usage_events", "parent_span_id", "TEXT"},
+	{"gateway_trace_spans", "user_id", "TEXT"},
+	{"gateway_trace_spans", "events", "TEXT"},
 }
 
 func ensureSQLiteColumns(ctx context.Context, p *Pool) error {
@@ -25,15 +27,16 @@ func ensureSQLiteColumns(ctx context.Context, p *Pool) error {
 		if err != nil {
 			return fmt.Errorf("migrations: columns of %s: %w", c.table, err)
 		}
-		found := false
+		found, exists := false, false
 		for rows.Next() {
+			exists = true
 			var name string
 			if err := rows.Scan(&name); err == nil && strings.EqualFold(name, c.column) {
 				found = true
 			}
 		}
 		rows.Close()
-		if found {
+		if found || !exists {
 			continue
 		}
 		if _, err := p.lite.db.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, c.table, c.column, c.decl)); err != nil {

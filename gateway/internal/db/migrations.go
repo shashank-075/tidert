@@ -87,6 +87,9 @@ func applySQLiteMigrations(ctx context.Context, p *Pool) error {
 			return fmt.Errorf("migrations: apply %s: %w", name, execErr)
 		}
 		log.Info().Str("file", name).Str("dialect", "sqlite").Msg("migration applied (idempotent)")
+		if err := ensureSQLiteColumns(ctx, p); err != nil {
+			return err
+		}
 	}
-	return ensureSQLiteColumns(ctx, p)
+	return nil
 }

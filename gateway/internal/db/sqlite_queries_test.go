@@ -192,3 +192,18 @@ func TestSQLite_TheCompileCheckRejectsABrokenQuery(t *testing.T) {
 		}
 	}
 }
+
+func TestSQLiteMigrations_AGatewayRestartsOnItsOwnDatabase(t *testing.T) {
+	path := "sqlite:" + filepath.Join(t.TempDir(), "gw.db")
+	for start := 1; start <= 3; start++ {
+		p, err := New(context.Background(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ApplyEmbeddedMigrations(context.Background(), p); err != nil {
+			p.Close()
+			t.Fatalf("start %d: %v", start, err)
+		}
+		p.Close()
+	}
+}
