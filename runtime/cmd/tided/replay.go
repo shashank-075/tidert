@@ -33,6 +33,7 @@ type replayOpts struct {
 	turnWait   time.Duration
 	mode       string
 	yes        bool
+	creds      *credentials
 }
 
 // replayCall is one tool call of a live replay beside the original's.
@@ -270,7 +271,7 @@ func replayOnce(o replayOpts, src *source, messages []string, stdout io.Writer, 
 	if o.mode != "live" && src.toolCalls == 0 {
 		return "", nil, errors.New("the original conversation holds no tool result: a replay would let its tools reach real systems")
 	}
-	c := &replayClient{base: strings.TrimRight(o.runtime, "/"), token: o.token, http: &http.Client{}}
+	c := &replayClient{base: strings.TrimRight(o.runtime, "/"), token: o.token, creds: o.creds, http: &http.Client{}}
 	conv, err := c.create(o.agent, o.model, "Replay of "+src.session)
 	if err != nil {
 		return "", nil, fmt.Errorf("create the conversation: %w", err)
@@ -497,7 +498,15 @@ func formatCounts(m map[string]int) string {
 
 type replayClient struct {
 	base, token string
+	creds       *credentials
 	http        *http.Client
+}
+
+func (c *replayClient) bearer() (string, error) {
+	if c.creds != nil {
+		return c.creds.Token()
+	}
+	return c.token, nil
 }
 
 func (c *replayClient) do(method, path, contentType string, body io.Reader, out any) error {
@@ -505,7 +514,11 @@ func (c *replayClient) do(method, path, contentType string, body io.Reader, out 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	token, err := c.bearer()
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -616,7 +629,11 @@ func (c *replayClient) readUntilSettled(conv string, since uint64) (bool, uint64
 	if err != nil {
 		return false, since, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	token, err := c.bearer()
+	if err != nil {
+		return false, since, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "text/event-stream")
 	res, err := c.http.Do(req)
 	if err != nil {

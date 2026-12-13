@@ -136,6 +136,21 @@ TIDE_EVAL_RUNTIME=http://127.0.0.1:8000 \
   tided eval-runner -agent assistant
 ```
 
+When the replayed user's tools need their own short-lived credentials (an
+application that hands the runtime each user's token, as for an automation),
+the application serves them instead of a fixed token:
+
+```bash
+tided eval-runner -credentials-url https://app.example.com/api/replay/credentials?org=… \
+  -credentials-key … -agent assistant
+```
+
+The runner POSTs `{"agent": "assistant"}` with the key as bearer; the
+application gives the runtime the user's fresh credentials and answers
+`{"token": "<runtime token>", "expires_in": 240}`. The runner asks again
+before each message and every three quarters of `expires_in`, so a long turn
+keeps valid credentials.
+
 Before each message it reads the run's spend from the gateway and stops when
 the budget is reached, when someone pressed Stop, or when the spend cannot be
 read. A stopped case keeps the messages it replayed. `-once` plays the next
