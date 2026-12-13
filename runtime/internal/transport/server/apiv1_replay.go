@@ -36,6 +36,15 @@ func (d *Daemon) v1LoadReplay(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	live := r.URL.Query().Get("mode") == "live"
+	if mode := r.URL.Query().Get("mode"); mode != "" && mode != "live" && mode != "recorded" {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: "mode is live or recorded"})
+		return
+	}
+	if live && !d.cfg.Replay.Live {
+		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "live_replay_off", Message: "this runtime does not run replayed tools for real; set replay.live (TIDE_REPLAY__LIVE=true) on a runtime whose tools reach test systems only"})
+		return
+	}
 	if r.Body == nil {
 		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: "send the original conversation's events, one JSON object per line"})
 		return
@@ -71,12 +80,20 @@ func (d *Daemon) v1LoadReplay(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: "could not read the recording: " + err.Error()})
 		return
 	}
-	sum, err := d.replays.Load(sid, events)
+	load := d.replays.Load
+	if live {
+		load = d.replays.LoadLive
+	}
+	sum, err := load(sid, events)
 	if errors.Is(err, replay.ErrEmpty) {
 		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "empty_recording", Message: "the events hold no finished tool call to answer from"})
 		return
 	}
-	v1OK(w, http.StatusOK, map[string]any{"conversation": chi.URLParam(r, "conversation"), "tool_calls": sum.ToolCalls, "tools": sum.Tools, "errored": sum.Errored})
+	mode := "recorded"
+	if live {
+		mode = "live"
+	}
+	v1OK(w, http.StatusOK, map[string]any{"conversation": chi.URLParam(r, "conversation"), "mode": mode, "tool_calls": sum.ToolCalls, "tools": sum.Tools, "errored": sum.Errored})
 }
 
 // v1ReplayStatus says how the replayed calls found their answers so far.
@@ -93,7 +110,16 @@ func (d *Daemon) v1ReplayStatus(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "not_a_replay", Message: "this conversation is not a replay"})
 		return
 	}
-	v1OK(w, http.StatusOK, map[string]any{"matches": m})
+	calls, _ := d.replays.Comparisons(sid)
+	verdicts := map[string]int{}
+	for _, c := range calls {
+		verdicts[c.Verdict]++
+	}
+	mode := "recorded"
+	if d.replays.Live(sid) {
+		mode = "live"
+	}
+	v1OK(w, http.StatusOK, map[string]any{"mode": mode, "matches": m, "verdicts": verdicts, "calls": calls})
 }
 
 // v1EndReplay forgets a conversation's recording.

@@ -503,13 +503,13 @@ func TestTurnTrace_AReplayedToolSaysHowItFoundItsAnswer(t *testing.T) {
 	for _, ev := range []sessionstore.Event{
 		{Type: sessionstore.EventTurnStarted, SessionID: "r1", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t1", AgentID: "assistant"}},
 		{Type: sessionstore.EventToolCall, SessionID: "r1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "find_deal"}},
-		{Type: sessionstore.EventToolResult, SessionID: "r1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "find_deal", Status: "completed", Metadata: map[string]any{"replay": "same_tool_in_order"}}},
+		{Type: sessionstore.EventToolResult, SessionID: "r1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "find_deal", Status: "completed", Metadata: map[string]any{"replay": "diverged"}}},
 		{Type: sessionstore.EventTurnEnded, SessionID: "r1", TsUnixNano: at(3), Turn: &sessionstore.TurnPayload{TurnID: "t1", Status: "done", Phase: "done"}},
 	} {
 		rec.Observe(ev)
 	}
 	for _, s := range spans.Ended() {
-		if s.Name() == "tool find_deal" && attr(s, "tide.tool.replay").AsString() != "same_tool_in_order" {
+		if s.Name() == "tool find_deal" && attr(s, "tide.tool.replay").AsString() != "diverged" {
 			t.Fatal("the replayed tool does not say how it was answered")
 		}
 		if s.Name() == "agent turn" && !attr(s, "tide.turn.replay").AsBool() {

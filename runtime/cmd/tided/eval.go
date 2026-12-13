@@ -67,8 +67,13 @@ func runEval(args []string, stdout, stderr io.Writer) int {
 	fs.Float64Var(&o.budget, "budget", 0, "stop before the measured spend would pass this many USD (0 = no limit)")
 	fs.IntVar(&o.cases, "cases", 0, "replay only the first N cases (0 = all)")
 	fs.DurationVar(&o.turnWait, "turn-timeout", 0, "give up on a turn after this long (0 = wait)")
+	modeFlag(fs, &o.replayOpts)
 	fs.BoolVar(&o.yes, "yes", false, "run the replays (they call models: it costs money)")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if err := checkMode(o.mode); err != nil {
+		fmt.Fprintf(stderr, "eval: %v\n", err)
 		return 2
 	}
 	if o.dataset < 1 || o.gateway == "" || o.gatewayKey == "" {
@@ -107,7 +112,7 @@ func runEval(args []string, stdout, stderr io.Writer) int {
 		switch {
 		case err != nil:
 			it.skip = err.Error()
-		case it.src.toolCalls == 0:
+		case o.mode != "live" && it.src.toolCalls == 0:
 			it.skip = "no tool result was recorded: a replay would let its tools reach real systems"
 		default:
 			it.estimate, _ = it.src.estimate(o.replayOpts, 0)
@@ -128,6 +133,7 @@ func runEval(args []string, stdout, stderr io.Writer) int {
 	}
 	var replays []string
 	done, failed, estimated := 0, 0, 0.0
+	verdicts := map[string]int{}
 	for i, it := range items {
 		if it.skip != "" {
 			continue
@@ -149,7 +155,12 @@ func runEval(args []string, stdout, stderr io.Writer) int {
 		if ro.agent == "" {
 			ro.agent = it.src.agent
 		}
-		conv, _, err := replayOnce(ro, it.src, it.src.messages, stdout)
+		conv, rep, err := replayOnce(ro, it.src, it.src.messages, stdout)
+		if rep != nil {
+			for k, v := range rep.Verdicts {
+				verdicts[k] += v
+			}
+		}
 		if conv != "" {
 			replays = append(replays, conv)
 			estimated += it.estimate
@@ -163,6 +174,9 @@ func runEval(args []string, stdout, stderr io.Writer) int {
 		if err := addToExperiment(ro, conv, it.src.session); err != nil {
 			fmt.Fprintf(stderr, "eval: add %s to experiment %q: %v\n", conv, o.experiment, err)
 		}
+	}
+	if len(verdicts) > 0 {
+		fmt.Fprintf(stdout, "\ntool calls against the originals: %s\n", formatCounts(verdicts))
 	}
 	spent, _ := g.spent(replays)
 	fmt.Fprintf(stdout, "\n%d replayed, %d failed, %d skipped · $%.4f spent as measured by the gateway so far · experiment %q, variant %q\n",
@@ -190,6 +204,11 @@ func printEvalPlan(w io.Writer, o evalOpts, name string, items []evalItem) float
 	}
 	fmt.Fprintf(w, "dataset     #%d %s, %d cases\n", o.dataset, name, len(items))
 	fmt.Fprintf(w, "replay on   %s, model %s\n", o.runtime, model)
+	if o.mode == "live" {
+		fmt.Fprintln(w, "tools       run for real (the runtime must allow live replays: a staging runtime)")
+	} else {
+		fmt.Fprintln(w, "tools       answer from the originals' results")
+	}
 	fmt.Fprintf(w, "experiment  %s, variant %s\n\n", o.experiment, o.variant)
 	total, priced := 0.0, 0
 	for _, it := range items {

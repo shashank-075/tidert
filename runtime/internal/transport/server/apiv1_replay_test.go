@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tidert/tidert/runtime/internal/application/replay"
+	"github.com/tidert/tidert/runtime/pkg/harness"
 )
 
 func TestV1Replay_TheOwnerLoadsARecordingOfAnySizeAndNobodyElseSeesIt(t *testing.T) {
@@ -45,5 +46,30 @@ func TestV1Replay_TheOwnerLoadsARecordingOfAnySizeAndNobodyElseSeesIt(t *testing
 	}
 	if rec, _ := f.x.do(t, "DELETE", path, f.owner, ""); rec.Code != http.StatusNoContent || f.x.d.replays.Active(f.root) {
 		t.Fatalf("end: %d", rec.Code)
+	}
+}
+
+func TestV1Replay_ALiveReplayNeedsARuntimeThatAllowsItAndReportsEachCall(t *testing.T) {
+	f := newV1RunFixture(t)
+	f.x.d.replays = replay.New()
+	path := "/v1/conversations/" + f.root + "/replay"
+	recording := `{"seq":2,"type":"tool_result","session_id":"orig","tool":{"name":"mcp.gmail_create_draft","status":"errored","arguments":{"to":"a@b.c"},"error":"Write this mail in English"}}`
+
+	if rec, out := f.x.do(t, "POST", path+"?mode=live", f.owner, recording); rec.Code != http.StatusForbidden || errCodeOf(out) != "live_replay_off" || f.x.d.replays.Active(f.root) {
+		t.Fatalf("a runtime that does not allow live replays ran one: %d %v", rec.Code, out)
+	}
+	if rec, out := f.x.do(t, "POST", path+"?mode=whatever", f.owner, recording); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown mode: %d %v", rec.Code, out)
+	}
+	f.x.d.cfg.Replay.Live = true
+	rec, out := f.x.do(t, "POST", path+"?mode=live", f.owner, recording)
+	if rec.Code != http.StatusOK || out["mode"] != "live" || !f.x.d.replays.Live(f.root) {
+		t.Fatalf("load live: %d %v", rec.Code, out)
+	}
+	f.x.d.replays.Observe(f.root, "mcp.gmail_create_draft", map[string]any{"to": "a@b.c"}, harness.ToolOutcome{Status: "completed"})
+	rec, out = f.x.do(t, "GET", path, f.owner, "")
+	calls, _ := out["calls"].([]any)
+	if rec.Code != http.StatusOK || out["mode"] != "live" || out["verdicts"].(map[string]any)["fixed"] != float64(1) || len(calls) != 1 {
+		t.Fatalf("status: %d %v", rec.Code, out)
 	}
 }

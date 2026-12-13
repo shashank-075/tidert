@@ -32,6 +32,8 @@ type fakeRuntime struct {
 	sent      []string
 	approved  []string
 	model     string
+	modes     []string
+	loaded    []string
 	turn      int
 }
 
@@ -53,6 +55,8 @@ func (f *fakeRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"id":"rep-1"}`)
 	case r.Method == "POST" && r.URL.Path == "/v1/conversations/rep-1/replay":
 		f.recording = string(body)
+		f.loaded = append(f.loaded, string(body))
+		f.modes = append(f.modes, r.URL.Query().Get("mode"))
 		fmt.Fprint(w, `{"tool_calls":2}`)
 	case r.Method == "POST" && r.URL.Path == "/v1/conversations/rep-1/messages":
 		var req map[string]any
@@ -70,7 +74,11 @@ func (f *fakeRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && r.URL.Path == "/v1/conversations/rep-1/approvals/ap-1":
 		f.approved = append(f.approved, string(body))
 	case r.Method == "GET" && r.URL.Path == "/v1/conversations/rep-1/replay":
-		fmt.Fprint(w, `{"matches":{"exact":1,"same_tool_in_order":1}}`)
+		if f.modes[len(f.modes)-1] == "live" {
+			fmt.Fprint(w, `{"mode":"live","matches":{"live":2},"verdicts":{"fixed":1,"not_called":1},"calls":[{"tool":"mcp.gmail_create_draft","args":"{}","original":{"status":"errored","error":"Write this mail in English"},"replay":{"status":"completed"},"verdict":"fixed"},{"tool":"mcp.find_deal","args":"{\"venue\":\"Blitz\"}","original":{"status":"completed"},"verdict":"not_called"}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"mode":"recorded","matches":{"exact":1,"diverged":1}}`)
 	case r.Method == "DELETE" && r.URL.Path == "/v1/conversations/rep-1/replay":
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -133,7 +141,24 @@ func TestReplay_ACommandRunsTheOriginalMessagesAgainstItsRecordingAndJoinsTheExp
 	if joined["session_id"] != "rep-1" || joined["variant"] != "openai/gpt-6-luna" || joined["source_session_id"] != "orig" {
 		t.Fatalf("experiment: %v", joined)
 	}
-	if !strings.Contains(out.String(), "exact 1, same_tool_in_order 1") {
-		t.Fatalf("summary: %s", out.String())
+	if len(rt.modes) != 1 || rt.modes[0] != "live" {
+		t.Fatalf("a replay runs the tools for real unless asked otherwise: %v", rt.modes)
+	}
+	for _, want := range []string{
+		"tool calls against the original: fixed 1, not_called 1",
+		`fixed          mcp.gmail_create_draft: failed with "Write this mail in English", now completed`,
+		`not called     mcp.find_deal {"venue":"Blitz"} (the original called it)`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("the live comparison lacks %q:\n%s", want, out.String())
+		}
+	}
+
+	out.Reset()
+	if code := runReplay(append(args, "-mode", "recorded", "-yes"), &out, &errOut); code != 0 || rt.modes[1] != "recorded" || !strings.Contains(out.String(), "tool answers: diverged 1, exact 1") {
+		t.Fatalf("recorded: %d %v %s", code, rt.modes, out.String())
+	}
+	if code := runReplay(append(args, "-mode", "dry"), &out, &errOut); code != 2 {
+		t.Fatalf("an unknown mode must be refused: %d", code)
 	}
 }

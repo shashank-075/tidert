@@ -23,6 +23,7 @@ type SkillContent = harness.SkillContent
 type SubAgentSpec = harness.SubAgentSpec
 type ToolDispatcher = harness.ToolDispatcher
 type ToolReplayer = harness.ToolReplayer
+type LiveToolReplayer = harness.LiveToolReplayer
 type ToolInvocation = harness.ToolInvocation
 type ToolOutcome = harness.ToolOutcome
 type ToolSpecLookup = harness.ToolSpecLookup

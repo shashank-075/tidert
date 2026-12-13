@@ -73,13 +73,19 @@ func TestEval_EveryCaseOfADatasetIsReplayedWithinTheBudgetAndJoinsTheExperiment(
 		"#7 Mail drafting, 3 cases",
 		"#1      2 messages, 2 tool results (runtime recording), ~$3.4000  Follow up",
 		"#2      2 messages, 2 tool results (gateway view), ~$0.7500  Blitz mail",
-		"#3      skip  Just chat: no tool result was recorded",
-		"about $4.15 for 2 of 2 cases that can run",
+		"#3      1 messages, 0 tool results (gateway view), no estimate  Just chat",
+		"tools       run for real",
+		"about $4.15 for 2 of 3 cases that can run",
 		"Nothing was sent",
 	} {
 		if !strings.Contains(plan, want) {
 			t.Fatalf("the plan lacks %q:\n%s", want, plan)
 		}
+	}
+
+	out.Reset()
+	if code := runEval(append(args, "-mode", "recorded"), &out, &errOut); code != 0 || !strings.Contains(out.String(), "#3      skip  Just chat: no tool result was recorded") {
+		t.Fatalf("a recorded replay of a conversation without tools would reach real systems: %s", out.String())
 	}
 
 	out.Reset()
@@ -99,21 +105,21 @@ func TestEval_EveryCaseOfADatasetIsReplayedWithinTheBudgetAndJoinsTheExperiment(
 		t.Fatalf("the estimate of the replays already run counts until the gateway measures them: sent %v\n%s", rt.sent, out.String())
 	}
 
-	rt.sent, gw.joined = nil, nil
+	rt.sent, gw.joined, rt.loaded = nil, nil, nil
 	out.Reset()
 	if code := runEval(append(args, "-budget", "10", "-yes"), &out, &errOut); code != 0 {
 		t.Fatalf("eval: %d %s %s", code, out.String(), errOut.String())
 	}
-	if strings.Join(rt.sent, "|") != "Follow up with Blitz|Now Club Space|Find the Blitz deal|Draft the mail to them" {
+	if strings.Join(rt.sent, "|") != "Follow up with Blitz|Now Club Space|Find the Blitz deal|Draft the mail to them|Hello" {
 		t.Fatalf("every case that can run is replayed, oldest first: %v", rt.sent)
 	}
-	if !strings.Contains(rt.recording, `"name":"mcp_crm__draft_mail"`) || !strings.Contains(rt.recording, `"status":"errored"`) || strings.Contains(rt.recording, "mcp_crm__send") {
-		t.Fatalf("a gateway case answers with its recorded results, failures included, and never with a result it did not see: %s", rt.recording)
+	if len(rt.loaded) != 3 || !strings.Contains(rt.loaded[1], `"name":"mcp_crm__draft_mail"`) || !strings.Contains(rt.loaded[1], `"status":"errored"`) || strings.Contains(rt.loaded[1], "mcp_crm__send") || rt.loaded[2] != "" {
+		t.Fatalf("a gateway case answers with its recorded results, failures included, and never with a result it did not see: %q", rt.loaded)
 	}
-	if len(gw.joined) != 2 || gw.joined[1]["source_session_id"] != "orig-2" || gw.joined[1]["variant"] != "replay" {
+	if len(gw.joined) != 3 || gw.joined[1]["source_session_id"] != "orig-2" || gw.joined[1]["variant"] != "replay" {
 		t.Fatalf("experiment: %v", gw.joined)
 	}
-	if !strings.Contains(out.String(), "2 replayed, 0 failed, 1 skipped") {
+	if !strings.Contains(out.String(), "3 replayed, 0 failed, 0 skipped") || !strings.Contains(out.String(), "tool calls against the originals: fixed 3, not_called 3") {
 		t.Fatalf("summary: %s", out.String())
 	}
 }

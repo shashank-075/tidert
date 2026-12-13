@@ -137,3 +137,11 @@ type ToolReplayer interface {
 	Active(sessionID string) bool
 	Replay(sessionID, tool string, args map[string]any) (out ToolOutcome, ok bool)
 }
+
+// LiveToolReplayer is a ToolReplayer that can also run a replay's tools for
+// real: then each call runs and its outcome is compared with the original's.
+type LiveToolReplayer interface {
+	ToolReplayer
+	Live(sessionID string) bool
+	Observe(sessionID, tool string, args map[string]any, out ToolOutcome)
+}

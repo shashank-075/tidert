@@ -47,6 +47,31 @@ func TestReplay_RealToolsAnswerFromTheRecordingAndTheRuntimeOwnToolsRun(t *testi
 	}
 }
 
+type liveReplayer struct {
+	fakeReplayer
+	observed []string
+}
+
+func (l *liveReplayer) Live(string) bool { return true }
+
+func (l *liveReplayer) Observe(_, tool string, _ map[string]any, out runtime.ToolOutcome) {
+	l.observed = append(l.observed, tool+"="+out.Status)
+}
+
+func TestReplay_ALiveReplayRunsTheToolsForRealExceptThoseThatWaitOnThePerson(t *testing.T) {
+	rep, inner := &liveReplayer{fakeReplayer: fakeReplayer{active: true}}, &countingInner{}
+	m := &MetaDispatcher{Inner: inner, Replay: rep}
+	for _, name := range []string{"mcp_crm.find_deal", "context_builder.ask_user", "context_builder.request_secret", "mcp_crm.gmail_create_draft", "memory.set_goal"} {
+		m.Dispatch(context.Background(), runtime.ToolInvocation{SessionID: "r1", Name: name, Args: map[string]any{}})
+	}
+	if inner.calls != 2 || len(rep.observed) != 2 || rep.observed[0] != "mcp_crm.find_deal=completed" || rep.observed[1] != "mcp_crm.gmail_create_draft=completed" {
+		t.Fatalf("the real tools must run and be compared: ran %d, observed %v", inner.calls, rep.observed)
+	}
+	if len(rep.asked) != 2 || rep.asked[0] != "context_builder.ask_user" || rep.asked[1] != "context_builder.request_secret" {
+		t.Fatalf("nobody is there to answer: those still come from the recording: %v", rep.asked)
+	}
+}
+
 func BenchmarkDispatch_ReplayOnNoneRunning(b *testing.B) {
 	m := &MetaDispatcher{Inner: &countingInner{}, Replay: &fakeReplayer{}}
 	call := runtime.ToolInvocation{SessionID: "s1", Name: "mcp_crm.find_deal", Args: map[string]any{}}
