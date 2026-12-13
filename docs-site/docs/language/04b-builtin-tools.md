@@ -50,9 +50,24 @@ tools:
       - { module: context_builder, tools: [report_problem] }
 ```
 
-The agent gives `summary`, `tried` (what it was doing for the user), `blocker`
-(the evidence) and `severity` (`low`, `medium`, `high` or `blocking`).
-It may add `needs` (what would unblock it) and `tool` (the tool involved).
+The tool's own instructions tell the agent when to report: it could not do
+what the user asked, or did it only partly, for a reason it cannot fix (a tool
+failed twice or answers wrong, a tool it needs is missing, data is missing or
+contradictory, an action is not allowed). It does not report the user's own
+mistakes, details it can ask for, empty searches, or errors it fixed by
+retrying. Each problem is reported once, and the user never sees the report.
+
+| Field | What the agent writes |
+|-------|-----------------------|
+| `summary` | One sentence naming what fails and its effect, the same sentence for the same problem so reports group in the dashboard |
+| `tried` | What the user asked, then the tools it called in order with the arguments that matter |
+| `blocker` | The evidence: the tool's error quoted word for word, or the exact missing or contradictory data |
+| `severity` | `blocking` (could not do it), `high` (badly or partly), `medium` (a workaround worked), `low` (worth knowing) |
+| `needs` | Optional: what would unblock it (a permission, a tool fix, a missing tool, data) |
+| `tool` | Optional: the exact name of the tool that failed or is missing |
+
+An app that grants the tool needs no extra prompt for it. Its own instructions
+should not ask the agent to report problems any other way.
 The call returns at once and the agent carries on. The report is recorded on
 the tool's span as `tide.report.*` attributes and an `agent.problem_reported`
 event, and the turn counts its reports in `tide.turn.problems_reported`.

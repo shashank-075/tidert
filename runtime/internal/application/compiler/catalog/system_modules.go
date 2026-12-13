@@ -257,16 +257,16 @@ func systemModuleManifests() []module.Manifest {
 				},
 				tool.Spec{
 					Name:        "report_problem",
-					Description: "Report a problem the agent cannot solve itself (a tool that fails or answers wrongly, missing or contradictory data, an action it may not take) so the team sees it in the traces.",
+					Description: "Report a problem the agent cannot solve itself (a tool that fails twice or answers wrongly, a missing tool, missing or contradictory data, an action it may not take) so the team sees it in the traces, grouped by summary, and can be alerted.",
 					RiskLevel:   tool.RiskLow,
 					Internal:    true,
 					Params: []tool.ParamSpec{
-						str("summary", "The problem in one plain sentence.", true),
-						str("tried", "What the agent was trying to do for the user.", true),
-						str("blocker", "What went wrong, with the evidence: the tool, the error, the missing or contradictory data.", true),
-						str("severity", "low, medium, high or blocking.", true),
+						str("summary", "One plain sentence naming what fails and its effect; the same sentence for the same problem.", true),
+						str("tried", "What the user asked, then the tools called in order with the arguments that matter.", true),
+						str("blocker", "The evidence: the tool and its error quoted word for word, or the exact missing or contradictory data.", true),
+						str("severity", "blocking (could not do it), high (badly or partly), medium (a workaround worked) or low (worth knowing).", true),
 						str("needs", "What would unblock it, if the agent knows.", false),
-						str("tool", "The tool involved, if one is.", false),
+						str("tool", "The exact name of the tool that failed or is missing, if one is.", false),
 					},
 				},
 				tool.Spec{
