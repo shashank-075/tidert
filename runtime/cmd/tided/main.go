@@ -153,6 +153,9 @@ func main() {
 	if action == "replay" {
 		os.Exit(runReplay(flag.Args()[1:], os.Stdout, os.Stderr))
 	}
+	if action == "eval" {
+		os.Exit(runEval(flag.Args()[1:], os.Stdout, os.Stderr))
+	}
 
 	svcConfig := &service.Config{
 		Name:             "tided",
@@ -212,7 +215,7 @@ func main() {
 		}
 		fmt.Printf("tided: %s ok\n", action)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (install|uninstall|start|stop|restart|status|run|key|lint|replay)\n", action)
+		fmt.Fprintf(os.Stderr, "unknown command %q (install|uninstall|start|stop|restart|status|run|key|lint|replay|eval)\n", action)
 		os.Exit(2)
 	}
 }

@@ -63,6 +63,8 @@ type source struct {
 	tokensIn  int64
 	tokensOut int64
 	upTo      []tokens
+	costUSD   float64
+	costUpTo  []float64
 	results   bytes.Buffer
 }
 
@@ -135,32 +137,12 @@ func runReplay(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "replay: -token (or TIDE_REPLAY_TOKEN) is required to run")
 		return 2
 	}
-	c := &replayClient{base: strings.TrimRight(o.runtime, "/"), token: o.token, http: &http.Client{}}
-	conv, err := c.create(o.agent, o.model, "Replay of "+src.session)
+	fmt.Fprintln(stdout)
+	conv, _, err := replayOnce(o, src, messages, stdout)
 	if err != nil {
-		fmt.Fprintf(stderr, "replay: create the conversation: %v\n", err)
+		fmt.Fprintf(stderr, "replay: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "\nconversation %s\n", conv)
-	if err := c.load(conv, src.results.Bytes()); err != nil {
-		fmt.Fprintf(stderr, "replay: load the recording: %v\n", err)
-		return 1
-	}
-	var seq uint64
-	for i, m := range messages {
-		started := time.Now()
-		seq, err = c.turn(conv, m, seq, o.turnWait)
-		if err != nil {
-			fmt.Fprintf(stderr, "replay: turn %d: %v\n", i+1, err)
-			return 1
-		}
-		fmt.Fprintf(stdout, "turn %d/%d done in %s\n", i+1, len(messages), time.Since(started).Round(100*time.Millisecond))
-	}
-	matches, err := c.matches(conv)
-	if err == nil {
-		fmt.Fprintf(stdout, "tool answers: %s\n", formatCounts(matches))
-	}
-	_ = c.end(conv)
 	if o.experiment != "" {
 		if err := addToExperiment(o, conv, src.session); err != nil {
 			fmt.Fprintf(stderr, "replay: add to experiment %q: %v\n", o.experiment, err)
@@ -169,6 +151,38 @@ func runReplay(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "added to experiment %q as %q (replay of %s)\n", o.experiment, o.variant, src.session)
 	}
 	return 0
+}
+
+// replayOnce runs the messages of one recorded conversation on a new
+// conversation of the runtime, every tool answering from the recording.
+func replayOnce(o replayOpts, src *source, messages []string, stdout io.Writer) (string, map[string]int, error) {
+	if src.toolCalls == 0 {
+		return "", nil, errors.New("the original conversation holds no tool result: a replay would let its tools reach real systems")
+	}
+	c := &replayClient{base: strings.TrimRight(o.runtime, "/"), token: o.token, http: &http.Client{}}
+	conv, err := c.create(o.agent, o.model, "Replay of "+src.session)
+	if err != nil {
+		return "", nil, fmt.Errorf("create the conversation: %w", err)
+	}
+	fmt.Fprintf(stdout, "conversation %s\n", conv)
+	if err := c.load(conv, src.results.Bytes()); err != nil {
+		return conv, nil, fmt.Errorf("load the recording: %w", err)
+	}
+	defer func() { _ = c.end(conv) }()
+	var seq uint64
+	for i, m := range messages {
+		started := time.Now()
+		seq, err = c.turn(conv, m, seq, o.turnWait)
+		if err != nil {
+			return conv, nil, fmt.Errorf("turn %d: %w", i+1, err)
+		}
+		fmt.Fprintf(stdout, "turn %d/%d done in %s\n", i+1, len(messages), time.Since(started).Round(100*time.Millisecond))
+	}
+	matches, err := c.matches(conv)
+	if err == nil {
+		fmt.Fprintf(stdout, "tool answers: %s\n", formatCounts(matches))
+	}
+	return conv, matches, nil
 }
 
 func readSource(path string) (*source, error) {
@@ -183,8 +197,27 @@ func readSource(path string) (*source, error) {
 		defer f.Close()
 		r = f
 	}
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	return parseSource(raw)
+}
+
+// parseSource reads an original conversation: its session events, one JSON
+// object per line, or a dataset case in the tide.case.v1 format.
+func parseSource(raw []byte) (*source, error) {
+	var head struct {
+		Format string `json:"format"`
+	}
+	if json.Unmarshal(raw, &head) == nil && head.Format != "" {
+		if head.Format != caseFormat {
+			return nil, fmt.Errorf("unknown recording format %q (want session events or %s)", head.Format, caseFormat)
+		}
+		return caseSource(raw)
+	}
 	src := &source{tools: map[string]int{}}
-	rd := bufio.NewReaderSize(r, 64<<10)
+	rd := bufio.NewReaderSize(bytes.NewReader(raw), 64<<10)
 	for {
 		line, err := rd.ReadBytes('\n')
 		if t := bytes.TrimSpace(line); len(t) > 0 {
@@ -258,15 +291,34 @@ func printPlan(w io.Writer, o replayOpts, src *source, turns int) {
 		used = src.upTo[turns-1]
 	}
 	fmt.Fprintf(w, "original    %d input and %d output tokens for these messages (%d and %d in all)\n", used.in, used.out, src.tokensIn, src.tokensOut)
-	if o.priceIn > 0 || o.priceOut > 0 {
-		cost := (float64(used.in)*o.priceIn + float64(used.out)*o.priceOut) / 1e6
-		fmt.Fprintf(w, "estimate    about $%.2f if the replay uses as many tokens as the original (cache reads make it lower)\n", cost)
+	if cost, how := src.estimate(o, turns); how != "" {
+		fmt.Fprintf(w, "estimate    about $%.2f %s\n", cost, how)
 	} else {
 		fmt.Fprintln(w, "estimate    pass -price-in and -price-out (USD per million tokens) for a cost estimate")
 	}
 	if o.experiment != "" {
 		fmt.Fprintf(w, "experiment  %s, variant %s\n", o.experiment, o.variant)
 	}
+}
+
+// estimate prices the first turns of a replay from what the original used:
+// its tokens at the given prices, or else what the original cost.
+func (src *source) estimate(o replayOpts, turns int) (float64, string) {
+	used := tokens{src.tokensIn, src.tokensOut}
+	if turns > 0 && turns <= len(src.upTo) {
+		used = src.upTo[turns-1]
+	}
+	if (o.priceIn > 0 || o.priceOut > 0) && used.in+used.out > 0 {
+		return (float64(used.in)*o.priceIn + float64(used.out)*o.priceOut) / 1e6, "if the replay uses as many tokens as the original (cache reads make it lower)"
+	}
+	if src.costUSD > 0 {
+		cost := src.costUSD
+		if turns > 0 && turns <= len(src.costUpTo) {
+			cost = src.costUpTo[turns-1]
+		}
+		return cost, "if the replay costs what the original cost"
+	}
+	return 0, ""
 }
 
 func formatCounts(m map[string]int) string {

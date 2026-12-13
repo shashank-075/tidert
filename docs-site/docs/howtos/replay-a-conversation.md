@@ -38,6 +38,37 @@ Approvals are granted automatically, because every tool answers from the
 recording. Run replays on a test organization: the model calls are real and
 cost money.
 
+`-events` also takes a dataset case in the `tide.case.v1` format, as the
+gateway freezes it (see below): any agent framework whose model calls go
+through the gateway can be replayed on TideRT this way.
+
+## Replay a whole dataset
+
+The gateway keeps datasets of past conversations (the dashboard's Datasets
+page). `tided eval` replays every case of one:
+
+```bash
+TIDE_REPLAY_GATEWAY=https://gateway.example.com TIDE_REPLAY_GATEWAY_KEY=… \
+  tided eval -dataset 7 -runtime https://runtime.example.com \
+  -model openai/gpt-6-luna -price-in 0.25 -price-out 2
+```
+
+Without `-yes` it prints the plan: each case, where its recording comes from
+(the runtime's own recording when one was uploaded, else the turns the
+gateway froze), and its estimated cost, from the original's tokens at the
+given prices or else from what the original cost. A case whose original made
+no tool call is skipped: with nothing recorded, its tools would reach real
+systems.
+
+With `-yes` and a runtime token, it replays the cases oldest first. Each
+replay joins the experiment `dataset-ID` (or `-experiment`) as the variant
+`-variant` (default: the model), linked to its original, so the Experiments
+page compares them case by case. `-budget USD` stops the run before a case
+that would take the spend past the budget. The spend is what the gateway
+measured for the replays, or the estimate of the replays already run when
+that is higher, since the gateway records its costs a few seconds late. If
+the spend cannot be read, the run stops.
+
 ## How a tool call finds its answer
 
 | Match | When |
