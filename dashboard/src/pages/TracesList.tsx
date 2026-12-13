@@ -13,13 +13,14 @@ import { tracesDisabled, useTraces } from "@/lib/api/traces";
 import { dur, usd } from "@/lib/traces/format";
 
 function windowsUpTo(retentionDays: number | undefined): { label: string; hours: number }[] {
-  const kept = retentionDays && retentionDays > 0 ? retentionDays : 7;
+  const forever = retentionDays === 0;
+  const kept = forever ? Infinity : retentionDays && retentionDays > 0 ? retentionDays : 7;
   const out = [
     { label: "Last hour", hours: 1 },
     { label: "Last 24 hours", hours: 24 },
     ...[7, 30, 90, 365].filter((d) => d < kept).map((d) => ({ label: d === 365 ? "Last year" : `Last ${d} days`, hours: d * 24 })),
   ];
-  out.push({ label: `Everything kept (${kept} days)`, hours: kept * 24 });
+  out.push(forever ? { label: "All time (kept forever)", hours: 100 * 365 * 24 } : { label: `Everything kept (${kept} days)`, hours: (kept as number) * 24 });
   return out;
 }
 

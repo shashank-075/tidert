@@ -135,3 +135,22 @@ func TestStore_SpansOutsideTheRetentionWindowAreDroppedAndOldOnesExpire(t *testi
 		t.Fatal("a span past the retention is still stored")
 	}
 }
+
+func TestStore_ARetentionOfZeroKeepsTracesForever(t *testing.T) {
+	now := time.Now().UTC()
+	pool, ctx := dbtest.Open(t)
+	s := traces.NewStore(pool, traces.Options{RetentionDays: 0, Workers: 1, BatchSize: 50, Now: func() time.Time { return now }})
+	t.Cleanup(s.Shutdown)
+	s.KeepOnce(ctx)
+	if !s.KeptForever() {
+		t.Fatal("a retention of 0 does not keep traces forever")
+	}
+	s.Record([]traces.Span{span(trace(5), "0000000000000001", "", now.AddDate(0, 0, -6), 10, 0, false)})
+	waitWritten(t, s, 1)
+	years := traces.NewStore(pool, traces.Options{RetentionDays: 0, Now: func() time.Time { return now.AddDate(3, 0, 0) }})
+	defer years.Shutdown()
+	years.KeepOnce(ctx)
+	if got, _, _ := s.Get(ctx, trace(5)); len(got) != 1 {
+		t.Fatal("a trace kept forever was deleted three years later")
+	}
+}

@@ -90,7 +90,7 @@ func (h *TracesHandler) List(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	hours := h.RetentionDays * 24
+	hours := h.windowHours()
 	if v := q.Get("hours"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
@@ -206,7 +206,7 @@ func (h *TracesHandler) Stats(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	hours := h.RetentionDays * 24
+	hours := h.windowHours()
 	if v := r.URL.Query().Get("hours"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
@@ -221,4 +221,11 @@ func (h *TracesHandler) Stats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "tools": tools, "models": models, "spans": sampled, "complete": sampled < limit})
+}
+
+func (h *TracesHandler) windowHours() int {
+	if h.RetentionDays > 0 {
+		return h.RetentionDays * 24
+	}
+	return 100 * 365 * 24
 }

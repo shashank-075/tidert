@@ -138,8 +138,8 @@ The dashboard's analytics answer any period, up to everything the gateway
 recorded: they read the database in the background and never touch the
 request path. To bound how far back a query may reach, set
 `TIDE_GATEWAY_ANALYTICS_MAX_DAYS` (no bound by default). Traces are kept
-`TIDE_GATEWAY_TRACES_RETENTION_DAYS` days (7 by default); the trace list
-says so, and the dashboard offers windows up to it.
+`TIDE_GATEWAY_TRACES_RETENTION_DAYS` days (7 by default, `0` keeps them
+forever); the trace list says so, and the dashboard offers windows up to it.
 
 For administrators:
 

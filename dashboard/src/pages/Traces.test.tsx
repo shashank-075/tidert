@@ -296,6 +296,15 @@ describe("Traces window", () => {
   });
 });
 
+describe("Traces kept forever", () => {
+  it("offers every window up to all time when the gateway never deletes traces", () => {
+    state.list = { isLoading: false, error: null, isFetching: false, refetch: vi.fn(), data: { has_more: false, items: [], retention_days: 0 } };
+    render(<MemoryRouter><TracesList /></MemoryRouter>);
+    const options = Array.from((screen.getByLabelText(/window/i) as HTMLSelectElement).options).map((o) => o.textContent);
+    expect(options).toEqual(["Last hour", "Last 24 hours", "Last 7 days", "Last 30 days", "Last 90 days", "Last year", "All time (kept forever)"]);
+  });
+});
+
 describe("Call content", () => {
   it("shows what a model call received and answered, message by message, when the gateway keeps it", async () => {
     state.list = { data: { items: [], has_more: false } };
