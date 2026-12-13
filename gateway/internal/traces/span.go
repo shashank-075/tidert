@@ -124,6 +124,16 @@ func FromUsage(e db.UsageEvent) Span {
 			s.StatusMessage += ": " + *e.ErrorCode
 		}
 		s.Attributes["error.type"] = *e.ErrorClass
+		if e.ErrorCode != nil && *e.ErrorCode != "" {
+			s.Attributes["gateway.error.code"] = *e.ErrorCode
+		}
+		if e.UpstreamStatus != nil {
+			s.Attributes["gateway.error.upstream_status"] = float64(*e.UpstreamStatus)
+		}
+		if e.ErrorDetail != nil && *e.ErrorDetail != "" {
+			s.Attributes["gateway.error.detail"] = *e.ErrorDetail
+			s.StatusMessage += " — " + *e.ErrorDetail
+		}
 	}
 	if s.SpanID == "" {
 		s.SpanID = randomHex(8)

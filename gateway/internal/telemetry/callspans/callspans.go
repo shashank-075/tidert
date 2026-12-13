@@ -92,6 +92,16 @@ func (s *Spans) Observe(e db.UsageEvent) {
 			message += ": " + *e.ErrorCode
 		}
 		span.SetAttributes(attribute.String("error.type", *e.ErrorClass))
+		if e.ErrorCode != nil && *e.ErrorCode != "" {
+			span.SetAttributes(attribute.String("gateway.error.code", *e.ErrorCode))
+		}
+		if e.UpstreamStatus != nil {
+			span.SetAttributes(attribute.Int("gateway.error.upstream_status", *e.UpstreamStatus))
+		}
+		if e.ErrorDetail != nil && *e.ErrorDetail != "" {
+			span.SetAttributes(attribute.String("gateway.error.detail", *e.ErrorDetail))
+			message += " — " + *e.ErrorDetail
+		}
 		span.SetStatus(codes.Error, message)
 	}
 	span.End(trace.WithTimestamp(end))

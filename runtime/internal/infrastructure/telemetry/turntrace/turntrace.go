@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +22,6 @@ import (
 )
 
 const (
-	maxText      = 500
 	staleAfter   = 30 * time.Minute
 	maxOpenTurns = 50_000
 	queueSize    = 8192
@@ -34,6 +34,15 @@ type Subscriber interface {
 func Enabled() bool {
 	return strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")) != "" ||
 		strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")) != ""
+}
+
+var maxText = textLimit()
+
+func textLimit() int {
+	if n, err := strconv.Atoi(os.Getenv("TIDE_TRACE_MAX_TEXT")); err == nil && n > 0 {
+		return n
+	}
+	return 4096
 }
 
 func Start(ctx context.Context, sessions Subscriber, logger *slog.Logger) (func(context.Context) error, error) {

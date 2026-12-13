@@ -139,3 +139,14 @@ func TestDecode_AnOTLPJSONExportWithHexIDsAsTheSpecWritesThem(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 }
+
+func TestFromUsage_AFailedCallKeepsWhatTheProviderSaid(t *testing.T) {
+	class, code, detail, status := "upstream_error", "rate_limit", "Rate limit reached for claude-sonnet: 40,000 input tokens per minute", 429
+	s := FromUsage(db.UsageEvent{UserID: "u1", Model: "m", ErrorClass: &class, ErrorCode: &code, ErrorDetail: &detail, UpstreamStatus: &status})
+	if !s.IsError || s.StatusMessage != "upstream_error: rate_limit — "+detail {
+		t.Fatalf("status = %q", s.StatusMessage)
+	}
+	if s.Attributes["gateway.error.detail"] != detail || s.Attributes["gateway.error.code"] != code || s.Attributes["gateway.error.upstream_status"] != float64(429) {
+		t.Fatalf("attributes = %v", s.Attributes)
+	}
+}
