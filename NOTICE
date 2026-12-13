@@ -6,6 +6,9 @@ Version 1.1, ALv2 Future License (FSL-1.1-ALv2; see LICENSE and gateway/LICENSE)
 The module SDK (runtime/pkg/), the clients (clients/), the dashboard (dashboard/)
 and the examples (runtime/examples/) are licensed under the Apache License, Version 2.0 (see the
 LICENSE file in each). LICENSING.md says which licence covers which directory.
+Enterprise features (ee/ directories) are under the TideRT Enterprise License
+(LICENSE_EE.md). "TideRT" and its logo are trademarks of Paul Mbathé (see
+TRADEMARKS.md).
 
 This distribution bundles the following separately-licensed component. It is an
 independent work, merely aggregated with TideRT, and is NOT covered by the

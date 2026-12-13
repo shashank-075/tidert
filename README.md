@@ -257,5 +257,6 @@ Free to use, embed and modify in your own products, commercial ones included.
 |---|---|
 | Runtime (`runtime/`) and gateway (`gateway/`) | [FSL-1.1-ALv2](LICENSE): everything is allowed except offering TideRT as a competing agent runtime or hosted service. Each version becomes Apache-2.0 two years after its release. |
 | Module and middleware SDK (`runtime/pkg/`), CLI and clients (`clients/`), dashboard (`dashboard/`), examples (`runtime/examples/`) | [Apache-2.0](runtime/pkg/LICENSE) |
+| Enterprise features (`ee/` directories) | [TideRT Enterprise License](LICENSE_EE.md): free in development, a subscription in production |
 
-[LICENSING.md](LICENSING.md) answers the usual questions; [NOTICE](NOTICE) lists third-party components.
+[LICENSING.md](LICENSING.md) answers the usual questions, [TRADEMARKS.md](TRADEMARKS.md) says how the name may be used, and [NOTICE](NOTICE) lists third-party components.
