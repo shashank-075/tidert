@@ -34,6 +34,7 @@ func IsContextBuilderMeta(canonicalName string) bool {
 		"ask_user",
 		"request_connection",
 		"request_secret",
+		"report_problem",
 		"ask_agent",
 		"check_agent",
 		"list_agent_sessions",

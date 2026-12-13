@@ -225,6 +225,8 @@ func (m *MetaDispatcher) dispatchMetaTool(ctx context.Context, canonical string,
 		return m.handleRequestConnection(ctx, call)
 	case "request_secret":
 		return m.handleRequestSecret(ctx, call)
+	case "report_problem":
+		return handleReportProblem(call)
 	case "background_run":
 		return m.handleBackgroundRun(ctx, call)
 	case "use_skill":

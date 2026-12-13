@@ -38,6 +38,7 @@ type ContextRequest struct {
 	// by name (agents that build other agents).
 	RequestConnectionEnabled bool
 	RequestSecretEnabled     bool
+	ReportProblemEnabled     bool
 
 	Memory *prompt.WorkingMemoryView
 

@@ -32,8 +32,30 @@ catalog size (see [Tools](04-tools.md)).
 | `use_skill` | Skills enabled |
 | `memory.*` | Memory enabled |
 | `agent` + `kv` | Agent spawn enabled |
+| `report_problem` | Granted by name (see below) |
 
 `kv`: write `key`+`value`, read `key`, `delete: true`, `list: true`.
+
+### Problems the agent reports: `report_problem`
+
+An agent that hits something it cannot solve can report it, so the team that
+runs it sees the problem in the traces instead of reading it in a reply. Cases
+include a tool that fails or answers wrong, missing or contradictory data, or
+an action the agent may not take. The tool is off until the app grants it:
+
+```yaml
+tools:
+  capabilities:
+    grant:
+      - { module: context_builder, tools: [report_problem] }
+```
+
+The agent gives `summary`, `tried` (what it was doing for the user), `blocker`
+(the evidence) and `severity` (`low`, `medium`, `high` or `blocking`).
+It may add `needs` (what would unblock it) and `tool` (the tool involved).
+The call returns at once and the agent carries on. The report is recorded on
+the tool's span as `tide.report.*` attributes and an `agent.problem_reported`
+event, and the turn counts its reports in `tide.turn.problems_reported`.
 
 Use `search_tools` modes to browse by category, and
 `background_run(watch=true, ...)` for a watch loop.

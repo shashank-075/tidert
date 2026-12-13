@@ -256,6 +256,20 @@ func systemModuleManifests() []module.Manifest {
 					},
 				},
 				tool.Spec{
+					Name:        "report_problem",
+					Description: "Report a problem the agent cannot solve itself (a tool that fails or answers wrongly, missing or contradictory data, an action it may not take) so the team sees it in the traces.",
+					RiskLevel:   tool.RiskLow,
+					Internal:    true,
+					Params: []tool.ParamSpec{
+						str("summary", "The problem in one plain sentence.", true),
+						str("tried", "What the agent was trying to do for the user.", true),
+						str("blocker", "What went wrong, with the evidence: the tool, the error, the missing or contradictory data.", true),
+						str("severity", "low, medium, high or blocking.", true),
+						str("needs", "What would unblock it, if the agent knows.", false),
+						str("tool", "The tool involved, if one is.", false),
+					},
+				},
+				tool.Spec{
 					Name:        "request_secret",
 					Description: "Ask the person for one secret of the agent being built through a masked field (stored directly, never shown to the agent) and wait.",
 					RiskLevel:   tool.RiskLow,

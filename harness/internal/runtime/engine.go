@@ -963,6 +963,7 @@ func (e *Engine) runPhases(
 			AgentMsgEnabled:          agentMsgWired && appGrantsAgentMsg(app),
 			RequestConnectionEnabled: askUserWired && appGrantsToolByName(app, "request_connection"),
 			RequestSecretEnabled:     askUserWired && appGrantsToolByName(app, "request_secret"),
+			ReportProblemEnabled:     appGrantsToolByName(app, "report_problem"),
 			Memory:                   memView,
 			ConnectorApps:            e.connectorScopes(in.SessionID),
 			ExtraModules:             e.sessionModules(in.SessionID),
@@ -3001,6 +3002,7 @@ func (e *Engine) VoiceContextFor(ctx context.Context, appID, agentID, userID, se
 		AgentMsgEnabled:          agentMsgWired && appGrantsAgentMsg(app),
 		RequestConnectionEnabled: askUserWired && appGrantsToolByName(app, "request_connection"),
 		RequestSecretEnabled:     askUserWired && appGrantsToolByName(app, "request_secret"),
+		ReportProblemEnabled:     appGrantsToolByName(app, "report_problem"),
 		ConnectorApps:            e.connectorScopes(sessionID),
 		ExtraModules:             e.sessionModules(sessionID),
 	})

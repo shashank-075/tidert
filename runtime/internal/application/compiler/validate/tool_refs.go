@@ -13,9 +13,9 @@ import (
 // Built-in tools an agent only gets when the app grants them by name. A
 // prompt that tells the agent to call one it does not have makes the model
 // fake the call in plain text: nothing happens and the user sees noise.
-var optInTools = []string{"ask_user", "request_connection", "request_secret"}
+var optInTools = []string{"ask_user", "request_connection", "request_secret", "report_problem"}
 
-var optInToolRe = regexp.MustCompile(`\b(ask_user|request_connection|request_secret)\b`)
+var optInToolRe = regexp.MustCompile(`\b(ask_user|request_connection|request_secret|report_problem)\b`)
 
 // CheckPromptToolReferences warns when an agent's instructions name an opt-in
 // built-in tool the app does not grant (same rule as the runtime).

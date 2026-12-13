@@ -536,6 +536,33 @@ func RequestConnectionSpec() []llm.ToolSpec {
 	return specs
 }
 
+func ReportProblemSpec() []llm.ToolSpec {
+	specs := []llm.ToolSpec{
+		{
+			Name: "context_builder.report_problem",
+			Description: "Report a problem you cannot solve yourself, so the team that runs you sees it: a tool that fails or answers something wrong, data that is missing or contradicts itself, an action you are not allowed to take, an instruction you cannot follow. " +
+				"Report it once, when you hit it, then carry on with what you can do and tell the user plainly what you could not do. Do not use it for a question to the user, nor for an ordinary empty search result. " +
+				"Returns that the report was recorded.",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"summary":  map[string]any{"type": "string", "description": "The problem in one plain sentence, e.g. \"The draft tool refuses every mail to this promoter\"."},
+					"tried":    map[string]any{"type": "string", "description": "What you were trying to do for the user."},
+					"blocker":  map[string]any{"type": "string", "description": "What went wrong, with the evidence: the tool and its error, the missing or contradictory data."},
+					"severity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "blocking"}, "description": "blocking: you could not do what the user asked; high: you did it badly or partly; medium: a workaround worked; low: worth knowing."},
+					"needs":    map[string]any{"type": "string", "description": "What would unblock you, if you know (a permission, a fix, a piece of data)."},
+					"tool":     map[string]any{"type": "string", "description": "The tool involved, if one is."},
+				},
+				"required": []string{"summary", "tried", "blocker", "severity"},
+			},
+		},
+	}
+	for i := range specs {
+		specs[i].Name = sanitizeToolName(specs[i].Name)
+	}
+	return specs
+}
+
 // RequestSecretSpec is opt-in like RequestConnectionSpec.
 func RequestSecretSpec() []llm.ToolSpec {
 	specs := []llm.ToolSpec{

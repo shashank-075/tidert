@@ -108,6 +108,7 @@ type cacheKey struct {
 	AgentMsg bool
 	ReqConn  bool
 	ReqSec   bool
+	Report   bool
 }
 
 type cacheEntry struct {
@@ -392,6 +393,9 @@ func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest)
 	if in.RequestSecretEnabled {
 		tools = append(tools, injection.RequestSecretSpec()...)
 	}
+	if in.ReportProblemEnabled {
+		tools = append(tools, injection.ReportProblemSpec()...)
+	}
 	if in.App != nil && in.App.Definition != nil && in.App.Definition.UI != nil && len(in.App.Definition.UI.ClientTools) > 0 {
 		tools = append(tools, injection.ClientToolSpecs(in.App.Definition.UI.ClientTools)...)
 	}
@@ -460,6 +464,7 @@ func buildCacheKey(in runtime.ContextRequest) cacheKey {
 	k.AgentMsg = in.AgentMsgEnabled
 	k.ReqConn = in.RequestConnectionEnabled
 	k.ReqSec = in.RequestSecretEnabled
+	k.Report = in.ReportProblemEnabled
 	return k
 }
 

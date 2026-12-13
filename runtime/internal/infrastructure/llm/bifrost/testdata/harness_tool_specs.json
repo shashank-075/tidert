@@ -259,6 +259,51 @@
     }
   },
   {
+    "name": "context_builder__report_problem",
+    "description": "Report a problem you cannot solve yourself, so the team that runs you sees it: a tool that fails or answers something wrong, data that is missing or contradicts itself, an action you are not allowed to take, an instruction you cannot follow. Report it once, when you hit it, then carry on with what you can do and tell the user plainly what you could not do. Do not use it for a question to the user, nor for an ordinary empty search result. Returns that the report was recorded.",
+    "parameters": {
+      "properties": {
+        "blocker": {
+          "description": "What went wrong, with the evidence: the tool and its error, the missing or contradictory data.",
+          "type": "string"
+        },
+        "needs": {
+          "description": "What would unblock you, if you know (a permission, a fix, a piece of data).",
+          "type": "string"
+        },
+        "severity": {
+          "description": "blocking: you could not do what the user asked; high: you did it badly or partly; medium: a workaround worked; low: worth knowing.",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "blocking"
+          ],
+          "type": "string"
+        },
+        "summary": {
+          "description": "The problem in one plain sentence, e.g. \"The draft tool refuses every mail to this promoter\".",
+          "type": "string"
+        },
+        "tool": {
+          "description": "The tool involved, if one is.",
+          "type": "string"
+        },
+        "tried": {
+          "description": "What you were trying to do for the user.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "tried",
+        "blocker",
+        "severity"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "name": "context_builder__use_skill",
     "description": "Invoke a /command skill declared in dev.skills. Returns the skill markdown to follow as instructions.",
     "parameters": {

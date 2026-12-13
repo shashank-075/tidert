@@ -92,6 +92,7 @@ type openTurn struct {
 	tools     map[string]trace.Span
 	approvals map[string]time.Time
 	lastSeen  time.Time
+	reports   int
 }
 
 type endedTurn struct {
@@ -331,6 +332,37 @@ func (r *Recorder) startTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 		attribute.String("tide.tool.call_id", ev.Tool.CallID),
 	))
 	t.tools[ev.Tool.CallID] = span
+	if isProblemReport(ev.Tool.Name) {
+		recordProblemReport(t, span, ev.Tool.Arguments, at)
+	}
+}
+
+func isProblemReport(name string) bool {
+	n := strings.ToLower(name)
+	return n == "report_problem" || strings.HasSuffix(n, ".report_problem") || strings.HasSuffix(n, "__report_problem") || strings.HasSuffix(n, "_report_problem")
+}
+
+func recordProblemReport(t *openTurn, span trace.Span, args map[string]any, at time.Time) {
+	text := func(k string) string {
+		v, _ := args[k].(string)
+		return clip(strings.TrimSpace(v))
+	}
+	attrs := []attribute.KeyValue{
+		attribute.String("tide.report.summary", text("summary")),
+		attribute.String("tide.report.tried", text("tried")),
+		attribute.String("tide.report.blocker", text("blocker")),
+		attribute.String("tide.report.severity", strings.ToLower(text("severity"))),
+	}
+	if v := text("needs"); v != "" {
+		attrs = append(attrs, attribute.String("tide.report.needs", v))
+	}
+	if v := text("tool"); v != "" {
+		attrs = append(attrs, attribute.String("tide.report.tool", v))
+	}
+	span.SetAttributes(attrs...)
+	span.AddEvent("agent.problem_reported", trace.WithTimestamp(at), trace.WithAttributes(attrs...))
+	t.reports++
+	t.span.SetAttributes(attribute.Int("tide.turn.problems_reported", t.reports))
 }
 
 func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {

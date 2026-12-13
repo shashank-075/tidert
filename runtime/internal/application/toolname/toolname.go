@@ -55,6 +55,7 @@ var internalAliases = map[string]string{
 	"ask_user":           "context_builder.ask_user",
 	"request_connection": "context_builder.request_connection",
 	"request_secret":     "context_builder.request_secret",
+	"report_problem":     "context_builder.report_problem",
 }
 
 var internalFQNByFlat = func() map[string]string {

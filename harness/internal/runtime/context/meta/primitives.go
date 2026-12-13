@@ -1126,3 +1126,20 @@ func (m *MetaDispatcher) SessionID(call runtime.ToolInvocation) string {
 	}
 	return call.AppID + ":" + call.UserID
 }
+
+var reportSeverities = map[string]bool{"low": true, "medium": true, "high": true, "blocking": true}
+
+func handleReportProblem(call runtime.ToolInvocation) runtime.ToolOutcome {
+	text := func(k string) string {
+		v, _ := call.Args[k].(string)
+		return strings.TrimSpace(v)
+	}
+	summary, tried, blocker, severity := text("summary"), text("tried"), text("blocker"), strings.ToLower(text("severity"))
+	switch {
+	case summary == "" || tried == "" || blocker == "":
+		return errored("report_problem: give summary, tried and blocker, each in plain words")
+	case !reportSeverities[severity]:
+		return errored("report_problem: severity is one of low, medium, high, blocking")
+	}
+	return jsonOutcome(map[string]any{"recorded": true, "next": "Carry on with what you can do, and tell the user plainly what you could not do."})
+}

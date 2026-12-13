@@ -21,7 +21,7 @@ func TestToolSpecsSnapshotIsCurrent(t *testing.T) {
 	var specs []llm.ToolSpec
 	for _, group := range [][]llm.ToolSpec{
 		injection.CallAppSpec(), injection.AskAgentSpec(), injection.ReplySpec(), injection.AskUserSpec(),
-		injection.RequestConnectionSpec(), injection.RequestSecretSpec(), injection.UseSkillSpec(),
+		injection.RequestConnectionSpec(), injection.RequestSecretSpec(), injection.ReportProblemSpec(), injection.UseSkillSpec(),
 		injection.MemoryToolSpecs(), injection.AgentToolSpec(), {injection.KnowledgeSearchTool()},
 	} {
 		specs = append(specs, group...)
