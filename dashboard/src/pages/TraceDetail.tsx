@@ -159,7 +159,7 @@ export default function TraceDetail() {
             onFocus={focusOn}
             tab={tab}
             onTab={setTab}
-            steps={<TraceWaterfall trace={trace} focus={focus} onSelect={onSelect} bare />}
+            steps={<TraceWaterfall trace={trace} focus={focus} onSelect={onSelect} bare windowOf={windows} />}
           />
         </>
       ) : null}

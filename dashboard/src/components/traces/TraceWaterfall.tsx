@@ -3,6 +3,8 @@ import { Bot, ChevronDown, GitFork, Pause, Play, RotateCcw, Search, Sparkles, Wr
 import { cn } from "@/lib/utils";
 import { defaultOpen, visibleRows, type Step, type Trace } from "@/lib/traces/tree";
 import { StepCard } from "./StepCard";
+import { ContextLanes } from "./ContextLanes";
+import { contextGrowth } from "@/lib/traces/context";
 import { agentColor, dur, firstColor, markOf, tok, usd } from "@/lib/traces/format";
 
 const ROW = 34;
@@ -31,9 +33,12 @@ type Props = {
   errorsSignal?: number;
   onSelect?: (id: string | null) => void;
   bare?: boolean;
+  windowOf?: (model: string) => number | undefined;
 };
 
-export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0, onSelect, bare = false }: Props) {
+export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0, onSelect, bare = false, windowOf }: Props) {
+  const growth = useMemo(() => contextGrowth(trace), [trace]);
+  const [showContext, setShowContext] = useState(false);
   const [open, setOpen] = useState(() => defaultOpen(trace));
   const [query, setQuery] = useState("");
   const [errorsOnly, setErrorsOnly] = useState(false);
@@ -248,17 +253,22 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
           Errors only
         </button>
         <div className="flex items-center gap-1">
-          <button type="button" aria-label={playing ? "Pause" : "Replay"} onClick={() => { if (!playing && now >= trace.duration) setNow(0); setPlaying(!playing); }} className="grid h-9 w-9 place-items-center rounded-md border border-border bg-background/50 hover:bg-muted">
+          <button type="button" aria-label={playing ? "Pause" : "Replay"} onClick={() => { if (!playing && now >= trace.duration) setNow(0); if (!playing) setShowContext(true); setPlaying(!playing); }} className="grid h-9 w-9 place-items-center rounded-md border border-border bg-background/50 hover:bg-muted">
             {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
           </button>
-          <button type="button" aria-label="Restart" onClick={() => { setNow(0); setPlaying(true); }} className="grid h-9 w-9 place-items-center rounded-md border border-border bg-background/50 hover:bg-muted">
+          <button type="button" aria-label="Restart" onClick={() => { setNow(0); setPlaying(true); setShowContext(true); }} className="grid h-9 w-9 place-items-center rounded-md border border-border bg-background/50 hover:bg-muted">
             <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+          <button type="button" aria-pressed={showContext} onClick={() => setShowContext((v) => !v)} className={cn("h-9 rounded-md border border-border px-3 text-sm", showContext ? "bg-foreground text-background" : "bg-background/50 hover:bg-muted")}>
+            Context
           </button>
           <select aria-label="Replay speed" value={speed} onChange={(e) => setSpeed(+e.target.value)} className="h-9 rounded-md border border-border bg-background/50 px-2 text-sm">
             {[0.5, 1, 2, 4, 8].map((v) => <option key={v} value={v}>{v}×</option>)}
           </select>
         </div>
       </div>
+
+      {showContext && <ContextLanes growth={growth} now={now} windowOf={windowOf} />}
 
       <div className="grid grid-cols-[minmax(150px,38%)_minmax(0,1fr)] border-b border-border text-xs text-muted-foreground" style={{ height: 30 }}>
         <div className="flex items-center border-r border-border pl-3">Steps</div>
@@ -279,7 +289,16 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
             const end = Math.min(s.end, now);
             const w = Math.max(pct(end - s.start), 0.35);
             const right = pct(s.start) + w > 80;
+            const point = s.kind === "model" ? growth.byModel.get(s.id) : undefined;
+            const toolAdded = s.kind === "tool" || s.kind === "handoff" ? growth.byTool.get(s.id) : undefined;
             const label = running ? "" : s.kind === "model" ? `${dur(s.end - s.start)} · ${usd(s.cost)}` : s.kind === "agent" || s.kind === "handoff" ? `${dur(s.end - s.start)} · ${usd(s.total)}` : dur(s.end - s.start);
+            const ctxNote = running ? null : point ? (
+              <span className={cn("ml-1.5", point.added < 0 ? "text-destructive" : "text-sky-400/90")}>
+                · ctx {tok(point.tokens)}{point.added !== 0 && ` (${point.added > 0 ? "+" : "−"}${tok(Math.abs(point.added))}${point.added < 0 ? " shrank" : ""})`}
+              </span>
+            ) : toolAdded ? (
+              <span className="ml-1.5 text-sky-400/90">· +{tok(toolAdded)} ctx</span>
+            ) : null;
             return (
               <div
                 key={s.id}
@@ -332,6 +351,8 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
                       {label && (
                         <span className="pointer-events-none absolute top-2 whitespace-nowrap text-xs tabular-nums text-muted-foreground max-sm:hidden" style={right ? { right: `${100 - pct(s.start) + 0.8}%` } : { left: `calc(${pct(s.start) + w}% + 6px)` }}>
                           {label}
+                          {ctxNote}
+                          {trace.slowestModel === s.id && <span className="ml-2 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 text-[11px] font-medium text-amber-400">Slowest</span>}
                         </span>
                       )}
                       {s.events.map((ev, n) => {
@@ -346,11 +367,6 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
                           />
                         ) : null;
                       })}
-                      {!running && trace.slowestModel === s.id && (
-                        <span className="absolute top-[7px] whitespace-nowrap rounded-full border border-amber-500/40 bg-amber-500/15 px-2 text-[11px] font-medium text-amber-400 max-sm:hidden" style={right ? { right: `calc(${100 - pct(s.start)}% + 90px)` } : { left: `calc(${pct(s.start) + w}% + 92px)` }}>
-                          Slowest
-                        </span>
-                      )}
                     </>
                   )}
                 </div>
