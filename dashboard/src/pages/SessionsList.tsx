@@ -11,7 +11,9 @@ import { TableScroll } from "@/components/ui/table-scroll";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { useUsageSessionsList } from "@/lib/api/usage";
+import { useUsageByApp, useUsageSessionsList } from "@/lib/api/usage";
+import { SearchPicker } from "@/components/admin/SearchPicker";
+import { PERIODS } from "@/components/admin/PeriodPicker";
 import { useUserDirectory } from "@/lib/api/auth";
 import { Paged } from "@/components/admin/Paged";
 
@@ -29,12 +31,17 @@ export default function SessionsList() {
   const [textFilter, setTextFilter] = useState<string>("");
   const [errorsOnly, setErrorsOnly] = useState<boolean>(false);
   const [groupBy, setGroupBy] = useState<"session" | "user">("session");
+  const apps = useUsageByApp(days, 200);
+  const appOptions = (apps.data?.apps ?? []).map((a) => ({ value: a.app_id, label: a.app_id }));
   const q = useUsageSessionsList(
     days, 200,
     userIdFilter || undefined,
     appIdFilter || undefined,
   );
   const userDir = useUserDirectory();
+  const userOptions = Array.from(userDir.data?.entries() ?? [])
+    .map(([id, u]) => ({ value: id, label: u.email || u.display_name || id }))
+    .sort((x, y) => x.label.localeCompare(y.label));
 
   const sessions = useMemo(() => {
     const all = q.data?.sessions ?? [];
@@ -168,56 +175,41 @@ export default function SessionsList() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="1">1 day</SelectItem>
-                <SelectItem value="7">7 days</SelectItem>
-                <SelectItem value="30">30 days</SelectItem>
-                <SelectItem value="90">90 days</SelectItem>
+                {PERIODS.map((p) => <SelectItem key={p.days} value={String(p.days)}>{p.label}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
-          <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="filter by session/app/user..."
-            value={textFilter}
-            onChange={(e) => setTextFilter(e.target.value)}
-            className="pl-8 pr-8 font-mono text-sm"
-          />
-          {textFilter && (
-            <Button
-              variant="ghost" size="sm"
-              onClick={() => setTextFilter("")}
-              className="absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2 p-0"
-            >
-              <X className="h-3 w-3" />
-            </Button>
-          )}
+      <div className="mb-4 flex flex-wrap items-end gap-2">
+        <div className="flex min-w-[220px] max-w-md flex-1 flex-col gap-1">
+          <label htmlFor="sessions-text" className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">search</label>
+          <div className="relative">
+            <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="sessions-text"
+              placeholder="session, app or user…"
+              value={textFilter}
+              onChange={(e) => setTextFilter(e.target.value)}
+              className="h-8 pl-7 pr-8 font-mono text-xs"
+            />
+            {textFilter && (
+              <Button variant="ghost" size="sm" onClick={() => setTextFilter("")} className="absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2 p-0" aria-label="Clear the search">
+                <X className="h-3 w-3" />
+              </Button>
+            )}
+          </div>
         </div>
-        <Input
-          placeholder="user_id (optional)"
-          value={userIdFilter}
-          onChange={(e) => setUserIdFilter(e.target.value)}
-          className="w-48 font-mono text-sm"
-        />
-        <Input
-          placeholder="app_id (optional)"
-          value={appIdFilter}
-          onChange={(e) => setAppIdFilter(e.target.value)}
-          className="w-48 font-mono text-sm"
-        />
-        <Button
-          variant={errorsOnly ? "default" : "outline"}
-          size="sm"
-          onClick={() => setErrorsOnly(!errorsOnly)}
-          className="gap-1 font-mono text-xs"
-        >
-          <AlertTriangle className="h-3 w-3" />
-          errors only
-        </Button>
+        <SearchPicker label="user" placeholder="Any user" options={userOptions} value={userIdFilter} onSelect={setUserIdFilter} />
+        <SearchPicker label="app" placeholder="Any app" options={appOptions} value={appIdFilter} onSelect={setAppIdFilter} />
+        <div className="flex flex-col gap-1">
+          <span aria-hidden className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">status</span>
+          <Button variant={errorsOnly ? "default" : "outline"} aria-pressed={errorsOnly} onClick={() => setErrorsOnly(!errorsOnly)} className="h-8 gap-1 px-3 font-mono text-xs font-normal">
+            <AlertTriangle className="h-3 w-3" />
+            With errors
+          </Button>
+        </div>
         {(textFilter || userIdFilter || appIdFilter || errorsOnly) && (
           <span className="font-mono text-xs text-muted-foreground">
             {sessions.length} match{sessions.length !== 1 ? "es" : ""}

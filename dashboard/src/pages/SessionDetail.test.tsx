@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import SessionDetail from "./SessionDetail";
+import SessionsList from "./SessionsList";
 import type { SessionAnalysis, UsageEvent } from "@/lib/api/usage";
 
 const T1 = "a".repeat(32), T2 = "b".repeat(32);
@@ -36,9 +37,12 @@ const data = {
 };
 const current = { data };
 vi.mock("@/lib/api/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/api/auth")>()), useUserDirectory: () => ({ data: new Map([["u1", { id: "u1", email: "ada@example.com", display_name: null }]]) }) }));
-vi.mock("@/lib/api/usage", async (orig) => ({ ...(await orig<typeof import("@/lib/api/usage")>()), useUsageSession: () => ({ isLoading: false, error: null, data: current.data }) }));
+vi.mock("@/lib/api/usage", async (orig) => ({ ...(await orig<typeof import("@/lib/api/usage")>()), useUsageByApp: () => ({ data: { apps: [{ app_id: "support" }, { app_id: "billing" }] } }),
+  useUsageSessionsList: (_d: number, _l: number, user?: string) => ({ isLoading: false, error: null, data: { sessions: [{ session_id: "s1", user_id: "u1", app_id: "support", first_seen_at: "2026-12-12T10:00:00Z", last_seen_at: "2026-12-12T10:05:00Z", events: 3, prompt_tokens: 10, completion_tokens: 5, cost_usd: 0.2, distinct_agents: 1, errors: 0, cache_hits: 0, failovers: 0 }].filter(() => !user || user === "u1") } }),
+  useUsageSession: () => ({ isLoading: false, error: null, data: current.data }) }));
 
 beforeEach(() => {
+  Element.prototype.scrollIntoView = () => {};
   globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 });
 
@@ -86,6 +90,20 @@ describe("Session detail", () => {
     expect(screen.getByText("Compaction freed nothing")).toBeInTheDocument();
     expect(screen.getByTitle("1 compaction(s), 1 freed nothing")).toBeInTheDocument();
     current.data = data;
+  });
+});
+
+describe("Sessions", () => {
+  it("filters by user and app with pickers, and by errors with a toggle", () => {
+    render(<MemoryRouter initialEntries={["/sessions"]}><SessionsList /></MemoryRouter>);
+    expect(screen.queryByPlaceholderText(/user_id|app_id/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox", { name: "user" }));
+    expect(screen.getAllByText("ada@example.com").length).toBeGreaterThan(0);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(screen.getByRole("combobox", { name: "app" }));
+    expect(screen.getByText("billing")).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(screen.getByRole("button", { name: /With errors/ })).toHaveAttribute("aria-pressed", "false");
   });
 });
 
