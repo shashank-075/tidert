@@ -610,3 +610,52 @@ func TestAnalytics_AnyPeriodByDefaultAndACapOnlyWhenConfigured(t *testing.T) {
 		t.Fatalf("a period past the configured cap: %d %s", code, out)
 	}
 }
+
+func TestTraceStore_AModelCallSaysWhyItStoppedAndWithWhichSettings(t *testing.T) {
+	id := newIssuer(t)
+	up := newUpstream(t)
+	g := newGateway(t, func(c *config.Config) { id.trust(c); c.Traces.Enabled = true })
+	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	g.routePriced(up, "m1", "gpt-4o", "openai_compat", gpt4o)
+	user := bearer(id.token(t, "c1"))
+	traced := func(span string) []string {
+		return append(append([]string{}, user...), "traceparent", "00-"+storedTrace+"-"+span+"-01")
+	}
+	up.reply = usageCostReply(false, 0.004)
+	body := chatOf("hello")
+	body["temperature"] = 0.2
+	body["max_tokens"] = 900
+	body["tools"] = []any{
+		map[string]any{"type": "function", "function": map[string]any{"name": "find_deal", "parameters": map[string]any{"type": "object"}}},
+		map[string]any{"type": "function", "function": map[string]any{"name": "send_mail", "parameters": map[string]any{"type": "object"}}},
+	}
+	if code, out := g.do("POST", "/v1/chat/completions", body, traced("00000000000000b1")...); code != 200 {
+		t.Fatalf("chat: %d %s", code, out)
+	}
+	up.reply = usageCostReply(true, 0.004)
+	stream := chatOf("hi")
+	stream["stream"] = true
+	if code, _ := g.do("POST", "/v1/chat/completions", stream, traced("00000000000000b2")...); code != 200 {
+		t.Fatalf("stream: %d", code)
+	}
+	var detail struct {
+		Spans []struct {
+			ParentSpanID string         `json:"parent_span_id"`
+			Attributes   map[string]any `json:"attributes"`
+		} `json:"spans"`
+	}
+	eventually(t, "both calls", func() bool {
+		_, out := g.do("GET", "/admin/traces/"+storedTrace, nil, g.adminAuth...)
+		_ = json.Unmarshal(out, &detail)
+		return len(detail.Spans) == 2
+	})
+	for _, s := range detail.Spans {
+		a := s.Attributes
+		if a["gen_ai.response.finish_reasons"] != "stop" {
+			t.Fatalf("%s: no finish reason: %v", s.ParentSpanID, a)
+		}
+		if s.ParentSpanID == "00000000000000b1" && (a["gen_ai.request.temperature"] != 0.2 || a["gen_ai.request.max_tokens"] != float64(900) || a["gateway.tools_offered"] != float64(2)) {
+			t.Fatalf("the unary call's settings: %v", a)
+		}
+	}
+}

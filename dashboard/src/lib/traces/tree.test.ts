@@ -87,6 +87,18 @@ describe("detectors", () => {
   });
 });
 
+describe("answers cut at the token limit", () => {
+  it("flags a model call that stopped on max_tokens", async () => {
+    const { detect } = await import("./insights");
+    const base = { trace_id: "t", status_code: 0, is_error: false, cost_usd: 0.01 };
+    const t = buildTrace([
+      { ...base, span_id: "a", service: "tide", name: "agent turn", start_ns: 0, end_ns: 1e9, attributes: { "tide.agent_id": "assistant", "tide.turn_id": "a" } },
+      { ...base, span_id: "c", parent_span_id: "a", service: "gateway", name: "chat m", start_ns: 1e6, end_ns: 2e6, attributes: { "gen_ai.request.model": "m", "gen_ai.response.finish_reasons": "length" } },
+    ]);
+    expect(detect(t).find((i) => i.title.startsWith("Answer cut"))?.stepId).toBe("c");
+  });
+});
+
 describe("context work after a turn", () => {
   it("is folded into the turn as events, without stretching the trace", () => {
     const base = { trace_id: "t", service: "tide", status_code: 0, is_error: false, cost_usd: 0 };

@@ -113,6 +113,21 @@ func FromUsage(e db.UsageEvent) Span {
 	if e.UserID != "" {
 		s.Attributes["gateway.user_id"] = e.UserID
 	}
+	if e.FinishReason != "" {
+		s.Attributes["gen_ai.response.finish_reasons"] = e.FinishReason
+	}
+	if e.FirstTokenMS > 0 {
+		s.Attributes["gateway.first_token_ms"] = float64(e.FirstTokenMS)
+	}
+	if e.Temperature != nil {
+		s.Attributes["gen_ai.request.temperature"] = *e.Temperature
+	}
+	if e.MaxTokens > 0 {
+		s.Attributes["gen_ai.request.max_tokens"] = float64(e.MaxTokens)
+	}
+	if e.ToolsOffered > 0 {
+		s.Attributes["gateway.tools_offered"] = float64(e.ToolsOffered)
+	}
 	put("gateway.app_id", e.AppID)
 	put("gateway.session_id", e.ExternalSID)
 	put("gateway.agent_id", e.AgentID)

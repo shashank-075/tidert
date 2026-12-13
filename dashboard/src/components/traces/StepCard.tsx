@@ -72,6 +72,17 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose }: Pr
       ["Attempts", attempts > 1 ? `${attempts} (failover)` : "1"],
       ["Provider cost", Number.isFinite(upstream) ? usd(upstream) : "—"],
     );
+    const a = s.attributes;
+    const finish = String(a["gen_ai.response.finish_reasons"] ?? "");
+    const first = Number(a["gateway.first_token_ms"] ?? 0);
+    cells.push(
+      ["Stopped because", finish === "length" ? "token limit" : finish === "tool_calls" ? "tool call" : finish || "—"],
+      ["First token", first > 0 ? dur(first) : "—"],
+      ["Tools offered", a["gateway.tools_offered"] != null ? String(a["gateway.tools_offered"]) : "—"],
+    );
+    if (a["gen_ai.request.temperature"] != null || a["gen_ai.request.max_tokens"] != null) {
+      cells.push(["Temperature", a["gen_ai.request.temperature"] != null ? String(a["gen_ai.request.temperature"]) : "—"], ["Max tokens", a["gen_ai.request.max_tokens"] != null ? tok(Number(a["gen_ai.request.max_tokens"])) : "—"]);
+    }
   }
   if (s.kind === "agent" || s.kind === "handoff") {
     const kids = s.children;

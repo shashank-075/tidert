@@ -49,6 +49,11 @@ type UsageEvent struct {
 	EndUser              *string // end user of a published project; nil otherwise
 	TraceID              *string
 	ParentSpanID         *string
+	FinishReason         string
+	FirstTokenMS         int64
+	Temperature          *float64
+	MaxTokens            int
+	ToolsOffered         int
 	CallID               string
 	At                   time.Time
 }

@@ -179,6 +179,10 @@ export function detect(t: Trace): Insight[] {
     const first = a.kind === "agent" ? a.children.find((c) => c.kind === "model") : undefined;
     if (first) firstCalls.add(first.id);
   }
+  const cut = [...t.steps.values()].filter((s) => s.kind === "model" && s.attributes["gen_ai.response.finish_reasons"] === "length");
+  if (cut.length) {
+    out.push({ tone: "bad", title: `Answer cut at the token limit${cut.length > 1 ? ` ×${cut.length}` : ""}`, detail: "The model stopped because it reached max_tokens, not because it had finished: its answer or tool call is incomplete. Raise the limit or ask for a shorter answer.", stepId: cut[0].id });
+  }
   const churn = [...t.steps.values()].filter((s) => s.kind === "model" && !firstCalls.has(s.id) && s.tokensIn > 2000 && s.cacheWrite / s.tokensIn > 0.5);
   if (churn.length >= 3) {
     out.push({ tone: "warn", title: `Cache rewritten on ${churn.length} calls`, detail: "After an agent's first call, more than half of the input was written to the cache again on each of these calls: something early in the prompt changes between calls.", stepId: churn[0].id });

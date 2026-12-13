@@ -120,6 +120,8 @@ type ChatHandler struct {
 }
 
 type usageAccumulator struct {
+	firstAt    time.Time
+	finish     string
 	output     *generatedText
 	prompt     int
 	completion int
@@ -1388,6 +1390,7 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 				finishReasonSeen = true
 			}
 			accumulateUsage(&acc, chunk)
+			noteStreamProgress(&acc, chunk)
 			generated.add(chunk)
 			// Capture content for end-of-stream XML tool-call detection
 			// + remember the last chunk id/model so the corrective
@@ -1557,6 +1560,12 @@ func (h *ChatHandler) recordResponseWithTrail(
 	event := buildEvent(uid, req, started, "")
 	attachAttribution(&event, attr)
 	attachAPIKeyID(&event, r)
+	for _, ch := range resp.Choices {
+		if ch.FinishReason != nil && *ch.FinishReason != "" {
+			event.FinishReason = *ch.FinishReason
+			break
+		}
+	}
 	if u := resp.Usage; u != nil {
 		event.PromptTokens = u.PromptTokens
 		event.CompletionTokens = u.CompletionTokens
@@ -1655,6 +1664,10 @@ func (h *ChatHandler) recordStream(r *http.Request, req *schemas.BifrostChatRequ
 		event.CacheReadTokens = max(event.CacheReadTokens, acc.inlineCacheRead)
 	}
 	event.EffectiveTokensTotal = acc.prompt + acc.completion
+	event.FinishReason = acc.finish
+	if !acc.firstAt.IsZero() {
+		event.FirstTokenMS = acc.firstAt.Sub(started).Milliseconds()
+	}
 	if acc.servedBy != "" {
 		event.ServedBy = acc.servedBy
 	}
@@ -1997,6 +2010,13 @@ func buildEvent(userID string, req *schemas.BifrostChatRequest, started time.Tim
 	}
 	if errClass != "" {
 		e.ErrorClass = &errClass
+	}
+	if p := req.Params; p != nil {
+		e.Temperature = p.Temperature
+		if p.MaxCompletionTokens != nil {
+			e.MaxTokens = *p.MaxCompletionTokens
+		}
+		e.ToolsOffered = len(p.Tools)
 	}
 	return e
 }
@@ -2743,6 +2763,22 @@ func webSearchesIn(u *schemas.BifrostLLMUsage) int {
 		return max(*u.CompletionTokensDetails.NumSearchQueries, 0)
 	}
 	return 0
+}
+
+func noteStreamProgress(acc *usageAccumulator, chunk *schemas.BifrostStreamChunk) {
+	if chunk == nil || chunk.BifrostChatResponse == nil {
+		return
+	}
+	for _, ch := range chunk.BifrostChatResponse.Choices {
+		if acc.firstAt.IsZero() && ch.ChatStreamResponseChoice != nil && ch.ChatStreamResponseChoice.Delta != nil {
+			if d := ch.ChatStreamResponseChoice.Delta; (d.Content != nil && *d.Content != "") || len(d.ToolCalls) > 0 || (d.Reasoning != nil && *d.Reasoning != "") {
+				acc.firstAt = time.Now()
+			}
+		}
+		if ch.FinishReason != nil && *ch.FinishReason != "" {
+			acc.finish = *ch.FinishReason
+		}
+	}
 }
 
 // ContentSink keeps what a model call received and answered, when the
