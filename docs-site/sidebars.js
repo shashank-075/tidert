@@ -133,6 +133,7 @@ const sidebars = {
         "howtos/howtos-index",
         "howtos/howtos-rag",
         "howtos/attach-files-to-chat",
+        "howtos/replay-a-conversation",
         "howtos/install-an-mcp-server",
         "howtos/write-a-module",
       ],

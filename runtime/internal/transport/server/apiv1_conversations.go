@@ -558,6 +558,9 @@ func (d *Daemon) v1DeleteConversation(w http.ResponseWriter, r *http.Request) {
 		v1Relay(w, r, x)
 		return
 	}
+	if d.replays != nil {
+		d.replays.Drop(sid)
+	}
 	v1OK(w, http.StatusOK, map[string]any{"id": sid, "deleted": true})
 }
 

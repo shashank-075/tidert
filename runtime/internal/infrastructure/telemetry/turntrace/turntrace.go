@@ -377,6 +377,10 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 	if ev.Tool.DurationMs > 0 {
 		span.SetAttributes(attribute.Int64("tide.tool.duration_ms", ev.Tool.DurationMs))
 	}
+	if m, ok := ev.Tool.Metadata["replay"].(string); ok {
+		span.SetAttributes(attribute.String("tide.tool.replay", m))
+		t.span.SetAttributes(attribute.Bool("tide.turn.replay", true))
+	}
 	if n := resultChars(ev.Tool); n > 0 {
 		span.SetAttributes(attribute.Int("tide.tool.result_tokens", (n+3)/4))
 	}

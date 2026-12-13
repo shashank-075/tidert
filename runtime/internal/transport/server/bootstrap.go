@@ -42,6 +42,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/policy/approval"
 	"github.com/tidert/tidert/runtime/internal/application/provision"
 	"github.com/tidert/tidert/runtime/internal/application/publicapi"
+	"github.com/tidert/tidert/runtime/internal/application/replay"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/internal/application/skills"
 	"github.com/tidert/tidert/runtime/internal/application/userskills"
@@ -84,6 +85,7 @@ import (
 )
 
 type Daemon struct {
+	replays *replay.Store
 	// desk is the ContactDesk a build registered with UseContactDesk; nil without one.
 	desk ContactDesk
 
@@ -708,6 +710,9 @@ func (d *Daemon) buildEngine() {
 		d.logger.Info("daemon: runtime engine disabled (no harness)")
 		return
 	}
+	if d.cfg.Replay.Enabled && d.replays == nil {
+		d.replays = replay.New()
+	}
 	host := harness.Host{
 		Config:            d.cfg,
 		Logger:            d.logger,
@@ -715,6 +720,9 @@ func (d *Daemon) buildEngine() {
 		Sessions:          d.sessionStore,
 		LLM:               d.llmClient,
 		AppConcurrencyCap: d.appConcurrencyCap,
+	}
+	if d.replays != nil {
+		host.Replay = d.replays
 	}
 	host.ContextTouch = d.touchContext
 	host.DrainMidTurnInject = d.drainMidTurnInject

@@ -108,6 +108,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 			return contextBuilder.IndexFor(appID, agentID)
 		},
 		Inner:                 h.Tools,
+		Replay:                h.Replay,
 		Background:            h.Background,
 		SkillLoader:           h.SkillLoader,
 		Agents:                agentManagerAdapter{m: agentMgr},

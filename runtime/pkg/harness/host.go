@@ -97,6 +97,7 @@ type Host struct {
 	IdentityResolver func(ctx context.Context, userID, handle string) (appID, agentID string, err error)
 	SkillLoader      SkillLoader
 	Progress         func(ctx context.Context, ev sessionstore.Event)
+	Replay           ToolReplayer
 }
 
 // Harness is what a harness hands back. Runner is the only required capability; the host
@@ -125,4 +126,14 @@ type SubAgents interface {
 
 type PromptCache interface {
 	Invalidate(appID, appVersion, agentID string)
+}
+
+// ToolReplayer answers the tool calls of a replayed conversation from what the
+// original conversation recorded, so a replay never acts on real data. ok is
+// false for a conversation that is not a replay.
+type ToolReplayer interface {
+	// Active is checked first on every tool call: it must cost no more than
+	// an atomic read while no replay runs.
+	Active(sessionID string) bool
+	Replay(sessionID, tool string, args map[string]any) (out ToolOutcome, ok bool)
 }

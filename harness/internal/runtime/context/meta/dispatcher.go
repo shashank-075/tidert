@@ -23,6 +23,10 @@ type MetaDispatcher struct {
 
 	Inner runtime.ToolDispatcher
 
+	// Replay answers a replayed conversation's tool calls from its recording.
+	// Nil unless the daemon enables replays.
+	Replay runtime.ToolReplayer
+
 	BrowsePageSize int
 
 	AskUser AskUserBridge
@@ -171,6 +175,11 @@ func (m *MetaDispatcher) Dispatch(ctx context.Context, call runtime.ToolInvocati
 		}
 	}
 
+	if m.Replay != nil && m.Replay.Active(call.SessionID) && replayed(canonical) {
+		if out, ok := m.Replay.Replay(call.SessionID, canonical, call.Args); ok {
+			return out
+		}
+	}
 	if name, ok := toolname.ClientToolName(canonical); ok {
 		return m.handleClientTool(ctx, name, call)
 	}
@@ -770,4 +779,20 @@ func jsonOutcome(obj map[string]any) runtime.ToolOutcome {
 			Text: string(b),
 		}},
 	}
+}
+
+// replayed says whether a replay answers this tool from the recording. Tools
+// that act outside the conversation (connectors, app functions, the client,
+// questions to the person) are answered from it; the runtime's own means of
+// finding tools, remembering and delegating run for real, so the replay tests
+// them.
+func replayed(canonical string) bool {
+	if IsContextBuilderMeta(canonical) {
+		switch canonical[len("context_builder."):] {
+		case "ask_user", "request_connection", "request_secret", "call_app", "attach_file", "reply":
+			return true
+		}
+		return false
+	}
+	return !IsMemoryTool(canonical) && !IsAgentSpawnTool(canonical) && canonical != "kv" && !strings.HasSuffix(canonical, ".kv")
 }

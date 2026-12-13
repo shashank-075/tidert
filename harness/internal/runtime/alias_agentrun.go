@@ -22,6 +22,7 @@ type Runner = harness.Runner
 type SkillContent = harness.SkillContent
 type SubAgentSpec = harness.SubAgentSpec
 type ToolDispatcher = harness.ToolDispatcher
+type ToolReplayer = harness.ToolReplayer
 type ToolInvocation = harness.ToolInvocation
 type ToolOutcome = harness.ToolOutcome
 type ToolSpecLookup = harness.ToolSpecLookup

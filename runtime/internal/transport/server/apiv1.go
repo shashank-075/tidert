@@ -161,6 +161,9 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Post("/conversations/{conversation}/messages", d.v1SendMessage)
 		r.Get("/conversations/{conversation}/messages", d.v1ListMessages)
 		r.Get("/conversations/{conversation}/events", d.v1ConversationEvents)
+		r.Post("/conversations/{conversation}/replay", d.v1LoadReplay)
+		r.Get("/conversations/{conversation}/replay", d.v1ReplayStatus)
+		r.Delete("/conversations/{conversation}/replay", d.v1EndReplay)
 		r.Get("/conversations/{conversation}/agents", d.v1ListRuns)
 		r.Get("/events", d.v1AllEvents)
 		r.Post("/files", d.v1UploadFile)
@@ -210,7 +213,7 @@ func (d *Daemon) v1Entry(next http.Handler) http.Handler {
 		h.Set("X-Trace-Id", trace)
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
-		if r.Body != nil {
+		if r.Body != nil && !(r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, v1ReplaySuffix)) {
 			r.Body = http.MaxBytesReader(w, r.Body, v1MaxBody)
 		}
 		defer func() {

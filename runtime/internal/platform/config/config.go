@@ -35,6 +35,16 @@ type Config struct {
 	Limits     Limits          `koanf:"limits"`
 	PublicAPI  PublicAPI       `koanf:"public_api"`
 	Features   map[string]bool `koanf:"features"`
+	Replay     Replay          `koanf:"replay"`
+}
+
+// Replay lets a conversation be run again against recorded tool results, to
+// compare a new runtime or model with the original. On by default: while no
+// replay runs, a tool call pays one atomic read for it.
+type Replay struct {
+	Enabled bool `koanf:"enabled"`
+	// MaxBytes caps the recording a replay may upload. 0 = no cap.
+	MaxBytes int64 `koanf:"max_bytes"`
 }
 
 // PublicAPI gates TideRT-as-a-backend (published projects, end users, pk_/sk_
@@ -570,6 +580,7 @@ func defaultDSN() string          { return filepath.Join(defaultDataDir(), "tide
 
 func Defaults() Config {
 	return Config{
+		Replay: Replay{Enabled: true},
 		Server: Server{
 			Host:             "127.0.0.1",
 			Port:             8000,
