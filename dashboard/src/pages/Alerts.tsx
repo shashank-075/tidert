@@ -126,7 +126,8 @@ function RuleDialog({ open, onOpenChange, rule, channels, apps }: { open: boolea
   );
 }
 
-function ChannelDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+/** forRule: opened from New rule with no channel yet; onAdded then opens the rule on the new channel. */
+function ChannelDialog({ open, onOpenChange, forRule = false, onAdded }: { open: boolean; onOpenChange: (o: boolean) => void; forRule?: boolean; onAdded?: (c: AlertChannel) => void }) {
   const add = useAddChannel();
   const [kind, setKind] = useState<ChannelKind>("slack");
   const [name, setName] = useState("");
@@ -135,14 +136,21 @@ function ChannelDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   const c = CHANNELS.find((x) => x.value === kind)!;
   const save = () =>
     add.mutate({ name, kind, secret, target: kind === "telegram" ? target : "" }, {
-      onSuccess: () => { toast.success("Channel added: send a test to check it"); setName(""); setSecret(""); setTarget(""); onOpenChange(false); },
+      onSuccess: (created) => {
+        toast.success(forRule ? "Channel added: now set the rule" : "Channel added: send a test to check it");
+        setName(""); setSecret(""); setTarget(""); onOpenChange(false);
+        onAdded?.(created);
+      },
     });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Add a channel</DialogTitle>
-          <DialogDescription>Where rules send their alerts. The URL or token is stored encrypted and never shown again.</DialogDescription>
+          <DialogDescription>
+            {forRule ? "A rule tells a channel when it fires, so add the channel first; the rule opens next. " : "Where rules send their alerts. "}
+            The URL or token is stored encrypted and never shown again.
+          </DialogDescription>
         </DialogHeader>
         <form id="channel-form" className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <div role="radiogroup" aria-label="Kind" className="flex gap-2">
@@ -291,10 +299,13 @@ export default function Alerts() {
   const q = useAlerts();
   const apps = (useUsageByApp(30).data?.apps ?? []).map((a) => a.app_id).filter(Boolean);
   const [editing, setEditing] = useState<AlertRule | "new" | null>(null);
-  const [addingChannel, setAddingChannel] = useState(false);
+  const [addingChannel, setAddingChannel] = useState<false | "plain" | "rule">(false);
+  const [added, setAdded] = useState<AlertChannel | null>(null);
   const d = q.data;
   const rules = d?.rules ?? [];
-  const channels = d?.channels ?? [];
+  const listed = d?.channels ?? [];
+  const channels = added && !listed.some((c) => c.id === added.id) ? [added, ...listed] : listed;
+  const newRule = () => (channels.length ? setEditing("new") : setAddingChannel("rule"));
   const firing = rules.filter((r) => r.enabled && r.state === "firing").length;
   return (
     <PageContainer>
@@ -308,10 +319,10 @@ export default function Alerts() {
           <section className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
               <h3 className="text-sm font-medium">Rules {firing > 0 && <span className="ml-2 rounded-full bg-destructive/15 px-2 py-0.5 text-[11px] text-destructive">{firing} firing</span>}</h3>
-              <Button size="sm" disabled={!channels.length} title={channels.length ? undefined : "Add a channel first"} onClick={() => setEditing("new")}><Plus className="mr-1 h-4 w-4" />New rule</Button>
+              <Button size="sm" disabled={!channels.length && !d.can_add_channels} title={channels.length || d.can_add_channels ? undefined : "Set TIDE_GATEWAY_MASTER_KEY on the gateway to add a channel"} onClick={newRule}><Plus className="mr-1 h-4 w-4" />New rule</Button>
             </div>
             {!rules.length ? (
-              <TableEmpty title="No rule yet" description={channels.length ? "Add a rule: for example, 5 failed steps in 15 minutes, or any problem an agent reports." : "Add a channel below first: Slack, Telegram or a webhook."} />
+              <TableEmpty title="No rule yet" description={channels.length ? "Add a rule: for example, 5 failed steps in 15 minutes, or any problem an agent reports." : "Press New rule: it asks first for the channel to tell (Slack, Telegram or a webhook)."} />
             ) : (
               <table className="w-full text-sm">
                 <thead className="text-left text-xs text-muted-foreground">
@@ -333,7 +344,7 @@ export default function Alerts() {
           <section className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
               <h3 className="text-sm font-medium">Channels</h3>
-              <Button size="sm" variant="outline" disabled={!d.can_add_channels} title={d.can_add_channels ? undefined : "Set TIDE_GATEWAY_MASTER_KEY on the gateway"} onClick={() => setAddingChannel(true)}><BellRing className="mr-1 h-4 w-4" />Add channel</Button>
+              <Button size="sm" variant="outline" disabled={!d.can_add_channels} title={d.can_add_channels ? undefined : "Set TIDE_GATEWAY_MASTER_KEY on the gateway"} onClick={() => setAddingChannel("plain")}><BellRing className="mr-1 h-4 w-4" />Add channel</Button>
             </div>
             {!d.can_add_channels && <p className="px-4 pt-3 text-sm text-amber-300">Channels keep their URL or token encrypted: set TIDE_GATEWAY_MASTER_KEY on the gateway to add one.</p>}
             {!channels.length ? <TableEmpty title="No channel yet" description="Slack, Telegram or any URL that takes a JSON POST." /> : (
@@ -346,7 +357,8 @@ export default function Alerts() {
         </div>
       )}
       {editing && <RuleDialog key={editing === "new" ? "new" : editing.id} open onOpenChange={(o) => !o && setEditing(null)} rule={editing === "new" ? undefined : editing} channels={channels} apps={apps} />}
-      <ChannelDialog open={addingChannel} onOpenChange={setAddingChannel} />
+      <ChannelDialog key={addingChannel || "closed"} open={!!addingChannel} onOpenChange={(o) => !o && setAddingChannel(false)} forRule={addingChannel === "rule"}
+        onAdded={(c) => { setAdded(c); if (addingChannel === "rule") setEditing("new"); }} />
     </PageContainer>
   );
 }

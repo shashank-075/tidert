@@ -5,7 +5,7 @@ import Alerts from "./Alerts";
 
 const { calls, mutation, state } = vi.hoisted(() => {
   const calls: { kind: string; arg: unknown }[] = [];
-  const mutation = (kind: string, data?: unknown) => () => ({ mutate: (arg: unknown, o?: { onSuccess?: () => void }) => { calls.push({ kind, arg }); o?.onSuccess?.(); }, isPending: false, error: null, data });
+  const mutation = (kind: string, data?: unknown) => () => ({ mutate: (arg: unknown, o?: { onSuccess?: (d: unknown) => void }) => { calls.push({ kind, arg }); o?.onSuccess?.(data); }, isPending: false, error: null, data });
   const state = { overview: {} as Record<string, unknown>, tested: undefined as unknown };
   return { calls, mutation, state };
 });
@@ -21,7 +21,7 @@ const rules = [
 vi.mock("@/lib/api/alerts", () => ({
   useAlerts: () => state.overview,
   useAlertEvents: () => ({ isLoading: false, error: null, data: { items: [{ id: 3, rule_id: 7, channel_id: 1, at: "2026-12-13T08:59:00Z", kind: "fired", value: 1, message: "[FIRING] Agent blocked: 1 problems reported by agents\n• agent report (blocking): No mailbox is connected", delivered: true }] } }),
-  useAddChannel: mutation("add channel"),
+  useAddChannel: mutation("add channel", { id: 9, name: "Phones", kind: "telegram", target: "-100300", hint: "…:abc", created_at: "2026-12-13T14:00:00Z" }),
   useDeleteChannel: mutation("delete channel"),
   useTestChannel: () => mutation("test", state.tested)(),
   useAddRule: mutation("add rule"),
@@ -91,6 +91,26 @@ describe("Alerts", () => {
     fireEvent.change(within(dialog).getByLabelText("Chat id"), { target: { value: "-100300" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add channel" }));
     expect(calls).toContainEqual({ kind: "add channel", arg: { name: "Phones", kind: "telegram", secret: "42:abc", target: "-100300" } });
+  });
+
+  it("asks for a channel first when New rule is pressed with none, then opens the rule on it", () => {
+    state.overview = { isLoading: false, error: null, data: { rules: [], channels: [], interval_seconds: 60, can_add_channels: true, traces_enabled: true, dashboard_linked: true } };
+    render(<MemoryRouter><Alerts /></MemoryRouter>);
+    const newRule = screen.getByRole("button", { name: /New rule/ });
+    expect(newRule).toBeEnabled();
+    fireEvent.click(newRule);
+    const channel = screen.getByRole("dialog");
+    expect(within(channel).getByText(/add the channel first; the rule opens next/)).toBeInTheDocument();
+    fireEvent.click(within(channel).getByRole("radio", { name: "Telegram" }));
+    fireEvent.change(within(channel).getByLabelText("Name"), { target: { value: "Phones" } });
+    fireEvent.change(within(channel).getByLabelText("Bot token"), { target: { value: "42:abc" } });
+    fireEvent.change(within(channel).getByLabelText("Chat id"), { target: { value: "-100300" } });
+    fireEvent.click(within(channel).getByRole("button", { name: "Add channel" }));
+    const rule = screen.getByRole("dialog");
+    expect(within(rule).getByText("New alert rule")).toBeInTheDocument();
+    fireEvent.change(within(rule).getByLabelText("Name"), { target: { value: "Agent blocked" } });
+    fireEvent.click(within(rule).getByRole("button", { name: "Add rule" }));
+    expect(calls).toContainEqual({ kind: "add rule", arg: expect.objectContaining({ name: "Agent blocked", channel_id: 9 }) });
   });
 
   it("says why a test did not arrive", () => {
