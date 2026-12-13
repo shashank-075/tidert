@@ -5,6 +5,7 @@ import type { Step, Trace } from "@/lib/traces/tree";
 import { dur, markOf, tok, usd } from "@/lib/traces/format";
 import { freshInput, parseToolError } from "@/lib/traces/insights";
 import { CallContent } from "./CallContent";
+import { ContextDiff, ToolExchange } from "./WhatTheAgentSaw";
 
 function useCopy(): [string | null, (key: string, text: string) => void] {
   const [done, setDone] = useState<string | null>(null);
@@ -151,6 +152,16 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose }: Pr
           <CallContent traceId={trace.id} spanId={s.id} />
         </Section>
       )}
+      {s.kind === "model" && (
+        <Section title="What changed since the previous call">
+          <ContextDiff trace={trace} step={s} />
+        </Section>
+      )}
+      {(s.kind === "tool" || s.kind === "handoff") && (
+        <Section title="Arguments and result">
+          <ToolExchange trace={trace} step={s} />
+        </Section>
+      )}
       {s.events.length > 0 && (
         <Section title="Runtime events">
           <ul className="space-y-1">
@@ -176,7 +187,6 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose }: Pr
           </ul>
         </Section>
       )}
-      {s.kind === "model" && <Section title="Input and output" muted>Not stored: content capture is off for this gateway.</Section>}
       <details className="group mt-2.5 rounded-md border border-border">
         <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 text-[12px] text-muted-foreground hover:text-foreground">
           <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" />

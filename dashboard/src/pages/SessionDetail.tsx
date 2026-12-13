@@ -11,6 +11,7 @@ import { TableScroll } from "@/components/ui/table-scroll";
 import { useUsageSession, errorLabel, type UsageEvent } from "@/lib/api/usage";
 import { Paged } from "@/components/admin/Paged";
 import { SessionAnalysis } from "@/components/traces/SessionAnalysis";
+import { SessionConversation } from "@/components/traces/SessionConversation";
 
 /**
  * Session timeline. Shows every dispatch that ran under one
@@ -75,6 +76,7 @@ export default function SessionDetail() {
           {q.data?.truncated && (
             <p className="mb-3 mt-4 text-sm text-amber-400">This session has more calls than the gateway returns at once; the latest ones are not shown.</p>
           )}
+          <SessionConversation traceIds={(q.data?.analysis?.turns ?? []).map((t) => t.trace_id).filter(Boolean)} />
           <Calls events={events} />
         </>
       )}

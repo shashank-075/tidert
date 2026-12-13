@@ -153,6 +153,9 @@ func FromUsage(e db.UsageEvent) Span {
 	if s.SpanID == "" {
 		s.SpanID = randomHex(8)
 	}
+	if s.SpanID == "" {
+		s.SpanID = randomHex(8)
+	}
 	s.derive()
 	return s
 }
