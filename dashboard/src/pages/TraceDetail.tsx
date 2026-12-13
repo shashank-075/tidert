@@ -1,3 +1,4 @@
+import { AddToDataset } from "@/components/admin/AddToDataset";
 import { useCallback, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Download } from "lucide-react";
@@ -139,6 +140,7 @@ export default function TraceDetail() {
           >
             {id.slice(0, 16)}… {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
           </button>
+          {trace && <AddToDataset traceId={id} sessionId={first?.session_id} label={first?.session_id ? "Add this turn to a dataset" : "Add to a dataset"} />}
         </div>
       </header>
 

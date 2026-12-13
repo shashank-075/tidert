@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, MessageSquareText, ThumbsDown, ThumbsUp, Undo2 } from "lucide-react";
+import { AddToDataset } from "@/components/admin/AddToDataset";
 import { Pager } from "@/components/admin/Pager";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
 import { useFeedbackList, useFeedbackSummary, useReviewFeedback, type Feedback, type FeedbackFilter } from "@/lib/api/feedback";
@@ -122,6 +123,7 @@ export function FeedbackView({ hours }: { hours: number }) {
                     <td className="truncate px-3 py-2 font-mono text-xs">{x.session_id ? <Link to={`/sessions/${encodeURIComponent(x.session_id)}`} className="hover:underline">{x.session_id}</Link> : "—"}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right text-xs">
                       <Link to={`/traces/${x.trace_id}${x.span_id ? `?step=${x.span_id}` : ""}`} className="text-primary hover:underline">Open trace</Link>
+                      <span className="ml-3 text-muted-foreground"><AddToDataset sessionId={x.session_id || undefined} traceId={x.session_id ? undefined : x.trace_id} reason={(x.score ?? 0) < 0 ? "bad_feedback" : "manual"} label="Dataset" /></span>
                       {x.kind === "feedback" && (
                         x.reviewed_at
                           ? <button type="button" onClick={() => review.mutate({ id: x.id, reviewed: false })} className="ml-3 inline-flex items-center gap-1 text-muted-foreground hover:text-foreground" title={`Reviewed by ${who(x.reviewed_by)}`}><Undo2 className="h-3 w-3" />Reviewed</button>

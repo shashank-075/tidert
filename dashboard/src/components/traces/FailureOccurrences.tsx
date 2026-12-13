@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, ChevronRight, Filter, X } from "lucide-react";
 import { Pager } from "@/components/admin/Pager";
+import { AddToDataset } from "@/components/admin/AddToDataset";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
 import { useCallContent, useFailureOccurrences, type FailureCause, type FailureOccurrence } from "@/lib/api/traces";
 import { useUserDirectory } from "@/lib/api/auth";
@@ -42,7 +43,7 @@ function SentCell({ o, step, kept }: { o: FailureOccurrence; step: string; kept:
   return <span className="block truncate font-mono text-[11.5px]" title={s.args}>{argsPreview(s.args)}</span>;
 }
 
-function Details({ o, step, kept }: { o: FailureOccurrence; step: string; kept: boolean }) {
+function Details({ o, step, kept, reported }: { o: FailureOccurrence; step: string; kept: boolean; reported: boolean }) {
   const s = useSent(o, step, kept, true);
   const why = !kept
     ? "This gateway does not keep what model calls receive and answer (TIDE_GATEWAY_TRACES_CONTENT)."
@@ -82,6 +83,7 @@ function Details({ o, step, kept }: { o: FailureOccurrence; step: string; kept: 
         <div className="flex flex-wrap gap-3">
           <Link to={`/traces/${o.trace_id}?step=${o.span_id}`} className="text-primary hover:underline">Open this step in its trace</Link>
           {o.conversation && <Link to={`/sessions/${encodeURIComponent(o.conversation)}`} className="text-primary hover:underline">Open the conversation</Link>}
+          <span className="text-primary"><AddToDataset sessionId={o.conversation || undefined} traceId={o.conversation ? undefined : o.trace_id} reason={reported ? "report" : "failure"} label="Add the conversation to a dataset" /></span>
         </div>
       </div>
     </div>
@@ -167,7 +169,7 @@ export function FailureOccurrences({ cause, hours }: { cause: FailureCause; hour
                         <Link to={`/traces/${o.trace_id}?step=${o.span_id}`} onClick={(e) => e.stopPropagation()} className="text-primary hover:underline">Open step</Link>
                       </td>
                     </tr>
-                    {isOpen && <tr className="border-b border-border/50"><td colSpan={step ? 8 : 7}><Details o={o} step={step} kept={kept} /></td></tr>}
+                    {isOpen && <tr className="border-b border-border/50"><td colSpan={step ? 8 : 7}><Details o={o} step={step} kept={kept} reported={cause.kind === "reported"} /></td></tr>}
                   </Fragment>
                 );
               })}
