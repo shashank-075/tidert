@@ -151,6 +151,40 @@ export type FailureCause = {
   reporter?: string;
 };
 
+export type FailureOccurrence = {
+  trace_id: string;
+  span_id: string;
+  start_ns: number;
+  duration_ms: number;
+  error: string;
+  user_id: string;
+  app_id: string;
+  session_id: string;
+  conversation: string;
+  agent: string;
+  sub_agent: boolean;
+  model: string;
+  call_id: string;
+  request_span_id: string;
+  next_span_id: string;
+};
+
+export type OccurrencePage = { items: FailureOccurrence[]; next_before?: string; content_kept: boolean };
+
+/** One page of the failed steps of a cause, newest first, optionally for one user or conversation. */
+export function useFailureOccurrences(c: Pick<FailureCause, "kind" | "step" | "code" | "message">, hours: number, opts: { before?: string; user?: string; session?: string; limit?: number }) {
+  const p = new URLSearchParams({ kind: c.kind, step: c.step, code: c.code, message: c.message, hours: String(hours), limit: String(opts.limit ?? 10) });
+  if (opts.before) p.set("before", opts.before);
+  if (opts.user) p.set("user_id", opts.user);
+  if (opts.session) p.set("session", opts.session);
+  return useQuery({
+    queryKey: ["traces", "failures", "occurrences", p.toString()],
+    queryFn: () => api<OccurrencePage>(`/admin/traces/failures/occurrences?${p.toString()}`),
+    placeholderData: (prev) => prev,
+    retry: (n, e) => !tracesDisabled(e) && n < 2,
+  });
+}
+
 /** Every failed step of the window, grouped by what failed, its code and its message. */
 export function useTraceFailures(hours?: number) {
   return useQuery({

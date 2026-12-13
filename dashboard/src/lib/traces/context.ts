@@ -1,4 +1,4 @@
-import type { Step, Trace } from "./tree";
+import { attr, type Step, type Trace } from "./tree";
 
 export type ContextPoint = { stepId: string; at: number; tokens: number; added: number; tools: string[] };
 export type AgentContext = { agentId: string; label: string; model: string; points: ContextPoint[] };
@@ -10,7 +10,7 @@ export type ContextGrowth = {
 };
 
 function resultTokens(s: Step): number | null {
-  const v = Number(s.attributes["tide.tool.result_tokens"]);
+  const v = Number(attr(s.attributes, "tool.result_tokens"));
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 

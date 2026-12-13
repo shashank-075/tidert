@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -680,6 +681,16 @@ func TestTraceStore_SearchAcrossTracesAndSumUpEachTool(t *testing.T) {
 	if draft.Kind != "tool" || draft.Step != "mcp.gmail_create_draft" || draft.Message != "Write this mail in English" || draft.Count != 1 || draft.Sessions != 1 || draft.Recent[0] != failed {
 		t.Fatalf("the draft's failure: %+v", failures.Causes)
 	}
+	var reports struct {
+		Items []struct {
+			TraceID string `json:"trace_id"`
+			Error   string `json:"error"`
+		} `json:"items"`
+	}
+	_, out = g.do("GET", "/admin/traces/failures/occurrences?kind=reported&step=mcp.gmail_create_draft&code=blocking&message="+url.QueryEscape(report.Message), nil, g.adminAuth...)
+	if err := json.Unmarshal(out, &reports); err != nil || len(reports.Items) != 1 || reports.Items[0].TraceID != quick || reports.Items[0].Error != report.Message {
+		t.Fatalf("each report of a reported problem: %v %s", err, out)
+	}
 	if code, _ := g.do("GET", "/admin/traces/failures", nil, user...); code != http.StatusForbidden {
 		t.Fatalf("a non-admin read the failures: %d", code)
 	}
@@ -998,5 +1009,116 @@ func TestExperiments_AnyConversationJoinsAnExperimentWithoutTheRuntimeKnowing(t 
 	}
 	if code, _ := g.do("POST", "/admin/experiments/memory-tree/sessions", map[string]string{"session_id": "a", "variant": "b"}, user...); code != http.StatusForbidden {
 		t.Fatalf("a non-admin added a conversation: %d", code)
+	}
+}
+
+func TestTraceStore_EachFailureOfACauseSaysWhoWhereAndWhichCallsHoldItsArguments(t *testing.T) {
+	id := newIssuer(t)
+	g := newGateway(t, func(c *config.Config) { id.trust(c); c.Traces.Enabled = true })
+	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	user := bearer(id.token(t, "c1"))
+	now := time.Now()
+	sv := func(k, v string) *commonpb.KeyValue {
+		return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}}}
+	}
+	at := func(s float64) uint64 { return uint64(now.Add(time.Duration(s * float64(time.Second))).UnixNano()) }
+	refused := `tool=mcp.gmail_create_draft: {"status":"error","error":{"code":"invalid_input","message":"Write this mail in English: no thread or saved language"}}`
+	var spans []*tracepb.Span
+	failure := func(trace byte, ago float64, session, who, agent, msg string) {
+		tid := bytes.Repeat([]byte{trace}, 16)
+		turn := []byte{trace, 0, 0, 0, 0, 0, 0, 1}
+		spans = append(spans,
+			&tracepb.Span{TraceId: tid, SpanId: turn, Name: "agent turn", StartTimeUnixNano: at(-ago - 5), EndTimeUnixNano: at(-ago + 5),
+				Attributes: []*commonpb.KeyValue{sv("tide.session_id", session), sv("tide.agent_id", agent), sv("tide.user_id", who), sv("tide.app_id", "support")}},
+			&tracepb.Span{TraceId: tid, SpanId: []byte{trace, 1, 0, 0, 0, 0, 0, 2}, ParentSpanId: turn, Name: "chat anthropic/claude-haiku-5.5", StartTimeUnixNano: at(-ago - 3), EndTimeUnixNano: at(-ago - 1),
+				Attributes: []*commonpb.KeyValue{sv("gen_ai.request.model", "anthropic/claude-haiku-5.5")}},
+			&tracepb.Span{TraceId: tid, SpanId: []byte{trace, 2, 0, 0, 0, 0, 0, 2}, ParentSpanId: turn, Name: "tool mcp.gmail_create_draft", StartTimeUnixNano: at(-ago), EndTimeUnixNano: at(-ago + 0.7),
+				Attributes: []*commonpb.KeyValue{sv(map[bool]string{true: "acme.tool.call_id", false: "tide.tool.call_id"}[trace == 0xa1], "call-"+string(rune('a'+trace%16)))}, Status: &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: msg}},
+			&tracepb.Span{TraceId: tid, SpanId: []byte{trace, 3, 0, 0, 0, 0, 0, 2}, ParentSpanId: turn, Name: "chat anthropic/claude-haiku-5.5", StartTimeUnixNano: at(-ago + 1), EndTimeUnixNano: at(-ago + 2),
+				Attributes: []*commonpb.KeyValue{sv("gen_ai.request.model", "anthropic/claude-haiku-5.5")}},
+		)
+	}
+	failure(0xa1, 300, "conv-1::mail_writer#7", "acme:ada", "mail_writer", refused)
+	failure(0xa2, 200, "conv-2", "acme:bob", "assistant", refused)
+	failure(0xa3, 100, "conv-1", "acme:ada", "assistant", refused)
+	failure(0xa4, 50, "conv-3", "acme:ada", "assistant", `tool=mcp.gmail_create_draft: {"status":"error","error":{"code":"not_found","message":"No such thread"}}`)
+	body, err := proto.Marshal(&coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
+		Resource:   &resourcepb.Resource{Attributes: []*commonpb.KeyValue{sv("service.name", "tide")}},
+		ScopeSpans: []*tracepb.ScopeSpans{{Spans: spans}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := g.export(body, user...); code != 200 {
+		t.Fatalf("export: %d", code)
+	}
+
+	type occurrence struct {
+		TraceID       string `json:"trace_id"`
+		SpanID        string `json:"span_id"`
+		Error         string `json:"error"`
+		UserID        string `json:"user_id"`
+		AppID         string `json:"app_id"`
+		SessionID     string `json:"session_id"`
+		Conversation  string `json:"conversation"`
+		Agent         string `json:"agent"`
+		SubAgent      bool   `json:"sub_agent"`
+		Model         string `json:"model"`
+		CallID        string `json:"call_id"`
+		RequestSpanID string `json:"request_span_id"`
+		NextSpanID    string `json:"next_span_id"`
+		DurationMs    int64  `json:"duration_ms"`
+	}
+	type page struct {
+		Items       []occurrence `json:"items"`
+		NextBefore  string       `json:"next_before"`
+		ContentKept bool         `json:"content_kept"`
+	}
+	cause := "/admin/traces/failures/occurrences?kind=tool&step=mcp.gmail_create_draft&code=invalid_input&message=" + url.QueryEscape("Write this mail in English")
+	list := func(path string) page {
+		t.Helper()
+		code, out := g.do("GET", path, nil, g.adminAuth...)
+		var p page
+		if code != 200 || json.Unmarshal(out, &p) != nil {
+			t.Fatalf("%s: %d %s", path, code, out)
+		}
+		return p
+	}
+	eventually(t, "the failures", func() bool { return len(list(cause).Items) == 3 })
+
+	p := list(cause)
+	newest, oldest := p.Items[0], p.Items[2]
+	if newest.TraceID != strings.Repeat("a3", 16) || oldest.TraceID != strings.Repeat("a1", 16) || p.NextBefore != "" {
+		t.Fatalf("newest first, one page: %+v", p)
+	}
+	if oldest.UserID != "acme:ada" || oldest.AppID != "support" || oldest.Conversation != "conv-1" || !oldest.SubAgent || oldest.Agent != "mail_writer" || oldest.Model != "anthropic/claude-haiku-5.5" || oldest.DurationMs != 700 {
+		t.Fatalf("who, where and which agent: %+v", oldest)
+	}
+	if oldest.SpanID != "a102000000000002" || oldest.RequestSpanID != "a101000000000002" || oldest.NextSpanID != "a103000000000002" || oldest.CallID == "" || !strings.Contains(oldest.Error, "no thread or saved language") {
+		t.Fatalf("the step and the model calls around it: %+v", oldest)
+	}
+
+	first := list(cause + "&limit=2")
+	if len(first.Items) != 2 || first.NextBefore == "" {
+		t.Fatalf("first page: %+v", first)
+	}
+	second := list(cause + "&limit=2&before=" + first.NextBefore)
+	if len(second.Items) != 1 || second.Items[0].TraceID != oldest.TraceID || second.NextBefore != "" {
+		t.Fatalf("second page: %+v", second)
+	}
+	if got := list(cause + "&user_id=acme:bob"); len(got.Items) != 1 || got.Items[0].Conversation != "conv-2" {
+		t.Fatalf("one user's failures: %+v", got)
+	}
+	if got := list(cause + "&session=conv-1"); len(got.Items) != 2 {
+		t.Fatalf("one conversation's failures, its sub-agents included: %+v", got)
+	}
+	if got := list("/admin/traces/failures/occurrences?kind=tool&step=mcp.gmail_create_draft&code=not_found&message=" + url.QueryEscape("No such thread")); len(got.Items) != 1 || got.Items[0].Conversation != "conv-3" {
+		t.Fatalf("another cause of the same tool: %+v", got)
+	}
+	if code, _ := g.do("GET", "/admin/traces/failures/occurrences?step=x", nil, g.adminAuth...); code != http.StatusBadRequest {
+		t.Fatalf("no kind: %d", code)
+	}
+	if code, _ := g.do("GET", cause, nil, user...); code != http.StatusForbidden {
+		t.Fatalf("a non-admin read the failures: %d", code)
 	}
 }

@@ -161,7 +161,7 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
         <Section title="Context">
           <ContextFlow before={toolContext.before} after={toolContext.after} />
           <p className="mt-1.5 text-[12.5px] text-muted-foreground">
-            {toolContext.measured && toolContext.added > 0 ? <>This tool's result added <span className="font-medium text-sky-400">+{tok(toolContext.added)}</span> to the agent's context</> : <>The agent's context grew by <span className="font-medium text-sky-400">{toolContext.groupAdded >= 0 ? "+" : "−"}{tok(Math.abs(toolContext.groupAdded))}</span></>}
+            {toolContext.measured && toolContext.added > 0 ? <>This tool's result added <span className="font-medium text-sky-400">+{tok(toolContext.added)}</span> to the agent's context</> : toolContext.groupAdded < 0 ? <>The agent's context shrank by <span className="font-medium text-sky-400">{tok(-toolContext.groupAdded)}</span> by its next model call: earlier messages were trimmed or compacted</> : <>The agent's context grew by <span className="font-medium text-sky-400">+{tok(toolContext.groupAdded)}</span></>}
             {toolContext.group > 1 && <>, with {toolContext.group - 1} other {toolContext.group === 2 ? "tool" : "tools"} that ran between the same model calls (+{tok(toolContext.groupAdded)} together)</>}.
           </p>
         </Section>

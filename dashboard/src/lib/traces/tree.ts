@@ -46,7 +46,8 @@ export type Trace = {
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v !== "" && !isNaN(+v) ? +v : 0);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-function attr(a: Record<string, unknown>, suffix: string): unknown {
+/** An attribute by its name without the emitter's prefix (`tool.call_id` matches `tide.tool.call_id`). */
+export function attr(a: Record<string, unknown>, suffix: string): unknown {
   for (const k of Object.keys(a)) if (k === suffix || k.endsWith("." + suffix)) return a[k];
   return undefined;
 }

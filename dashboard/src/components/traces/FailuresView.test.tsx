@@ -9,7 +9,29 @@ const cause = (step: string, kind: string, code: string, message: string, count:
   per_day: { [new Date().toISOString().slice(0, 10)]: count }, recent_traces: [`t-${step}`],
 });
 
+const occurrencesAsked = vi.fn();
+const occurrence = (n: number, over: Record<string, unknown> = {}) => ({
+  trace_id: `${n}`.repeat(32).slice(0, 32), span_id: `${n}`.repeat(16).slice(0, 16), start_ns: now - n * 6e10, duration_ms: 700,
+  error: 'tool=mcp.gmail_create_draft: {"status":"error","error":{"code":"invalid_input","message":"Write this mail in English"}}',
+  user_id: "u-ada", app_id: "support", session_id: "conv-1::mail_writer#7", conversation: "conv-1", agent: "mail_writer", sub_agent: true,
+  model: "anthropic/claude-haiku-5.5", call_id: "call-1", request_span_id: "a".repeat(16), next_span_id: "b".repeat(16), ...over,
+});
+const asked = JSON.stringify({ to: "lena@club.de", subject: "Offre du 14 mars" });
+let contentKept = true;
+
+vi.mock("@/lib/api/auth", () => ({ useUserDirectory: () => ({ data: new Map([["u-ada", { email: "ada@acme.test" }]]) }) }));
+
 vi.mock("@/lib/api/traces", () => ({
+  useFailureOccurrences: (_c: unknown, _h: number, opts: { user?: string; before?: string }) => {
+    occurrencesAsked(opts);
+    const items = opts.before ? [occurrence(3, { user_id: "u-bob", conversation: "conv-2", session_id: "conv-2", sub_agent: false, agent: "assistant" })] : [occurrence(1), occurrence(2)];
+    return { isLoading: false, isFetching: false, error: null, data: { items: opts.user === "u-bob" ? items.slice(0, 0) : items, next_before: opts.before ? undefined : "123", content_kept: contentKept } };
+  },
+  useCallContent: (_t: string, span: string, enabled: boolean) => {
+    if (!enabled) return { isLoading: false, data: undefined, error: null };
+    if (span === "a".repeat(16)) return { isLoading: false, error: null, data: { output: JSON.stringify([{ message: { role: "assistant", tool_calls: [{ id: "call-1", function: { name: "context_builder__execute_tool", arguments: JSON.stringify({ name: "mcp__gmail_create_draft", params: asked }) } }] } }]) } };
+    return { isLoading: false, error: null, data: { input: JSON.stringify({ messages: [{ role: "tool", tool_call_id: "call-1", content: "Write this mail in English: no thread or saved language is known" }] }) } };
+  },
   useTraceFailures: () => ({
     isLoading: false,
     error: null,
@@ -41,6 +63,46 @@ describe("Failures", () => {
     expect(within(screen.getAllByRole("row")[1]).getByText("Write this mail in English")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Users" }));
     expect(within(screen.getAllByRole("row")[1]).getByText("Rate limit reached")).toBeInTheDocument();
+  });
+});
+
+describe("Each failure of a cause", () => {
+  it("says who, which conversation and agent, what the agent sent and what came back, and opens the exact step", () => {
+    contentKept = true;
+    render(<MemoryRouter><FailuresView hours={168} /></MemoryRouter>);
+    fireEvent.click(screen.getAllByText("Write this mail in English").find((e) => !e.closest("tr")?.textContent?.includes("Blocked by"))!);
+    const list = screen.getByLabelText("Failures of mcp.gmail_create_draft");
+    const rows = within(list).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("ada@acme.test")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("conv-1")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("sub-agent")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("anthropic/claude-haiku-5.5")).toBeInTheDocument();
+    expect(within(rows[0]).getByText('to: "lena@club.de", subject: "Offre du 14 mars"')).toBeInTheDocument();
+    expect(within(rows[0]).getByRole("link", { name: "Open step" })).toHaveAttribute("href", `/traces/${"1".repeat(32)}?step=${"1".repeat(16)}`);
+
+    fireEvent.click(within(rows[0]).getByRole("button", { name: "Show this failure" }));
+    expect(within(list).getByText(/"to": "lena@club.de"/)).toBeInTheDocument();
+    expect(within(list).getByText("Write this mail in English: no thread or saved language is known")).toBeInTheDocument();
+    expect(within(list).getByText("conv-1::mail_writer#7")).toBeInTheDocument();
+    expect(within(list).getByRole("link", { name: "Open the conversation" })).toHaveAttribute("href", "/sessions/conv-1");
+
+    fireEvent.click(within(list).getByRole("button", { name: "next →" }));
+    expect(occurrencesAsked).toHaveBeenLastCalledWith(expect.objectContaining({ before: "123" }));
+    expect(within(list).getAllByRole("row").slice(1)).toHaveLength(1);
+    fireEvent.click(within(list).getByRole("button", { name: "← previous" }));
+    fireEvent.click(within(within(list).getAllByRole("row")[1]).getByRole("button", { name: "Only this user" }));
+    expect(occurrencesAsked).toHaveBeenLastCalledWith(expect.objectContaining({ user: "u-ada", before: undefined }));
+    expect(within(list).getByRole("button", { name: /User ada@acme.test/ })).toBeInTheDocument();
+  });
+
+  it("says why the arguments are missing when the gateway keeps no content", () => {
+    contentKept = false;
+    render(<MemoryRouter><FailuresView hours={168} /></MemoryRouter>);
+    fireEvent.click(screen.getAllByText("Write this mail in English").find((e) => !e.closest("tr")?.textContent?.includes("Blocked by"))!);
+    const list = screen.getByLabelText("Failures of mcp.gmail_create_draft");
+    fireEvent.click(within(list).getAllByRole("button", { name: "Show this failure" })[0]);
+    expect(within(list).getByText(/does not keep what model calls receive and answer/)).toBeInTheDocument();
   });
 });
 

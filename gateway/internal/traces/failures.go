@@ -67,6 +67,17 @@ func messageOf(kind, msg string) string {
 	return errorKey(msg)
 }
 
+// causeOf names what failed and why: the key failures are grouped by.
+func causeOf(name, msg string) [4]string {
+	kind, step := stepOf(name)
+	if strings.TrimSpace(msg) == "" {
+		return [4]string{kind, step, codeOf(kind, msg), noReason}
+	}
+	return [4]string{kind, step, codeOf(kind, msg), messageOf(kind, msg)}
+}
+
+const noReason = "no reason recorded"
+
 func (s *Store) Failures(ctx context.Context, sinceNs int64, limit int) ([]Cause, int, error) {
 	rows, err := s.pool.Query(ctx, `WITH e AS (
 			SELECT trace_id, name, start_ns, status_message, session_id, user_id, CASE WHEN is_error THEN NULL ELSE attributes END AS attributes
@@ -104,16 +115,11 @@ func (s *Store) Failures(ctx context.Context, sinceNs int64, limit int) ([]Cause
 				continue
 			}
 		}
-		kind, step := stepOf(name)
-		code := codeOf(kind, msg)
-		message := messageOf(kind, msg)
-		if strings.TrimSpace(msg) == "" {
-			message = "no reason recorded"
-		}
+		k := causeOf(name, msg)
 		if report != nil {
-			kind, step, code, message = "reported", report.Tool, report.Severity, errorKey(report.Summary)
+			k = [4]string{"reported", report.Tool, report.Severity, errorKey(report.Summary)}
 		}
-		k := [4]string{kind, step, code, message}
+		kind, step, code, message := k[0], k[1], k[2], k[3]
 		c := byKey[k]
 		if c == nil {
 			c = &Cause{Kind: kind, Step: step, Code: code, Message: message, FirstNs: start, LastNs: start, PerDay: map[string]int{}, Recent: []string{}, traces: map[string]bool{}, sessions: map[string]bool{}, users: map[string]bool{}}

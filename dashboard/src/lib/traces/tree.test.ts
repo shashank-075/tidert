@@ -188,7 +188,7 @@ describe("context added by tools that run together", () => {
     const t = buildTrace([
       { ...base, span_id: "a", service: "tide", name: "agent turn", start_ns: 0, end_ns: 1e9, attributes: { "tide.agent_id": "assistant", "tide.turn_id": "a" } },
       { ...base, span_id: "c1", parent_span_id: "a", service: "gateway", name: "chat m", start_ns: 1e6, end_ns: 2e6, attributes: { "gen_ai.request.model": "m", "gen_ai.usage.input_tokens": 10000, "gen_ai.usage.output_tokens": 500 } },
-      { ...base, span_id: "s1", parent_span_id: "a", service: "tide", name: "tool search_directory", start_ns: 3e6, end_ns: 4e6, attributes: { "tide.tool.result_tokens": 1200 } },
+      { ...base, span_id: "s1", parent_span_id: "a", service: "tide", name: "tool search_directory", start_ns: 3e6, end_ns: 4e6, attributes: { "runtime.tool.result_tokens": 1200 } },
       { ...base, span_id: "s2", parent_span_id: "a", service: "tide", name: "tool search_directory", start_ns: 3e6, end_ns: 5e6, attributes: {} },
       { ...base, span_id: "c2", parent_span_id: "a", service: "gateway", name: "chat m", start_ns: 6e6, end_ns: 7e6, attributes: { "gen_ai.request.model": "m", "gen_ai.usage.input_tokens": 13000, "gen_ai.usage.output_tokens": 100 } },
     ]);
@@ -199,6 +199,18 @@ describe("context added by tools that run together", () => {
   });
 });
 
+
+describe("A tool's arguments in the model's answer", () => {
+  it("are found under another spelling of the tool's name and inside a call that runs another tool", async () => {
+    const { toolExchange, argsPreview } = await import("./content");
+    const direct = [{ role: "assistant", text: "", calls: [{ id: "c1", name: "mcp__find_deal", args: '{"venue":"Blitz"}' }] }];
+    expect(toolExchange(direct, null, "", "mcp.find_deal").args).toBe('{"venue":"Blitz"}');
+    const viaRunner = [{ role: "assistant", text: "", calls: [{ id: "c2", name: "context_builder__execute_tool", args: JSON.stringify({ name: "mcp_crm__find_deal", params: { venue: "Club Space" } }) }] }];
+    expect(toolExchange(viaRunner, null, "", "mcp_crm.find_deal").args).toBe('{"venue":"Club Space"}');
+    expect(toolExchange(viaRunner, null, "", "mcp_crm.gmail_send").args).toBeUndefined();
+    expect(argsPreview('{"to":"a@b.c","cc":["x@y.z"]}')).toBe('to: "a@b.c", cc: ["x@y.z"]');
+  });
+});
 
 describe("a tool's schema", () => {
   it("finds the tool the model was offered, checks the arguments against it and reads the result's structure", async () => {

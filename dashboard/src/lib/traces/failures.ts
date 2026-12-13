@@ -62,7 +62,7 @@ export function explainFailure(s: Step): Failure | null {
   const parsed = parseToolError(raw);
   return {
     source: attr(s, "tool.error_in_result") === true ? "tool_result" : s.kind === "tool" || s.kind === "handoff" ? "tool" : exception ? "runtime" : "agent",
-    code: parsed.code || String(attr(s, "turn.code") ?? exception?.attributes["tide.error.source"] ?? ""),
+    code: parsed.code || String(attr(s, "turn.code") ?? (exception ? Object.entries(exception.attributes).find(([k]) => k.endsWith(".error.source"))?.[1] : undefined) ?? ""),
     message: parsed.message,
     fix: fixOf(raw),
     upstreamStatus: null,

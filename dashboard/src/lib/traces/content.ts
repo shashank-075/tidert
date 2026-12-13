@@ -63,8 +63,39 @@ export function diffMessages(before: Message[], after: Message[]): { kept: numbe
 /** The model's request for a tool call and the result it then received, matched by the call's id or, failing that, its name. */
 export function toolExchange(requestOutput: Message[], nextInput: Message[] | null, callId: string, name: string): { args?: string; result?: string } {
   const calls = requestOutput.flatMap((m) => m.calls ?? []);
-  const call = calls.find((c) => callId && c.id === callId) ?? calls.find((c) => c.name === name || name.endsWith(`.${c.name}`) || c.name.endsWith(`.${name}`));
+  const call = calls.find((c) => callId && c.id === callId) ?? calls.find((c) => sameTool(c.name, name)) ?? calls.find((c) => sameTool(wrapped(c.args)?.name ?? "", name));
   const id = call?.id || callId;
   const res = (nextInput ?? []).find((m) => m.role === "tool" && id && m.toolCallId === id);
-  return { args: call?.args, result: res?.text };
+  const inner = call && !sameTool(call.name, name) ? wrapped(call.args) : undefined;
+  return { args: inner && sameTool(inner.name, name) ? inner.params : call?.args, result: res?.text };
+}
+
+const toolKey = (n: string) => n.replace(/__/g, ".").toLowerCase();
+
+function sameTool(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const x = toolKey(a), y = toolKey(b);
+  return x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`) || x.endsWith(`_${y.split(".").pop()}`) || y.endsWith(`_${x.split(".").pop()}`);
+}
+
+/** A call made through a tool that runs another tool ({name, params}): the tool it ran and its arguments. */
+function wrapped(args: string): { name: string; params: string } | undefined {
+  try {
+    const v = JSON.parse(args);
+    if (v && typeof v.name === "string" && v.params !== undefined) return { name: v.name, params: typeof v.params === "string" ? v.params : JSON.stringify(v.params) };
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+/** The arguments as one line: `to: "lena@…", subject: "…"`. */
+export function argsPreview(raw: string): string {
+  try {
+    const v = JSON.parse(raw);
+    if (v && typeof v === "object" && !Array.isArray(v)) return Object.entries(v).map(([k, x]) => `${k}: ${JSON.stringify(x)}`).join(", ");
+  } catch {
+    return raw;
+  }
+  return raw;
 }

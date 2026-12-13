@@ -254,3 +254,56 @@ func (h *TracesHandler) windowHours() int {
 	}
 	return 100 * 365 * 24
 }
+
+// FailureOccurrences lists the failed steps of one cause of Failures, newest
+// first, with who, which conversation, which agent and model, and the model
+// calls that hold the step's arguments and result.
+func (h *TracesHandler) FailureOccurrences(w http.ResponseWriter, r *http.Request) {
+	if !h.RequireAdmin(w, r) {
+		return
+	}
+	limit, ok := mustLimit(w, r, 50, 200)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	hours := h.windowHours()
+	if v := q.Get("hours"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "hours must be a positive number"))
+			return
+		}
+		hours = min(n, hours)
+	}
+	before := time.Now().UnixNano() + 1
+	if v := q.Get("before"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "before must be the next_before of a previous page"))
+			return
+		}
+		before = n
+	}
+	if q.Get("kind") == "" || q.Get("step") == "" {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "kind and step name the cause, as /admin/traces/failures returns them"))
+		return
+	}
+	items, next, err := h.Store.Occurrences(r.Context(), traces.OccurrenceQuery{
+		SinceNs: time.Now().Add(-time.Duration(hours) * time.Hour).UnixNano(), BeforeNs: before,
+		Kind: q.Get("kind"), Step: q.Get("step"), Code: q.Get("code"), Message: q.Get("message"),
+		UserID: q.Get("user_id"), Session: q.Get("session"), Limit: limit,
+	})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not list the failures of this cause"))
+		return
+	}
+	if items == nil {
+		items = []traces.Occurrence{}
+	}
+	page := map[string]any{"items": items, "content_kept": h.Store.ContentEnabled()}
+	if next > 0 {
+		page["next_before"] = strconv.FormatInt(next, 10)
+	}
+	writeJSON(w, http.StatusOK, page)
+}
