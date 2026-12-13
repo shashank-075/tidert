@@ -104,8 +104,28 @@ func (h *TracesHandler) List(w http.ResponseWriter, r *http.Request) {
 		UserID:     strings.TrimSpace(q.Get("user_id")),
 		SessionID:  strings.TrimSpace(q.Get("session_id")),
 		ErrorsOnly: q.Get("errors") == "true",
+		Tool:       strings.TrimSpace(q.Get("tool")),
+		ToolFailed: q.Get("tool_failed") == "true",
+		Model:      strings.TrimSpace(q.Get("model")),
+		ErrorText:  strings.TrimSpace(q.Get("error")),
 		SinceNs:    time.Now().Add(-time.Duration(hours) * time.Hour).UnixNano(),
 		Limit:      limit,
+	}
+	if v := q.Get("min_cost"); v != "" {
+		c, err := strconv.ParseFloat(v, 64)
+		if err != nil || c < 0 {
+			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "min_cost must be a positive amount in US dollars"))
+			return
+		}
+		f.MinCostUSD = c
+	}
+	if v := q.Get("min_duration_ms"); v != "" {
+		d, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || d < 0 {
+			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "min_duration_ms must be a positive number of milliseconds"))
+			return
+		}
+		f.MinDurNs = d * int64(time.Millisecond)
 	}
 	if c := q.Get("before"); c != "" {
 		ns, id, ok := strings.Cut(c, ":")
@@ -151,4 +171,29 @@ func (h *TracesHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"trace_id": id, "spans": spans, "truncated": truncated})
+}
+
+func (h *TracesHandler) Stats(w http.ResponseWriter, r *http.Request) {
+	if !h.RequireAdmin(w, r) {
+		return
+	}
+	limit, ok := mustLimit(w, r, 50000, 500000)
+	if !ok {
+		return
+	}
+	hours := h.RetentionDays * 24
+	if v := r.URL.Query().Get("hours"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "hours must be a positive number"))
+			return
+		}
+		hours = min(n, hours)
+	}
+	tools, models, sampled, err := h.Store.Stats(r.Context(), time.Now().Add(-time.Duration(hours)*time.Hour).UnixNano(), limit)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not sum up the traces"))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "tools": tools, "models": models, "spans": sampled, "complete": sampled < limit})
 }

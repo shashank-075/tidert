@@ -412,6 +412,105 @@ func TestSessionAnalysis_TheSessionShowsItsCompactionsAndFlagsOneThatFreedNothin
 	}
 }
 
+func TestTraceStore_SearchAcrossTracesAndSumUpEachTool(t *testing.T) {
+	id := newIssuer(t)
+	g := newGateway(t, func(c *config.Config) { id.trust(c); c.Traces.Enabled = true })
+	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	user := bearer(id.token(t, "c1"))
+	now := time.Now()
+	sv := func(k, v string) *commonpb.KeyValue {
+		return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}}}
+	}
+	turn := func(trace byte, seconds int) *tracepb.Span {
+		return &tracepb.Span{
+			TraceId: bytes.Repeat([]byte{trace}, 16), SpanId: []byte{trace, 0, 0, 0, 0, 0, 0, 1}, Name: "agent turn",
+			StartTimeUnixNano: uint64(now.Add(-time.Duration(seconds) * time.Second).UnixNano()), EndTimeUnixNano: uint64(now.UnixNano()),
+			Attributes: []*commonpb.KeyValue{sv("tide.session_id", "s-search"), sv("tide.agent_id", "assistant")},
+		}
+	}
+	tool := func(trace, n byte, name, failure string) *tracepb.Span {
+		s := &tracepb.Span{
+			TraceId: bytes.Repeat([]byte{trace}, 16), SpanId: []byte{trace, n, 0, 0, 0, 0, 0, 2}, ParentSpanId: []byte{trace, 0, 0, 0, 0, 0, 0, 1}, Name: "tool " + name,
+			StartTimeUnixNano: uint64(now.Add(-2 * time.Second).UnixNano()), EndTimeUnixNano: uint64(now.Add(-1 * time.Second).UnixNano()),
+		}
+		if failure != "" {
+			s.Status = &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: failure}
+		}
+		return s
+	}
+	refused := `tool=mcp.gmail_create_draft: {"status":"error","error":{"code":"invalid_input","message":"Write this mail in English: no thread or saved language"}}`
+	body, err := proto.Marshal(&coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
+		Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{sv("service.name", "tide")}},
+		ScopeSpans: []*tracepb.ScopeSpans{{Spans: []*tracepb.Span{
+			turn(0xaa, 40), tool(0xaa, 1, "mcp.gmail_create_draft", refused), tool(0xaa, 2, "mcp.search_directory", ""),
+			turn(0xbb, 5), tool(0xbb, 1, "mcp.search_directory", ""), tool(0xbb, 2, "mcp.gmail_create_draft", ""),
+		}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := g.export(body, user...); code != 200 {
+		t.Fatalf("export: %d", code)
+	}
+	failed, quick := strings.Repeat("aa", 16), strings.Repeat("bb", 16)
+	ids := func(path string) []string {
+		_, out := g.do("GET", path, nil, g.adminAuth...)
+		var l struct {
+			Items []struct {
+				TraceID string `json:"trace_id"`
+			} `json:"items"`
+		}
+		_ = json.Unmarshal(out, &l)
+		var got []string
+		for _, it := range l.Items {
+			got = append(got, it.TraceID)
+		}
+		return got
+	}
+	eventually(t, "both traces", func() bool { return len(ids("/admin/traces")) == 2 })
+	for path, want := range map[string][]string{
+		"/admin/traces?tool=mcp.gmail_create_draft":                    {quick, failed},
+		"/admin/traces?tool=mcp.gmail_create_draft&tool_failed=true":   {failed},
+		"/admin/traces?error=english":                                  {failed},
+		"/admin/traces?error=timeout":                                  nil,
+		"/admin/traces?min_duration_ms=20000":                          {failed},
+		"/admin/traces?tool=mcp.search_directory&min_duration_ms=1000": {quick, failed},
+	} {
+		if got := ids(path); strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("%s = %v, want %v", path, got, want)
+		}
+	}
+	if code, _ := g.do("GET", "/admin/traces?min_cost=abc", nil, g.adminAuth...); code != 400 {
+		t.Fatalf("a bad min_cost: %d", code)
+	}
+
+	var stats struct {
+		Tools []struct {
+			Name      string `json:"name"`
+			Calls     int    `json:"calls"`
+			Errors    int    `json:"errors"`
+			TopErrors []struct {
+				Message string `json:"message"`
+				Count   int    `json:"count"`
+				TraceID string `json:"trace_id"`
+			} `json:"top_errors"`
+		} `json:"tools"`
+		Complete bool `json:"complete"`
+	}
+	_, out := g.do("GET", "/admin/traces/stats", nil, g.adminAuth...)
+	if err := json.Unmarshal(out, &stats); err != nil || !stats.Complete || len(stats.Tools) != 2 {
+		t.Fatalf("stats: %v %s", err, out)
+	}
+	for _, tl := range stats.Tools {
+		if tl.Name == "mcp.gmail_create_draft" && (tl.Calls != 2 || tl.Errors != 1 || len(tl.TopErrors) != 1 || tl.TopErrors[0].Message != "Write this mail in English" || tl.TopErrors[0].TraceID != failed) {
+			t.Fatalf("the draft tool's stats: %+v", tl)
+		}
+	}
+	if code, _ := g.do("GET", "/admin/traces/stats", nil, user...); code != http.StatusForbidden {
+		t.Fatalf("a non-admin read the stats: %d", code)
+	}
+}
+
 func TestAnalytics_AnyPeriodByDefaultAndACapOnlyWhenConfigured(t *testing.T) {
 	id := newIssuer(t)
 	open := newGateway(t, func(c *config.Config) { id.trust(c); c.Traces.Enabled = true; c.Traces.RetentionDays = 30 })

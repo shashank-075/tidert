@@ -5,6 +5,7 @@ import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableSt
 import { Button } from "@/components/ui/button";
 import { Pager } from "@/components/admin/Pager";
 import { SearchPicker } from "@/components/admin/SearchPicker";
+import { TraceSearch } from "@/components/traces/TraceSearch";
 import { useUsageByApp, useUsageSessionsList } from "@/lib/api/usage";
 import { useUserDirectory } from "@/lib/api/auth";
 import { TableScroll } from "@/components/ui/table-scroll";
@@ -34,7 +35,15 @@ export default function TracesList() {
   const errorsOnly = params.get("errors") === "true";
   const hours = Number(params.get("hours") ?? 24);
   const [cursors, setCursors] = useState<string[]>([""]);
-  const q = useTraces({ appId, sessionId, userId, errorsOnly, hours }, cursors[cursors.length - 1] || undefined);
+  const search = {
+    tool: params.get("tool") ?? undefined,
+    toolFailed: params.get("tool_failed") === "true",
+    model: params.get("model") ?? undefined,
+    errorText: params.get("error") ?? undefined,
+    minCostUsd: Number(params.get("min_cost")) || undefined,
+    minDurationMs: Number(params.get("min_duration_ms")) || undefined,
+  };
+  const q = useTraces({ appId, sessionId, userId, errorsOnly, hours, ...search }, cursors[cursors.length - 1] || undefined);
   const days = Math.max(1, Math.ceil(hours / 24));
   const apps = useUsageByApp(days, 200);
   const sessions = useUsageSessionsList(days, 200, userId || undefined, appId || undefined);
@@ -70,7 +79,7 @@ export default function TracesList() {
   return (
     <PageContainer>
       <SectionHeader title="Traces" description="One per user message." />
-      <div className="mb-4 flex flex-wrap items-end gap-2">
+      <div className="mb-2 flex flex-wrap items-end gap-2">
         <SearchPicker label="user" placeholder="Any user" options={userOptions} value={userId} onSelect={(v) => pick("user_id", v, ["session_id"])} />
         <SearchPicker label="app" placeholder="Any app" options={appOptions} value={appId} onSelect={(v) => pick("app_id", v, ["session_id"])} />
         <SearchPicker label="session" placeholder="Any session" options={sessionOptions} value={sessionId} onSelect={(v) => set("session_id", v)} />
@@ -87,6 +96,8 @@ export default function TracesList() {
           </Button>
         </div>
       </div>
+
+      <TraceSearch params={params} hours={hours} onChange={(k, v) => pick(k, v, k === "tool" && !v ? ["tool_failed"] : [])} />
 
       {q.isLoading ? (
         <TableLoading rows={8} />

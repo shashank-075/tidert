@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -209,6 +210,12 @@ type Filter struct {
 	AppID      string
 	SessionID  string
 	UserID     string
+	Tool       string
+	ToolFailed bool
+	Model      string
+	ErrorText  string
+	MinCostUSD float64
+	MinDurNs   int64
 	ErrorsOnly bool
 	SinceNs    int64
 	BeforeNs   int64
@@ -256,6 +263,26 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Summary, bool, error) {
 	}
 	if f.ErrorsOnly {
 		where = append(where, "EXISTS (SELECT 1 FROM gateway_trace_spans e WHERE e.trace_id = r.trace_id AND e.is_error)")
+	}
+	if f.Tool != "" {
+		cond := "EXISTS (SELECT 1 FROM gateway_trace_spans e WHERE e.trace_id = r.trace_id AND e.name = ?"
+		if f.ToolFailed {
+			cond += " AND e.is_error"
+		}
+		add(cond+")", "tool "+f.Tool)
+	}
+	if f.Model != "" {
+		add("EXISTS (SELECT 1 FROM gateway_trace_spans e WHERE e.trace_id = r.trace_id AND e.name = ?)", "chat "+f.Model)
+	}
+	if f.ErrorText != "" {
+		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(f.ErrorText))
+		add(`EXISTS (SELECT 1 FROM gateway_trace_spans e WHERE e.trace_id = r.trace_id AND e.is_error AND LOWER(COALESCE(e.status_message, '')) LIKE ? ESCAPE '\')`, "%"+esc+"%")
+	}
+	if f.MinDurNs > 0 {
+		add("(r.end_ns - r.start_ns) >= ?", f.MinDurNs)
+	}
+	if f.MinCostUSD > 0 {
+		add("(SELECT COALESCE(SUM(c.cost_usd), 0) FROM gateway_trace_spans c WHERE c.trace_id = r.trace_id) >= ?", f.MinCostUSD)
 	}
 	args = append(args, f.Limit+1)
 	rows, err := s.pool.Query(ctx, `SELECT r.trace_id, r.name, r.service, COALESCE(r.app_id, ''), COALESCE(r.session_id, ''), COALESCE(r.user_id, ''), r.start_ns, r.end_ns
@@ -348,4 +375,132 @@ func (s *Store) Get(ctx context.Context, traceID string) ([]Span, bool, error) {
 		out = out[:limit]
 	}
 	return out, truncated, rows.Err()
+}
+
+type ErrorCount struct {
+	Message string `json:"message"`
+	Count   int    `json:"count"`
+	TraceID string `json:"trace_id"`
+}
+
+type StepStats struct {
+	Name      string       `json:"name"`
+	Calls     int          `json:"calls"`
+	Errors    int          `json:"errors"`
+	CostUSD   float64      `json:"cost_usd"`
+	AvgMs     float64      `json:"avg_ms"`
+	P50Ms     float64      `json:"p50_ms"`
+	P95Ms     float64      `json:"p95_ms"`
+	MaxMs     float64      `json:"max_ms"`
+	TopErrors []ErrorCount `json:"top_errors"`
+	durs      []float64
+	errs      map[string]*ErrorCount
+}
+
+// Stats sums up the tool and model calls started since sinceNs, reading at
+// most limit spans, the most recent first.
+func (s *Store) Stats(ctx context.Context, sinceNs int64, limit int) (tools, models []StepStats, sampled int, err error) {
+	rows, err := s.pool.Query(ctx, `SELECT trace_id, name, start_ns, end_ns, is_error, COALESCE(status_message, ''), cost_usd
+		FROM gateway_trace_spans
+		WHERE start_ns >= $1 AND (name LIKE 'tool %' OR name LIKE 'chat %')
+		ORDER BY start_ns DESC LIMIT $2`, sinceNs, limit)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	defer rows.Close()
+	byName := map[string]*StepStats{}
+	var order []string
+	for rows.Next() {
+		var traceID, name, msg string
+		var start, end int64
+		var isErr bool
+		var cost float64
+		if err := rows.Scan(&traceID, &name, &start, &end, &isErr, &msg, &cost); err != nil {
+			return nil, nil, 0, err
+		}
+		sampled++
+		st := byName[name]
+		if st == nil {
+			st = &StepStats{Name: name, errs: map[string]*ErrorCount{}}
+			byName[name] = st
+			order = append(order, name)
+		}
+		st.Calls++
+		st.CostUSD += cost
+		st.durs = append(st.durs, float64(end-start)/1e6)
+		if isErr {
+			st.Errors++
+			key := errorKey(msg)
+			ec := st.errs[key]
+			if ec == nil {
+				ec = &ErrorCount{Message: key, TraceID: traceID}
+				st.errs[key] = ec
+			}
+			ec.Count++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, 0, err
+	}
+	tools, models = []StepStats{}, []StepStats{}
+	for _, name := range order {
+		st := byName[name]
+		sort.Float64s(st.durs)
+		var sum float64
+		for _, d := range st.durs {
+			sum += d
+		}
+		st.AvgMs = sum / float64(len(st.durs))
+		st.P50Ms = quantile(st.durs, 0.5)
+		st.P95Ms = quantile(st.durs, 0.95)
+		st.MaxMs = st.durs[len(st.durs)-1]
+		st.TopErrors = []ErrorCount{}
+		for _, ec := range st.errs {
+			st.TopErrors = append(st.TopErrors, *ec)
+		}
+		sort.Slice(st.TopErrors, func(i, j int) bool { return st.TopErrors[i].Count > st.TopErrors[j].Count })
+		if len(st.TopErrors) > 3 {
+			st.TopErrors = st.TopErrors[:3]
+		}
+		if strings.HasPrefix(name, "tool ") {
+			st.Name = strings.TrimPrefix(name, "tool ")
+			tools = append(tools, *st)
+		} else {
+			st.Name = strings.TrimPrefix(name, "chat ")
+			models = append(models, *st)
+		}
+	}
+	sort.Slice(tools, func(i, j int) bool { return tools[i].Calls > tools[j].Calls })
+	sort.Slice(models, func(i, j int) bool { return models[i].Calls > models[j].Calls })
+	return tools, models, sampled, nil
+}
+
+func quantile(sorted []float64, q float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	i := int(q * float64(len(sorted)-1))
+	return sorted[i]
+}
+
+func errorKey(msg string) string {
+	text := msg
+	if i := strings.Index(text, `"message":"`); i >= 0 {
+		text = text[i+len(`"message":"`):]
+		if j := strings.Index(text, `"`); j >= 0 {
+			text = text[:j]
+		}
+	} else if i := strings.Index(text, ": "); i >= 0 && strings.HasPrefix(text, "tool=") {
+		text = text[i+2:]
+	}
+	if i := strings.IndexAny(text, ".:\n"); i > 0 {
+		text = text[:i]
+	}
+	if len(text) > 160 {
+		text = text[:160]
+	}
+	if text == "" {
+		return "failed"
+	}
+	return text
 }

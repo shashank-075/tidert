@@ -384,6 +384,7 @@ func New(cfg config.Config, deps Deps) *Server {
 			pr.Get("/admin/quota/users/{user_id}", adminRoutes.UserQuotaState)
 			if deps.Traces != nil {
 				pr.Get("/admin/traces", tracesHandler.List)
+				pr.Get("/admin/traces/stats", tracesHandler.Stats)
 				pr.Get("/admin/traces/{trace_id}", tracesHandler.Get)
 			}
 			pr.Get("/admin/usage/summary", adminRoutes.UsageSummaryV2)
