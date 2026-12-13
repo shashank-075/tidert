@@ -131,6 +131,18 @@ describe("Sessions paging and sorting", () => {
   });
 });
 
+describe("Sessions paging and sorting", () => {
+  it("asks the gateway for the most expensive conversations and for the next page, past any first 200", () => {
+    pageArgs.length = 0;
+    render(<MemoryRouter initialEntries={["/sessions"]}><SessionsList /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: /s1/ })).toHaveAttribute("href", "/sessions/s1");
+    fireEvent.click(screen.getByRole("button", { name: /^Cost/ }));
+    expect(pageArgs.at(-1)).toMatchObject({ sort: { key: "cost", dir: "desc" }, offset: 0 });
+    fireEvent.click(screen.getByText("next →"));
+    expect(pageArgs.at(-1)).toMatchObject({ sort: { key: "cost", dir: "desc" }, offset: 50 });
+  });
+});
+
 describe("Sessions", () => {
   it("filters by user and app with pickers, and by errors with a toggle", () => {
     render(<MemoryRouter initialEntries={["/sessions"]}><SessionsList /></MemoryRouter>);

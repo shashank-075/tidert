@@ -21,12 +21,14 @@ export function SearchPicker({
   options,
   value,
   onSelect,
+  width = "w-52",
 }: {
   label: string;
   placeholder: string;
   options: { value: string; label: string }[];
   value: string;
   onSelect: (v: string) => void;
+  width?: string;
 }) {
   const [open, setOpen] = useState(false);
   const selected = options.find((o) => o.value === value);
@@ -42,7 +44,7 @@ export function SearchPicker({
             role="combobox"
             aria-label={label}
             aria-expanded={open}
-            className="h-8 w-52 justify-between font-mono text-xs font-normal"
+            className={`h-8 ${width} justify-between font-mono text-xs font-normal`}
           >
             <span className="truncate">{selected ? selected.label : placeholder}</span>
             <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />

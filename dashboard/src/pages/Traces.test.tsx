@@ -3,7 +3,6 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import TracesList from "./TracesList";
 import TraceDetail from "./TraceDetail";
-import Tools from "./Tools";
 import { GatewayApiError } from "@/lib/api/client";
 import type { TraceSpan } from "@/lib/api/traces";
 
@@ -241,9 +240,12 @@ describe("Search inside traces", () => {
   });
 });
 
-describe("Tools", () => {
+describe("Tools and models in Traces", () => {
   it("shows each tool's failure rate and most frequent error, with links to its traces and failures", () => {
-    render(<MemoryRouter><Tools /></MemoryRouter>);
+    state.list = { isLoading: false, error: null, isFetching: false, refetch: vi.fn(), data: { has_more: false, items: [] } };
+    render(<MemoryRouter initialEntries={["/traces?view=tools"]}><TracesList /></MemoryRouter>);
+    expect(screen.getByRole("tab", { name: /Tools/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("1 failing")).toBeInTheDocument();
     const row = screen.getByText("mcp.gmail_create_draft").closest("tr")!;
     expect(within(row).getByText("25%")).toBeInTheDocument();
     expect(within(row).getByText("Write this mail in English")).toBeInTheDocument();

@@ -1,7 +1,4 @@
-import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
-import { TabbedCard, TabCount } from "@/components/admin/TabbedCard";
+import { Link } from "react-router-dom";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
 import { Paged } from "@/components/admin/Paged";
 import { SortHeader } from "@/components/admin/SortHeader";
@@ -11,11 +8,6 @@ import { tracesDisabled, useTraceStats, type StepStats } from "@/lib/api/traces"
 import { dur, usd } from "@/lib/traces/format";
 import { cn } from "@/lib/utils";
 
-const WINDOWS = [
-  { label: "Last 24 hours", hours: 24 },
-  { label: "Last 7 days", hours: 24 * 7 },
-  { label: "Last 30 days", hours: 24 * 30 },
-];
 
 function Rate({ errors, calls }: { errors: number; calls: number }) {
   const r = calls ? errors / calls : 0;
@@ -99,47 +91,19 @@ function StatsTable({ rows: input, kind, hours }: { rows: StepStats[]; kind: "to
   );
 }
 
-/** Every tool and model the agents called, from the stored traces: how often, how often it failed, how long it took, and its most frequent error. */
-export default function Tools() {
-  const [params, setParams] = useSearchParams();
-  const hours = Number(params.get("hours") ?? 24 * 7);
+/** Every tool or every model the agents called in the window, from the stored traces: how often, how often it failed, how long it took, and its most frequent error. */
+export function ToolsView({ kind, hours }: { kind: "tool" | "model"; hours: number }) {
   const q = useTraceStats(hours);
-  const [tab, setTab] = useState("tools");
-  const failing = (q.data?.tools ?? []).filter((t) => t.errors > 0).length;
+  if (q.isLoading) return <TableLoading rows={8} />;
+  if (tracesDisabled(q.error)) return <TableEmpty title="Traces are not stored on this gateway" description="Tool statistics come from the stored traces (TIDE_GATEWAY_TRACES)." />;
+  if (q.error) return <TableError title="Could not load the tool statistics" onRetry={() => q.refetch()} />;
   return (
-    <PageContainer>
-      <SectionHeader
-        title="Tools"
-        description="How each tool and model behaves, from the stored traces."
-        action={
-          <div className="flex flex-col gap-1">
-            <label htmlFor="tools-window" className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">window</label>
-            <select id="tools-window" value={hours} onChange={(e) => setParams({ hours: e.target.value }, { replace: true })} className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs">
-              {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
-            </select>
-          </div>
-        }
-      />
-      {q.isLoading ? (
-        <TableLoading rows={8} />
-      ) : tracesDisabled(q.error) ? (
-        <TableEmpty title="Traces are not stored on this gateway" description="Tool statistics come from the stored traces (TIDE_GATEWAY_TRACES)." />
-      ) : q.error ? (
-        <TableError title="Could not load the tool statistics" onRetry={() => q.refetch()} />
-      ) : (
-        <>
-          <TabbedCard
-            label="Tools and models"
-            value={tab}
-            onValueChange={setTab}
-            tabs={[
-              { value: "tools", label: "Tools", badge: <TabCount value={q.data?.tools.length ?? 0} tone={failing ? "warning" : "muted"} />, content: <StatsTable rows={q.data?.tools ?? []} kind="tool" hours={q.data?.hours ?? hours} />, flush: true },
-              { value: "models", label: "Models", badge: <TabCount value={q.data?.models.length ?? 0} />, content: <StatsTable rows={q.data?.models ?? []} kind="model" hours={q.data?.hours ?? hours} />, flush: true },
-            ]}
-          />
-          {q.data && !q.data.complete && <p className="mt-2 text-xs text-muted-foreground">Computed on the latest {q.data.spans.toLocaleString()} calls of the window.</p>}
-        </>
-      )}
-    </PageContainer>
+    <>
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <StatsTable rows={(kind === "tool" ? q.data?.tools : q.data?.models) ?? []} kind={kind} hours={q.data?.hours ?? hours} />
+      </div>
+      {q.data && !q.data.complete && <p className="mt-2 text-xs text-muted-foreground">Computed on the latest {q.data.spans.toLocaleString()} calls of the window.</p>}
+    </>
   );
 }
+

@@ -11,9 +11,26 @@ const DURATIONS = [10_000, 30_000, 60_000, 300_000];
 const SEARCH_KEYS = ["tool", "tool_failed", "model", "error", "min_cost", "min_duration_ms"] as const;
 
 /** Find traces by what happened inside them: a tool (that failed or not), a model, an error's text, a cost or a duration. */
-export function TraceSearch({ params, onChange, hours }: { params: URLSearchParams; onChange: (key: string, value: string) => void; hours: number }) {
+export function TraceSearchButton({ params, open, onToggle, onClear }: { params: URLSearchParams; open: boolean; onToggle: () => void; onClear: () => void }) {
   const active = SEARCH_KEYS.filter((k) => params.get(k)).length;
-  const [open, setOpen] = useState(active > 0);
+  return (
+    <div className="flex flex-col gap-1">
+      <span aria-hidden className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">inside</span>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant={open ? "secondary" : "outline"} onClick={onToggle} className="h-8 shrink-0 whitespace-nowrap px-3 font-mono text-xs font-normal" aria-expanded={open}>
+          <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" /> Search inside traces{active > 0 && <span className="ml-1.5 rounded-full bg-primary/20 px-1.5 text-primary">{active}</span>}
+        </Button>
+        {active > 0 && (
+          <button type="button" onClick={onClear} className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-xs text-muted-foreground hover:text-foreground">
+            <X className="h-3 w-3" /> clear
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function TraceSearch({ params, onChange, hours, open }: { params: URLSearchParams; onChange: (key: string, value: string) => void; hours: number; open: boolean }) {
   const stats = useTraceStats(hours);
   const [text, setText] = useState(params.get("error") ?? "");
   useEffect(() => setText(params.get("error") ?? ""), [params]);
@@ -21,20 +38,11 @@ export function TraceSearch({ params, onChange, hours }: { params: URLSearchPara
   const toolOptions = (stats.data?.tools ?? []).map((t) => ({ value: t.name, label: `${t.name} · ${t.calls} calls${t.errors ? ` · ${t.errors} failed` : ""}` }));
   const modelOptions = (stats.data?.models ?? []).map((m) => ({ value: m.name, label: `${m.name} · ${m.calls} calls` }));
 
+  if (!open) return null;
   return (
     <div className="mb-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant={open ? "secondary" : "outline"} onClick={() => setOpen((o) => !o)} className="h-8 px-3 font-mono text-xs font-normal" aria-expanded={open}>
-          <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" /> Search inside traces{active > 0 && <span className="ml-1.5 rounded-full bg-primary/20 px-1.5 text-primary">{active}</span>}
-        </Button>
-        {active > 0 && (
-          <button type="button" onClick={() => SEARCH_KEYS.forEach((k) => onChange(k, ""))} className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-foreground">
-            <X className="h-3 w-3" /> clear
-          </button>
-        )}
-      </div>
-      {open && (
-        <div className="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-border bg-card/60 p-3">
+      {(
+        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-card/60 p-3">
           <SearchPicker label="tool" placeholder="Any tool" options={toolOptions} value={tool} onSelect={(v) => onChange("tool", v)} />
           <div className="flex flex-col gap-1">
             <span aria-hidden className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">outcome</span>
