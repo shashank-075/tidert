@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const evalRunnerUsage = `usage: tided eval-runner -gateway URL -gateway-key KEY -token TOKEN [flags]
+const evalRunnerUsage = `usage: tided eval-runner -gateway URL -gateway-key KEY (-token TOKEN | -credentials-url URL -credentials-key KEY) [flags]
 
 Plays the evaluation runs started from the gateway's dashboard. It asks the
 gateway for a queued run, replays each case on this runtime as tided eval
@@ -26,11 +26,19 @@ dashboard follows the run and sets each message beside its original.
 Before each message it reads what the run has spent, as the gateway measured
 it, and stops when the run's budget is reached or someone stopped the run.
 The gateway key needs the evals:run scope; the runtime token, agents:run.
+
+When the replayed user's tools need their own short-lived credentials, the
+application serves them at -credentials-url: the runner POSTs {"agent": …}
+with -credentials-key as bearer and gets {"token": …, "expires_in": seconds},
+the application having given the runtime the user's fresh credentials. The
+runner asks again before each message and on its own clock, so a long turn
+keeps valid credentials.
 `
 
 type runnerOpts struct {
 	gateway, gatewayKey string
 	runtime, token      string
+	credsURL, credsKey  string
 	agent               string
 	name                string
 	poll                time.Duration
@@ -68,6 +76,8 @@ func runEvalRunner(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&o.gatewayKey, "gateway-key", os.Getenv("TIDE_EVAL_GATEWAY_KEY"), "gateway API key with the evals:run scope (or TIDE_EVAL_GATEWAY_KEY)")
 	fs.StringVar(&o.runtime, "runtime", envOr("TIDE_EVAL_RUNTIME", "http://127.0.0.1:8000"), "runtime to replay on (or TIDE_EVAL_RUNTIME)")
 	fs.StringVar(&o.token, "token", os.Getenv("TIDE_EVAL_TOKEN"), "bearer token for the runtime's /v1 API (or TIDE_EVAL_TOKEN)")
+	fs.StringVar(&o.credsURL, "credentials-url", os.Getenv("TIDE_EVAL_CREDENTIALS_URL"), "URL serving fresh credentials for the replayed user, instead of -token (or TIDE_EVAL_CREDENTIALS_URL)")
+	fs.StringVar(&o.credsKey, "credentials-key", os.Getenv("TIDE_EVAL_CREDENTIALS_KEY"), "bearer for -credentials-url (or TIDE_EVAL_CREDENTIALS_KEY)")
 	fs.StringVar(&o.agent, "agent", os.Getenv("TIDE_EVAL_AGENT"), "agent to replay with (default: each original's; or TIDE_EVAL_AGENT)")
 	fs.StringVar(&o.name, "name", envOr("TIDE_EVAL_RUNNER_NAME", hostName()), "name the dashboard shows for this runner")
 	fs.DurationVar(&o.poll, "poll", 10*time.Second, "how often to ask for a queued run")
@@ -76,13 +86,22 @@ func runEvalRunner(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if o.gateway == "" || o.gatewayKey == "" || o.token == "" {
+	if o.gateway == "" || o.gatewayKey == "" || (o.token == "") == (o.credsURL == "") || (o.credsURL != "" && (o.credsKey == "" || o.agent == "")) {
+		fmt.Fprintln(stderr, "eval-runner: give -token, or -credentials-url with -credentials-key and -agent")
 		fs.Usage()
 		return 2
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	r := &evalRunner{o: o, gw: &gatewayClient{base: strings.TrimRight(o.gateway, "/"), key: o.gatewayKey, http: &http.Client{Timeout: time.Minute}}, out: stdout}
+	if o.credsURL != "" {
+		r.creds = newCredentials(o.credsURL, o.credsKey, o.agent)
+		if _, err := r.creds.Token(); err != nil {
+			fmt.Fprintf(stderr, "eval-runner: %v\n", err)
+			return 1
+		}
+		go r.creds.Keep(ctx, func(err error) { fmt.Fprintf(stderr, "eval-runner: renew credentials: %v\n", err) })
+	}
 	fmt.Fprintf(stdout, "eval runner %q: runs from %s, replays on %s\n", o.name, o.gateway, o.runtime)
 	for {
 		played, err := r.playNext(ctx)
@@ -119,9 +138,10 @@ func hostName() string {
 }
 
 type evalRunner struct {
-	o   runnerOpts
-	gw  *gatewayClient
-	out io.Writer
+	o     runnerOpts
+	gw    *gatewayClient
+	out   io.Writer
+	creds *credentials
 }
 
 func (r *evalRunner) send(method, path string, body any, out any) (int, error) {
@@ -249,7 +269,7 @@ func (r *evalRunner) playCase(ctx context.Context, run *claimedRun, c claimedCas
 	if len(messages) == 0 {
 		return fail(fmt.Errorf("the original has %d messages: none from message %d", len(src.messages), max(run.FromMessage, 1)))
 	}
-	o := replayOpts{runtime: r.o.runtime, token: r.o.token, agent: r.o.agent, model: run.Model, mode: run.Mode, from: run.FromMessage, turnWait: r.o.turnWait}
+	o := replayOpts{runtime: r.o.runtime, token: r.o.token, creds: r.creds, agent: r.o.agent, model: run.Model, mode: run.Mode, from: run.FromMessage, turnWait: r.o.turnWait}
 	if o.agent == "" {
 		o.agent = src.agent
 	}
