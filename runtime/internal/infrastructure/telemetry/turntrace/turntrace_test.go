@@ -124,6 +124,7 @@ func TestTurnTrace_EventsOutsideATurnAndATurnThatNeverEndsLeaveNothingOpen(t *te
 func TestTurnTrace_OffWithoutAnEndpoint(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
+	t.Setenv("TIDE_TRACE_EXTRA_URL", "")
 	if Enabled() {
 		t.Fatal("export on without an endpoint")
 	}
@@ -170,6 +171,84 @@ func TestTurnTrace_TheTurnsReachTheCollectorNamedByTheStandardVariables(t *testi
 	}
 	if got, _ := auth.Load().(string); got != "write-token" {
 		t.Fatalf("authorization header = %q", got)
+	}
+}
+
+func TestTurnTrace_TheTurnsAlsoReachASecondDestinationWithItsOwnHeaders(t *testing.T) {
+	collector := func(path string, seen *atomic.Value, posts *atomic.Int32) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == path && r.Method == http.MethodPost {
+				seen.Store(r.Header.Get("Authorization"))
+				posts.Add(1)
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+	}
+	var firstAuth, secondAuth atomic.Value
+	var firstPosts, secondPosts atomic.Int32
+	first := collector("/v1/traces", &firstAuth, &firstPosts)
+	defer first.Close()
+	second := collector("/store/v1/traces", &secondAuth, &secondPosts)
+	defer second.Close()
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", first.URL)
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=first-token")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
+	t.Setenv("TIDE_TRACE_EXTRA_URL", second.URL+"/store/v1/traces")
+	t.Setenv("TIDE_TRACE_EXTRA_HEADERS", "Authorization=Bearer%20second-key")
+
+	sessions := &capture{}
+	stop, err := Start(t.Context(), sessions, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.cb(sessionstore.Event{Type: sessionstore.EventTurnStarted, SessionID: "s", TsUnixNano: at(0)})
+	sessions.cb(sessionstore.Event{Type: sessionstore.EventTurnEnded, SessionID: "s", TsUnixNano: at(1), Turn: &sessionstore.TurnPayload{Status: "done"}})
+	if err := stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if firstPosts.Load() == 0 || secondPosts.Load() == 0 {
+		t.Fatalf("posts: first %d, second %d", firstPosts.Load(), secondPosts.Load())
+	}
+	if got, _ := firstAuth.Load().(string); got != "first-token" {
+		t.Fatalf("first collector authorization = %q", got)
+	}
+	if got, _ := secondAuth.Load().(string); got != "Bearer second-key" {
+		t.Fatalf("second destination authorization = %q", got)
+	}
+}
+
+func TestTurnTrace_TheSecondDestinationAloneTurnsTheExportOn(t *testing.T) {
+	var auth atomic.Value
+	var posts atomic.Int32
+	store := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth.Store(r.Header.Get("Authorization"))
+		posts.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer store.Close()
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=collector-token")
+	t.Setenv("TIDE_TRACE_EXTRA_URL", store.URL+"/v1/traces")
+	t.Setenv("TIDE_TRACE_EXTRA_HEADERS", "")
+	if !Enabled() {
+		t.Fatal("export off with a second destination set")
+	}
+	sessions := &capture{}
+	stop, err := Start(t.Context(), sessions, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions.cb(sessionstore.Event{Type: sessionstore.EventTurnStarted, SessionID: "s", TsUnixNano: at(0)})
+	sessions.cb(sessionstore.Event{Type: sessionstore.EventTurnEnded, SessionID: "s", TsUnixNano: at(1), Turn: &sessionstore.TurnPayload{Status: "done"}})
+	if err := stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if posts.Load() == 0 {
+		t.Fatal("no trace reached the second destination")
+	}
+	if got, _ := auth.Load().(string); got != "" {
+		t.Fatalf("the standard headers leaked to the second destination: %q", got)
 	}
 }
 

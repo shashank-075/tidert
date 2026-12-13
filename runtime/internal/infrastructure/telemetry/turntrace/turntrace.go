@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -33,8 +34,59 @@ type Subscriber interface {
 }
 
 func Enabled() bool {
+	return standardEndpoint() || extraURL() != ""
+}
+
+func standardEndpoint() bool {
 	return strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")) != "" ||
 		strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")) != ""
+}
+
+func extraURL() string {
+	return strings.TrimSpace(os.Getenv("TIDE_TRACE_EXTRA_URL"))
+}
+
+// extraHeaders reads TIDE_TRACE_EXTRA_HEADERS in the OTEL_EXPORTER_OTLP_HEADERS
+// format (key=value pairs separated by commas, values URL-encoded).
+func extraHeaders() map[string]string {
+	headers := map[string]string{}
+	for _, pair := range strings.Split(os.Getenv("TIDE_TRACE_EXTRA_HEADERS"), ",") {
+		key, value, ok := strings.Cut(pair, "=")
+		key = strings.TrimSpace(key)
+		if !ok || key == "" {
+			continue
+		}
+		if decoded, err := url.PathUnescape(strings.TrimSpace(value)); err == nil {
+			value = decoded
+		}
+		headers[key] = strings.TrimSpace(value)
+	}
+	return headers
+}
+
+// exporters returns one exporter for the standard OTLP variables and one for
+// TIDE_TRACE_EXTRA_URL. The extra one never takes the standard headers, so a
+// collector's token is not sent to the second destination.
+func exporters(ctx context.Context) ([]sdktrace.SpanExporter, error) {
+	var out []sdktrace.SpanExporter
+	if standardEndpoint() {
+		exporter, err := otlptracehttp.New(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, exporter)
+	}
+	if target := extraURL(); target != "" {
+		exporter, err := otlptracehttp.New(ctx,
+			otlptracehttp.WithEndpointURL(target),
+			otlptracehttp.WithHeaders(extraHeaders()),
+		)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, exporter)
+	}
+	return out, nil
 }
 
 var maxText = textLimit()
@@ -50,7 +102,7 @@ func Start(ctx context.Context, sessions Subscriber, logger *slog.Logger) (func(
 	if !Enabled() {
 		return func(context.Context) error { return nil }, nil
 	}
-	exporter, err := otlptracehttp.New(ctx)
+	targets, err := exporters(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -59,11 +111,14 @@ func Start(ctx context.Context, sessions Subscriber, logger *slog.Logger) (func(
 		return nil, err
 	}
 	service, _ := res.Set().Value(semconv.ServiceNameKey)
-	provider := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exporter, sdktrace.WithMaxQueueSize(queueSize)),
+	options := []sdktrace.TracerProviderOption{
 		sdktrace.WithResource(res),
 		sdktrace.WithIDGenerator(turnIDs{}),
-	)
+	}
+	for _, exporter := range targets {
+		options = append(options, sdktrace.WithBatcher(exporter, sdktrace.WithMaxQueueSize(queueSize)))
+	}
+	provider := sdktrace.NewTracerProvider(options...)
 	rec := NewRecorder(provider.Tracer("tide/turns"))
 	sub, err := sessions.SubscribeAll(rec.Observe)
 	if err != nil {
@@ -71,7 +126,7 @@ func Start(ctx context.Context, sessions Subscriber, logger *slog.Logger) (func(
 		return nil, err
 	}
 	if logger != nil {
-		logger.Info("turntrace: agent turns are exported as OpenTelemetry traces", slog.String("service", service.Emit()))
+		logger.Info("turntrace: agent turns are exported as OpenTelemetry traces", slog.String("service", service.Emit()), slog.Int("destinations", len(targets)))
 	}
 	return func(ctx context.Context) error {
 		sub.Cancel()

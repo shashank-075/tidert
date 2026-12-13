@@ -116,6 +116,19 @@ gateway, then point the runtime's OTLP exporter at the gateway:
 | Runtime | `OTEL_EXPORTER_OTLP_ENDPOINT` | The gateway's base URL |
 | Runtime | `OTEL_EXPORTER_OTLP_HEADERS` | `Authorization=Bearer <gateway API key>` |
 
+To keep sending the traces to another collector as well, leave the
+`OTEL_EXPORTER_OTLP_*` variables on that collector and give the
+gateway as a second destination:
+
+| Where | Variable | Value |
+|-------|----------|-------|
+| Runtime | `TIDE_TRACE_EXTRA_URL` | The gateway's traces URL, for example `http://gateway:8002/v1/traces` |
+| Runtime | `TIDE_TRACE_EXTRA_HEADERS` | `Authorization=Bearer%20<gateway API key>` (same format as `OTEL_EXPORTER_OTLP_HEADERS`) |
+
+Each destination has its own queue, so a slow one drops its own spans
+and never delays the other or the turn. The standard headers are never
+sent to the second destination.
+
 `POST /v1/traces` takes OTLP exports (protobuf or JSON, gzip) from any
 caller allowed to chat, and the gateway adds its own model calls to the
 same store. Spans are written by background workers from a bounded
