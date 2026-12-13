@@ -175,7 +175,9 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose }: Pr
                     ? `${tok(Number(num("compact.tokens_before") ?? 0))} → ${tok(Number(num("compact.tokens_after") ?? 0))}, ${num("compact.messages_dropped") ?? 0} messages dropped`
                     : e.name === "summary prepared" || e.name === "segment summarized"
                       ? `${tok(Number(num("summary.input_tokens") ?? 0))} tokens read`
-                      : String(num("retry.code") ?? num("exception.message") ?? "");
+                      : e.name.startsWith("approval")
+                        ? [num("approval.tool"), num("approval.wait_ms") != null ? `waited ${dur(Number(num("approval.wait_ms")))}` : "", num("approval.reason")].filter(Boolean).join(" · ")
+                        : String(num("retry.code") ?? num("exception.message") ?? "");
               return (
                 <li key={n} className="flex items-baseline gap-2 text-[12.5px]">
                   <i className="inline-block h-2 w-2 flex-none translate-y-[-1px] rotate-45 rounded-[1px]" style={{ background: m?.color ?? "hsl(var(--muted-foreground))" }} />

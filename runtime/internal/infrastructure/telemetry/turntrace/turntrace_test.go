@@ -349,6 +349,34 @@ func TestTurnTrace_TheContextWorkAfterATurnStaysInItsTrace(t *testing.T) {
 	}
 }
 
+func TestTurnTrace_AnApprovalIsMarkedWithHowLongTheTurnWaited(t *testing.T) {
+	rec, spans := recorder(t)
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "s1", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", AgentID: "assistant"}},
+		{Type: sessionstore.EventApprovalRequest, SessionID: "s1", TsUnixNano: at(2), Approval: &sessionstore.ApprovalPayload{ID: "a1", Kind: "tool", ToolName: "gmail_send", RiskLevel: "high"}},
+		{Type: sessionstore.EventApprovalGranted, SessionID: "s1", TsUnixNano: at(47), Approval: &sessionstore.ApprovalPayload{ID: "a1", ToolName: "gmail_send"}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(50), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
+	} {
+		rec.Observe(ev)
+	}
+	ev := map[string]sdktrace.Event{}
+	for _, e := range spans.Ended()[0].Events() {
+		ev[e.Name] = e
+	}
+	if _, ok := ev["approval requested"]; !ok {
+		t.Fatalf("no approval request on the turn: %v", ev)
+	}
+	waited := int64(-1)
+	for _, kv := range ev["approval granted"].Attributes {
+		if kv.Key == "tide.approval.wait_ms" {
+			waited = kv.Value.AsInt64()
+		}
+	}
+	if waited != 45000 {
+		t.Fatalf("the turn waited %d ms for the approval, want 45000", waited)
+	}
+}
+
 func TestTurnTrace_AToolErrorKeepsItsWholeMessage(t *testing.T) {
 	long := strings.Repeat("Write this mail in English: no thread or saved language is known for this contact. ", 12)
 	rec, spans := recorder(t)

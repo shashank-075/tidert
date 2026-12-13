@@ -19,6 +19,9 @@ const MARKS: Record<string, { color: string; label: string }> = {
   "summary prepared": { color: "#b07cff", label: "Summary prepared" },
   "segment summarized": { color: "#b07cff", label: "Segment summarized" },
   "model call retried": { color: "#ff8a4c", label: "Model call retried" },
+  "approval requested": { color: "#5aa9ff", label: "Waiting for approval" },
+  "approval granted": { color: "#3ecf8e", label: "Approved" },
+  "approval denied": { color: "hsl(var(--destructive))", label: "Approval denied" },
   exception: { color: "hsl(var(--destructive))", label: "Error" },
 };
 
