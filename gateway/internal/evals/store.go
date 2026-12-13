@@ -51,6 +51,7 @@ type Run struct {
 	Name          string     `json:"name"`
 	Mode          string     `json:"mode"`
 	Model         string     `json:"model,omitempty"`
+	FromMessage   int        `json:"from_message"`
 	Messages      int        `json:"messages"`
 	BudgetUSD     float64    `json:"budget_usd"`
 	EstimateUSD   float64    `json:"estimate_usd"`
@@ -71,30 +72,32 @@ type Run struct {
 
 // Result is one case of a run.
 type Result struct {
-	CaseID          int64          `json:"case_id"`
-	Position        int            `json:"position"`
-	Title           string         `json:"title"`
-	SourceSessionID string         `json:"source_session_id"`
-	EstimateUSD     float64        `json:"estimate_usd"`
-	Status          string         `json:"status"`
-	ReplaySessionID string         `json:"replay_session_id,omitempty"`
-	SpentUSD        float64        `json:"spent_usd"`
-	Verdicts        map[string]int `json:"verdicts"`
-	Matches         map[string]int `json:"matches"`
-	MessageStarts   []int64        `json:"message_starts,omitempty"`
-	Error           string         `json:"error,omitempty"`
-	StartedAt       *time.Time     `json:"started_at,omitempty"`
-	FinishedAt      *time.Time     `json:"finished_at,omitempty"`
+	CaseID           int64          `json:"case_id"`
+	Position         int            `json:"position"`
+	Title            string         `json:"title"`
+	SourceSessionID  string         `json:"source_session_id"`
+	EstimateUSD      float64        `json:"estimate_usd"`
+	Status           string         `json:"status"`
+	ReplaySessionID  string         `json:"replay_session_id,omitempty"`
+	SpentUSD         float64        `json:"spent_usd"`
+	Verdicts         map[string]int `json:"verdicts"`
+	Matches          map[string]int `json:"matches"`
+	MessageStarts    []int64        `json:"message_starts,omitempty"`
+	MessageDurations []int64        `json:"message_durations_ms,omitempty"`
+	Error            string         `json:"error,omitempty"`
+	StartedAt        *time.Time     `json:"started_at,omitempty"`
+	FinishedAt       *time.Time     `json:"finished_at,omitempty"`
 }
 
 // NewRun is what an administrator asks for.
 type NewRun struct {
-	DatasetID int64   `json:"dataset_id"`
-	Name      string  `json:"name"`
-	Mode      string  `json:"mode"`
-	Model     string  `json:"model"`
-	Messages  int     `json:"messages"`
-	BudgetUSD float64 `json:"budget_usd"`
+	DatasetID   int64   `json:"dataset_id"`
+	Name        string  `json:"name"`
+	Mode        string  `json:"mode"`
+	Model       string  `json:"model"`
+	FromMessage int     `json:"from_message"`
+	Messages    int     `json:"messages"`
+	BudgetUSD   float64 `json:"budget_usd"`
 }
 
 // Store reads and writes runs.
@@ -121,7 +124,7 @@ func Variant(model string) string {
 }
 
 func (s *Store) validate(in NewRun) error {
-	if in.DatasetID < 1 || (in.Mode != "live" && in.Mode != "recorded") || in.Messages < 0 || in.BudgetUSD <= 0 || len(in.Name) > 200 || len(in.Model) > 200 {
+	if in.DatasetID < 1 || (in.Mode != "live" && in.Mode != "recorded") || in.Messages < 0 || in.FromMessage < 0 || in.BudgetUSD <= 0 || len(in.Name) > 200 || len(in.Model) > 200 {
 		return ErrBadInput
 	}
 	return nil
@@ -132,7 +135,8 @@ func (s *Store) Create(ctx context.Context, in NewRun, by string) (Run, error) {
 	if err := s.validate(in); err != nil {
 		return Run{}, err
 	}
-	est, err := s.Estimate(ctx, in.DatasetID, in.Model, in.Messages)
+	in.FromMessage = max(in.FromMessage, 1)
+	est, err := s.Estimate(ctx, in.DatasetID, in.Model, in.FromMessage, in.Messages)
 	if err != nil {
 		return Run{}, err
 	}
@@ -141,9 +145,9 @@ func (s *Store) Create(ctx context.Context, in NewRun, by string) (Run, error) {
 	}
 	now := s.now().UnixNano()
 	var id int64
-	if err := s.pool.QueryRow(ctx, `INSERT INTO gateway_eval_runs (dataset_id, name, mode, model, messages, budget_usd, estimate_usd, status, created_by, created_ns)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-		in.DatasetID, strings.TrimSpace(in.Name), in.Mode, strings.TrimSpace(in.Model), in.Messages, in.BudgetUSD, est.TotalUSD, StatusQueued, by, now).Scan(&id); err != nil {
+	if err := s.pool.QueryRow(ctx, `INSERT INTO gateway_eval_runs (dataset_id, name, mode, model, from_message, messages, budget_usd, estimate_usd, status, created_by, created_ns)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+		in.DatasetID, strings.TrimSpace(in.Name), in.Mode, strings.TrimSpace(in.Model), in.FromMessage, in.Messages, in.BudgetUSD, est.TotalUSD, StatusQueued, by, now).Scan(&id); err != nil {
 		return Run{}, err
 	}
 	for i, c := range est.Cases {
@@ -156,7 +160,7 @@ func (s *Store) Create(ctx context.Context, in NewRun, by string) (Run, error) {
 	return r, err
 }
 
-const runColumns = `r.id, r.dataset_id, COALESCE(d.name, ''), r.name, r.mode, r.model, r.messages, r.budget_usd, r.estimate_usd, r.status, r.stop_requested, r.error, r.runner, r.created_by, r.created_ns, r.started_ns, r.finished_ns,
+const runColumns = `r.id, r.dataset_id, COALESCE(d.name, ''), r.name, r.mode, r.model, r.from_message, r.messages, r.budget_usd, r.estimate_usd, r.status, r.stop_requested, r.error, r.runner, r.created_by, r.created_ns, r.started_ns, r.finished_ns,
 	(SELECT COUNT(*) FROM gateway_eval_results x WHERE x.run_id = r.id),
 	(SELECT COUNT(*) FROM gateway_eval_results x WHERE x.run_id = r.id AND x.status = 'done'),
 	(SELECT COUNT(*) FROM gateway_eval_results x WHERE x.run_id = r.id AND x.status = 'failed')`
@@ -165,7 +169,7 @@ func scanRun(row pgx.Row) (Run, error) {
 	var r Run
 	var created int64
 	var started, finished *int64
-	if err := row.Scan(&r.ID, &r.DatasetID, &r.DatasetName, &r.Name, &r.Mode, &r.Model, &r.Messages, &r.BudgetUSD, &r.EstimateUSD, &r.Status, &r.StopRequested, &r.Error, &r.Runner, &r.CreatedBy,
+	if err := row.Scan(&r.ID, &r.DatasetID, &r.DatasetName, &r.Name, &r.Mode, &r.Model, &r.FromMessage, &r.Messages, &r.BudgetUSD, &r.EstimateUSD, &r.Status, &r.StopRequested, &r.Error, &r.Runner, &r.CreatedBy,
 		&created, &started, &finished, &r.Cases, &r.Done, &r.Failed); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return r, ErrNotFound
@@ -237,7 +241,7 @@ func (s *Store) Get(ctx context.Context, id int64) (Run, []Result, error) {
 	if err != nil {
 		return r, nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT case_id, position, title, source_session_id, estimate_usd, status, replay_session_id, message_starts, verdicts, matches, error, started_ns, finished_ns
+	rows, err := s.pool.Query(ctx, `SELECT case_id, position, title, source_session_id, estimate_usd, status, replay_session_id, message_starts, message_durations, verdicts, matches, error, started_ns, finished_ns
 		FROM gateway_eval_results WHERE run_id = $1 ORDER BY position`, id)
 	if err != nil {
 		return r, nil, err
@@ -245,13 +249,14 @@ func (s *Store) Get(ctx context.Context, id int64) (Run, []Result, error) {
 	var results []Result
 	for rows.Next() {
 		var x Result
-		var starts, verdicts, matches string
+		var starts, durations, verdicts, matches string
 		var started, finished *int64
-		if err := rows.Scan(&x.CaseID, &x.Position, &x.Title, &x.SourceSessionID, &x.EstimateUSD, &x.Status, &x.ReplaySessionID, &starts, &verdicts, &matches, &x.Error, &started, &finished); err != nil {
+		if err := rows.Scan(&x.CaseID, &x.Position, &x.Title, &x.SourceSessionID, &x.EstimateUSD, &x.Status, &x.ReplaySessionID, &starts, &durations, &verdicts, &matches, &x.Error, &started, &finished); err != nil {
 			rows.Close()
 			return r, nil, err
 		}
 		_ = json.Unmarshal([]byte(starts), &x.MessageStarts)
+		_ = json.Unmarshal([]byte(durations), &x.MessageDurations)
 		x.Verdicts, x.Matches = map[string]int{}, map[string]int{}
 		_ = json.Unmarshal([]byte(verdicts), &x.Verdicts)
 		_ = json.Unmarshal([]byte(matches), &x.Matches)
@@ -359,11 +364,12 @@ func (s *Store) CaseStarted(ctx context.Context, run, caseID int64, replaySessio
 
 // CaseOutcome is what a runner reports when a case ends.
 type CaseOutcome struct {
-	Status        string         `json:"status"`
-	MessageStarts []int64        `json:"message_starts"`
-	Verdicts      map[string]int `json:"verdicts"`
-	Matches       map[string]int `json:"matches"`
-	Error         string         `json:"error"`
+	Status           string         `json:"status"`
+	MessageStarts    []int64        `json:"message_starts"`
+	MessageDurations []int64        `json:"message_durations_ms"`
+	Verdicts         map[string]int `json:"verdicts"`
+	Matches          map[string]int `json:"matches"`
+	Error            string         `json:"error"`
 }
 
 func (s *Store) CaseFinished(ctx context.Context, run, caseID int64, out CaseOutcome) error {
@@ -374,10 +380,11 @@ func (s *Store) CaseFinished(ctx context.Context, run, caseID int64, out CaseOut
 		return ErrBadInput
 	}
 	starts, _ := json.Marshal(nonNilInts(out.MessageStarts))
+	durations, _ := json.Marshal(nonNilInts(out.MessageDurations))
 	verdicts, _ := json.Marshal(nonNilMap(out.Verdicts))
 	matches, _ := json.Marshal(nonNilMap(out.Matches))
-	tag, err := s.pool.Exec(ctx, `UPDATE gateway_eval_results SET status = $3, message_starts = $4, verdicts = $5, matches = $6, error = $7, finished_ns = $8 WHERE run_id = $1 AND case_id = $2`,
-		run, caseID, out.Status, string(starts), string(verdicts), string(matches), out.Error, s.now().UnixNano())
+	tag, err := s.pool.Exec(ctx, `UPDATE gateway_eval_results SET status = $3, message_starts = $4, message_durations = $5, verdicts = $6, matches = $7, error = $8, finished_ns = $9 WHERE run_id = $1 AND case_id = $2`,
+		run, caseID, out.Status, string(starts), string(durations), string(verdicts), string(matches), out.Error, s.now().UnixNano())
 	if err != nil {
 		return err
 	}

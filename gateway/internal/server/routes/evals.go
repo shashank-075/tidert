@@ -67,11 +67,12 @@ func (h *EvalsHandler) Estimate(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	dataset, _ := strconv.ParseInt(q.Get("dataset_id"), 10, 64)
 	messages, _ := strconv.Atoi(q.Get("messages"))
-	if dataset < 1 || messages < 0 {
+	from, _ := strconv.Atoi(q.Get("from_message"))
+	if dataset < 1 || messages < 0 || from < 0 {
 		evalError(w, evals.ErrBadInput, "estimate")
 		return
 	}
-	est, err := h.Store.Estimate(r.Context(), dataset, strings.TrimSpace(q.Get("model")), messages)
+	est, err := h.Store.Estimate(r.Context(), dataset, strings.TrimSpace(q.Get("model")), from, messages)
 	if err != nil {
 		evalError(w, err, "dataset")
 		return

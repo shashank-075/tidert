@@ -73,6 +73,25 @@ arguments, else for the next one of the same tool (`same_args` says which).
 gateway freezes it (see below): any agent framework whose model calls go
 through the gateway can be replayed on TideRT this way.
 
+## Take the original up at a later message
+
+To replay one day of a long conversation, start at one of its messages:
+
+```bash
+tided replay -events events.jsonl -from 153 -turns 33 -runtime … -token …
+```
+
+The new conversation first receives the original's history before message
+153, as it stood then: its messages, tool results and compaction summaries,
+renumbered so every reference stays right. Then messages 153 to 185 are sent
+again. The history keeps the conversation's own title, model and workdir;
+files the original wrote to its workdir are not copied. This needs the
+runtime's own recording (session events), not a case the gateway froze.
+
+The route behind it, `POST /v1/conversations/{id}/replay/history?before=N`,
+takes the original's events (one JSON object per line) on a conversation
+that has no message yet, on a runtime with replays on.
+
 ## Replay a whole dataset
 
 The gateway keeps datasets of past conversations (the dashboard's Datasets

@@ -34,6 +34,7 @@ type fakeRuntime struct {
 	model     string
 	modes     []string
 	loaded    []string
+	history   []string
 	turn      int
 }
 
@@ -53,7 +54,10 @@ func (f *fakeRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.model, _ = req["model"].(string)
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprint(w, `{"id":"rep-1"}`)
-	case r.Method == "POST" && r.URL.Path == "/v1/conversations/rep-1/replay":
+	case r.Method == "POST" && r.URL.Path == "/v1/conversations/rep-1/replay/history":
+		f.history = append(f.history, r.URL.Query().Get("before"))
+		fmt.Fprint(w, `{"messages":1}`)
+		case r.Method == "POST" && r.URL.Path == "/v1/conversations/rep-1/replay":
 		f.recording = string(body)
 		f.loaded = append(f.loaded, string(body))
 		f.modes = append(f.modes, r.URL.Query().Get("mode"))
@@ -118,6 +122,19 @@ func TestReplay_ACommandRunsTheOriginalMessagesAgainstItsRecordingAndJoinsTheExp
 	if code := runReplay(append(args[:len(args):len(args)], "-turns", "1"), &out, &errOut); code != 0 || !strings.Contains(out.String(), "2000000 input and 100000 output tokens for these messages") || !strings.Contains(out.String(), "about $2.40") {
 		t.Fatalf("the estimate of the first message counts only its own tokens: %s", out.String())
 	}
+
+	out.Reset()
+	if code := runReplay(append(args[:len(args):len(args)], "-from", "2"), &out, &errOut); code != 0 || !strings.Contains(out.String(), "messages 2 to 2 of 2") || !strings.Contains(out.String(), "1000000 input and 0 output tokens for these messages") || !strings.Contains(out.String(), "about $1.00") {
+		t.Fatalf("taken up at message 2, the estimate counts only the messages sent: %s", out.String())
+	}
+	if code := runReplay(append(args[:len(args):len(args)], "-from", "3"), &out, &errOut); code != 2 {
+		t.Fatalf("a message past the last: %d", code)
+	}
+	out.Reset()
+	if code := runReplay(append(args[:len(args):len(args)], "-from", "2", "-yes"), &out, &errOut); code != 0 || strings.Join(rt.history, ",") != "2" || strings.Join(rt.sent, "|") != "Now Club Space" {
+		t.Fatalf("taken up at message 2: history %v, sent %v, %s", rt.history, rt.sent, errOut.String())
+	}
+	rt.sent, rt.history, rt.turn, rt.approved, rt.modes = nil, nil, 0, nil, nil
 
 	out.Reset()
 	if code := runReplay(append(args, "-yes"), &out, &errOut); code != 0 {

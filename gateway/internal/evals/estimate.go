@@ -19,15 +19,16 @@ const (
 
 // CaseEstimate prices the replay of one case.
 type CaseEstimate struct {
-	CaseID     int64   `json:"case_id"`
-	Title      string  `json:"title"`
-	SessionID  string  `json:"session_id"`
-	Messages   int     `json:"messages"`
-	OfMessages int     `json:"of_messages"`
-	TokensIn   int64   `json:"tokens_in"`
-	TokensOut  int64   `json:"tokens_out"`
-	USD        float64 `json:"usd"`
-	Method     string  `json:"method"`
+	CaseID      int64   `json:"case_id"`
+	Title       string  `json:"title"`
+	SessionID   string  `json:"session_id"`
+	FromMessage int     `json:"from_message"`
+	Messages    int     `json:"messages"`
+	OfMessages  int     `json:"of_messages"`
+	TokensIn    int64   `json:"tokens_in"`
+	TokensOut   int64   `json:"tokens_out"`
+	USD         float64 `json:"usd"`
+	Method      string  `json:"method"`
 }
 
 // Estimation prices a run before it starts.
@@ -37,13 +38,14 @@ type Estimation struct {
 	Unpriced int            `json:"unpriced"`
 }
 
-// Estimate prices the replay of the first messages of every case of a
-// dataset (0 = all of them). With a model whose prices the gateway knows, it
+// Estimate prices the replay of count messages of every case of a dataset,
+// from its from-th message (0 = all that follow). With a model whose prices the gateway knows, it
 // is the original's tokens at that model's list prices, without cache
 // discounts; else it is the original's tokens at the cost per token the
 // gateway measured for the original; else what the gateway measured for the
 // frozen turns.
-func (s *Store) Estimate(ctx context.Context, dataset int64, model string, messages int) (Estimation, error) {
+func (s *Store) Estimate(ctx context.Context, dataset int64, model string, from, messages int) (Estimation, error) {
+	from = max(from, 1)
 	if _, err := s.datasets.Dataset(ctx, dataset); err != nil {
 		if errors.Is(err, datasets.ErrNotFound) {
 			return Estimation{}, ErrNotFound
@@ -80,8 +82,8 @@ func (s *Store) Estimate(ctx context.Context, dataset int64, model string, messa
 		if err != nil {
 			return Estimation{}, err
 		}
-		picked := firstMessages(all, messages)
-		c.Messages, c.OfMessages = len(picked), len(all)
+		picked := window(all, from, messages)
+		c.FromMessage, c.Messages, c.OfMessages = from, len(picked), len(all)
 		viewCost := 0.0
 		for _, m := range picked {
 			c.TokensIn += m.TokensIn

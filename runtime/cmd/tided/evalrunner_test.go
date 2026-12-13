@@ -14,6 +14,7 @@ import (
 type fakeRunGateway struct {
 	mu        sync.Mutex
 	queued    bool
+	from      int
 	model     string
 	spentAt   func(reads int) float64
 	stopAt    int
@@ -39,8 +40,8 @@ func (f *fakeRunGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.queued = false
-		fmt.Fprintf(w, `{"run":{"id":5,"name":"Runtime 2","mode":"recorded","model":%q,"messages":0,"budget_usd":1,"status":"running"},
-			"results":[{"case_id":1,"title":"Follow up","status":"pending"},{"case_id":2,"title":"Blitz mail","status":"pending"}],"variant":"replay"}`, f.model)
+		fmt.Fprintf(w, `{"run":{"id":5,"name":"Runtime 2","mode":"recorded","model":%q,"from_message":%d,"messages":0,"budget_usd":1,"status":"running"},
+			"results":[{"case_id":1,"title":"Follow up","status":"pending"},{"case_id":2,"title":"Blitz mail","status":"pending"}],"variant":"replay"}`, f.model, f.from)
 	case r.Method == "GET" && r.URL.Path == "/v1/evals/runs/5":
 		f.reads++
 		stop := f.stopAt > 0 && f.reads >= f.stopAt
@@ -120,6 +121,24 @@ func TestEvalRunner_ARunStartedFromTheDashboardIsPlayedAndReportedMessageByMessa
 	if len(rt.sent) != 1 || gw.runResult["status"] != "stopped" || !strings.Contains(gw.runResult["error"].(string), "budget reached: $1.20 spent of $1.00") {
 		t.Fatalf("the run stops at its budget, measured before each message: %v %v", rt.sent, gw.runResult)
 	}
+
+	rt.sent, rt.history = nil, nil
+	gw.queued, gw.from, gw.spentAt = true, 2, func(int) float64 { return 0.1 }
+	gw.finished = map[string]map[string]any{}
+	if code := runEvalRunner(args, &out, &errOut); code != 0 {
+		t.Fatalf("runner: %d %s", code, errOut.String())
+	}
+	if strings.Join(rt.sent, "|") != "Now Club Space" || strings.Join(rt.history, ",") != "2" {
+		t.Fatalf("a run taken up at message 2 gives the conversation the original's history, then sends what follows: sent %v, history %v", rt.sent, rt.history)
+	}
+	taken := gw.finished["/v1/evals/runs/5/cases/1/finish"]
+	if len(taken["message_starts"].([]any)) != 1 || len(taken["message_durations_ms"].([]any)) != 1 {
+		t.Fatalf("each message sent is timed: %v", taken)
+	}
+	if frozen := gw.finished["/v1/evals/runs/5/cases/2/finish"]; frozen["status"] != "failed" || !strings.Contains(frozen["error"].(string), "needs the runtime's own recording") {
+		t.Fatalf("a frozen gateway case cannot be taken up at a later message: %v", frozen)
+	}
+	gw.from = 0
 
 	rt.sent = nil
 	gw.queued = false
