@@ -22,7 +22,7 @@ const run = {
   created_at: "2026-12-13T10:00:00Z",
 };
 const result = {
-  case_id: 9, position: 1, title: "Pieces of a long week", source_session_id: "s-orig", estimate_usd: 11.2, status: "running", replay_session_id: "s-rep",
+  case_id: 9, position: 1, title: "A long booking week", source_session_id: "s-orig", estimate_usd: 11.2, status: "running", replay_session_id: "s-rep",
   spent_usd: 4.5, verdicts: {}, matches: { exact: 12 },
 };
 const usage = (cost: number, tokens: number, compaction = 0, tools: { name: string; calls: number; tokens: number }[] = []) => ({
@@ -52,7 +52,7 @@ vi.mock("@/lib/api/evals", async (orig) => ({
   useComparison: () => ({ isLoading: false, error: null, data: comparison }),
   useEstimate: (...args: unknown[]) => {
     state.estimateArgs.push(args);
-    return { isLoading: false, error: null, data: { total_usd: 11.2, unpriced: 0, cases: [{ case_id: 9, title: "Pieces of a long week", session_id: "s-orig", from_message: 1, messages: 54, of_messages: 194, tokens_in: 6_800_000, tokens_out: 20_000, usd: 11.2, method: "original_rate" }] } };
+    return { isLoading: false, error: null, data: { total_usd: 11.2, unpriced: 0, cases: [{ case_id: 9, title: "A long booking week", session_id: "s-orig", from_message: 1, messages: 54, of_messages: 194, tokens_in: 6_800_000, tokens_out: 20_000, usd: 11.2, method: "original_rate" }] } };
   },
   useStartRun: mutation("start", { id: 3 }),
   useStopRun: mutation("stop"),

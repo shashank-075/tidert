@@ -109,6 +109,10 @@ Then open the dashboard at http://127.0.0.1:8080, add a model provider, and talk
 
 **Costs per customer.** The LLM and MCP gateway tracks quotas, tokens and keys per customer, agent and session: what a SaaS vendor has to bill back.
 
+**See every step.** The gateway's dashboard shows each conversation as a trace: every model call and tool call, its duration and cost, and the tokens each tool's result added to the context. Failures are grouped by cause, and alerts reach Telegram, Slack or a webhook.
+
+**Prove each change on your real conversations.** Freeze past conversations into a dataset, then replay them on a new runtime version, model or prompt. Tools answer from the recording, or run for real on a test environment, where each call is marked fixed, broken or still failing. The dashboard sets every replayed message beside its original: cost, context, time, tools. See [Replay a conversation](docs-site/docs/howtos/replay-a-conversation.md).
+
 **Model-neutral.** Anthropic, OpenAI, Ollama or any OpenAI-compatible provider. Standard protocols: MCP for tools.
 
 ## Plug in your product
