@@ -24,6 +24,7 @@ import SessionsList from "./pages/SessionsList";
 import RunDetail from "./pages/RunDetail";
 import Experiments, { ExperimentDetail } from "./pages/Experiments";
 import Alerts from "./pages/Alerts";
+import Datasets, { DatasetDetail } from "./pages/Datasets";
 import TracesList from "./pages/TracesList";
 import TraceDetail from "./pages/TraceDetail";
 import ApiKeys from "./pages/ApiKeys";
@@ -84,6 +85,8 @@ const App = () => (
               <Route path="/experiments/:name" element={<ExperimentDetail />} />
               <Route path="/traces" element={<TracesList />} />
               <Route path="/alerts" element={<Alerts />} />
+              <Route path="/datasets" element={<Datasets />} />
+              <Route path="/datasets/:id" element={<DatasetDetail />} />
               <Route path="/traces/:traceId" element={<TraceDetail />} />
               <Route path="/api-keys" element={<ApiKeys />} />
               <Route path="/pivot" element={<Pivot />} />

@@ -12,6 +12,7 @@ import { useUsageSession, errorLabel, type UsageEvent } from "@/lib/api/usage";
 import { Paged } from "@/components/admin/Paged";
 import { SessionAnalysis } from "@/components/traces/SessionAnalysis";
 import { AddToExperiment } from "@/components/admin/AddToExperiment";
+import { AddToDataset } from "@/components/admin/AddToDataset";
 import { SessionConversation } from "@/components/traces/SessionConversation";
 
 /**
@@ -62,6 +63,7 @@ export default function SessionDetail() {
           </button>
           {first?.user_id && <Link to={`/traces?user_id=${encodeURIComponent(first.user_id)}`} className="hover:text-foreground">Their traces</Link>}
           <AddToExperiment sessionId={sessionId} />
+          <AddToDataset sessionId={sessionId} />
         </div>
       </header>
 

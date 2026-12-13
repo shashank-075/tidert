@@ -179,6 +179,28 @@ Feedback tab lists the bad ratings nobody has reviewed yet. Reviewers mark
 them reviewed, label them (for example "wrong recipient") and add their
 own notes from a trace's Feedback tab, on the whole trace or on one step.
 
+### Datasets
+
+A dataset is a set of past conversations frozen as test cases, to replay
+them later on a new runtime version, model or prompt and compare the
+results. Add a conversation from the dashboard (a trace, a session, a
+failure or a bad rating) or with `POST /admin/datasets/{id}/cases`.
+
+The gateway freezes what it kept of the conversation when it is added: one
+turn per trace, each with the user's message, the tools the agent called
+with their arguments and results, and its answer (format `tide.case.v1`).
+It reads them from the model calls' content, so this works for any agent
+framework whose calls go through the gateway, and needs
+`TIDE_GATEWAY_TRACES_CONTENT=true`. Calls a runtime makes on its own
+(compactions, titles) are left out. A case says which parts are missing,
+for example a call cut at `_CONTENT_MAX_BYTES`. A runtime can also upload
+its own recording of the conversation (its session events, one JSON object
+per line), which a replay prefers.
+
+| Variable | Value |
+|----------|-------|
+| `TIDE_GATEWAY_DATASETS_MAX_EVENTS_BYTES` | Largest runtime recording accepted for a case, in bytes (no limit by default) |
+
 ### Alerts
 
 The dashboard's Alerts page tells your team when something needs a look.
@@ -224,6 +246,17 @@ For administrators:
   `DELETE /admin/alerts/channels/{id}` and
   `POST /admin/alerts/channels/{id}/test`.
   `GET /admin/alerts/events` lists what was sent (`rule_id`, `before`).
+- `GET` and `POST /admin/datasets` (`name`, `description`) list and create
+  datasets, with their case counts; `PATCH` and `DELETE
+  /admin/datasets/{id}`. `GET /admin/datasets/{id}/cases` lists cases newest
+  first, 50 a page (`limit`, `before` = the previous page's `next_before`).
+  `POST /admin/datasets/{id}/cases` adds a conversation (`session_id`, or
+  `trace_id` alone for its whole conversation, or both for one turn;
+  `reason`: `manual`, `failure`, `report`, `bad_feedback` or `sample`;
+  optional `title` and `note`). `GET /admin/datasets/{id}/cases/{case_id}`
+  returns the case and its frozen turns (`view`); `DELETE` removes it.
+  `PUT` and `GET /admin/datasets/{id}/cases/{case_id}/events` store and read
+  the runtime's recording.
 - `GET /admin/feedback` lists ratings and notes newest first, 50 a page
   (`limit`, `before` = the previous page's `next_before`), filtered by
   `hours`, `kind` (`feedback` or `note`), `rating` (`negative`,

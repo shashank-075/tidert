@@ -107,8 +107,9 @@ type Config struct {
 	// (webhooks alone). Default 15 min.
 	StripeReconcileInterval time.Duration
 
-	Traces TracesConfig
-	Alerts AlertsConfig
+	Traces   TracesConfig
+	Alerts   AlertsConfig
+	Datasets DatasetsConfig
 }
 
 // AlertsConfig controls how often the gateway checks the alert rules set in
@@ -123,6 +124,11 @@ type AlertsConfig struct {
 // TracesConfig turns on the trace store: spans the runtime sends to
 // /v1/traces and the gateway's own model calls, kept for RetentionDays
 // and shown in the dashboard. Off unless Enabled.
+// DatasetsConfig sets how datasets of frozen conversations are kept.
+type DatasetsConfig struct {
+	MaxEventsBytes int
+}
+
 type TracesConfig struct {
 	Enabled          bool
 	RetentionDays    int
@@ -229,6 +235,7 @@ func Load() Config {
 			ContentQueue:     getInt("TIDE_GATEWAY_TRACES_CONTENT_QUEUE", 1024),
 			ContentMaxBytes:  getInt("TIDE_GATEWAY_TRACES_CONTENT_MAX_BYTES", 262144),
 		},
+		Datasets: DatasetsConfig{MaxEventsBytes: getInt("TIDE_GATEWAY_DATASETS_MAX_EVENTS_BYTES", 0)},
 		Alerts: AlertsConfig{
 			Interval:     getDuration("TIDE_GATEWAY_ALERTS_INTERVAL_S", 60),
 			DashboardURL: getString("TIDE_GATEWAY_DASHBOARD_URL", ""),
