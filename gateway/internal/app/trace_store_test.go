@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -471,8 +472,67 @@ func TestTraceContent_TheGatewayKeepsWhatACallReceivedAndAnsweredOnlyWhenAsked(t
 	if !strings.Contains(unary.Input, "Draft the confirmation to Lyon") || !strings.Contains(unary.Output, "hi") {
 		t.Fatalf("unary content: %+v", unary)
 	}
-	if !strings.Contains(streamed.Input, "Stream the reply to Paris") || streamed.Output != "hi" {
-		t.Fatalf("streamed content: %+v", streamed)
+	type choice struct {
+		FinishReason string `json:"finish_reason"`
+		Message      struct {
+			Content   string `json:"content"`
+			ToolCalls []struct {
+				ID       string `json:"id"`
+				Function struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"message"`
+	}
+	var answer []choice
+	if err := json.Unmarshal([]byte(streamed.Output), &answer); err != nil || !strings.Contains(streamed.Input, "Stream the reply to Paris") || len(answer) != 1 || answer[0].Message.Content != "hi" {
+		t.Fatalf("streamed content: %v %+v", err, streamed)
+	}
+
+	up.reply = func(w http.ResponseWriter, _ map[string]any) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(200)
+		for _, delta := range []string{
+			`{"role":"assistant","content":"Looking up the deals."}`,
+			`{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"find_deal","arguments":""}}]}`,
+			`{"tool_calls":[{"index":0,"function":{"arguments":"{\"venue\": \"Bli"}}]}`,
+			`{"tool_calls":[{"index":1,"id":"call_b","type":"function","function":{"name":"find_deal","arguments":"{\"venue\": \"Club Space\"}"}}]}`,
+			`{"tool_calls":[{"index":0,"function":{"arguments":"tz\"}"}}]}`,
+		} {
+			fmt.Fprintf(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":%s}]}\n\n", delta)
+		}
+		fmt.Fprint(w, "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}
+	tools := chatOf("Find the Blitz and Club Space deals")
+	tools["stream"] = true
+	if code, _ := g.do("POST", "/v1/chat/completions", tools, traced("00000000000000a3")...); code != 200 {
+		t.Fatalf("tool stream: %d", code)
+	}
+	eventually(t, "the tool call's span", func() bool {
+		_, out := g.do("GET", "/admin/traces/"+storedTrace, nil, g.adminAuth...)
+		_ = json.Unmarshal(out, &detail)
+		for _, s := range detail.Spans {
+			byParent[s.ParentSpanID] = s.SpanID
+		}
+		return len(detail.Spans) == 3
+	})
+	var called content
+	eventually(t, "the tool call's content", func() bool {
+		code, c := read(byParent["00000000000000a3"])
+		called = c
+		return code == 200
+	})
+	answer = nil
+	if err := json.Unmarshal([]byte(called.Output), &answer); err != nil || len(answer) != 1 {
+		t.Fatalf("tool stream content: %v %s", err, called.Output)
+	}
+	got := answer[0]
+	if got.Message.Content != "Looking up the deals." || got.FinishReason != "tool_calls" || len(got.Message.ToolCalls) != 2 ||
+		got.Message.ToolCalls[0].ID != "call_a" || got.Message.ToolCalls[0].Function.Name != "find_deal" || got.Message.ToolCalls[0].Function.Arguments != `{"venue": "Blitz"}` ||
+		got.Message.ToolCalls[1].ID != "call_b" || got.Message.ToolCalls[1].Function.Arguments != `{"venue": "Club Space"}` {
+		t.Fatalf("the streamed tool calls were not kept whole: %+v", got)
 	}
 	if code, _ := g.do("GET", "/admin/traces/"+storedTrace+"/content/"+byParent["00000000000000a1"], nil, user...); code != http.StatusForbidden {
 		t.Fatalf("a non-admin read a call's content: %d", code)
