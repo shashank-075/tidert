@@ -115,7 +115,7 @@ func runEval(args []string, stdout, stderr io.Writer) int {
 		case o.mode != "live" && it.src.toolCalls == 0:
 			it.skip = "no tool result was recorded: a replay would let its tools reach real systems"
 		default:
-			it.estimate, _ = it.src.estimate(o.replayOpts, 0)
+			it.estimate, _ = it.src.estimate(o.replayOpts, 1, 0)
 		}
 		items = append(items, it)
 	}

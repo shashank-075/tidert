@@ -43,6 +43,7 @@ type claimedRun struct {
 	Name          string  `json:"name"`
 	Mode          string  `json:"mode"`
 	Model         string  `json:"model"`
+	FromMessage   int     `json:"from_message"`
 	Messages      int     `json:"messages"`
 	BudgetUSD     float64 `json:"budget_usd"`
 	SpentUSD      float64 `json:"spent_usd"`
@@ -244,16 +245,16 @@ func (r *evalRunner) playCase(ctx context.Context, run *claimedRun, c claimedCas
 	if err != nil {
 		return fail(err)
 	}
-	messages := src.messages
-	if run.Messages > 0 && run.Messages < len(messages) {
-		messages = messages[:run.Messages]
+	messages := src.window(run.FromMessage, run.Messages)
+	if len(messages) == 0 {
+		return fail(fmt.Errorf("the original has %d messages: none from message %d", len(src.messages), max(run.FromMessage, 1)))
 	}
-	o := replayOpts{runtime: r.o.runtime, token: r.o.token, agent: r.o.agent, model: run.Model, mode: run.Mode, turnWait: r.o.turnWait}
+	o := replayOpts{runtime: r.o.runtime, token: r.o.token, agent: r.o.agent, model: run.Model, mode: run.Mode, from: run.FromMessage, turnWait: r.o.turnWait}
 	if o.agent == "" {
 		o.agent = src.agent
 	}
 	fmt.Fprintf(r.out, "case #%d %s: %d messages\n", c.CaseID, c.Title, len(messages))
-	var starts []int64
+	var starts, durations []int64
 	stopReason := ""
 	hooks := &replayHooks{
 		started: func(conv string) error {
@@ -268,9 +269,10 @@ func (r *evalRunner) playCase(ctx context.Context, run *claimedRun, c claimedCas
 			return nil
 		},
 		turnStarted: func(_ int, at time.Time) { starts = append(starts, at.UnixNano()) },
+		turnEnded:   func(_ int, took time.Duration) { durations = append(durations, took.Milliseconds()) },
 	}
 	_, rep, err := replayOnce(o, src, messages, r.out, hooks)
-	out := map[string]any{"status": "done", "message_starts": starts}
+	out := map[string]any{"status": "done", "message_starts": starts, "message_durations_ms": durations}
 	if rep != nil {
 		out["verdicts"], out["matches"] = rep.Verdicts, rep.Matches
 	}

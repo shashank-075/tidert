@@ -134,3 +134,102 @@ func (d *Daemon) v1EndReplay(w http.ResponseWriter, r *http.Request) {
 	d.replays.Drop(sid)
 	w.WriteHeader(http.StatusNoContent)
 }
+
+const v1HistoryBatch = 2000
+
+// v1ReplayHistory gives a new conversation the history of an original up to
+// one of its messages, so a replay takes the original up there instead of
+// from its first message. The original's session events come one JSON object
+// per line; ?before=N keeps what came before its N-th message.
+func (d *Daemon) v1ReplayHistory(w http.ResponseWriter, r *http.Request) {
+	if d.v1ReplayOff(w, r) {
+		return
+	}
+	sid, _, ok := d.v1Conversation(w, r)
+	if !ok {
+		return
+	}
+	before, err := strconv.Atoi(r.URL.Query().Get("before"))
+	if err != nil || before < 2 {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: "before is the number of the original's message to take up at, 2 or more"})
+		return
+	}
+	state, err := d.sessionStore.State(sid)
+	if err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+		return
+	}
+	state.RLock()
+	started := false
+	for i := range state.Messages {
+		if state.Messages[i].Role == "user" {
+			started = true
+			break
+		}
+	}
+	last, app, user := state.LastSeq, state.AppID, state.UserID
+	state.RUnlock()
+	if started {
+		v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "conversation_started", Message: "a history can only be given to a conversation that has no message yet"})
+		return
+	}
+	if r.Body == nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: "send the original conversation's events, one JSON object per line"})
+		return
+	}
+	if limit := d.cfg.Replay.MaxBytes; limit > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+	}
+	var events []sessionstore.Event
+	rd := bufio.NewReaderSize(r.Body, 64<<10)
+	line := 0
+	var readErr error
+	for readErr == nil {
+		var raw []byte
+		raw, readErr = rd.ReadBytes('\n')
+		line++
+		if raw = bytes.TrimSpace(raw); len(raw) == 0 {
+			continue
+		}
+		var ev sessionstore.Event
+		if err := json.Unmarshal(raw, &ev); err != nil {
+			v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: "line " + strconv.Itoa(line) + " is not a session event"})
+			return
+		}
+		events = append(events, ev)
+	}
+	if !errors.Is(readErr, io.EOF) {
+		var tooBig *http.MaxBytesError
+		if errors.As(readErr, &tooBig) {
+			v1Fail(w, r, v1Problem{Status: http.StatusRequestEntityTooLarge, Code: "body_too_large", Message: "the recording is larger than replay.max_bytes"})
+			return
+		}
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: "could not read the recording: " + readErr.Error()})
+		return
+	}
+	history, err := sessionstore.HistoryBefore(events, before)
+	if err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "too_few_messages", Message: "the recording holds fewer than " + strconv.Itoa(before) + " messages"})
+		return
+	}
+	rebased := sessionstore.Rebase(history, sid, app, user, last+1)
+	ctx, cancel := appendCtx(r.Context())
+	defer cancel()
+	for start := 0; start < len(rebased); start += v1HistoryBatch {
+		batch := rebased[start:min(start+v1HistoryBatch, len(rebased))]
+		want := batch[0].Seq
+		seqs, err := d.sessionStore.AppendDurableBatch(ctx, batch)
+		if err != nil {
+			v1Fail(w, r, v1Problem{Status: appendErrStatus(err), Code: "append_failed", Message: "the history could not be written: " + err.Error()})
+			return
+		}
+		if len(seqs) == 0 || seqs[0] != want {
+			v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "conversation_changed", Message: "the conversation changed while its history was written; start again on a new conversation"})
+			return
+		}
+	}
+	if err := d.sessionStore.SyncMetaToDisk(sid); err != nil {
+		d.logger.Warn("replay history: sync meta failed", "sid", sid, "err", err.Error())
+	}
+	v1OK(w, http.StatusOK, map[string]any{"conversation": chi.URLParam(r, "conversation"), "messages": before - 1, "events": len(rebased), "from_message": before})
+}

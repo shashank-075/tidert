@@ -12,6 +12,7 @@ export type EvalRun = {
   name: string;
   mode: ReplayMode;
   model?: string;
+  from_message: number;
   messages: number;
   budget_usd: number;
   estimate_usd: number;
@@ -42,6 +43,7 @@ export type EvalResult = {
   verdicts: Record<string, number>;
   matches: Record<string, number>;
   message_starts?: number[];
+  message_durations_ms?: number[];
   error?: string;
   started_at?: string;
   finished_at?: string;
@@ -51,6 +53,7 @@ export type CaseEstimate = {
   case_id: number;
   title: string;
   session_id: string;
+  from_message: number;
   messages: number;
   of_messages: number;
   tokens_in: number;
@@ -61,6 +64,8 @@ export type CaseEstimate = {
 
 export type Estimation = { cases: CaseEstimate[]; total_usd: number; unpriced: number };
 
+export type ToolUse = { name: string; calls: number; tokens: number };
+
 export type Usage = {
   measured: boolean;
   estimated?: boolean;
@@ -68,8 +73,11 @@ export type Usage = {
   tokens_in: number;
   tokens_out: number;
   cache_read_tokens: number;
+  peak_context_tokens: number;
   cost_usd: number;
   compaction_usd: number;
+  duration_ms: number;
+  tools?: ToolUse[];
 };
 
 export type MessageComparison = { n: number; at: string; original: Usage; replay?: Usage };
@@ -82,12 +90,12 @@ export type Comparison = {
   compared_messages: number;
 };
 
-export type NewRun = { dataset_id: number; name: string; mode: ReplayMode; model: string; messages: number; budget_usd: number };
+export type NewRun = { dataset_id: number; name: string; mode: ReplayMode; model: string; from_message: number; messages: number; budget_usd: number };
 
 export const isActive = (s: RunStatus) => s === "queued" || s === "running";
 
-export function useEstimate(dataset: number, model: string, messages: number) {
-  const p = new URLSearchParams({ dataset_id: String(dataset), model, messages: String(messages) });
+export function useEstimate(dataset: number, model: string, from: number, messages: number) {
+  const p = new URLSearchParams({ dataset_id: String(dataset), model, from_message: String(from), messages: String(messages) });
   return useQuery({
     queryKey: ["evals", "estimate", p.toString()],
     queryFn: () => api<Estimation>(`/admin/evals/estimate?${p.toString()}`),

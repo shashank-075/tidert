@@ -1,12 +1,14 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/tidert/tidert/runtime/internal/application/replay"
+	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/pkg/harness"
 )
 
@@ -71,5 +73,50 @@ func TestV1Replay_ALiveReplayNeedsARuntimeThatAllowsItAndReportsEachCall(t *test
 	calls, _ := out["calls"].([]any)
 	if rec.Code != http.StatusOK || out["mode"] != "live" || out["verdicts"].(map[string]any)["fixed"] != float64(1) || len(calls) != 1 {
 		t.Fatalf("status: %d %v", rec.Code, out)
+	}
+}
+
+func TestV1Replay_AConversationTakesUpTheOriginalAtOneOfItsMessages(t *testing.T) {
+	f := newV1RunFixture(t)
+	fresh := "conv-replay-0002"
+	if _, err := f.x.d.sessionStore.AppendDurable(context.Background(), sessionstore.Event{Type: sessionstore.EventSessionStarted, SessionID: fresh, AppID: "support", UserID: "eu_u-ada", Meta: &sessionstore.MetaPayload{Title: "Replay of orig"}}); err != nil {
+		t.Fatal(err)
+	}
+	original := strings.Join([]string{
+		`{"seq":1,"type":"session_started","session_id":"orig","app_id":"support","user_id":"someone-else","meta":{"title":"Pieces"}}`,
+		`{"seq":2,"type":"user_message","session_id":"orig","message":{"role":"user","content":"Find the Blitz deal"}}`,
+		`{"seq":3,"type":"assistant_message","session_id":"orig","message":{"role":"assistant","content":"Deal 42."}}`,
+		`{"seq":4,"type":"context_compacted","session_id":"orig","ctx_compact":{"cutoff_seq":3,"summary":"The Blitz deal is 42."}}`,
+		`{"seq":5,"type":"user_message","session_id":"orig","message":{"role":"user","content":"Draft the mail"}}`,
+		`{"seq":6,"type":"assistant_message","session_id":"orig","message":{"role":"assistant","content":"Drafted."}}`,
+		`{"seq":7,"type":"user_message","session_id":"orig","message":{"role":"user","content":"Now Club Space"}}`,
+	}, "\n")
+	path := "/v1/conversations/" + fresh + "/replay/history?before=3"
+
+	if rec, out := f.x.do(t, "POST", path, f.owner, original); rec.Code != http.StatusNotFound || errCodeOf(out) != "replay_off" {
+		t.Fatalf("replays off: %d %v", rec.Code, out)
+	}
+	f.x.d.replays = replay.New()
+	if rec, _ := f.x.do(t, "POST", path, f.other, original); rec.Code != http.StatusNotFound {
+		t.Fatalf("another user gave the conversation a history: %d", rec.Code)
+	}
+	if rec, out := f.x.do(t, "POST", "/v1/conversations/"+fresh+"/replay/history?before=9", f.owner, original); rec.Code != http.StatusUnprocessableEntity || errCodeOf(out) != "too_few_messages" {
+		t.Fatalf("a message past the last: %d %v", rec.Code, out)
+	}
+	rec, out := f.x.do(t, "POST", path, f.owner, original)
+	if rec.Code != http.StatusOK || out["messages"] != float64(2) || out["events"] != float64(5) {
+		t.Fatalf("history: %d %v", rec.Code, out)
+	}
+	st, _ := f.x.d.sessionStore.State(fresh)
+	st.RLock()
+	title, user, n := st.Title, st.UserID, len(st.Messages)
+	last := st.Messages[n-1]
+	cut := st.ContextCompaction
+	st.RUnlock()
+	if title != "Replay of orig" || user != "eu_u-ada" || n != 2 || last.Content != "Drafted." || cut == nil || cut.CutoffSeq != 3 || cut.Summary != "The Blitz deal is 42." {
+		t.Fatalf("the conversation holds the original up to message 3, as its own: %q %q %d %+v %+v", title, user, n, last, cut)
+	}
+	if rec, out := f.x.do(t, "POST", path, f.owner, original); rec.Code != http.StatusConflict || errCodeOf(out) != "conversation_started" {
+		t.Fatalf("a conversation with messages took a second history: %d %v", rec.Code, out)
 	}
 }
