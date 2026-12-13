@@ -131,6 +131,7 @@ func FromUsage(e db.UsageEvent) Span {
 	put("gateway.app_id", e.AppID)
 	put("gateway.session_id", e.ExternalSID)
 	put("gateway.agent_id", e.AgentID)
+	put("gateway.agent_role", e.AgentRole)
 	put("gateway.run_id", e.RunID)
 	if e.ErrorClass != nil && *e.ErrorClass != "" {
 		s.StatusCode = StatusError

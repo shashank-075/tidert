@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/tidert/tidert/gateway/internal/alerts"
+	"github.com/tidert/tidert/gateway/internal/datasets"
 	"slices"
 	"time"
 
@@ -287,6 +288,11 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		background.RunPartitionKeeper(ctx, pool)
 		background.RunRetentionKeeper(ctx, pool)
 	}
+	var datasetStore *datasets.Store
+	if pool != nil {
+		datasetStore = datasets.NewStore(pool)
+		datasetStore.MaxEventsBytes = cfg.Datasets.MaxEventsBytes
+	}
 	var alertEngine *alerts.Engine
 	if pool != nil {
 		alertEngine = &alerts.Engine{
@@ -442,6 +448,7 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		Prices:        prices,
 		Traces:        traceStore,
 		Alerts:        alertEngine,
+		Datasets:      datasetStore,
 	})
 
 	ok = true
