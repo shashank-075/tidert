@@ -394,3 +394,27 @@ func TestTurnTrace_AToolErrorKeepsItsWholeMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestTurnTrace_AToolSaysHowMuchItsResultAddsToTheContext(t *testing.T) {
+	rec, spans := recorder(t)
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "s1", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t1", AgentID: "writer"}},
+		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "search"}},
+		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "search", Status: "ok", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: strings.Repeat("venue ", 200)}}}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(3), Turn: &sessionstore.TurnPayload{TurnID: "t1", Status: "done", Phase: "done"}},
+	} {
+		rec.Observe(ev)
+	}
+	for _, s := range spans.Ended() {
+		if s.Name() != "tool search" {
+			continue
+		}
+		for _, a := range s.Attributes() {
+			if a.Key == "tide.tool.result_tokens" && a.Value.AsInt64() == 300 {
+				return
+			}
+		}
+		t.Fatalf("attributes: %v", s.Attributes())
+	}
+	t.Fatal("no tool span")
+}

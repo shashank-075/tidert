@@ -342,6 +342,9 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 	if ev.Tool.DurationMs > 0 {
 		span.SetAttributes(attribute.Int64("tide.tool.duration_ms", ev.Tool.DurationMs))
 	}
+	if n := resultChars(ev.Tool); n > 0 {
+		span.SetAttributes(attribute.Int("tide.tool.result_tokens", (n+3)/4))
+	}
 	if ev.Tool.Error != "" || ev.Tool.Status == "error" {
 		message := clip(firstNonEmpty(ev.Tool.Error, ev.Tool.Detail, "the tool failed"))
 		span.SetAttributes(attribute.String("tide.tool.error", message))
@@ -424,4 +427,15 @@ func randomIDs() (trace.TraceID, trace.SpanID) {
 	_, _ = rand.Read(t[:])
 	_, _ = rand.Read(s[:])
 	return t, s
+}
+
+func resultChars(t *sessionstore.ToolPayload) int {
+	n := 0
+	for _, p := range t.Parts {
+		n += len(p.Text)
+	}
+	if s, ok := t.Output.(string); ok {
+		n += len(s)
+	}
+	return n
 }

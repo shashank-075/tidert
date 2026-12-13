@@ -2,11 +2,17 @@ import type { Step, Trace } from "./tree";
 
 export type ContextPoint = { stepId: string; at: number; tokens: number; added: number; tools: string[] };
 export type AgentContext = { agentId: string; label: string; model: string; points: ContextPoint[] };
+export type ToolContext = { added: number; measured: boolean; before: number; after: number; group: number; groupAdded: number; call: string; lastOfGroup: boolean };
 export type ContextGrowth = {
   agents: AgentContext[];
   byModel: Map<string, ContextPoint>;
-  byTool: Map<string, number>;
+  byTool: Map<string, ToolContext>;
 };
+
+function resultTokens(s: Step): number | null {
+  const v = Number(s.attributes["tide.tool.result_tokens"]);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
 
 /**
  * How each agent's context grew, from the context its model calls received:
@@ -17,7 +23,7 @@ export type ContextGrowth = {
 export function contextGrowth(t: Trace): ContextGrowth {
   const agents: AgentContext[] = [];
   const byModel = new Map<string, ContextPoint>();
-  const byTool = new Map<string, number>();
+  const byTool = new Map<string, ToolContext>();
   const turns = [...t.steps.values()].filter((s) => s.kind === "agent").sort((a, b) => a.start - b.start);
   const seen = new Map<string, number>();
   for (const turn of turns) {
@@ -34,7 +40,15 @@ export function contextGrowth(t: Trace): ContextGrowth {
       const point: ContextPoint = { stepId: call.id, at: call.start, tokens: call.tokensIn, added, tools: tools.map((x) => x.id) };
       ctx.points.push(point);
       byModel.set(call.id, point);
-      if (tools.length === 1 && added > 0) byTool.set(tools[0].id, added);
+      if (prev) {
+        const before = prev.tokensIn + prev.tokensOut;
+        const last = tools.reduce((a, b) => (b.end > a.end ? b : a), tools[0]);
+        for (const tool of tools) {
+          const own = resultTokens(tool);
+          const alone = tools.length === 1 ? Math.max(added, 0) : null;
+          byTool.set(tool.id, { added: own ?? alone ?? 0, measured: own != null || alone != null, before, after: call.tokensIn, group: tools.length, groupAdded: added, call: call.id, lastOfGroup: tool === last });
+        }
+      }
       prev = call;
     }
     agents.push(ctx);

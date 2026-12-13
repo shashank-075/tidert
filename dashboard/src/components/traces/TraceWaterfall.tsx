@@ -55,7 +55,29 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
   useEffect(() => setOpen(defaultOpen(trace)), [trace]);
 
   const pending = useRef<string | null>(null);
+  const movedAt = useRef(0);
+  const openedAt = useRef(0);
   const [tick, setTick] = useState(0);
+  const jumpTo = (id: string) => {
+    const target = trace.steps.get(id);
+    if (!target) return;
+    setOpen((o) => {
+      const n = new Set(o);
+      let p = target.parentId ? trace.steps.get(target.parentId) : undefined;
+      while (p) {
+        n.add(p.id);
+        p = p.parentId ? trace.steps.get(p.parentId) : undefined;
+      }
+      return n;
+    });
+    setQuery("");
+    setErrorsOnly(false);
+    setNow(trace.duration);
+    pending.current = id;
+    setTick((t) => t + 1);
+  };
+  const jumpRef = useRef(jumpTo);
+  jumpRef.current = jumpTo;
   useEffect(() => {
     if (!focus) return;
     const target = trace.steps.get(focus.id);
@@ -119,18 +141,7 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
         if (!failed.length) return;
         const cur = failed.findIndex((x) => x.id === selectedRef.current);
         const next = failed[(cur + (e.key === "N" ? failed.length - 1 : 1)) % failed.length];
-        setOpen((o) => {
-          const n = new Set(o);
-          let p = next.parentId ? trace.steps.get(next.parentId) : undefined;
-          while (p) {
-            n.add(p.id);
-            p = p.parentId ? trace.steps.get(p.parentId) : undefined;
-          }
-          return n;
-        });
-        setNow(trace.duration);
-        pending.current = next.id;
-        setTick((t) => t + 1);
+        jumpRef.current(next.id);
       }
       if (e.key === "/" && document.activeElement?.tagName !== "INPUT") {
         e.preventDefault();
@@ -160,13 +171,17 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
     const i = rows.findIndex((r) => r.step.id === id);
     if (i < 0) return;
     pending.current = null;
+    movedAt.current = Date.now();
     el.scrollTop = Math.max(0, i * ROW - el.clientHeight / 3);
     setScrollTop(el.scrollTop);
-    el.closest("[data-trace]")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    el.closest("[data-trace]")?.scrollIntoView({ block: "nearest" });
     requestAnimationFrame(() => {
       const row = el.querySelector(`[data-step="${id}"]`) as HTMLElement | null;
       const bar = (row?.querySelector("[data-bar]") as HTMLElement | null) ?? row;
-      if (bar) setSelected({ id, rect: bar.getBoundingClientRect() });
+      if (bar) {
+        openedAt.current = el.scrollTop;
+        setSelected({ id, rect: bar.getBoundingClientRect() });
+      }
       row?.focus({ preventScroll: true });
     });
   }, [rows, tick]);
@@ -194,7 +209,10 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
       return n;
     });
 
-  const select = (s: Step, el: HTMLElement) => setSelected({ id: s.id, rect: el.getBoundingClientRect() });
+  const select = (s: Step, el: HTMLElement) => {
+    openedAt.current = body.current?.scrollTop ?? 0;
+    setSelected({ id: s.id, rect: el.getBoundingClientRect() });
+  };
 
   const links = rows
     .map((r, i) => ({ r, i }))
@@ -279,7 +297,11 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
         </div>
       </div>
 
-      <div ref={body} role="tree" aria-label="Trace steps" className="relative max-h-[min(640px,70vh)] overflow-auto overscroll-contain" onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); setSelected(null); }}>
+      <div ref={body} role="tree" aria-label="Trace steps" className="relative max-h-[min(640px,70vh)] overflow-auto overscroll-contain" onScroll={(e) => {
+        const top = e.currentTarget.scrollTop;
+        setScrollTop(top);
+        if (Date.now() - movedAt.current > 600 && Math.abs(top - openedAt.current) > ROW * 2) setSelected(null);
+      }}>
         <div style={{ height: rows.length * ROW, position: "relative" }}>
           {rows.slice(first, last).map(({ step: s, depth, open: isOpen, hasChildren }, k) => {
             const i = first + k;
@@ -290,14 +312,16 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
             const w = Math.max(pct(end - s.start), 0.35);
             const right = pct(s.start) + w > 80;
             const point = s.kind === "model" ? growth.byModel.get(s.id) : undefined;
-            const toolAdded = s.kind === "tool" || s.kind === "handoff" ? growth.byTool.get(s.id) : undefined;
+            const toolCtx = s.kind === "tool" || s.kind === "handoff" ? growth.byTool.get(s.id) : undefined;
             const label = running ? "" : s.kind === "model" ? `${dur(s.end - s.start)} · ${usd(s.cost)}` : s.kind === "agent" || s.kind === "handoff" ? `${dur(s.end - s.start)} · ${usd(s.total)}` : dur(s.end - s.start);
             const ctxNote = running ? null : point ? (
-              <span className={cn("ml-1.5", point.added < 0 ? "text-destructive" : "text-sky-400/90")}>
+              <span className={cn("ml-1.5", point.added < 0 ? "text-amber-400" : "text-sky-400/90")}>
                 · ctx {tok(point.tokens)}{point.added !== 0 && ` (${point.added > 0 ? "+" : "−"}${tok(Math.abs(point.added))}${point.added < 0 ? " shrank" : ""})`}
               </span>
-            ) : toolAdded ? (
-              <span className="ml-1.5 text-sky-400/90">· +{tok(toolAdded)} ctx</span>
+            ) : toolCtx && toolCtx.measured && toolCtx.added > 0 ? (
+              <span className="ml-1.5 text-sky-400/90">· +{tok(toolCtx.added)} ctx</span>
+            ) : toolCtx && toolCtx.group > 1 && toolCtx.groupAdded > 0 && toolCtx.lastOfGroup ? (
+              <span className="ml-1.5 text-sky-400/80" title="The results of the tools that ran together, added to the agent's context before its next model call">· these {toolCtx.group} tools +{tok(toolCtx.groupAdded)} ctx</span>
             ) : null;
             return (
               <div
@@ -308,7 +332,15 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
                 aria-expanded={hasChildren ? isOpen : undefined}
                 aria-selected={selected?.id === s.id}
                 tabIndex={0}
-                onClick={(e) => select(s, (e.currentTarget.querySelector("[data-bar]") as HTMLElement) ?? e.currentTarget)}
+                onClick={(e) => {
+                  const part = (e.target as HTMLElement).closest("[data-part]") as HTMLElement | null;
+                  const child = part ? trace.steps.get(part.dataset.part ?? "") : undefined;
+                  if (child) {
+                    jumpTo(child.id);
+                    return;
+                  }
+                  select(s, (e.currentTarget.querySelector("[data-bar]") as HTMLElement) ?? e.currentTarget);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") select(s, (e.currentTarget.querySelector("[data-bar]") as HTMLElement) ?? e.currentTarget);
                   if (e.key === "ArrowRight" && hasChildren && !isOpen) toggle(s.id);
@@ -398,7 +430,7 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
         </span>
       </div>
 
-      {sel && selected && <StepCard step={sel} trace={trace} color={colorOf(sel, trace.steps)} anchor={selected.rect} running={now < sel.end} onClose={() => setSelected(null)} />}
+      {sel && selected && <StepCard step={sel} trace={trace} color={colorOf(sel, trace.steps)} anchor={selected.rect} running={now < sel.end} onClose={() => setSelected(null)} onOpen={(id) => jumpTo(id)} toolContext={growth.byTool.get(sel.id)} modelContext={growth.byModel.get(sel.id)} />}
     </div>
   );
 }
@@ -415,7 +447,7 @@ function Segments({ s, now, steps, hatched }: { s: Step; now: number; steps: Map
     if (k.start > cur + 60) wait(cur, k.start, `w${k.id}`);
     const ke = Math.min(k.end, now);
     const c = k.error || k.endedOnError ? BAD : colorOf(k, steps);
-    parts.push(<span key={k.id} className="absolute inset-y-0 rounded" style={{ left: `${((k.start - s.start) / span) * 100}%`, width: `${Math.max(((ke - k.start) / span) * 100, 0.8)}%`, background: k.kind === "tool" ? `color-mix(in srgb, ${c} 50%, hsl(var(--muted)))` : c, opacity: hatched ? 0.9 : 1 }} />);
+    parts.push(<span key={k.id} data-part={k.id} title={`${k.label}${k.error || k.endedOnError ? " · failed" : ""}`} className="absolute inset-y-0 cursor-pointer rounded hover:brightness-125" style={{ left: `${((k.start - s.start) / span) * 100}%`, width: `${Math.max(((ke - k.start) / span) * 100, 0.8)}%`, background: k.kind === "tool" ? `color-mix(in srgb, ${c} 50%, hsl(var(--muted)))` : c, opacity: hatched ? 0.9 : 1 }} />);
     cur = Math.max(cur, ke);
   }
   if (end > cur + 60) wait(cur, end, "tail");

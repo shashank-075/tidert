@@ -3,8 +3,11 @@ import { Bot, Check, ChevronRight, Copy, GitFork, Link2, Sparkles, Wrench, X } f
 import { cn } from "@/lib/utils";
 import type { Step, Trace } from "@/lib/traces/tree";
 import { dur, markOf, tok, usd } from "@/lib/traces/format";
-import { freshInput, parseToolError } from "@/lib/traces/insights";
+import { freshInput } from "@/lib/traces/insights";
+import { failedUnder } from "@/lib/traces/failures";
+import { FailedSteps, FailureDetails } from "./FailureDetails";
 import { CallContent } from "./CallContent";
+import type { ContextPoint, ToolContext } from "@/lib/traces/context";
 import { ContextDiff, ToolExchange } from "./WhatTheAgentSaw";
 
 function useCopy(): [string | null, (key: string, text: string) => void] {
@@ -20,7 +23,7 @@ function useCopy(): [string | null, (key: string, text: string) => void] {
   ];
 }
 
-type Props = { step: Step; trace: Trace; color: string; anchor: DOMRect; running: boolean; onClose: () => void };
+type Props = { step: Step; trace: Trace; color: string; anchor: DOMRect; running: boolean; onClose: () => void; onOpen?: (id: string) => void; toolContext?: ToolContext; modelContext?: ContextPoint };
 
 function status(s: Step, running: boolean): [string, string] {
   if (running) return ["Running", "hsl(var(--muted-foreground))"];
@@ -30,7 +33,7 @@ function status(s: Step, running: boolean): [string, string] {
   return ["Done", "hsl(var(--primary))"];
 }
 
-export function StepCard({ step: s, trace, color, anchor, running, onClose }: Props) {
+export function StepCard({ step: s, trace, color, anchor, running, onClose, onOpen, toolContext, modelContext }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: anchor.left, top: anchor.bottom + 8 });
 
@@ -95,7 +98,6 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose }: Pr
   }
   const cache = s.tokensIn ? s.cacheRead / s.tokensIn : 0;
   const [copied, copy] = useCopy();
-  const err = s.statusMessage && (s.error || s.endedOnError) ? parseToolError(s.statusMessage) : null;
   const link = () => {
     const u = new URL(window.location.href);
     u.searchParams.set("step", s.id);
@@ -139,12 +141,39 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose }: Pr
         <Section title={s.kind === "agent" ? "Started by" : "Agent"}>{parent.kind === "handoff" ? `${parent.label} (${trace.steps.get(parent.parentId ?? "")?.label ?? ""})` : parent.label}</Section>
       )}
       {s.kind === "tool" && <Section title="Tool" mono>{s.detail}</Section>}
-      {err && (
-        <Section title="Error">
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-2">
-            {err.code && <span className="mb-1 inline-block rounded border border-destructive/40 px-1.5 font-mono text-[11px] text-destructive">{err.code}</span>}
-            <p className="whitespace-pre-wrap text-[13px] text-destructive">{err.message}</p>
-          </div>
+      {(s.error || s.endedOnError || s.events.some((e) => e.name === "exception" || e.name === "turn.interrupted")) && (
+        <Section title="Why it failed">
+          <FailureDetails step={s} />
+        </Section>
+      )}
+      {toolContext && (
+        <Section title="Context">
+          <ContextFlow before={toolContext.before} after={toolContext.after} />
+          <p className="mt-1.5 text-[12.5px] text-muted-foreground">
+            {toolContext.measured && toolContext.added > 0 ? <>This tool's result added <span className="font-medium text-sky-400">+{tok(toolContext.added)}</span> to the agent's context</> : <>The agent's context grew by <span className="font-medium text-sky-400">{toolContext.groupAdded >= 0 ? "+" : "−"}{tok(Math.abs(toolContext.groupAdded))}</span></>}
+            {toolContext.group > 1 && <>, with {toolContext.group - 1} other {toolContext.group === 2 ? "tool" : "tools"} that ran between the same model calls (+{tok(toolContext.groupAdded)} together)</>}.
+          </p>
+        </Section>
+      )}
+      {modelContext && modelContext.tokens > 0 && (
+        <Section title="Context">
+          <ContextFlow before={modelContext.tokens - modelContext.added} after={modelContext.tokens} />
+          <p className="mt-1.5 text-[12.5px] text-muted-foreground">
+            {modelContext.added === 0 && modelContext.tools.length === 0 ? "The agent's first call: everything it was given." : modelContext.added < 0 ? <>The context <span className="font-medium text-amber-400">shrank by {tok(-modelContext.added)}</span> since the previous call (compaction or a summary).</> : <><span className="font-medium text-sky-400">+{tok(modelContext.added)}</span> since the previous call{modelContext.tools.length > 0 && <>, from {modelContext.tools.length} {modelContext.tools.length === 1 ? "tool result" : "tool results"}</>}.</>}
+          </p>
+          {modelContext.tools.length > 0 && (
+            <ul className="mt-1.5 flex flex-wrap gap-1">
+              {modelContext.tools.map((id) => {
+                const t = trace.steps.get(id);
+                return t ? <li key={id}><button type="button" onClick={() => onOpen?.(id)} className={cn("rounded border px-1.5 py-0.5 font-mono text-[11px] hover:bg-muted", t.error ? "border-destructive/40 text-destructive" : "border-border text-muted-foreground")}>{t.label}</button></li> : null;
+              })}
+            </ul>
+          )}
+        </Section>
+      )}
+      {(s.kind === "agent" || s.kind === "handoff") && failedUnder(s).length > 0 && (
+        <Section title={`Failed steps (${failedUnder(s).length})`}>
+          <FailedSteps step={s} trace={trace} onOpen={onOpen} />
         </Section>
       )}
       {s.kind === "model" && (
@@ -214,6 +243,21 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose }: Pr
           {copied === "json" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />} {copied === "json" ? "Copied" : "Copy as JSON"}
         </button>
       </div>
+    </div>
+  );
+}
+
+function ContextFlow({ before, after }: { before: number; after: number }) {
+  const top = Math.max(before, after, 1);
+  return (
+    <div className="space-y-1 font-mono text-[11px] text-muted-foreground">
+      {[["before", before], ["after", after]].map(([label, v]) => (
+        <div key={label as string} className="flex items-center gap-2">
+          <span className="w-10">{label}</span>
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><i className="block h-full rounded-full bg-sky-400/80" style={{ width: `${((v as number) / top) * 100}%` }} /></span>
+          <span className="w-12 text-right tabular-nums text-foreground">{tok(v as number)}</span>
+        </div>
+      ))}
     </div>
   );
 }

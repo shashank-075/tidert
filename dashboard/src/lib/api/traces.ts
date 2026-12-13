@@ -131,3 +131,28 @@ export function useTraceStats(hours?: number) {
   });
 }
 
+
+export type FailureCause = {
+  kind: "tool" | "model" | "agent" | "runtime";
+  step: string;
+  code: string;
+  message: string;
+  count: number;
+  traces: number;
+  sessions: number;
+  users: number;
+  first_ns: number;
+  last_ns: number;
+  per_day: Record<string, number>;
+  recent_traces: string[];
+};
+
+/** Every failed step of the window, grouped by what failed, its code and its message. */
+export function useTraceFailures(hours?: number) {
+  return useQuery({
+    queryKey: ["traces", "failures", hours ?? 0],
+    queryFn: () => api<{ hours: number; causes: FailureCause[]; spans: number; complete: boolean }>(`/admin/traces/failures${hours ? `?hours=${hours}` : ""}`),
+    refetchInterval: 60_000,
+    retry: (n, e) => !tracesDisabled(e) && n < 2,
+  });
+}
