@@ -166,6 +166,33 @@ Feedback tab lists the bad ratings nobody has reviewed yet. Reviewers mark
 them reviewed, label them (for example "wrong recipient") and add their
 own notes from a trace's Feedback tab, on the whole trace or on one step.
 
+### Alerts
+
+The dashboard's Alerts page tells your team when something needs a look.
+A rule watches one of four things over a window: failed steps, problems
+agents report with `report_problem`, users' bad ratings, or spend. When it
+crosses its threshold, the gateway posts to the rule's channel once. While
+it stays over, the gateway posts again only for new reports or ratings, or
+every `repeat_minutes` if you set it. It posts a last time when the value
+is back under. Each message names the rule, the value and up to three of
+the records behind it (trace, user, app), with links to the dashboard.
+
+Channels are Slack (incoming webhook URL), Telegram (bot token and chat id)
+or any URL that takes a JSON POST. Their URL or token is encrypted with
+`TIDE_GATEWAY_MASTER_KEY` and never shown again. **Send a test** checks a
+channel, and the page lists every alert sent with what the channel answered.
+
+| Variable | Value |
+|----------|-------|
+| `TIDE_GATEWAY_ALERTS_INTERVAL_S` | How often rules are checked, in seconds (default `60`; `0` checks only on **Check now**) |
+| `TIDE_GATEWAY_DASHBOARD_URL` | The dashboard's address, for the links in alerts |
+| `TIDE_GATEWAY_ALERTS_TELEGRAM_API` | Telegram's API address (default `https://api.telegram.org`) |
+
+Rules are checked in the background, never on a model call. Gateways
+that share a database claim each change of state, so a team is told once
+however many gateways run. Spend rules work without traces; the other
+kinds need `TIDE_GATEWAY_TRACES=true`.
+
 For administrators:
 
 - `GET /admin/traces` lists traces newest first, 50 a page
@@ -173,6 +200,17 @@ For administrators:
   `app_id`, `session_id`, `errors=true` or `hours`, with each trace's
   span count, errors and cost.
 - `GET /admin/traces/{trace_id}` returns every span of one trace.
+- `GET /admin/alerts` returns the rules with their state and last value,
+  and the channels. `POST /admin/alerts/rules` (`name`, `kind`:
+  `failures`, `reports`, `bad_feedback` or `cost`, `threshold`,
+  `window_minutes`, `channel_id`, optional `app_id` and `repeat_minutes`),
+  `PATCH` and `DELETE /admin/alerts/rules/{id}`, and
+  `POST /admin/alerts/rules/{id}/check` to check one now.
+  `POST /admin/alerts/channels` (`name`, `kind`: `slack`, `telegram` or
+  `webhook`, `secret`, and `target` for a Telegram chat id),
+  `DELETE /admin/alerts/channels/{id}` and
+  `POST /admin/alerts/channels/{id}/test`.
+  `GET /admin/alerts/events` lists what was sent (`rule_id`, `before`).
 - `GET /admin/feedback` lists ratings and notes newest first, 50 a page
   (`limit`, `before` = the previous page's `next_before`), filtered by
   `hours`, `kind` (`feedback` or `note`), `rating` (`negative`,

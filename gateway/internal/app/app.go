@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/tidert/tidert/gateway/internal/alerts"
 	"slices"
 	"time"
 
@@ -286,6 +287,16 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		background.RunPartitionKeeper(ctx, pool)
 		background.RunRetentionKeeper(ctx, pool)
 	}
+	var alertEngine *alerts.Engine
+	if pool != nil {
+		alertEngine = &alerts.Engine{
+			Store:        alerts.NewStore(pool, credCipher),
+			Interval:     cfg.Alerts.Interval,
+			DashboardURL: cfg.Alerts.DashboardURL,
+			TelegramAPI:  cfg.Alerts.TelegramAPI,
+		}
+		alertEngine.Run(ctx)
+	}
 	if pool != nil && credCipher != nil {
 		background.RunOAuthRefresher(ctx, pool, credCipher, credRepo)
 	}
@@ -430,6 +441,7 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		Directory:     userDir,
 		Prices:        prices,
 		Traces:        traceStore,
+		Alerts:        alertEngine,
 	})
 
 	ok = true

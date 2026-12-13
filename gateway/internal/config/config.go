@@ -108,6 +108,16 @@ type Config struct {
 	StripeReconcileInterval time.Duration
 
 	Traces TracesConfig
+	Alerts AlertsConfig
+}
+
+// AlertsConfig controls how often the gateway checks the alert rules set in
+// the dashboard (0 stops checking), the dashboard address its messages link
+// to, and the Telegram API address.
+type AlertsConfig struct {
+	Interval     time.Duration
+	DashboardURL string
+	TelegramAPI  string
 }
 
 // TracesConfig turns on the trace store: spans the runtime sends to
@@ -218,6 +228,11 @@ func Load() Config {
 			Content:          strings.EqualFold(getString("TIDE_GATEWAY_TRACES_CONTENT", ""), "true"),
 			ContentQueue:     getInt("TIDE_GATEWAY_TRACES_CONTENT_QUEUE", 1024),
 			ContentMaxBytes:  getInt("TIDE_GATEWAY_TRACES_CONTENT_MAX_BYTES", 262144),
+		},
+		Alerts: AlertsConfig{
+			Interval:     getDuration("TIDE_GATEWAY_ALERTS_INTERVAL_S", 60),
+			DashboardURL: getString("TIDE_GATEWAY_DASHBOARD_URL", ""),
+			TelegramAPI:  getString("TIDE_GATEWAY_ALERTS_TELEGRAM_API", "https://api.telegram.org"),
 		},
 	}
 }

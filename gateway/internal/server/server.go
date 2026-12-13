@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"github.com/tidert/tidert/gateway/internal/alerts"
 	"net/http"
 	"net/http/pprof"
 	"strings"
@@ -57,6 +58,7 @@ type Deps struct {
 	Directory     *directory.Directory
 	Prices        *pricecatalog.Checker
 	Traces        *traces.Store
+	Alerts        *alerts.Engine
 }
 
 type Server struct {
@@ -134,6 +136,7 @@ func New(cfg config.Config, deps Deps) *Server {
 		MaxBodyBytes:  cfg.Traces.MaxBodyBytes,
 		RetentionDays: cfg.Traces.RetentionDays,
 	}
+	alertsHandler := &routes.AlertsHandler{Engine: deps.Alerts, TracesEnabled: deps.Traces != nil}
 
 	// Personal API keys handler. Mounted ONLY if the feature is enabled
 	// (cfg.APIKeysEnabled). Routes are added inside the auth-protected
@@ -154,6 +157,7 @@ func New(cfg config.Config, deps Deps) *Server {
 		ResponseCache: deps.ResponseCache,
 	}
 	tracesHandler.RequireAdmin = adminRoutes.RequireAdmin
+	alertsHandler.RequireAdmin = adminRoutes.RequireAdmin
 
 	adminWrites := &routes.AdminWritesHandler{
 		AdminHandler: adminRoutes,
@@ -395,6 +399,10 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.Get("/admin/feedback", tracesHandler.ListFeedback)
 				pr.Get("/admin/feedback/summary", tracesHandler.FeedbackSummary)
 			}
+			if deps.Alerts != nil {
+				pr.With(alertsHandler.OnlyAdmins).Get("/admin/alerts", alertsHandler.Overview)
+				pr.With(alertsHandler.OnlyAdmins).Get("/admin/alerts/events", alertsHandler.Events)
+			}
 			pr.Get("/admin/usage/summary", adminRoutes.UsageSummaryV2)
 			pr.Get("/admin/usage/timeline", adminRoutes.UsageTimelineV2)
 			pr.Get("/admin/metrics", routes.AdminMetricsHandler)
@@ -446,6 +454,15 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.Delete("/admin/api-keys/{id}", apiKeysRoutes.AdminRevoke)
 			}
 
+			if deps.Alerts != nil {
+				pr.With(alertsHandler.OnlyAdmins).Post("/admin/alerts/channels", alertsHandler.AddChannel)
+				pr.With(alertsHandler.OnlyAdmins).Delete("/admin/alerts/channels/{id}", alertsHandler.DeleteChannel)
+				pr.With(alertsHandler.OnlyAdmins).Post("/admin/alerts/channels/{id}/test", alertsHandler.TestChannel)
+				pr.With(alertsHandler.OnlyAdmins).Post("/admin/alerts/rules", alertsHandler.AddRule)
+				pr.With(alertsHandler.OnlyAdmins).Patch("/admin/alerts/rules/{id}", alertsHandler.UpdateRule)
+				pr.With(alertsHandler.OnlyAdmins).Delete("/admin/alerts/rules/{id}", alertsHandler.DeleteRule)
+				pr.With(alertsHandler.OnlyAdmins).Post("/admin/alerts/rules/{id}/check", alertsHandler.CheckRule)
+			}
 			if deps.Traces != nil {
 				pr.Post("/admin/traces/{trace_id}/feedback", tracesHandler.AddNote)
 				pr.Patch("/admin/feedback/{id}", tracesHandler.ReviewFeedback)
