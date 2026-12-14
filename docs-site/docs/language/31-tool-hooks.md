@@ -67,7 +67,7 @@ misbehaving at runtime.
 | `approval_request` | — | An approval is being requested — can auto-allow/deny. |
 
 **Declared but NOT fired in this build** — a hook on one of these compiles with a
-warning (`FRT-W0006 … the hook will not fire`) and does nothing. Do not build on them:
+warning (`TRT-W0006 … the hook will not fire`) and does nothing. Do not build on them:
 
 | Event | Why |
 |-------|-----|

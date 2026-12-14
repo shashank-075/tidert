@@ -1,4 +1,4 @@
 {
   "description": "Grant references a module that is not declared anywhere",
-  "codes": ["FRT-E0301"]
+  "codes": ["TRT-E0301"]
 }

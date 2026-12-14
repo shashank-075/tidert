@@ -51,7 +51,7 @@ typo gets a "did you mean" suggestion), and the delegation graph must
 be acyclic - a cycle (`a` delegates to `b`, `b` delegates back to `a`)
 is a compile error. A `delegate_to` on an agent while `agent_spawn` is
 never declared/granted anywhere in the app is also a compile error
-(`FRT-E0409`): it would describe specialists the agent has no tool to
+(`TRT-E0409`): it would describe specialists the agent has no tool to
 actually call.
 
 **At runtime**, an agent can only actually spawn an id from its *own*

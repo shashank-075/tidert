@@ -135,7 +135,7 @@ func TestAppMiddleware_BadEnumValueIsError(t *testing.T) {
         position: sideways
 `)
 	if !hasCode(bag.Errors(), diagnostic.CodeBadEnum) {
-		t.Fatalf("position: sideways must be FRT-E0104, got:\n%s", formatDiags(bag))
+		t.Fatalf("position: sideways must be TRT-E0104, got:\n%s", formatDiags(bag))
 	}
 }
 

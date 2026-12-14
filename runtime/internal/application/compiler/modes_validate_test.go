@@ -69,7 +69,7 @@ func TestComposerModes_BoundsAreErrors(t *testing.T) {
 `)
 	errs := bag.Errors()
 	if !hasCode(errs, diagnostic.CodeOutOfRange) {
-		t.Fatalf("expected FRT-E0103 (out of range) for max_turns:0 / timeout:0, got:\n%s",
+		t.Fatalf("expected TRT-E0103 (out of range) for max_turns:0 / timeout:0, got:\n%s",
 			formatDiags(bag))
 	}
 	n := 0
@@ -95,7 +95,7 @@ func TestComposerModes_UnknownIconAccentAreWarnings(t *testing.T) {
 		t.Fatalf("unknown icon/accent must NOT be errors, got:\n%s", formatDiags(bag))
 	}
 	if !hasCode(bag.Warnings(), diagnostic.CodeUnknownEnumHint) {
-		t.Fatalf("expected FRT-W0007 warnings for unknown icon/accent, got:\n%s",
+		t.Fatalf("expected TRT-W0007 warnings for unknown icon/accent, got:\n%s",
 			formatDiags(bag))
 	}
 	n := 0
@@ -169,10 +169,10 @@ func TestBehavior_RuleEnumsAndClassifierBounds(t *testing.T) {
       max_directives: -2
 `)
 	if !hasCode(bag.Errors(), diagnostic.CodeBadEnum) {
-		t.Errorf("invalid when/action/frequency must be FRT-E0104 errors:\n%s", formatDiags(bag))
+		t.Errorf("invalid when/action/frequency must be TRT-E0104 errors:\n%s", formatDiags(bag))
 	}
 	if !hasCode(bag.Errors(), diagnostic.CodeOutOfRange) {
-		t.Errorf("negative frequency_n / timeout / max_directives must be FRT-E0103 errors:\n%s", formatDiags(bag))
+		t.Errorf("negative frequency_n / timeout / max_directives must be TRT-E0103 errors:\n%s", formatDiags(bag))
 	}
 }
 
@@ -184,7 +184,7 @@ func TestBehavior_UnknownProfileWarns(t *testing.T) {
 		t.Fatalf("unknown profile must not be an error:\n%s", formatDiags(bag))
 	}
 	if !hasCode(bag.Warnings(), diagnostic.CodeUnknownEnumHint) {
-		t.Errorf("unknown profile must warn (FRT-W0007):\n%s", formatDiags(bag))
+		t.Errorf("unknown profile must warn (TRT-W0007):\n%s", formatDiags(bag))
 	}
 }
 
@@ -243,7 +243,7 @@ func TestRuntimeFlow_Rejected(t *testing.T) {
 `)
 	errs := bag.Errors()
 	if !hasCode(errs, diagnostic.CodeModeFieldMisuse) {
-		t.Fatalf("expected FRT-E0403 rejecting runtime.flow, got:\n%s", formatDiags(bag))
+		t.Fatalf("expected TRT-E0403 rejecting runtime.flow, got:\n%s", formatDiags(bag))
 	}
 }
 
@@ -256,6 +256,6 @@ func TestPipelineMode_Rejected(t *testing.T) {
 `)
 	errs := bag.Errors()
 	if !hasCode(errs, diagnostic.CodeModeFieldMisuse) {
-		t.Fatalf("expected FRT-E0403 rejecting mode: pipeline, got:\n%s", formatDiags(bag))
+		t.Fatalf("expected TRT-E0403 rejecting mode: pipeline, got:\n%s", formatDiags(bag))
 	}
 }

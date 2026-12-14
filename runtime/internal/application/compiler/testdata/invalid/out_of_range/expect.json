@@ -1,4 +1,4 @@
 {
   "description": "brain.temperature out of valid range (must be 0.0-2.0)",
-  "codes": ["FRT-E0103"]
+  "codes": ["TRT-E0103"]
 }

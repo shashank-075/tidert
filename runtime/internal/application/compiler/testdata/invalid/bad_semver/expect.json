@@ -1,4 +1,4 @@
 {
   "description": "app.version must be valid semver",
-  "codes": ["FRT-E0107"]
+  "codes": ["TRT-E0107"]
 }

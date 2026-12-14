@@ -1,4 +1,4 @@
 {
   "description": "coordinator has delegate_to but agent_spawn is never declared/granted - it would describe a specialist it cannot call",
-  "codes": ["FRT-E0409"]
+  "codes": ["TRT-E0409"]
 }

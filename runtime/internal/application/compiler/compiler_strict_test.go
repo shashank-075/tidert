@@ -50,7 +50,7 @@ func TestStrictMode_CatchesMissingEnvVar(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Errorf("expected FRT-E0201 (CodeMissingEnvVar) in strict mode, got:\n%s",
+			t.Errorf("expected TRT-E0201 (CodeMissingEnvVar) in strict mode, got:\n%s",
 				formatDiags(res.Diagnostics))
 		}
 	})

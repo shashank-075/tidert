@@ -60,7 +60,7 @@ for f in $files; do
         ok_count=$((ok_count+1))
     else
         fail_count=$((fail_count+1))
-        codes=$(grep -oE 'FRT-[EW][0-9]+' "$log" | sort -u)
+        codes=$(grep -oE 'TRT-[EW][0-9]+' "$log" | sort -u)
         for code in $codes; do
             code_count[$code]=$((${code_count[$code]:-0}+1))
         done

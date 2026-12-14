@@ -1,4 +1,4 @@
 {
   "description": "delegate_to in {id, instructions} object form still validates the id against known agents",
-  "codes": ["FRT-E0300"]
+  "codes": ["TRT-E0300"]
 }

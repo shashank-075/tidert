@@ -39,7 +39,7 @@ schema from `AgentToolSpec()` is authoritative for the LLM.
 and/or a `tools.capabilities.grant` entry), plus a `role: coordinator`
 agent with a non-empty `delegate_to: [id, ...]`. Both are required:
 a `delegate_to` on an agent while `agent_spawn` is never
-declared/granted anywhere in the app is a compile error (`FRT-E0409`),
+declared/granted anywhere in the app is a compile error (`TRT-E0409`),
 and every spawn call is rejected at runtime for a target that isn't
 in the caller's own `delegate_to` - it's the actual authorization
 list, not just a prompt hint. See

@@ -63,7 +63,7 @@ time) if a `block` rule
 leans on `param_contains`:
 
 ```text
-warning[FRT-W0010]: rule "no_rm_rf" blocks on param_contains, a plain
+warning[TRT-W0010]: rule "no_rm_rf" blocks on param_contains, a plain
 case-insensitive substring check — a reordered or split variant of
 the blocked text slips through undetected. Prefer param_matches
 with a regex for anything meant to actually stop a dangerous

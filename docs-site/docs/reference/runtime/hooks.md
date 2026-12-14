@@ -18,7 +18,7 @@ Events that fire: `turn_start` (`user_prompt`), `turn_end`, `stop`
 `session_start`, `session_end`, `pre_compact`, `error`, `approval_request`.
 
 Declared but **not emitted in this build** (a hook on them compiles with warning
-`FRT-W0006` and never fires): `agent_spawn`, `agent_complete` (multi-agent not
+`TRT-W0006` and never fires): `agent_spawn`, `agent_complete` (multi-agent not
 implemented), `activation` (declared-only, unrouted).
 
 ```yaml

@@ -5423,7 +5423,7 @@ typo gets a "did you mean" suggestion), and the delegation graph must
 be acyclic - a cycle (`a` delegates to `b`, `b` delegates back to `a`)
 is a compile error. A `delegate_to` on an agent while `agent_spawn` is
 never declared/granted anywhere in the app is also a compile error
-(`FRT-E0409`): it would describe specialists the agent has no tool to
+(`TRT-E0409`): it would describe specialists the agent has no tool to
 actually call.
 
 **At runtime**, an agent can only actually spawn an id from its *own*
@@ -7429,7 +7429,7 @@ misbehaving at runtime.
 | `approval_request` | — | An approval is being requested — can auto-allow/deny. |
 
 **Declared but NOT fired in this build** — a hook on one of these compiles with a
-warning (`FRT-W0006 … the hook will not fire`) and does nothing. Do not build on them:
+warning (`TRT-W0006 … the hook will not fire`) and does nothing. Do not build on them:
 
 | Event | Why |
 |-------|-----|
@@ -9399,7 +9399,7 @@ schema from `AgentToolSpec()` is authoritative for the LLM.
 and/or a `tools.capabilities.grant` entry), plus a `role: coordinator`
 agent with a non-empty `delegate_to: [id, ...]`. Both are required:
 a `delegate_to` on an agent while `agent_spawn` is never
-declared/granted anywhere in the app is a compile error (`FRT-E0409`),
+declared/granted anywhere in the app is a compile error (`TRT-E0409`),
 and every spawn call is rejected at runtime for a target that isn't
 in the caller's own `delegate_to` - it's the actual authorization
 list, not just a prompt hint. See
@@ -11072,7 +11072,7 @@ Events that fire: `turn_start` (`user_prompt`), `turn_end`, `stop`
 `session_start`, `session_end`, `pre_compact`, `error`, `approval_request`.
 
 Declared but **not emitted in this build** (a hook on them compiles with warning
-`FRT-W0006` and never fires): `agent_spawn`, `agent_complete` (multi-agent not
+`TRT-W0006` and never fires): `agent_spawn`, `agent_complete` (multi-agent not
 implemented), `activation` (declared-only, unrouted).
 
 ```yaml
@@ -12648,7 +12648,7 @@ What arms the app is the **channel provider**, not `runtime.mode`
 alone: `tide-background` reads
 `tools.modules.channels.config.providers` and arms one listener per
 entry. A background app without a provider compiles but never
-fires - the daemon says so (`FRT-E0407`).
+fires - the daemon says so (`TRT-E0407`).
 
 Two new things vs the previous tutorials:
 
@@ -15848,7 +15848,7 @@ time) if a `block` rule
 leans on `param_contains`:
 
 ```text
-warning[FRT-W0010]: rule "no_rm_rf" blocks on param_contains, a plain
+warning[TRT-W0010]: rule "no_rm_rf" blocks on param_contains, a plain
 case-insensitive substring check — a reordered or split variant of
 the blocked text slips through undetected. Prefer param_matches
 with a regex for anything meant to actually stop a dangerous

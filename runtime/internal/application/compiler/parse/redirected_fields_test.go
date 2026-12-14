@@ -54,7 +54,7 @@ func TestRedirectedRuntimeFieldsWarnNotError(t *testing.T) {
 	}
 	for _, w := range bag.Warnings() {
 		if w.Code != diagnostic.CodeDeprecatedField {
-			t.Fatalf("want FRT-W0004, got %s", w.Code)
+			t.Fatalf("want TRT-W0004, got %s", w.Code)
 		}
 	}
 }

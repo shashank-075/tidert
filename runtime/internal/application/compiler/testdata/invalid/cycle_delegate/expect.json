@@ -1,4 +1,4 @@
 {
   "description": "alpha -> beta -> gamma -> alpha : delegate cycle",
-  "codes": ["FRT-E0401"]
+  "codes": ["TRT-E0401"]
 }

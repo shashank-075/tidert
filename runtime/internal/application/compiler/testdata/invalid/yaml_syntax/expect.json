@@ -1,4 +1,4 @@
 {
   "description": "Unterminated quoted string — YAML syntax error",
-  "codes": ["FRT-E0001"]
+  "codes": ["TRT-E0001"]
 }
