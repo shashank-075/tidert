@@ -48,25 +48,36 @@ which is the safest way to get data that matters, like a balance or orders.
 
 ## Plans
 
-You set your project's plans in the dashboard (**Project → Plans**), or with
-`PUT /api/published-projects/{project_id}/plans/{key}` signed in as the
-project's owner: for example *Free*, 5 messages a day, and *Premium*, unlimited
-with the `pdf` feature.
+Your server sets the project's plans with its secret key, or you set them in
+the dashboard (**Project → Plans**). For example *Free*, 5 messages a day, and
+*Premium*, unlimited with the `pdf` feature:
 
-```json
-{ "name": "Free", "limits": [{ "counter": "messages", "amount": 5, "period": "day" }] }
+```bash
+curl -X PUT https://agents.example.com/v1/plans/free \
+  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
+  -d '{"name":"Free","limits":[{"counter":"messages","amount":5,"period":"day"}]}'
+
+curl -X PUT https://agents.example.com/v1/plans/premium \
+  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
+  -d '{"name":"Premium","features":{"pdf":true}}'
 ```
 
-The first plan you create is the one every new user gets; mark another
-`"is_default": true` to change it. TideRT counts the messages and stops a user
-at their limit before the agent runs: the API answers `429` with the counter
-and when it resets, and the chat tells them.
+| Call | |
+| --- | --- |
+| `GET /v1/plans` | The project's plans. |
+| `PUT /v1/plans/{key}` | Creates or replaces a plan. `key`: a lowercase letter, then up to 39 of `a-z 0-9 _ -`. |
+| `DELETE /v1/plans/{key}` | Deletes a plan (`204`). The default plan cannot be deleted (`409`): make another the default first. |
 
-:::note
-Plans belong to projects made by an account. A key made with
-`tided key create` has a project of its own with no plans: its users are not
-limited.
-:::
+| Field | |
+| --- | --- |
+| `name` | 1 to 80 characters. |
+| `limits` | Up to 30 of `{counter, amount, period}`: `counter` is `messages`, `amount` a whole number, `period` `day`, `week`, `month` or `lifetime`. No limit on a counter means unlimited. |
+| `features` | Up to 50 flags your app reads (`true`, a number or a short text). |
+| `is_default` | The plan new users get. The first plan you create is the default; set it on another to change it. |
+
+TideRT counts the messages and stops a user at their limit before the agent
+runs: the API answers `429` with the counter and when it resets, and the chat
+tells them.
 
 Move a user to a plan, for a time if you want, when they pay on your side:
 

@@ -250,3 +250,40 @@ func TestPlans_AUserIsStoppedAtTheirLimitAndAPlanLiftsIt(t *testing.T) {
 		t.Fatalf("on premium the message is still refused: %d %v", code, out)
 	}
 }
+
+func TestPlans_AProjectKeyManagesItsOwnPlans(t *testing.T) {
+	rt := startRuntime(t)
+	rt.install("chat", "", "")
+	key := rt.key("chat")
+	server := call{key: key}
+
+	if code, out := rt.do(server, "PUT", "/v1/plans/free", map[string]any{"name": "Free", "limits": []any{map[string]any{"counter": "messages", "amount": 1, "period": "day"}}}); code != 200 || out["is_default"] != true {
+		t.Fatalf("the first plan: %d %v, want saved as the default", code, out)
+	}
+	if code, out := rt.do(server, "PUT", "/v1/plans/pro", map[string]any{"name": "Pro"}); code != 200 {
+		t.Fatalf("a second plan: %d %v", code, out)
+	}
+	_, list := rt.do(server, "GET", "/v1/plans", nil)
+	if got := asList(list["data"]); len(got) != 2 {
+		t.Fatalf("plans listed: %v, want free and pro", list)
+	}
+	if code, _ := rt.do(server, "PUT", "/v1/plans/Bad Key", map[string]any{"name": "x"}); code < 400 || code >= 500 {
+		t.Fatalf("an invalid plan key was accepted: %d", code)
+	}
+	if code, out := rt.do(server, "DELETE", "/v1/plans/free", nil); code != 409 {
+		t.Fatalf("deleting the default plan: %d %v, want 409", code, out)
+	}
+
+	ana := call{key: key, user: "ana"}
+	_, conv := rt.do(ana, "POST", "/v1/conversations", map[string]any{"agent": "chat", "message": "one", "wait": 20})
+	if code, _ := rt.do(ana, "POST", "/v1/conversations/"+str(conv["id"])+"/messages", map[string]any{"content": "two", "wait": 20}); code != 429 {
+		t.Fatalf("second message on a 1-a-day plan: %d, want 429", code)
+	}
+	rt.do(server, "PUT", "/v1/users/ana/plan", map[string]any{"plan": "pro"})
+	if code, out := rt.do(ana, "POST", "/v1/conversations/"+str(conv["id"])+"/messages", map[string]any{"content": "two again", "wait": 20}); code >= 300 {
+		t.Fatalf("on pro the message is refused: %d %v", code, out)
+	}
+	if code, _ := rt.do(server, "DELETE", "/v1/plans/pro", nil); code != 204 {
+		t.Fatalf("delete a plan: %d", code)
+	}
+}

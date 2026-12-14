@@ -177,6 +177,9 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Post("/users/{user}/sign-out", d.v1SignOutUser)
 		r.Post("/users/{user}/launch", d.v1LaunchUser)
 		r.Put("/users/{user}/plan", d.v1SetUserPlan)
+		r.Get("/plans", d.v1ListPlans)
+		r.Put("/plans/{plan}", d.v1PutPlan)
+		r.Delete("/plans/{plan}", d.v1DeletePlan)
 		r.Get("/users/{user}/usage", d.v1UserUsage)
 		d.mountAPIv1Knowledge(r)
 		for _, mount := range apiV1Mounts {
