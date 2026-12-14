@@ -314,6 +314,11 @@ kinds need `TIDE_GATEWAY_TRACES=true`.
 
 For administrators:
 
+- `X-Runtime-Prompt-Cache: off` on a chat request asks the gateway to add
+  no prompt-cache marker. Without it, a call to a model that only caches
+  marked prompts (Claude) gets its stable prefix and last message marked.
+  The runtime sends it on one-shot calls (summaries, session titles),
+  which nothing reads back.
 - `GET /admin/traces` lists traces newest first, 50 a page
   (`limit`, `before` = the previous page's `next_cursor`), filtered by
   `app_id`, `session_id`, `errors=true` or `hours`, with each trace's

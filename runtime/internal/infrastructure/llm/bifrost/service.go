@@ -636,6 +636,9 @@ func (s *Service) buildContext(parent context.Context, req *llm.ChatRequest, def
 		setAttributionHeaders(bc, s.gatewayAppID(req.AppID), req.AppOrigin, req.SessionID, req.AgentID, req.AgentRole, req.CorrelationID)
 		s.setRunHeaders(bc)
 		setTraceParent(bc, req.TraceParent)
+		if req.OneShot {
+			setPromptCacheOff(bc)
+		}
 		if req.Attribution {
 			putEndUserHeader(bc, req.UserID)
 		} else {
@@ -696,6 +699,17 @@ func setAttributionHeaders(bc *schemas.BifrostContext, appID, appOrigin, session
 	if len(hdrs) == 0 {
 		return
 	}
+	bc.SetValue(schemas.BifrostContextKeyExtraHeaders, hdrs)
+}
+
+// setPromptCacheOff tells the gateway not to add cache markers: a one-shot request is never read back, so writing
+// it to the cache would only cost more.
+func setPromptCacheOff(bc *schemas.BifrostContext) {
+	hdrs, _ := bc.Value(schemas.BifrostContextKeyExtraHeaders).(map[string][]string)
+	if hdrs == nil {
+		hdrs = make(map[string][]string, 1)
+	}
+	hdrs["X-Runtime-Prompt-Cache"] = []string{"off"}
 	bc.SetValue(schemas.BifrostContextKeyExtraHeaders, hdrs)
 }
 

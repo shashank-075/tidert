@@ -496,7 +496,10 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// and Bifrost merges them verbatim into the wire body when the
 	// passthrough flag is set on the context below.
 	params = attachExtraParams(params, req.Extra)
-	keepMarkers := account.Default().KeepsCacheMarkers(string(provider)) && (hasWireCacheMarkers(req) || takesAnthropicMarkers(model))
+	// A caller that sends Prompt-Cache: off asks for no cache marker: a one-shot request that nothing will read
+	// back (a summary, a title) would only pay to write the cache.
+	cacheOff := promptCacheOff(r)
+	keepMarkers := account.Default().KeepsCacheMarkers(string(provider)) && (hasWireCacheMarkers(req) || (takesAnthropicMarkers(model) && !cacheOff))
 	if keepMarkers && !hasWireCacheMarkers(req) {
 		markWireCachePrefix(&req)
 	}
@@ -508,7 +511,9 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// explicit-marker providers (Anthropic, Bedrock, Vertex) only cache
 	// what carries a cache_control breakpoint, so mark the stable prefix
 	// (system + tools) when the caller didn't already.
-	enablePromptCaching(provider, messages, params)
+	if !cacheOff {
+		enablePromptCaching(provider, messages, params)
+	}
 
 	bfReq := &schemas.BifrostChatRequest{
 		Provider: provider,
@@ -1781,7 +1786,9 @@ func (h *ChatHandler) tryAlternativeAlias(r *http.Request, alias string, rawBody
 	params := buildParams(altReq)
 	sanitizeParamsForModel(params, realModel)
 	params = attachExtraParams(params, altReq.Extra)
-	enablePromptCaching(provider, messages, params)
+	if !promptCacheOff(r) {
+		enablePromptCaching(provider, messages, params)
+	}
 	bfReq := &schemas.BifrostChatRequest{
 		Provider: provider,
 		Model:    realModel,
