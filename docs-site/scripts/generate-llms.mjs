@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
 const OUT = join(ROOT, "static");
-const SITE = (process.env.DOCS_URL || "https://tidert.github.io/tidert/").replace(/\/+$/, "");
+const SITE = (process.env.DOCS_URL || "https://tidert.dev/").replace(/\/+$/, "");
 const BASE = "/docs";
 
 const SITE_TITLE = "TideRT";

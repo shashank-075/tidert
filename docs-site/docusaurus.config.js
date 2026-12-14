@@ -1,7 +1,7 @@
 // @ts-check
 const { themes: prismThemes } = require("prism-react-renderer");
 
-const site = new URL(process.env.DOCS_URL || "https://tidert.github.io/tidert/");
+const site = new URL(process.env.DOCS_URL || "https://tidert.dev/");
 
 /** @type {import('@docusaurus/types').Config} */
 const config = {

@@ -8,7 +8,7 @@ The complete agent backend, ready to plug into your product. One Go runtime for 
 
 ========================================================================
 # Conversations
-Source: https://tidert.github.io/tidert/docs/api/api-conversations
+Source: https://tidert.dev/docs/api/api-conversations
 ========================================================================
 
 # Conversations
@@ -195,7 +195,7 @@ sub-agent's own turn end never ends the stream.
 
 ========================================================================
 # Developer API
-Source: https://tidert.github.io/tidert/docs/api/api-index
+Source: https://tidert.dev/docs/api/api-index
 ========================================================================
 
 # Developer API
@@ -343,7 +343,7 @@ Every error has the same shape and says whether to retry:
 
 ========================================================================
 # Users and plans
-Source: https://tidert.github.io/tidert/docs/api/api-users
+Source: https://tidert.dev/docs/api/api-users
 ========================================================================
 
 # Users and plans
@@ -465,7 +465,7 @@ Because it is tied to your id for them, it follows them on every device.
 
 ========================================================================
 # Plug in your interface
-Source: https://tidert.github.io/tidert/docs/api/api-your-interface
+Source: https://tidert.dev/docs/api/api-your-interface
 ========================================================================
 
 # Plug in your interface
@@ -699,7 +699,7 @@ request.
 
 ========================================================================
 # Glossary
-Source: https://tidert.github.io/tidert/docs/concepts/glossary
+Source: https://tidert.dev/docs/concepts/glossary
 ========================================================================
 
 # Glossary
@@ -737,7 +737,7 @@ Terms used when writing TideRT app YAML.
 
 ========================================================================
 # Concepts
-Source: https://tidert.github.io/tidert/docs/concepts
+Source: https://tidert.dev/docs/concepts
 ========================================================================
 
 # Concepts
@@ -785,7 +785,7 @@ constraints, use module ids and actions (`bash` + `run`,
 
 ========================================================================
 # What you can use in app YAML
-Source: https://tidert.github.io/tidert/docs/concepts/yaml-surface
+Source: https://tidert.dev/docs/concepts/yaml-surface
 ========================================================================
 
 # What you can use in app YAML
@@ -849,7 +849,7 @@ Under `tools.modules.channels.config.providers`, adapters such as
 
 ========================================================================
 # Deployment
-Source: https://tidert.github.io/tidert/docs/deployment
+Source: https://tidert.dev/docs/deployment
 ========================================================================
 
 # Deployment
@@ -1227,7 +1227,7 @@ app YAML you deploy.
 
 ========================================================================
 # Examples
-Source: https://tidert.github.io/tidert/docs/examples
+Source: https://tidert.dev/docs/examples
 ========================================================================
 
 # Examples
@@ -1296,7 +1296,7 @@ The most reliable check for any YAML in these docs:
 
 ========================================================================
 # Let agents talk to each other
-Source: https://tidert.github.io/tidert/docs/howtos/agents-talk-to-each-other
+Source: https://tidert.dev/docs/howtos/agents-talk-to-each-other
 ========================================================================
 
 # Let agents talk to each other
@@ -1382,7 +1382,7 @@ is the conversation it came from: open it to show that agent's work.
 
 ========================================================================
 # Attach files to a chat session
-Source: https://tidert.github.io/tidert/docs/howtos/attach-files-to-chat
+Source: https://tidert.dev/docs/howtos/attach-files-to-chat
 ========================================================================
 
 The chat composer ships with a paperclip menu that lets the
@@ -1592,7 +1592,7 @@ Check, in order:
 
 ========================================================================
 # Give an agent a knowledge base
-Source: https://tidert.github.io/tidert/docs/howtos/build-a-rag-bot
+Source: https://tidert.dev/docs/howtos/build-a-rag-bot
 ========================================================================
 
 An agent with a knowledge base answers questions from your documents. The agent
@@ -1853,7 +1853,7 @@ The demo YAML is fine locally. For production:
 
 ========================================================================
 # How-tos
-Source: https://tidert.github.io/tidert/docs/howtos
+Source: https://tidert.dev/docs/howtos
 ========================================================================
 
 Task-oriented recipes. Each page is structured as
@@ -1903,7 +1903,7 @@ recipe needs a paragraph of "why", that paragraph belongs in
 
 ========================================================================
 # How to install an MCP server
-Source: https://tidert.github.io/tidert/docs/howtos/install-an-mcp-server
+Source: https://tidert.dev/docs/howtos/install-an-mcp-server
 ========================================================================
 
 # How to install an MCP server
@@ -2021,7 +2021,7 @@ For the full troubleshooting reference, see the
 
 ========================================================================
 # Let installers customize a module
-Source: https://tidert.github.io/tidert/docs/howtos/let-installers-customize-modules
+Source: https://tidert.dev/docs/howtos/let-installers-customize-modules
 ========================================================================
 
 Every module your app uses (a database connection, a knowledge base, an
@@ -2082,7 +2082,7 @@ BYOK are two different switches for two different concerns.
 
 ========================================================================
 # Replay a conversation on a new runtime or model
-Source: https://tidert.github.io/tidert/docs/howtos/replay-a-conversation
+Source: https://tidert.dev/docs/howtos/replay-a-conversation
 ========================================================================
 
 A replay sends the user messages of a past conversation again, in order, to a
@@ -2273,7 +2273,7 @@ The recording is held in memory, in the runtime that serves the conversation.
 
 ========================================================================
 # How to write a module
-Source: https://tidert.github.io/tidert/docs/howtos/write-a-module
+Source: https://tidert.dev/docs/howtos/write-a-module
 ========================================================================
 
 # How to write a module
@@ -2461,7 +2461,7 @@ Install the app, ask the agent "how many words are in this paragraph?", and watc
 
 ========================================================================
 # TideRT Documentation
-Source: https://tidert.github.io/tidert/docs
+Source: https://tidert.dev/docs
 ========================================================================
 
 # TideRT
@@ -2545,7 +2545,7 @@ diagnostic without installing it; `tide install` runs the same checks.
 
 ========================================================================
 # Install
-Source: https://tidert.github.io/tidert/docs/install
+Source: https://tidert.dev/docs/install
 ========================================================================
 
 # Install
@@ -2558,13 +2558,13 @@ macOS or Windows, or run it from the repository with Go 1.27 or Docker.
 Linux and macOS (amd64 and arm64):
 
 ```bash
-curl -fsSL https://github.com/tidert/tidert/releases/latest/download/install.sh | bash
+curl -fsSL https://get.tidert.dev | bash
 ```
 
 Windows (x64; Windows on Arm runs it through its built-in emulation), in PowerShell:
 
 ```powershell
-iex "& { $(irm https://github.com/tidert/tidert/releases/latest/download/install.ps1) }"
+iex "& { $(irm https://get.tidert.dev/install.ps1) }"
 ```
 
 Both check each archive against the release's checksums, install `tide`, `tided`
@@ -2632,7 +2632,7 @@ talk to it with `tide chat`.
 
 ========================================================================
 # TideRT App Language Reference
-Source: https://tidert.github.io/tidert/docs/language
+Source: https://tidert.dev/docs/language
 ========================================================================
 
 TideRT apps are declared in a single YAML file. The compiler
@@ -2892,7 +2892,7 @@ system service (`install` / `start` / `stop` / ...), see
 
 ========================================================================
 # Getting Started
-Source: https://tidert.github.io/tidert/docs/language/getting-started
+Source: https://tidert.dev/docs/language/getting-started
 ========================================================================
 
 # Getting Started
@@ -3143,7 +3143,7 @@ end-to-end real apps if you'd rather learn by reading whole YAMLs.
 
 ========================================================================
 # App Configuration
-Source: https://tidert.github.io/tidert/docs/language/app-config
+Source: https://tidert.dev/docs/language/app-config
 ========================================================================
 
 # App Configuration
@@ -3400,7 +3400,7 @@ tools:
 
 ========================================================================
 # Agents
-Source: https://tidert.github.io/tidert/docs/language/agents
+Source: https://tidert.dev/docs/language/agents
 ========================================================================
 
 # Agents
@@ -3517,7 +3517,7 @@ agent may call. Injection mode:
 
 ========================================================================
 # Tools
-Source: https://tidert.github.io/tidert/docs/language/tools
+Source: https://tidert.dev/docs/language/tools
 ========================================================================
 
 # Tools
@@ -3785,7 +3785,7 @@ See [Execution Primitives](04c-primitives.md).
 
 ========================================================================
 # Built-in Tools
-Source: https://tidert.github.io/tidert/docs/language/04b-builtin-tools
+Source: https://tidert.dev/docs/language/04b-builtin-tools
 ========================================================================
 
 # Built-in Tools
@@ -3915,7 +3915,7 @@ Database: `connect`, `query`, `disconnect`. HTTP: `request`,
 
 ========================================================================
 # Execution Primitives
-Source: https://tidert.github.io/tidert/docs/language/04c-primitives
+Source: https://tidert.dev/docs/language/04c-primitives
 ========================================================================
 
 # Execution Primitives
@@ -3973,7 +3973,7 @@ See [scheduler](../reference/modules/scheduler.md).
 
 ========================================================================
 # MCP - Model Context Protocol
-Source: https://tidert.github.io/tidert/docs/language/04d-mcp
+Source: https://tidert.dev/docs/language/04d-mcp
 ========================================================================
 
 # MCP - Model Context Protocol
@@ -4080,7 +4080,7 @@ when the server advertises them.
 
 ========================================================================
 # Cognitive Memory
-Source: https://tidert.github.io/tidert/docs/language/memory
+Source: https://tidert.dev/docs/language/memory
 ========================================================================
 
 # Cognitive Memory
@@ -4140,7 +4140,7 @@ conversations, use [recall with `memory: shared`](06-context-management.md#memor
 
 ========================================================================
 # Context management
-Source: https://tidert.github.io/tidert/docs/language/context-management
+Source: https://tidert.dev/docs/language/context-management
 ========================================================================
 
 # Context management
@@ -4661,7 +4661,7 @@ To let an app remember a user from one conversation to the next, set
 
 ========================================================================
 # Flows
-Source: https://tidert.github.io/tidert/docs/language/flows
+Source: https://tidert.dev/docs/language/flows
 ========================================================================
 
 # Flows
@@ -5043,7 +5043,7 @@ the graph from `entry` to flag it as unreachable.
 
 ========================================================================
 # Macros
-Source: https://tidert.github.io/tidert/docs/language/macros
+Source: https://tidert.dev/docs/language/macros
 ========================================================================
 
 ## What you probably want
@@ -5116,7 +5116,7 @@ spawns specialists. See [Multi-Agent](12-multi-agent.md).
 
 ========================================================================
 # Expressions
-Source: https://tidert.github.io/tidert/docs/language/expressions
+Source: https://tidert.dev/docs/language/expressions
 ========================================================================
 
 # Expressions
@@ -5277,7 +5277,7 @@ dev:
 
 ========================================================================
 # Security Architecture
-Source: https://tidert.github.io/tidert/docs/language/security
+Source: https://tidert.dev/docs/language/security
 ========================================================================
 
 TideRT's security model has two independent surfaces, each
@@ -5619,7 +5619,7 @@ what that looks like from the app-author side.
 
 ========================================================================
 # Multi-Agent Systems
-Source: https://tidert.github.io/tidert/docs/language/multi-agent
+Source: https://tidert.dev/docs/language/multi-agent
 ========================================================================
 
 # Multi-Agent Systems
@@ -5772,7 +5772,7 @@ context; default is isolated (task + optional `memory_seed` only).
 
 ========================================================================
 # Calling external APIs from an app
-Source: https://tidert.github.io/tidert/docs/language/api-integration
+Source: https://tidert.dev/docs/language/api-integration
 ========================================================================
 
 # Calling external APIs from an app
@@ -5812,7 +5812,7 @@ instead of hand-rolling every endpoint.
 
 ========================================================================
 # Examples
-Source: https://tidert.github.io/tidert/docs/language/examples
+Source: https://tidert.dev/docs/language/examples
 ========================================================================
 
 # Examples
@@ -6704,7 +6704,7 @@ ui:
 
 ========================================================================
 # Middleware Pipeline
-Source: https://tidert.github.io/tidert/docs/language/middleware
+Source: https://tidert.dev/docs/language/middleware
 ========================================================================
 
 # Middleware Pipeline
@@ -6985,7 +6985,7 @@ error pointing at the bad entry. Unknown middleware names fail closed at compile
 
 ========================================================================
 # Web Module
-Source: https://tidert.github.io/tidert/docs/language/web
+Source: https://tidert.dev/docs/language/web
 ========================================================================
 
 # Web Module
@@ -7071,7 +7071,7 @@ out of this), on top of the domain allow/block lists above.
 
 ========================================================================
 # Skills
-Source: https://tidert.github.io/tidert/docs/language/skills
+Source: https://tidert.dev/docs/language/skills
 ========================================================================
 
 # Skills
@@ -7323,7 +7323,7 @@ parser, the turn-scoped injection slot, and the web composer flow
 
 ========================================================================
 # Authentication
-Source: https://tidert.github.io/tidert/docs/language/auth
+Source: https://tidert.dev/docs/language/auth
 ========================================================================
 
 # Authentication
@@ -7380,7 +7380,7 @@ visibility state, tied to who installed it - see
 
 ========================================================================
 # App Composition
-Source: https://tidert.github.io/tidert/docs/language/composition
+Source: https://tidert.dev/docs/language/composition
 ========================================================================
 
 # App Composition
@@ -7525,7 +7525,7 @@ modes.
 
 ========================================================================
 # LSP - Real-Time Code Diagnostics
-Source: https://tidert.github.io/tidert/docs/language/lsp
+Source: https://tidert.dev/docs/language/lsp
 ========================================================================
 
 # LSP - Real-Time Code Diagnostics
@@ -7609,7 +7609,7 @@ them.
 
 ========================================================================
 # Hooks
-Source: https://tidert.github.io/tidert/docs/language/tool-hooks
+Source: https://tidert.dev/docs/language/tool-hooks
 ========================================================================
 
 # Hooks
@@ -7832,7 +7832,7 @@ runtime:
 
 ========================================================================
 # Project Memory
-Source: https://tidert.github.io/tidert/docs/language/rules
+Source: https://tidert.dev/docs/language/rules
 ========================================================================
 
 # Project memory
@@ -7915,7 +7915,7 @@ agents:
 
 ========================================================================
 # Production Deployment
-Source: https://tidert.github.io/tidert/docs/language/production
+Source: https://tidert.dev/docs/language/production
 ========================================================================
 
 # Production Deployment
@@ -7999,7 +7999,7 @@ See [Daemon configuration](/docs/install) and
 
 ========================================================================
 # Knowledge bases (rag module)
-Source: https://tidert.github.io/tidert/docs/language/rag
+Source: https://tidert.dev/docs/language/rag
 ========================================================================
 
 # Knowledge bases (rag module)
@@ -8075,7 +8075,7 @@ tools:
 
 ========================================================================
 # Background sessions
-Source: https://tidert.github.io/tidert/docs/language/background-sessions
+Source: https://tidert.dev/docs/language/background-sessions
 ========================================================================
 
 # Background sessions
@@ -8131,7 +8131,7 @@ Session wake-ups from an agent turn:
 
 ========================================================================
 # Bundle namespaces - compile-time filesystem injection
-Source: https://tidert.github.io/tidert/docs/language/bundle-namespaces
+Source: https://tidert.dev/docs/language/bundle-namespaces
 ========================================================================
 
 # Bundle namespaces
@@ -8501,7 +8501,7 @@ The next agent turn then uses the recompiled definition.
 
 ========================================================================
 # Channels
-Source: https://tidert.github.io/tidert/docs/language/channels
+Source: https://tidert.dev/docs/language/channels
 ========================================================================
 
 # Channels
@@ -8900,7 +8900,7 @@ webhook senders.
 
 ========================================================================
 # Modes
-Source: https://tidert.github.io/tidert/docs/language/modes
+Source: https://tidert.dev/docs/language/modes
 ========================================================================
 
 # Modes
@@ -9050,7 +9050,7 @@ tools:
 
 ========================================================================
 # Behavior Engine
-Source: https://tidert.github.io/tidert/docs/language/behavior
+Source: https://tidert.dev/docs/language/behavior
 ========================================================================
 
 # Behavior Engine
@@ -9129,7 +9129,7 @@ the runtime resolves them (see engine / profile loader).
 
 ========================================================================
 # Client Manifest (`ui:`)
-Source: https://tidert.github.io/tidert/docs/language/client-manifest
+Source: https://tidert.dev/docs/language/client-manifest
 ========================================================================
 
 # Client Manifest (`ui:`)
@@ -9199,7 +9199,7 @@ follows the manifest shows only what the author turned on.
 
 ========================================================================
 # Install visibility: debug vs production
-Source: https://tidert.github.io/tidert/docs/language/multi-tenant
+Source: https://tidert.dev/docs/language/multi-tenant
 ========================================================================
 
 # Install visibility: debug vs production
@@ -9300,7 +9300,7 @@ from two unrelated mechanisms:
 
 ========================================================================
 # YAML grammar
-Source: https://tidert.github.io/tidert/docs/language/grammar
+Source: https://tidert.dev/docs/language/grammar
 ========================================================================
 
 The formal grammar of the `schema_version: 1` TideRT YAML
@@ -9581,7 +9581,7 @@ detection).
 
 ========================================================================
 # Reference
-Source: https://tidert.github.io/tidert/docs/reference
+Source: https://tidert.dev/docs/reference
 ========================================================================
 
 # Reference
@@ -9610,7 +9610,7 @@ inventory see [YAML building blocks](/docs/concepts/yaml-surface).
 
 ========================================================================
 # agent_spawn Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/agent_spawn
+Source: https://tidert.dev/docs/reference/modules/agent_spawn
 ========================================================================
 
 # agent_spawn
@@ -9662,7 +9662,7 @@ mechanics, including the `{id, instructions}` form.
 
 ========================================================================
 # appdb Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/appdb
+Source: https://tidert.dev/docs/reference/modules/appdb
 ========================================================================
 
 # appdb
@@ -9703,7 +9703,7 @@ For a database you already run (Postgres, MySQL), use
 
 ========================================================================
 # bash Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/bash
+Source: https://tidert.dev/docs/reference/modules/bash
 ========================================================================
 
 # bash
@@ -9769,7 +9769,7 @@ tools:
 
 ========================================================================
 # behavior (runtime engine)
-Source: https://tidert.github.io/tidert/docs/reference/modules/behavior
+Source: https://tidert.dev/docs/reference/modules/behavior
 ========================================================================
 
 # behavior
@@ -9788,7 +9788,7 @@ Full language page: [Behavior Engine](../../language/43-behavior.md).
 
 ========================================================================
 # browser Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/browser
+Source: https://tidert.dev/docs/reference/modules/browser
 ========================================================================
 
 # browser
@@ -9865,7 +9865,7 @@ tools:
 
 ========================================================================
 # catalog Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/catalog
+Source: https://tidert.dev/docs/reference/modules/catalog
 ========================================================================
 
 # catalog
@@ -9930,7 +9930,7 @@ tools:
 
 ========================================================================
 # channels Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/channels
+Source: https://tidert.dev/docs/reference/modules/channels
 ========================================================================
 
 # channels
@@ -9960,7 +9960,7 @@ Language reference: [Channels](../../language/40-channels.md).
 
 ========================================================================
 # connector Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/connector
+Source: https://tidert.dev/docs/reference/modules/connector
 ========================================================================
 
 # connector
@@ -10072,7 +10072,7 @@ actions - the runtime simply injects nothing for services that aren't connected.
 
 ========================================================================
 # context_builder Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/context_builder
+Source: https://tidert.dev/docs/reference/modules/context_builder
 ========================================================================
 
 # context_builder
@@ -10120,7 +10120,7 @@ session wake-ups.
 
 ========================================================================
 # database Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/database
+Source: https://tidert.dev/docs/reference/modules/database
 ========================================================================
 
 # database
@@ -10182,7 +10182,7 @@ tools:
 
 ========================================================================
 # decide Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/decide
+Source: https://tidert.dev/docs/reference/modules/decide
 ========================================================================
 
 # decide
@@ -10245,7 +10245,7 @@ Each question has a `type`, `instructions`, and for some types `criteria`:
 
 ========================================================================
 # filesystem Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/filesystem
+Source: https://tidert.dev/docs/reference/modules/filesystem
 ========================================================================
 
 # filesystem
@@ -10343,7 +10343,7 @@ tools:
 
 ========================================================================
 # http Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/http
+Source: https://tidert.dev/docs/reference/modules/http
 ========================================================================
 
 # http
@@ -10408,7 +10408,7 @@ tools:
 
 ========================================================================
 # Module reference
-Source: https://tidert.github.io/tidert/docs/reference/modules
+Source: https://tidert.dev/docs/reference/modules
 ========================================================================
 
 # Module reference
@@ -10533,7 +10533,7 @@ up from YAML.
 
 ========================================================================
 # LLM providers (brain config)
-Source: https://tidert.github.io/tidert/docs/reference/modules/llm_provider
+Source: https://tidert.dev/docs/reference/modules/llm_provider
 ========================================================================
 
 # LLM providers
@@ -10555,7 +10555,7 @@ the repo over outdated provider shortcut tables.
 
 ========================================================================
 # lsp Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/lsp
+Source: https://tidert.dev/docs/reference/modules/lsp
 ========================================================================
 
 # lsp
@@ -10633,7 +10633,7 @@ tools:
 
 ========================================================================
 # mcp Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/mcp
+Source: https://tidert.dev/docs/reference/modules/mcp
 ========================================================================
 
 # mcp
@@ -10699,7 +10699,7 @@ is on the [MCP language page](../../language/04d-mcp.md#remote-servers-sse--stre
 
 ========================================================================
 # memory Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/memory
+Source: https://tidert.dev/docs/reference/modules/memory
 ========================================================================
 
 # memory
@@ -10746,7 +10746,7 @@ the running daemon.
 
 ========================================================================
 # rag Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/rag
+Source: https://tidert.dev/docs/reference/modules/rag
 ========================================================================
 
 # rag
@@ -10810,7 +10810,7 @@ tools:
 
 ========================================================================
 # scheduler Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/scheduler
+Source: https://tidert.dev/docs/reference/modules/scheduler
 ========================================================================
 
 # scheduler
@@ -10890,7 +10890,7 @@ API.
 
 ========================================================================
 # vcs Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/vcs
+Source: https://tidert.dev/docs/reference/modules/vcs
 ========================================================================
 
 # vcs
@@ -10933,7 +10933,7 @@ tools:
 
 ========================================================================
 # web Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/web
+Source: https://tidert.dev/docs/reference/modules/web
 ========================================================================
 
 # web
@@ -10999,7 +10999,7 @@ tools:
 
 ========================================================================
 # whatsapp Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/whatsapp
+Source: https://tidert.dev/docs/reference/modules/whatsapp
 ========================================================================
 
 # whatsapp
@@ -11037,7 +11037,7 @@ someone else, or later.
 
 ========================================================================
 # workspace Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/workspace
+Source: https://tidert.dev/docs/reference/modules/workspace
 ========================================================================
 
 # workspace
@@ -11070,7 +11070,7 @@ Git-backed change tracking for a session workdir. Registered as
 
 ========================================================================
 # Credentials
-Source: https://tidert.github.io/tidert/docs/reference/runtime/credentials
+Source: https://tidert.dev/docs/reference/runtime/credentials
 ========================================================================
 
 # Credentials
@@ -11304,7 +11304,7 @@ above.
 
 ========================================================================
 # Hooks
-Source: https://tidert.github.io/tidert/docs/reference/runtime/hooks
+Source: https://tidert.dev/docs/reference/runtime/hooks
 ========================================================================
 
 # Hooks
@@ -11339,7 +11339,7 @@ runtime:
 
 ========================================================================
 # Runtime features in YAML
-Source: https://tidert.github.io/tidert/docs/reference/runtime
+Source: https://tidert.dev/docs/reference/runtime
 ========================================================================
 
 # Runtime features in YAML
@@ -11366,7 +11366,7 @@ Related language pages: [Tool hooks](../../language/31-tool-hooks.md),
 
 ========================================================================
 # Locked settings (runtime.locked)
-Source: https://tidert.github.io/tidert/docs/reference/runtime/locked
+Source: https://tidert.dev/docs/reference/runtime/locked
 ========================================================================
 
 # Locked settings (`runtime.locked`)
@@ -11512,7 +11512,7 @@ The daemon exposes two views of the lock to the client:
 
 ========================================================================
 # Middleware
-Source: https://tidert.github.io/tidert/docs/reference/runtime/middleware
+Source: https://tidert.dev/docs/reference/runtime/middleware
 ========================================================================
 
 # Middleware
@@ -11717,7 +11717,7 @@ middleware is limited to the nine built-in names above.
 
 ========================================================================
 # Images and Multimodal Content
-Source: https://tidert.github.io/tidert/docs/reference/runtime/multimodal
+Source: https://tidert.dev/docs/reference/runtime/multimodal
 ========================================================================
 
 # Images and multimodal content
@@ -11795,7 +11795,7 @@ those.
 
 ========================================================================
 # Tool Chaining - Runtime Primitive
-Source: https://tidert.github.io/tidert/docs/reference/runtime/tool-chaining
+Source: https://tidert.dev/docs/reference/runtime/tool-chaining
 ========================================================================
 
 # Tool Chaining - Runtime Primitive
@@ -12045,7 +12045,7 @@ These hook actions all support the full template syntax described here:
 
 ========================================================================
 # User skills and slash recipes
-Source: https://tidert.github.io/tidert/docs/reference/runtime/user-skills
+Source: https://tidert.dev/docs/reference/runtime/user-skills
 ========================================================================
 
 # User skills and slash recipes
@@ -12107,7 +12107,7 @@ are available.
 
 ========================================================================
 # Workdir Sandbox
-Source: https://tidert.github.io/tidert/docs/reference/runtime/workdir-sandbox
+Source: https://tidert.dev/docs/reference/runtime/workdir-sandbox
 ========================================================================
 
 # Workdir Sandbox
@@ -12267,7 +12267,7 @@ namespaces / Docker).
 
 ========================================================================
 # 2. Conversation with memory
-Source: https://tidert.github.io/tidert/docs/tutorial/conversation-with-memory
+Source: https://tidert.dev/docs/tutorial/conversation-with-memory
 ========================================================================
 
 In step 1 you deployed a stateless echo bot. In this step you give
@@ -12413,7 +12413,7 @@ the agent the ability to read your files.
 
 ========================================================================
 # 3. Add a tool
-Source: https://tidert.github.io/tidert/docs/tutorial/add-a-tool
+Source: https://tidert.dev/docs/tutorial/add-a-tool
 ========================================================================
 
 In step 2 the agent had memory but no way to look at the world.
@@ -12587,7 +12587,7 @@ puts the rag module to work over a folder of markdowns.
 
 ========================================================================
 # 4. Multi-agent team
-Source: https://tidert.github.io/tidert/docs/tutorial/multi-agent
+Source: https://tidert.dev/docs/tutorial/multi-agent
 ========================================================================
 
 In step 3 a single agent did everything: think, call tools, reply.
@@ -12820,7 +12820,7 @@ next experiment.
 
 ========================================================================
 # 5. Background mode
-Source: https://tidert.github.io/tidert/docs/tutorial/background-mode
+Source: https://tidert.dev/docs/tutorial/background-mode
 ========================================================================
 
 The first four tutorials all ran in `runtime.mode: conversation` -
@@ -13042,7 +13042,7 @@ Next: [Deploying](07-deploying.md).
 
 ========================================================================
 # 7. Deploying
-Source: https://tidert.github.io/tidert/docs/tutorial/deploying
+Source: https://tidert.dev/docs/tutorial/deploying
 ========================================================================
 
 The first six tutorials all stayed in dev mode: `default_policy:
@@ -13269,7 +13269,7 @@ the runtime's behaviour surprises you.
 
 ========================================================================
 # Advanced 1 - Sub-agent isolation
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-01-sub-agent-isolation
+Source: https://tidert.dev/docs/tutorial/advanced-01-sub-agent-isolation
 ========================================================================
 
 In tutorial 4 you spawned specialists in parallel. Each specialist
@@ -13504,7 +13504,7 @@ is not in its world.
 
 ========================================================================
 # Advanced 2 - Bundle namespaces and skills
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-02-bundle-skills
+Source: https://tidert.dev/docs/tutorial/advanced-02-bundle-skills
 ========================================================================
 
 The previous tutorials kept the entire app in one YAML. That's
@@ -13779,7 +13779,7 @@ canonical shape.
 
 ========================================================================
 # Advanced 3 - Discovery mode for large toolsets
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-03-discovery
+Source: https://tidert.dev/docs/tutorial/advanced-03-discovery
 ========================================================================
 
 Earlier tutorials assume **direct** tool injection: every tool's
@@ -13855,7 +13855,7 @@ tools:
 
 ========================================================================
 # Advanced 4 - Behavior engine
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-04-behavior
+Source: https://tidert.dev/docs/tutorial/advanced-04-behavior
 ========================================================================
 
 System prompts are guidelines. They give the model intent but they
@@ -14108,7 +14108,7 @@ The classifier costs one small LLM call per turn. Skip it
 
 ========================================================================
 # Advanced 5 - Middleware pipeline
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-05-middleware
+Source: https://tidert.dev/docs/tutorial/advanced-05-middleware
 ========================================================================
 
 The capabilities gate decides which actions the agent **can** call.
@@ -14326,7 +14326,7 @@ augmentation all live here.
 
 ========================================================================
 # Advanced 6 - Brain fallback for billing failover
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-06-brain-fallback
+Source: https://tidert.dev/docs/tutorial/advanced-06-brain-fallback
 ========================================================================
 
 The most common reason a production agent app stops working
@@ -14518,7 +14518,7 @@ rate limit; the retry loop won't help on a drained billing account.
 
 ========================================================================
 # Advanced 7 - Hooks pipe (tool chaining)
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-07-hooks-pipe
+Source: https://tidert.dev/docs/tutorial/advanced-07-hooks-pipe
 ========================================================================
 
 The behaviour engine adds rules around tool calls; middleware
@@ -14760,7 +14760,7 @@ after Bash" loses about 5-10% of the time.
 
 ========================================================================
 # Advanced 8 - App composition with call_app
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-08-composition
+Source: https://tidert.dev/docs/tutorial/advanced-08-composition
 ========================================================================
 
 A multi-agent app fans work out across **specialists inside one
@@ -14984,7 +14984,7 @@ based on the error message.
 
 ========================================================================
 # Advanced 9 - The background_run primitive
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-09-background-run
+Source: https://tidert.dev/docs/tutorial/advanced-09-background-run
 ========================================================================
 
 A normal tool call **blocks** the agent loop. The model fires
@@ -15174,7 +15174,7 @@ runtime:
 
 ========================================================================
 # Advanced 10 - Parallel tool execution with run_parallel
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-10-run-parallel
+Source: https://tidert.dev/docs/tutorial/advanced-10-run-parallel
 ========================================================================
 
 [Tutorial 4](04-multi-agent.md) showed how to spawn parallel
@@ -15378,7 +15378,7 @@ the smallest and the cheapest.
 
 ========================================================================
 # Advanced 11 - Session forking
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-11-session-fork
+Source: https://tidert.dev/docs/tutorial/advanced-11-session-fork
 ========================================================================
 
 A TideRT session is a **stateful conversation thread**: turn
@@ -15537,7 +15537,7 @@ For test scaffolding or manual cleanup,
 
 ========================================================================
 # Advanced 12 - MCP server integration
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-12-mcp-server
+Source: https://tidert.dev/docs/tutorial/advanced-12-mcp-server
 ========================================================================
 
 The **Model Context Protocol** (MCP) is Anthropic's open spec
@@ -15737,7 +15737,7 @@ servers you can't audit*.
 
 ========================================================================
 # Advanced 13 - Locking down the toolset (3 mechanisms)
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-13-locking-down-tools
+Source: https://tidert.dev/docs/tutorial/advanced-13-locking-down-tools
 ========================================================================
 
 You almost never want every loaded module's full action set
@@ -16034,7 +16034,7 @@ provocation against the live daemon.
 
 ========================================================================
 # Advanced 14 - Security verification
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-14-redteam
+Source: https://tidert.dev/docs/tutorial/advanced-14-redteam
 ========================================================================
 
 TideRT's security boundaries were verified directly against a
@@ -16122,7 +16122,7 @@ patterns after the fact.
 
 ========================================================================
 # Advanced 15 - Coordinator + specialist sub-agents
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-15-parallel-spawn
+Source: https://tidert.dev/docs/tutorial/advanced-15-parallel-spawn
 ========================================================================
 
 A coordinator agent fans a task out to several specialist
@@ -16391,7 +16391,7 @@ For lighter-weight parallel reads (search, fetch, grep), prefer
 
 ========================================================================
 # Advanced 16 - Self-correction loop with built-in diagnostics
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-16-selfcorrect-builtin
+Source: https://tidert.dev/docs/tutorial/advanced-16-selfcorrect-builtin
 ========================================================================
 
 The `lsp` module ships five **built-in validators** that need no
@@ -16555,7 +16555,7 @@ in the `lsp:` module - see [LSP](../language/27-lsp.md).
 
 ========================================================================
 # Advanced 17 - Block destructive commands with a custom behavior rule
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-17-gate-destructive
+Source: https://tidert.dev/docs/tutorial/advanced-17-gate-destructive
 ========================================================================
 
 The behavior engine intercepts every tool call **before** it
@@ -16793,7 +16793,7 @@ substitution, and environment expansion are not expanded.
 
 ========================================================================
 # Advanced 18 - Composing hook primitives around a tool
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-18-hook-chain
+Source: https://tidert.dev/docs/tutorial/advanced-18-hook-chain
 ========================================================================
 
 The Hooks V2 engine exposes a small set of primitive actions
@@ -17018,7 +17018,7 @@ Hooks are NOT the right tool for:
 
 ========================================================================
 # Advanced 19 - Slash command templates
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-19-slash-commands
+Source: https://tidert.dev/docs/tutorial/advanced-19-slash-commands
 ========================================================================
 
 An app can offer its users `/`-commands: short words that expand into a
@@ -17157,7 +17157,7 @@ it calls the API itself instead of sending a message.
 
 ========================================================================
 # Advanced 20 - Multimodal image input
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-20-multimodal-image
+Source: https://tidert.dev/docs/tutorial/advanced-20-multimodal-image
 ========================================================================
 
 The chat API accepts image attachments on every user
@@ -17302,7 +17302,7 @@ height, turn number) beyond what's shown above is tracked.
 
 ========================================================================
 # Advanced 21 - Knowledge base query
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-21-rag-kb
+Source: https://tidert.dev/docs/tutorial/advanced-21-rag-kb
 ========================================================================
 
 The `rag` module ships a complete retrieval-augmented
@@ -17579,7 +17579,7 @@ configured for DB ingestion.
 
 ========================================================================
 # Advanced 22 - MCP tool integration (Sequential Thinking)
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-22-mcp
+Source: https://tidert.dev/docs/tutorial/advanced-22-mcp
 ========================================================================
 
 The `mcp` module connects an app to any Model Context Protocol
@@ -17790,7 +17790,7 @@ the TideRT codebase that speaks the protocol".
 
 ========================================================================
 # Advanced tutorials
-Source: https://tidert.github.io/tidert/docs/tutorial/advanced-index
+Source: https://tidert.dev/docs/tutorial/advanced-index
 ========================================================================
 
 The first seven tutorials covered the basic shape of a TideRT
@@ -17899,7 +17899,7 @@ For the architecture that makes all of this possible:
 
 ========================================================================
 # Tutorial
-Source: https://tidert.github.io/tidert/docs/tutorial
+Source: https://tidert.dev/docs/tutorial
 ========================================================================
 
 A linear path from "hello world" to a production-shape multi-agent
@@ -17950,7 +17950,7 @@ directly - those are the canonical surfaces. Come back to
 
 ========================================================================
 # Security 1 - Human-in-the-loop approval
-Source: https://tidert.github.io/tidert/docs/tutorial/security-01-approval
+Source: https://tidert.dev/docs/tutorial/security-01-approval
 ========================================================================
 
 A capability `grant` says "the agent may call this without
@@ -18145,7 +18145,7 @@ feel paralysed - calibrate.
 
 ========================================================================
 # Security 2 - The gate chain
-Source: https://tidert.github.io/tidert/docs/tutorial/security-02-gates
+Source: https://tidert.dev/docs/tutorial/security-02-gates
 ========================================================================
 
 Every tool call an LLM makes passes through an in-order chain of
@@ -18383,7 +18383,7 @@ Reach for the others when:
 
 ========================================================================
 # Security 3 - Custom behaviour rule that blocks
-Source: https://tidert.github.io/tidert/docs/tutorial/security-03-custom-rule
+Source: https://tidert.dev/docs/tutorial/security-03-custom-rule
 ========================================================================
 
 [Advanced 4](advanced-04-behavior.md) showed the behaviour
@@ -18626,7 +18626,7 @@ that encode your project-specific invariants.
 
 ========================================================================
 # Security 4 - Hidden actions vs deny
-Source: https://tidert.github.io/tidert/docs/tutorial/security-04-hidden-vs-deny
+Source: https://tidert.dev/docs/tutorial/security-04-hidden-vs-deny
 ========================================================================
 
 [Security 1](security-01-approval.md) covered `approve` and
@@ -18829,7 +18829,7 @@ anyway documents intent and makes the YAML readable.
 
 ========================================================================
 # Security 5 - Credentials vault and scopes
-Source: https://tidert.github.io/tidert/docs/tutorial/security-05-credentials
+Source: https://tidert.dev/docs/tutorial/security-05-credentials
 ========================================================================
 
 API keys, OAuth tokens, database connection strings - every real
@@ -18966,7 +18966,7 @@ to `per_user`.
 
 ========================================================================
 # Security 6 - defense in depth beyond the app
-Source: https://tidert.github.io/tidert/docs/tutorial/security-06-sandbox
+Source: https://tidert.dev/docs/tutorial/security-06-sandbox
 ========================================================================
 
 TideRT's security model has two layers, both of which run
@@ -18994,7 +18994,7 @@ creates the directory an agent's filesystem tools default to.
 
 ========================================================================
 # Security 7 - Audit trail in the UI
-Source: https://tidert.github.io/tidert/docs/tutorial/security-07-audit
+Source: https://tidert.dev/docs/tutorial/security-07-audit
 ========================================================================
 
 # Security 7 - Audit trail
@@ -19045,7 +19045,7 @@ the call. In the session UI you should see the attempted
 
 ========================================================================
 # Security tutorials
-Source: https://tidert.github.io/tidert/docs/tutorial/security-index
+Source: https://tidert.dev/docs/tutorial/security-index
 ========================================================================
 
 The basic tutorials gave you an app that runs. The advanced
@@ -19124,7 +19124,7 @@ security story.
 
 ========================================================================
 # Versioning and stability
-Source: https://tidert.github.io/tidert/docs/versioning
+Source: https://tidert.dev/docs/versioning
 ========================================================================
 
 # Versioning and stability

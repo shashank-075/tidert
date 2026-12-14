@@ -11,4 +11,4 @@ npm run build    # static site in build/
 ```
 
 `DOCS_URL` sets the public address of the site (default
-`https://tidert.github.io/tidert/`); links, the sitemap and `llms.txt` follow it.
+`https://tidert.dev/`); links, the sitemap and `llms.txt` follow it.

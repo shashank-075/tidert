@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report it privately through GitHub: **Security → Report a vulnerability** on
-this repository. Do not open a public issue.
+this repository, or by mail to security@tidert.dev. Do not open a public issue.
 
 Include the version or commit, the configuration that matters (without
 secrets) and the steps to reproduce. You get an answer within 5 working days.

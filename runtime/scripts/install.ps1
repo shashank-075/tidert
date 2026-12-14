@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   TideRT Installer for Windows
-  Usage: iex "& { $(irm https://github.com/tidert/tidert/releases/latest/download/install.ps1) }"
+  Usage: iex "& { $(irm https://get.tidert.dev/install.ps1) }"
 #>
 param(
     [string]$Version = $(if ($env:TIDE_VERSION) { $env:TIDE_VERSION } else { "latest" })
