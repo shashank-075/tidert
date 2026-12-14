@@ -23,7 +23,7 @@ func TestAgentFragment_PromptPlaceholderResolves(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must("app.yaml", `schema_version: 2
+	must("app.yaml", `schema_version: 1
 app:
   app_id: frag-prompt
   name: Frag Prompt

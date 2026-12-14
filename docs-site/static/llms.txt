@@ -84,7 +84,7 @@
 - [Behavior Engine](https://tidert.github.io/tidert/docs/language/behavior): Runtime behavioural enforcement, wired directly into the agent loop.
 - [Client Manifest (`ui:`)](https://tidert.github.io/tidert/docs/language/client-manifest): TideRT does not draw your screens: your product does, through the API.
 - [Install visibility: debug vs production](https://tidert.github.io/tidert/docs/language/multi-tenant): An appid is globally unique - there is exactly one install row per appid on a daemon, never one row per user.
-- [YAML grammar](https://tidert.github.io/tidert/docs/language/grammar): The formal grammar of the schemaversion: 2 TideRT YAML language.
+- [YAML grammar](https://tidert.github.io/tidert/docs/language/grammar): The formal grammar of the schemaversion: 1 TideRT YAML language.
 
 ## Concepts
 

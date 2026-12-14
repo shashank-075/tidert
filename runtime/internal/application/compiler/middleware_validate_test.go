@@ -9,7 +9,7 @@ import (
 )
 
 func composerMiddlewareApp(mwBlock string) string {
-	return `schema_version: 2
+	return `schema_version: 1
 app:
   app_id: mwapp
   name: MwApp

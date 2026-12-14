@@ -27,7 +27,7 @@ func TestAppVisibleGate_BlocksStrangerAcrossAllHandlers(t *testing.T) {
 		r.Get("/api/apps/{app_id}/channel-secrets", h.daemon.appChannelSecrets)
 	})
 
-	yaml := `schema_version: 2
+	yaml := `schema_version: 1
 app:
   app_id: private-tools-app
   name: Alice's Private Draft

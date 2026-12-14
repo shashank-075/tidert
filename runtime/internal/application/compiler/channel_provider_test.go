@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const providerHead = `schema_version: 2
+const providerHead = `schema_version: 1
 app:
   app_id: provider-shape
   name: Provider Shape

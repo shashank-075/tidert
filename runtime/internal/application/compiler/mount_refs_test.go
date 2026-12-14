@@ -11,7 +11,7 @@ import (
 
 func TestMountReferences_WarnWhenACitedFileIsNotInTheApp(t *testing.T) {
 	dir := t.TempDir()
-	yaml := "schema_version: 2\napp:\n  app_id: rappro\n  name: Rappro\n  version: \"0.1.0\"\n  description: d\n" +
+	yaml := "schema_version: 1\napp:\n  app_id: rappro\n  name: Rappro\n  version: \"0.1.0\"\n  description: d\n" +
 		"agents:\n  - id: main\n    role: worker\n    brain:\n      provider: anthropic\n      model: claude-sonnet-4-6\n      config:\n        api_key: \"sk-test\"\n    system_prompt: hi\n    modules:\n      filesystem: [read]\n" +
 		"tools:\n  modules:\n    filesystem:\n      config:\n        mounts:\n          - name: references\n            path: references\n            mode: read_only\n"
 	must := func(err error) {

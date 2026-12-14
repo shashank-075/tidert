@@ -1,7 +1,7 @@
 # The assistant of a small shop, plugged into the shop the way a real product
 # plugs in: its tools are the shop's own (over MCP), called with the signed-in
 # customer's token, so the agent can only do what that customer may do.
-schema_version: 2
+schema_version: 1
 
 app:
   app_id: shop-assistant

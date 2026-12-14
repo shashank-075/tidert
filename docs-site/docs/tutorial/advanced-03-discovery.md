@@ -38,7 +38,7 @@ See [Tools](../language/04-tools.md).
 ## Minimal app sketch
 
 ```yaml title="app.yaml"
-schema_version: 2
+schema_version: 1
 app:
   app_id: discovery-demo
   name: Discovery demo

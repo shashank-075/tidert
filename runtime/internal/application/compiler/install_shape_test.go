@@ -24,7 +24,7 @@ func compileYAMLBody(t *testing.T, body string) []string {
 	return msgs
 }
 
-const installHead = `schema_version: 2
+const installHead = `schema_version: 1
 app:
   app_id: install-shape
   name: Install Shape

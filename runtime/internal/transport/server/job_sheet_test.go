@@ -90,7 +90,7 @@ func TestJobSheet_AnswersReachTheAgentBriefing(t *testing.T) {
 func TestJobSheet_CompilesAndRejectsBrokenQuestions(t *testing.T) {
 	compile := func(sheet string) []string {
 		dir := t.TempDir()
-		yaml := "schema_version: 2\napp:\n  app_id: sheet-demo\n  name: Sheet Demo\n  version: \"0.1.0\"\n  description: d\n  identity:\n    title: Bookkeeper\n" + sheet +
+		yaml := "schema_version: 1\napp:\n  app_id: sheet-demo\n  name: Sheet Demo\n  version: \"0.1.0\"\n  description: d\n  identity:\n    title: Bookkeeper\n" + sheet +
 			"agents:\n  - id: main\n    role: worker\n    brain:\n      provider: anthropic\n      model: claude-sonnet-4-6\n      config:\n        api_key: \"sk-test\"\n    system_prompt: hi\n"
 		if err := os.WriteFile(filepath.Join(dir, "app.yaml"), []byte(yaml), 0o644); err != nil {
 			t.Fatal(err)

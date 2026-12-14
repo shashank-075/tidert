@@ -13,7 +13,7 @@ import (
 func TestCopyAppTree_CarriesEverything(t *testing.T) {
 	src := t.TempDir()
 	files := map[string][]byte{
-		"app.yaml":                     []byte("schema_version: 2\napp:\n  app_id: source\n  name: Source\n"),
+		"app.yaml":                     []byte("schema_version: 1\napp:\n  app_id: source\n  name: Source\n"),
 		"docs/guide.md":                []byte("# Guide\n"),
 		"skills/resume/SKILL.md":       []byte("# Resume\n"),
 		"web/dist/fonts/Xiaolai.woff2": {0x77, 0x4f, 0x46, 0x32, 0x00, 0x01, 0xff, 0xfe},
@@ -59,7 +59,7 @@ func TestCopyAppTree_CarriesEverything(t *testing.T) {
 func TestRewriteAppID_ChangesTheIDAndNothingElse(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "app.yaml")
-	original := `schema_version: 2
+	original := `schema_version: 1
 app:
   app_id: source
   name: Source

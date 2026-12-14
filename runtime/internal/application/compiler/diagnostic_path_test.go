@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const pathProbeHead = `schema_version: 2
+const pathProbeHead = `schema_version: 1
 app:
   app_id: path-probe
   name: Path Probe

@@ -201,7 +201,7 @@ Full behavior: [Behavior](43-behavior.md).
 ## Minimal valid sketch
 
 ```yaml title="app.yaml"
-schema_version: 2
+schema_version: 1
 app:
   app_id: hello
   name: Hello

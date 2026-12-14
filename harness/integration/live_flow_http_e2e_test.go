@@ -19,7 +19,7 @@ import (
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 )
 
-const flowAppYAML = `schema_version: 2
+const flowAppYAML = `schema_version: 1
 
 app:
   app_id: live-flow-e2e

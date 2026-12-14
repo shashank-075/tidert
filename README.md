@@ -55,7 +55,7 @@ Port 8000 taken? Start it with `TIDE_SERVER__PORT=8100` and point the CLI at it 
 **3. Describe an agent.** Save this as `my-app/app.yaml`:
 
 ```yaml
-schema_version: 2
+schema_version: 1
 
 app:
   app_id: my-app
@@ -131,7 +131,7 @@ Run the whole path on your machine with [Connect your product](runtime/examples/
 ## A taste of an app
 
 ```yaml
-schema_version: 2
+schema_version: 1
 
 app:
   app_id: assistant

@@ -74,7 +74,7 @@ func TestRequiredSecretsE2E_IgnoresSecretExamplesInALargePrompt(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(src, "prompts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := `schema_version: 2
+	yaml := `schema_version: 1
 app:
   app_id: big-prompt-app
   name: Big Prompt App

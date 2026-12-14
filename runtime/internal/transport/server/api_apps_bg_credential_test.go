@@ -45,7 +45,7 @@ func TestBuilderDeploy_PerAppSharedCredential_ResolvesToPublisher(t *testing.T) 
 	defer ops.Close()
 	h.daemon.cfg.Background.OpsURL = ops.URL
 
-	yaml := `schema_version: 2
+	yaml := `schema_version: 1
 app:
   app_id: shared-bot-app
   name: Shared Bot App

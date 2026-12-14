@@ -33,7 +33,7 @@ import (
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 )
 
-const loadAppYAML = `schema_version: 2
+const loadAppYAML = `schema_version: 1
 
 app:
   app_id: %s

@@ -15,7 +15,7 @@ import (
 )
 
 func injectAlwaysAppYAML(model string) string {
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: hook-inject-always
@@ -48,7 +48,7 @@ tools:
 }
 
 func injectMultiAppYAML(model string) string {
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: hook-inject-multi
@@ -87,7 +87,7 @@ tools:
 }
 
 func injectSessionStartAppYAML(model string) string {
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: hook-session-start
@@ -120,7 +120,7 @@ tools:
 }
 
 func injectKeywordAppYAML(model string) string {
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: hook-inject-keyword

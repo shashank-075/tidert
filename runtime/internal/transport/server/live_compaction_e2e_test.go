@@ -35,7 +35,7 @@ func waitForAssistantCount(t *testing.T, bus *sessionstore.Bus, sid string, want
 }
 
 func compactionAppYAML(model string) string {
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: compaction-app

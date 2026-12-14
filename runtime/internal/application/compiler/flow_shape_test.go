@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const flowShapeHead = `schema_version: 2
+const flowShapeHead = `schema_version: 1
 app:
   app_id: flow-shape
   name: Flow Shape

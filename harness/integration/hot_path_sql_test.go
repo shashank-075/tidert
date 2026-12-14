@@ -80,7 +80,7 @@ func (r *sqlRecorder) record(on bool) []string {
 	return out
 }
 
-const hotPathApp = `schema_version: 2
+const hotPathApp = `schema_version: 1
 app: { app_id: hot-path, name: Hot path, version: "0.1.0", description: "One agent.", author: "test" }
 runtime: { mode: conversation }
 agents:

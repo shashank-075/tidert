@@ -9,7 +9,7 @@ import (
 )
 
 func moduleMwApp(mwList string) string {
-	return `schema_version: 2
+	return `schema_version: 1
 app:
   app_id: mwmod
   name: MwMod

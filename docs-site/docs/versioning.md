@@ -8,19 +8,23 @@ title: Versioning and stability
 TideRT ships under semantic versioning at the release level
 and an explicit YAML language version (`schema_version`).
 
-## YAML schema version
+## Manifest version
 
-The TideRT YAML language has one shape today: the block layout
-documented in [Language](language/) (`app:`, `runtime:`, `agents:`,
-`tools:`, ...). `schema_version: 2` is accepted as a forward-compat
-marker on that shape - the compiler parses the field but doesn't
-branch on its value; there's no older flat shape it falls back to
-and nothing to auto-detect. Set it anyway so files are ready for
-whatever `schema_version: 3` eventually changes.
+A manifest names the version of its format at the top:
 
-### What "frozen" means (schema v2)
+```yaml
+schema_version: 1
+```
 
-For the lifetime of `schema_version: 2`:
+This runtime compiles version 1. A manifest without the field is read as
+version 1. A higher number stops the compiler with
+`schema_version N is newer than this runtime`: the manifest was written for
+a later TideRT. `schema_version: 2`, the number this format carried before
+TideRT's first release, still compiles with a warning; write `1`.
+
+### What "frozen" means
+
+For the lifetime of `schema_version: 1`:
 
 - **No required field is added.** Every existing YAML keeps
   parsing without modification.
@@ -55,21 +59,9 @@ are listed in the release notes published with each minor.
 ## Daemon version
 
 The daemon's own version follows SemVer (`MAJOR.MINOR.PATCH`).
-This page covers the YAML language contract above; the daemon's
-internal HTTP routes and process internals aren't part of these
-docs (they're not a documented public surface).
-
-## Schema version field
-
-The optional `schema_version` declaration at the top of a YAML
-file is a *forward-compat* signal:
-
-```yaml
-schema_version: 2
-```
-
-Setting it doesn't change what the compiler accepts - it's a
-forward-compat marker, nothing more. New apps should still set it.
+The public HTTP API (`/v1`) is described in [the API](api/api-index.md);
+other routes of the runtime are internal and may change between
+releases.
 
 ## Root-level aliases
 
@@ -119,6 +111,6 @@ This release has no gate.
 
 Each module exposes a name, a description, and a set of actions
 (each with its own param schema and risk level) that becomes part
-of the `schema_version: 2` contract once published. Anything a
+of the `schema_version: 1` contract once published. Anything a
 module doesn't expose as an action is free to change between
 releases.

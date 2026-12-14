@@ -64,7 +64,7 @@ func writeAppWithLockedBYOK(t *testing.T, appID string, locked *bool, editable *
 			lockedBlock += "    byok_editable: " + boolYAML(*editable) + "\n"
 		}
 	}
-	yaml := "schema_version: 2\n" +
+	yaml := "schema_version: 1\n" +
 		"app:\n" +
 		"  app_id: " + appID + "\n" +
 		"  name: Locked BYOK Test\n" +

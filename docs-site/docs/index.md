@@ -12,7 +12,7 @@ sessions, your end users, MCP tools, human approvals, channels, and a
 model gateway that tracks costs per customer.
 
 ```yaml title="hello/app.yaml"
-schema_version: 2
+schema_version: 1
 
 app:
   app_id: hello

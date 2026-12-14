@@ -122,7 +122,7 @@ func writeModuleTestApp(t *testing.T, appID string, editableYAML string) string 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "schema_version: 2\n" +
+	yaml := "schema_version: 1\n" +
 		"app:\n" +
 		"  app_id: " + appID + "\n" +
 		"  name: Module Test\n" +

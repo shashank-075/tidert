@@ -248,7 +248,7 @@ func TestIdentities_CarryTheAppsPersonaInEveryLanguage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "schema_version: 2\napp:\n  app_id: writer\n  name: Writer\n  version: \"1.0.0\"\n" +
+	yaml := "schema_version: 1\napp:\n  app_id: writer\n  name: Writer\n  version: \"1.0.0\"\n" +
 		"  identity:\n    title: \"Writer and editor\"\n    tagline: \"Writes your docs\"\n    greeting: \"Hi, I'm {name}.\"\n    bio: \"Drafts and polishes your documents.\"\n" +
 		"    i18n:\n      fr:\n        title: \"Rédaction\"\n        bio: \"Rédige et peaufine vos documents.\"\n" +
 		"agents:\n  - id: main\n    role: worker\n    brain:\n      provider: anthropic\n      model: claude-sonnet-4-6\n      config:\n        api_key: \"sk-test\"\n    system_prompt: hi\n"
@@ -288,7 +288,7 @@ func TestIdentities_AHiddenAppGetsOneOnlyWhenItSitsInAChannel(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		yaml := "schema_version: 2\napp:\n  app_id: " + id + "\n  name: " + id + "\n  version: \"1.0.0\"\n  hidden: true\n" +
+		yaml := "schema_version: 1\napp:\n  app_id: " + id + "\n  name: " + id + "\n  version: \"1.0.0\"\n  hidden: true\n" +
 			"agents:\n  - id: main\n    role: worker\n    brain:\n      provider: anthropic\n      model: claude-sonnet-4-6\n      config:\n        api_key: \"sk-test\"\n    system_prompt: hi\n"
 		if err := os.WriteFile(filepath.Join(dir, "app.yaml"), []byte(yaml), 0o644); err != nil {
 			t.Fatal(err)

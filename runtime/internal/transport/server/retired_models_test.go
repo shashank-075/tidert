@@ -1,7 +1,7 @@
 package server
 
 func retiredApp(appID, module, model string) string {
-	return "schema_version: 2\n" +
+	return "schema_version: 1\n" +
 		"app:\n" +
 		"  app_id: " + appID + "\n" +
 		"  name: Retired\n" +

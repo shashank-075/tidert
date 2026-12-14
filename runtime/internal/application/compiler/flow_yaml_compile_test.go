@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const flowAppYAML = `schema_version: 2
+const flowAppYAML = `schema_version: 1
 app:
   app_id: support-flow
   name: Support Flow
@@ -139,7 +139,7 @@ func TestFlowYAML_CompilesCleanWithEndSentinel(t *testing.T) {
 }
 
 func TestFlowYAML_AcceptsFlowContextRefs(t *testing.T) {
-	yaml := `schema_version: 2
+	yaml := `schema_version: 1
 app: { app_id: ctx-flow, name: Ctx, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -181,7 +181,7 @@ flow:
 }
 
 func TestFlowYAML_RejectsUnknownAgent(t *testing.T) {
-	bad := `schema_version: 2
+	bad := `schema_version: 1
 app: { app_id: bad-agent, name: Bad, version: "1.0", category: "coding" }
 agents:
   - id: real
@@ -210,7 +210,7 @@ flow:
 }
 
 func TestFlowYAML_RejectsCycleWithoutCap(t *testing.T) {
-	bad := `schema_version: 2
+	bad := `schema_version: 1
 app: { app_id: cyc, name: Cyc, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -246,7 +246,7 @@ flow:
 }
 
 func TestFlowYAML_CycleAllowedWithCap(t *testing.T) {
-	ok := `schema_version: 2
+	ok := `schema_version: 1
 app: { app_id: cyc2, name: Cyc2, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -279,7 +279,7 @@ flow:
 }
 
 func TestFlowYAML_RejectsDanglingRoute(t *testing.T) {
-	bad := `schema_version: 2
+	bad := `schema_version: 1
 app: { app_id: bad-flow, name: Bad, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -311,7 +311,7 @@ flow:
 }
 
 func TestFlowYAML_TransformNodeCompiles(t *testing.T) {
-	ok := `schema_version: 2
+	ok := `schema_version: 1
 app: { app_id: transform-flow, name: T, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -344,7 +344,7 @@ flow:
 }
 
 func TestFlowYAML_RejectsEmptyTransformNode(t *testing.T) {
-	bad := `schema_version: 2
+	bad := `schema_version: 1
 app: { app_id: bad-transform-flow, name: T, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -375,7 +375,7 @@ flow:
 }
 
 func TestFlowYAML_RejectsUnknownTransformFieldRef(t *testing.T) {
-	bad := `schema_version: 2
+	bad := `schema_version: 1
 app: { app_id: bad-transform-ref, name: T, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -412,7 +412,7 @@ flow:
 }
 
 func TestFlowYAML_AcceptsKnownTransformFieldRef(t *testing.T) {
-	ok := `schema_version: 2
+	ok := `schema_version: 1
 app: { app_id: ok-transform-ref, name: T, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -449,7 +449,7 @@ flow:
 }
 
 func TestFlowYAML_RejectsBadOnErrorRegex(t *testing.T) {
-	bad := `schema_version: 2
+	bad := `schema_version: 1
 app: { app_id: bad-flow-regex, name: Bad, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -483,7 +483,7 @@ flow:
 }
 
 func TestFlowYAML_RejectsBadRetryRegex(t *testing.T) {
-	bad := `schema_version: 2
+	bad := `schema_version: 1
 app: { app_id: bad-flow-retry-regex, name: Bad, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -518,7 +518,7 @@ flow:
 }
 
 func TestFlowYAML_RejectsDecisionWithoutDefaultBranch(t *testing.T) {
-	bad := `schema_version: 2
+	bad := `schema_version: 1
 app: { app_id: bad-decision-no-default, name: Bad, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -560,7 +560,7 @@ flow:
 }
 
 func TestFlowYAML_AcceptsDecisionWithDefaultBranch(t *testing.T) {
-	ok := `schema_version: 2
+	ok := `schema_version: 1
 app: { app_id: ok-decision-default, name: OK, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -603,7 +603,7 @@ flow:
 }
 
 func TestFlowYAML_RejectsApprovalWithoutDefaultBranch(t *testing.T) {
-	bad := `schema_version: 2
+	bad := `schema_version: 1
 app: { app_id: bad-approval-no-default, name: Bad, version: "1.0", category: "coding" }
 agents:
   - id: a
@@ -641,7 +641,7 @@ flow:
 }
 
 func TestFlowYAML_AcceptsApprovalWithDefaultBranch(t *testing.T) {
-	ok := `schema_version: 2
+	ok := `schema_version: 1
 app: { app_id: ok-approval-default, name: OK, version: "1.0", category: "coding" }
 agents:
   - id: a

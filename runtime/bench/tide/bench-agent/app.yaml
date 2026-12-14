@@ -1,6 +1,6 @@
 # The benchmark agent: one model call that asks for a tool, one HTTP tool
 # call, one model call that answers. The model is bench/mockllm.
-schema_version: 2
+schema_version: 1
 
 app:
   app_id: bench-agent

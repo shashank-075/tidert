@@ -15,7 +15,7 @@ import (
 )
 
 func hookBehaviorAppYAML(model string) string {
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: hook-behavior

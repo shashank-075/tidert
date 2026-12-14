@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const brainShapeHead = `schema_version: 2
+const brainShapeHead = `schema_version: 1
 app:
   app_id: brain-shape
   name: Brain Shape

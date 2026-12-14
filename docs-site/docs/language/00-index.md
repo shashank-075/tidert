@@ -16,7 +16,7 @@ see [The two root-level aliases](#the-two-root-level-aliases) below
 for the full, exact list. Anything else at the root is an
 unknown-key compile error.
 
-The optional `schema_version: 2` declaration at the top of the file
+The optional `schema_version: 1` declaration at the top of the file
 future-proofs against breaking changes.
 
 ## The usual 8 blocks

@@ -12,7 +12,7 @@ import (
 )
 
 func reversalYAML(appID, model string, window int) string {
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: %s
@@ -164,7 +164,7 @@ func TestLive_CTX8_ConcurrentIsolation(t *testing.T) {
 }
 
 func toolReadYAML(appID, model string, window int) string {
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: %s

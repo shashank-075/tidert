@@ -25,7 +25,7 @@ import (
 	"github.com/tidert/tidert/runtime/pkg/harness/harnesstest/server"
 )
 
-const libraryApp = `schema_version: 2
+const libraryApp = `schema_version: 1
 app: { app_id: library-desk, name: Library, version: "0.1.0", description: "The desk of a library.", author: "test" }
 runtime:
   mode: conversation

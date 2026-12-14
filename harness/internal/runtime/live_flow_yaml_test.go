@@ -35,7 +35,7 @@ func compileFlowYAML(t *testing.T, yaml string) *schema.AppDefinition {
 }
 
 func TestLiveFlowYAML_EndToEnd(t *testing.T) {
-	const yaml = `schema_version: 2
+	const yaml = `schema_version: 1
 app:
   app_id: live-flow-yaml
   name: Live Flow YAML

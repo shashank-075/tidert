@@ -12,7 +12,7 @@ import (
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/filesystem"
 )
 
-const docHooksApp = `schema_version: 2
+const docHooksApp = `schema_version: 1
 
 app:
   app_id: hooks-doc-conformance

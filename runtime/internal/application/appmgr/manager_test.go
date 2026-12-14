@@ -84,7 +84,7 @@ func writeMinimalApp(t *testing.T, dir, appID string, extraFiles map[string]stri
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "schema_version: 2\n" +
+	yaml := "schema_version: 1\n" +
 		"app:\n" +
 		"  app_id: " + appID + "\n" +
 		"  name: " + strings.ToUpper(appID[:1]) + appID[1:] + "\n" +

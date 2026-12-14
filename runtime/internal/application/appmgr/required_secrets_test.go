@@ -15,7 +15,7 @@ func TestRequiredSecrets_RealConfigRefCollected(t *testing.T) {
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := `schema_version: 2
+	yaml := `schema_version: 1
 app:
   app_id: webhook-app
   name: Webhook App
@@ -68,7 +68,7 @@ func TestRequiredSecrets_ApiKeyFieldFlaggedLLM(t *testing.T) {
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := `schema_version: 2
+	yaml := `schema_version: 1
 app:
   app_id: byok-app
   name: Byok App
@@ -107,7 +107,7 @@ func TestRequiredSecrets_EnvNamespaceExcluded(t *testing.T) {
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := `schema_version: 2
+	yaml := `schema_version: 1
 app:
   app_id: env-ref-app
   name: Env Ref App

@@ -16,7 +16,7 @@ func compilePrompt(t *testing.T, prompt string) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	y := "schema_version: 2\napp:\n  app_id: probe\n  name: P\n  version: \"1\"\nruntime:\n  mode: conversation\nagents:\n  - id: a\n    role: worker\n    brain:\n      provider: openai\n      backend: openai_compat\n      model: m\n      config:\n        api_key: k\n    system_prompt: \"" + prompt + "\"\n"
+	y := "schema_version: 1\napp:\n  app_id: probe\n  name: P\n  version: \"1\"\nruntime:\n  mode: conversation\nagents:\n  - id: a\n    role: worker\n    brain:\n      provider: openai\n      backend: openai_compat\n      model: m\n      config:\n        api_key: k\n    system_prompt: \"" + prompt + "\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "app.yaml"), []byte(y), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestHostEnv_StrictCompileSaysHowToAllowIt(t *testing.T) {
 	r, err := (&Compiler{Strict: true}).Compile(func() string {
 		dir := filepath.Join(t.TempDir(), "probe")
 		_ = os.MkdirAll(dir, 0o755)
-		_ = os.WriteFile(filepath.Join(dir, "app.yaml"), []byte("schema_version: 2\napp:\n  app_id: probe\n  name: P\n  version: \"1\"\nruntime:\n  mode: conversation\nagents:\n  - id: a\n    role: worker\n    brain:\n      provider: openai\n      backend: openai_compat\n      model: m\n      config:\n        api_key: k\n    system_prompt: \"say {{env.DAEMON_DSN}}\"\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "app.yaml"), []byte("schema_version: 1\napp:\n  app_id: probe\n  name: P\n  version: \"1\"\nruntime:\n  mode: conversation\nagents:\n  - id: a\n    role: worker\n    brain:\n      provider: openai\n      backend: openai_compat\n      model: m\n      config:\n        api_key: k\n    system_prompt: \"say {{env.DAEMON_DSN}}\"\n"), 0o644)
 		return dir
 	}())
 	if err != nil {

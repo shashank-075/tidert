@@ -59,7 +59,7 @@ func scenarioYAML(appID string, sc compactionScenario, model string) string {
 	if sc.threshold > 0 {
 		trigger = fmt.Sprintf("    compression_trigger: %g\n", sc.threshold)
 	}
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: %s

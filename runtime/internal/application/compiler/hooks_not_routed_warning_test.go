@@ -13,7 +13,7 @@ import (
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/filesystem"
 )
 
-const notRoutedApp = `schema_version: 2
+const notRoutedApp = `schema_version: 1
 
 app:
   app_id: hooks-not-routed

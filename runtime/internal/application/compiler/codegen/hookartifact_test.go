@@ -14,7 +14,7 @@ import (
 // checks (hook Params surviving the artifact round-trip).
 func TestEncodeDecode_HookActionParamsSurvive(t *testing.T) {
 	def := &schema.AppDefinition{
-		SchemaVersion: 2,
+		SchemaVersion: 1,
 		App: schema.AppMeta{
 			AppID:   "hook-stress-h20",
 			Name:    "Hook Stress h20",

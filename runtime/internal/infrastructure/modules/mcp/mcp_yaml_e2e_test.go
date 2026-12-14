@@ -45,7 +45,7 @@ func TestYAMLApp_AllServerTypes_AndRealCall(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-test")
 	liveURL := startPlainMCPServer(t)
 
-	appYAML := `schema_version: 2
+	appYAML := `schema_version: 1
 app:
   app_id: mcptest
   name: MCP All Types

@@ -119,7 +119,7 @@ func writeMinimalAppForHarness(t *testing.T, dir, appID string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "schema_version: 2\n" +
+	yaml := "schema_version: 1\n" +
 		"app:\n" +
 		"  app_id: " + appID + "\n" +
 		"  name: " + strings.ToUpper(appID[:1]) + appID[1:] + "\n" +
@@ -423,7 +423,7 @@ func TestAppsAPI_ReinstallSwapsSnapshotAtomically(t *testing.T) {
 		t.Fatal(err)
 	}
 	yamlV2 := strings.Replace(
-		`schema_version: 2
+		`schema_version: 1
 app:
   app_id: chat
   name: Chat
@@ -472,7 +472,7 @@ func TestAppsAPI_IconEmojiRendersAsSVG(t *testing.T) {
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := `schema_version: 2
+	yaml := `schema_version: 1
 app:
   app_id: emojiapp
   name: Emoji App
@@ -528,7 +528,7 @@ func TestAppsAPI_IconFileServedAsFile(t *testing.T) {
 
 	src := filepath.Join(t.TempDir(), "fileicon")
 	_ = os.MkdirAll(filepath.Join(src, "assets"), 0o755)
-	yaml := `schema_version: 2
+	yaml := `schema_version: 1
 app:
   app_id: fileicon
   name: File Icon App

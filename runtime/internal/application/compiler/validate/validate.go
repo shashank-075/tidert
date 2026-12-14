@@ -13,6 +13,7 @@ import (
 
 func Check(file string, doc *yaml.Node, def *schema.AppDefinition, bag *diagnostic.Bag) {
 	v := &validator{file: file, doc: doc, def: def, bag: bag}
+	v.checkSchemaVersion()
 	v.checkMode()
 	v.checkComposerModes()
 	v.checkBehavior()
@@ -68,4 +69,20 @@ func fmtList(items []string) string {
 		out += fmt.Sprintf("%q", s)
 	}
 	return out
+}
+
+func (v *validator) checkSchemaVersion() {
+	got := v.def.SchemaVersion
+	switch {
+	case got == 0 || got == schema.SchemaVersion:
+	case schema.LegacySchemaVersion(got):
+		v.warnf(diagnostic.CodeDeprecatedField, "schema_version",
+			"schema_version %d is the former number of version %d: write schema_version: %d", got, schema.SchemaVersion, schema.SchemaVersion)
+	case got > schema.SchemaVersion:
+		v.errf(diagnostic.CodeOutOfRange, "schema_version",
+			"schema_version %d is newer than this runtime, which compiles version %d: update TideRT", got, schema.SchemaVersion)
+	default:
+		v.errf(diagnostic.CodeOutOfRange, "schema_version",
+			"schema_version %d does not exist: write schema_version: %d", got, schema.SchemaVersion)
+	}
 }

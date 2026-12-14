@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const ragBackendHead = `schema_version: 2
+const ragBackendHead = `schema_version: 1
 app:
   app_id: rag-backend-shape
   name: RAG Backend Shape

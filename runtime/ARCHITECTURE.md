@@ -57,7 +57,7 @@ A turn, a message or a tool call never queries the database. Everything a turn r
 
 ## Apps and manifests
 
-An app is a YAML manifest (`schema_version: 2`): agents, their model, the modules and tools they may use, approvals, context, channels. See `examples/` and `docs-site/docs/language/`.
+An app is a YAML manifest (`schema_version: 1`): agents, their model, the modules and tools they may use, approvals, context, channels. See `examples/` and `docs-site/docs/language/`.
 
 - `internal/application/compiler`: parses, validates and compiles a manifest into the definition the engine runs. Diagnostics point at the line in the YAML.
 - `internal/application/appmgr`: installs, upgrades and lists apps. `internal/application/appmgr/builtins` holds the apps that ship with the runtime (chat, Studio builder…).

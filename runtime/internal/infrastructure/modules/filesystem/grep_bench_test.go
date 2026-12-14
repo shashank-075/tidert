@@ -123,7 +123,7 @@ func TestGrepBench_EveryQueryFindsWhatANaiveScanFinds(t *testing.T) {
 		{"[Tt]urnstile", "", false},
 		{"é", "", false},
 		{"data-key=\"dk_", "", false},
-		{"schema_version: 2", "", false},
+		{"schema_version: 1", "", false},
 		{"tools\\.modules\\.filesystem", "", false},
 		{"mcp_servers|mcp", "*.md", true},
 		{"budget", "*.md", true},

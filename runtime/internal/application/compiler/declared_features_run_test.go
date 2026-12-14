@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const runsHead = `schema_version: 2
+const runsHead = `schema_version: 1
 app:
   app_id: runs
   name: Runs

@@ -108,7 +108,7 @@ func newConnectionsTestHarness(t *testing.T) (*appMgrHarness, *fakeOpsServer, *c
 		r.Get("/api/apps/{app_id}/credentials/manifest", h.daemon.credentialsManifest)
 	})
 
-	yaml := `schema_version: 2
+	yaml := `schema_version: 1
 app:
   app_id: connectable-app
   name: Connectable App

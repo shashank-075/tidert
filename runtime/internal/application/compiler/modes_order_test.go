@@ -8,7 +8,7 @@ import (
 )
 
 func TestCaptureModesOrder(t *testing.T) {
-	const appYAML = `schema_version: 2
+	const appYAML = `schema_version: 1
 app:
   app_id: modeapp
   name: ModeApp

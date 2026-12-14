@@ -12,7 +12,7 @@ import (
 )
 
 func complexTaskYAML(appID, model string, window int) string {
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: %s

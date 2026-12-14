@@ -9,7 +9,7 @@ import (
 
 func TestEncode_Deterministic_MinimalDef(t *testing.T) {
 	def := &schema.AppDefinition{
-		SchemaVersion: 2,
+		SchemaVersion: 1,
 		App: schema.AppMeta{
 			AppID:   "test",
 			Name:    "T",
@@ -49,7 +49,7 @@ func TestEncode_Deterministic_WithMaps(t *testing.T) {
 		"mmm_module": {},
 	}
 	def := &schema.AppDefinition{
-		SchemaVersion: 2,
+		SchemaVersion: 1,
 		App:           schema.AppMeta{AppID: "t", Name: "T", Version: "0.0.1"},
 		Tools:         &schema.ToolsBlock{Modules: mods},
 	}

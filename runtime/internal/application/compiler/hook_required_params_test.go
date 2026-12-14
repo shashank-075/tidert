@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const hookHead = `schema_version: 2
+const hookHead = `schema_version: 1
 app:
   app_id: hook-shape
   name: Hook Shape

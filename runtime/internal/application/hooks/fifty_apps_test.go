@@ -38,7 +38,7 @@ type hookSpec struct {
 }
 
 func fiftyAppYAML(appID, on, cond, act string) string {
-	return fmt.Sprintf(`schema_version: 2
+	return fmt.Sprintf(`schema_version: 1
 
 app:
   app_id: %s

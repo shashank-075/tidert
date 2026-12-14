@@ -3,7 +3,7 @@ id: grammar
 title: YAML grammar
 ---
 
-The formal grammar of the `schema_version: 2` TideRT YAML
+The formal grammar of the `schema_version: 1` TideRT YAML
 language. This page is the **structural** companion to
 [App Configuration](02-app-config.md); it lists every block, every
 accepted shape, and every type, in canonical form. For per-field

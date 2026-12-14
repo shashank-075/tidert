@@ -9,7 +9,7 @@ import (
 )
 
 func composerModeApp(modesBlock string) string {
-	return `schema_version: 2
+	return `schema_version: 1
 app:
   app_id: modeapp
   name: ModeApp
@@ -111,7 +111,7 @@ func TestComposerModes_UnknownIconAccentAreWarnings(t *testing.T) {
 }
 
 func composerBehaviorApp(behaviorBlock string) string {
-	return `schema_version: 2
+	return `schema_version: 1
 app:
   app_id: bhvapp
   name: BhvApp

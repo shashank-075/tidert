@@ -111,7 +111,7 @@ func httpE2EModel() string {
 	return "copilot-gpt-4o-mini"
 }
 
-const appYAML = `schema_version: 2
+const appYAML = `schema_version: 1
 
 app:
   app_id: live-e2e-buddy

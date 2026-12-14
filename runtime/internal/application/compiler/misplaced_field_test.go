@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const misplacedHead = `schema_version: 2
+const misplacedHead = `schema_version: 1
 app:
   app_id: misplaced
   name: Misplaced

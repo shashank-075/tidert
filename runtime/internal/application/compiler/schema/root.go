@@ -1,5 +1,17 @@
 package schema
 
+// SchemaVersion is the version of the manifest format this runtime compiles.
+// A manifest names it in schema_version; a manifest without it is read as
+// this version.
+const SchemaVersion = 1
+
+// legacySchemaVersion is the number this same format carried before TideRT's
+// first release. It is accepted, with a warning, while manifests move to 1.
+const legacySchemaVersion = 2
+
+// LegacySchemaVersion reports whether v is the former number of version 1.
+func LegacySchemaVersion(v int) bool { return v == legacySchemaVersion }
+
 type AppDefinition struct {
 	SchemaVersion   int                    `yaml:"schema_version,omitempty" json:"schema_version,omitempty"`
 	App             AppMeta                `yaml:"app" json:"app"`

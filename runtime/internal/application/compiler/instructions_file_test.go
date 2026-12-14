@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const instrHead = `schema_version: 2
+const instrHead = `schema_version: 1
 app:
   app_id: instr
   name: Instructions

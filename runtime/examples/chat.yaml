@@ -1,6 +1,6 @@
 # Minimal TideRT app: one agent backed by Claude with read-only filesystem access.
 # Schema matches packages/tide/core/app/schema.py (AppDefinition v2).
-schema_version: 2
+schema_version: 1
 
 app:
   app_id: chat

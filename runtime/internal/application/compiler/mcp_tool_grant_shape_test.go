@@ -14,7 +14,7 @@ import (
 // "module mcp has no tool ...". Mirrors the pre-existing bypass in
 // checkFlowToolName for the same reason.
 func TestMCPToolGrant_BypassesStaticCatalog(t *testing.T) {
-	const yaml = `schema_version: 2
+	const yaml = `schema_version: 1
 app:
   app_id: mcp-grant-shape
   name: MCP Grant Shape

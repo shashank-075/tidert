@@ -3,17 +3,16 @@ package app
 import "github.com/tidert/tidert/runtime/internal/domain/agent"
 
 type Meta struct {
-	AppID         string   `yaml:"app_id" json:"app_id"`
-	Name          string   `yaml:"name" json:"name"`
-	ShortName     string   `yaml:"short_name,omitempty" json:"short_name,omitempty"`
-	Version       string   `yaml:"version" json:"version"`
-	SchemaVersion string   `yaml:"schema_version,omitempty" json:"schema_version,omitempty"`
-	Description   string   `yaml:"description,omitempty" json:"description,omitempty"`
-	Author        string   `yaml:"author,omitempty" json:"author,omitempty"`
-	Tags          []string `yaml:"tags,omitempty" json:"tags,omitempty"`
-	Icon          string   `yaml:"icon,omitempty" json:"icon,omitempty"`
-	Color         string   `yaml:"color,omitempty" json:"color,omitempty"`
-	Category      string   `yaml:"category,omitempty" json:"category,omitempty"`
+	AppID       string   `yaml:"app_id" json:"app_id"`
+	Name        string   `yaml:"name" json:"name"`
+	ShortName   string   `yaml:"short_name,omitempty" json:"short_name,omitempty"`
+	Version     string   `yaml:"version" json:"version"`
+	Description string   `yaml:"description,omitempty" json:"description,omitempty"`
+	Author      string   `yaml:"author,omitempty" json:"author,omitempty"`
+	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"`
+	Icon        string   `yaml:"icon,omitempty" json:"icon,omitempty"`
+	Color       string   `yaml:"color,omitempty" json:"color,omitempty"`
+	Category    string   `yaml:"category,omitempty" json:"category,omitempty"`
 }
 
 type ModuleBlock struct {
