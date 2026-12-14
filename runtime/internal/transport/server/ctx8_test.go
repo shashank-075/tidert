@@ -60,6 +60,16 @@ func appsWithBrain() *fakeApps {
 	}}
 }
 
+// appsNearCompaction is appsWithBrain with a window the seeded sessions sit
+// close to, so the background maintainer prepares their summary.
+func appsNearCompaction() *fakeApps {
+	return &fakeApps{app: &appmgr.RuntimeApp{
+		Definition: &schema.AppDefinition{
+			Agents: []schema.Agent{{Brain: schema.Brain{Provider: "fake", Model: "fake-1", Context: &schema.ContextConfig{MaxTokens: ctx8MessageTokens}}}},
+		},
+	}}
+}
+
 func discardLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 const ctx8MessageTokens = 120000
@@ -208,7 +218,7 @@ func TestCTX8_MaintainerPreparesRealSummary(t *testing.T) {
 	seedWithApp(t, bus, sid, "app1", 12)
 
 	llm := &fakeLLM{reply: "BG-SUMMARY-TEXT"}
-	c := newContextCompactor(bus, appsWithBrain(), llm, discardLog())
+	c := newContextCompactor(bus, appsNearCompaction(), llm, discardLog())
 	m := newSummaryMaintainer(bus, c, llm, discardLog())
 
 	m.prepare(sid)
@@ -234,7 +244,7 @@ func TestCTX8_MaintainerNoPrepareOnLLMFailure(t *testing.T) {
 	seedWithApp(t, bus, sid, "app1", 12)
 
 	llm := &fakeLLM{err: errors.New("provider down")}
-	c := newContextCompactor(bus, appsWithBrain(), llm, discardLog())
+	c := newContextCompactor(bus, appsNearCompaction(), llm, discardLog())
 	m := newSummaryMaintainer(bus, c, llm, discardLog())
 
 	m.prepare(sid)
@@ -249,7 +259,7 @@ func TestCTX8_MaintainerHysteresis(t *testing.T) {
 	seedWithApp(t, bus, sid, "app1", 12)
 
 	llm := &fakeLLM{reply: "S"}
-	c := newContextCompactor(bus, appsWithBrain(), llm, discardLog())
+	c := newContextCompactor(bus, appsNearCompaction(), llm, discardLog())
 	m := newSummaryMaintainer(bus, c, llm, discardLog())
 
 	m.prepare(sid)
@@ -269,7 +279,7 @@ func TestCTX8_EndToEndPrepareThenApply(t *testing.T) {
 	seedWithApp(t, bus, sid, "app1", 14)
 
 	llm := &fakeLLM{reply: "E2E-SUMMARY"}
-	c := newContextCompactor(bus, appsWithBrain(), llm, discardLog())
+	c := newContextCompactor(bus, appsNearCompaction(), llm, discardLog())
 	c.nonBlocking = true
 	m := newSummaryMaintainer(bus, c, llm, discardLog())
 
@@ -288,5 +298,27 @@ func TestCTX8_EndToEndPrepareThenApply(t *testing.T) {
 	}
 	if !strings.Contains(snap.ContextCompaction.Summary, "E2E-SUMMARY") {
 		t.Errorf("applied summary = %q, want the prepared high-fidelity one", snap.ContextCompaction.Summary)
+	}
+}
+
+func TestCTX8_MaintainerWaitsUntilCompactionIsNear(t *testing.T) {
+	bus := newCompactorTestBus(t)
+	sid := "ctx8-far"
+	seedWithApp(t, bus, sid, "app1", 12)
+
+	far := &fakeApps{app: &appmgr.RuntimeApp{Definition: &schema.AppDefinition{
+		Agents: []schema.Agent{{Brain: schema.Brain{Provider: "fake", Model: "fake-1", Context: &schema.ContextConfig{MaxTokens: 100 * 12 * ctx8MessageTokens}}}},
+	}}}
+	llm := &fakeLLM{reply: "S"}
+	c := newContextCompactor(bus, far, llm, discardLog())
+	newSummaryMaintainer(bus, c, llm, discardLog()).prepare(sid)
+	if n := llm.callCount(); n != 0 {
+		t.Errorf("a context far from its compaction point costs no summary call, got %d", n)
+	}
+
+	unknown := newContextCompactor(bus, appsWithBrain(), llm, discardLog())
+	newSummaryMaintainer(bus, unknown, llm, discardLog()).prepare(sid)
+	if n := llm.callCount(); n != 0 {
+		t.Errorf("with no known window nothing is prepared, got %d calls", n)
 	}
 }

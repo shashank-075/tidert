@@ -12,6 +12,7 @@ import (
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
+	"github.com/tidert/tidert/runtime/internal/application/contextsvc"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 )
@@ -22,6 +23,29 @@ func contextBGSummaryDisabled() bool {
 		return true
 	}
 	return false
+}
+
+// nearCompaction is whether a conversation's context is close enough to its
+// compaction point for a summary prepared now to be used soon: from
+// TIDE_CONTEXT_BG_SUMMARY_START (default half) of that point. Before it, a
+// background summary is a model call per turn that no compaction reads.
+func (m *summaryMaintainer) nearCompaction(snap sessionstore.SessionSnapshot, cfg *schema.ContextConfig, brain schema.Brain) bool {
+	window := m.compactor.windowOf(brain, cfg, snap)
+	if window <= 0 {
+		return false
+	}
+	trigger := contextsvc.DefaultCompactionThreshold
+	if cfg != nil && cfg.CompressionTrigger > 0 {
+		trigger = cfg.CompressionTrigger
+	}
+	used := max(snap.ContextTokens, snap.ContextProviderTokens)
+	if counted := 0; used == 0 {
+		for i := range snap.Messages {
+			counted += snap.Messages[i].Tokens
+		}
+		used = counted
+	}
+	return float64(used) >= float64(window)*trigger*envFloat("TIDE_CONTEXT_BG_SUMMARY_START", 0.5)
 }
 
 func contextHotPathTruncate() bool {
@@ -176,6 +200,9 @@ func (m *summaryMaintainer) prepare(sid string) {
 
 	if cc := snap.ContextCompaction; cc != nil && cc.Recover {
 		m.recoverFromLog(sid, snap, cfg, brain, agentID, byok)
+		return
+	}
+	if !m.nearCompaction(snap, cfg, brain) {
 		return
 	}
 

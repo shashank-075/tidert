@@ -4469,6 +4469,7 @@ To let an app remember a user from one conversation to the next, set
 |---|---|---|---|
 | `summary_max_tokens` | `TIDE_CONTEXT_SUMMARY_MAX_TOKENS` | 2048 | Largest recap, for apps that do not set their own `summary_max_tokens`. |
 | `bg_summary` | `TIDE_CONTEXT_BG_SUMMARY` | on | Prepares summaries in the background so that a compaction applies one without waiting. `off` writes the summary during the compaction. |
+| `bg_summary_start` | `TIDE_CONTEXT_BG_SUMMARY_START` | 0.5 | Share of the compaction point from which summaries are prepared in the background. Before it, no summary call is made: a short conversation costs no model call beyond its own. |
 | `hot_path` | `TIDE_CONTEXT_HOT_PATH` | (summarize) | What a compaction does when no prepared summary is ready. Unset: it summarizes. `truncate`: it takes the oldest turns out of the view instead. `slide`: summaries are written ahead in passes, see below. |
 | `pin_instruction` | `TIDE_CONTEXT_PIN_INSTRUCTION` | off | Off: a compaction never cuts the user's current request or what follows it. `on`: the cut may pass it, and the request is kept word for word next to the recap, with earlier user messages up to `user_reserve`. |
 | `user_reserve` | `TIDE_CONTEXT_USER_RESERVE` | 0 | Tokens of earlier user messages kept word for word when `pin_instruction` is on. |

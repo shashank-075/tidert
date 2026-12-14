@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestConversation_AnswerFollowUpAndStream(t *testing.T) {
@@ -300,5 +301,32 @@ func TestLongConversation_WithoutAGatewayKeepsAnswering(t *testing.T) {
 	refused, sizes := rt.llm.stats()
 	if refused > 1 {
 		t.Errorf("once the model has said its window, no request goes over it again: %d refusals, sizes %v", refused, sizes)
+	}
+}
+
+func TestBackgroundSummary_OnlyWhenCompactionIsNear(t *testing.T) {
+	rt := startRuntime(t)
+	withWindow := func(tokens int) string {
+		return strings.Replace(rt.agent("main", "worker", ""), "model: mock,", fmt.Sprintf("model: mock, context: {max_tokens: %d},", tokens), 1)
+	}
+	talk := func(app string, msgs int, size int) {
+		c := call{key: rt.key(app), user: "u1"}
+		_, conv := rt.do(c, "POST", "/v1/conversations", map[string]any{"agent": app, "message": "hello", "wait": 20})
+		for i := 0; i < msgs; i++ {
+			rt.do(c, "POST", "/v1/conversations/"+str(conv["id"])+"/messages", map[string]any{"content": strings.Repeat("word ", size), "wait": 20})
+		}
+		time.Sleep(time.Second)
+	}
+
+	rt.install("short", withWindow(200000), "")
+	talk("short", 8, 20)
+	if n := rt.llm.summaryCount(); n != 0 {
+		t.Errorf("a short conversation far from its window prepares no summary, got %d summary calls", n)
+	}
+
+	rt.install("long", withWindow(16000), "")
+	talk("long", 8, 1500)
+	if n := rt.llm.summaryCount(); n == 0 {
+		t.Errorf("a conversation close to its window prepares its summary")
 	}
 }
