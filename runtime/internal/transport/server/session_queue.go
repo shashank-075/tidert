@@ -82,6 +82,9 @@ func (d *Daemon) enqueueInject(sid, appID, uid, cid, message string, attachmentC
 			Author:          author,
 		},
 	})
+	if err == nil && d.sessionRunner != nil {
+		d.sessionRunner.DrainInjects(appID, sid, uid)
+	}
 	return err
 }
 

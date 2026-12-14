@@ -301,6 +301,11 @@ func (d *Daemon) AskAgent(ctx context.Context, callerUser, callerApp, callerAgen
 			CreatedAt:     time.Now().UTC(),
 		}).Error
 	}
+	dropCorrelation := func() {
+		if d.gdb != nil {
+			d.gdb.WithContext(context.WithoutCancel(ctx)).Where("message_id = ?", messageID).Delete(&models.AgentMsgCorrelation{})
+		}
+	}
 
 	// Launch a NEW session in the target app (same workspace) and run its first
 	// turn with the question. The target agent works, then reply()s back to the
@@ -320,12 +325,13 @@ func (d *Daemon) AskAgent(ctx context.Context, callerUser, callerApp, callerAgen
 		framedLaunch := fmt.Sprintf(
 			"[@%s delegated this task to you (message_id %s). You are running in a DELEGATED session with NO human present: do NOT ask for approval or clarification and do NOT wait for confirmation — make sensible assumptions, complete the whole task autonomously, then call reply(message_id=%q, ...) with your result.]\n\n%s",
 			agentHandle(callerApp, callerAgent), messageID, messageID, question)
-		newSid, lerr := d.launchAgentSession(ctx, callerUser, callerJWT, target.app, target.agent, messageID, framedLaunch, question, author)
-		if lerr != nil {
-			return "", "launch_failed", "", lerr
-		}
+		newSid := uuid.NewString()
 		if cerr := registerCorrelation(newSid, target.app); cerr != nil {
 			return "", "", "", fmt.Errorf("register correlation: %w", cerr)
+		}
+		if _, lerr := d.launchAgentSessionWith(ctx, callerUser, callerJWT, target.app, target.agent, messageID, framedLaunch, question, author, agentLaunch{SessionID: newSid}); lerr != nil {
+			dropCorrelation()
+			return "", "launch_failed", "", lerr
 		}
 		return messageID, "launched", newSid, nil
 	}
@@ -357,10 +363,14 @@ func (d *Daemon) AskAgent(ctx context.Context, callerUser, callerApp, callerAgen
 	if !d.messagingAllows(ctx, callerApp, targetApp) {
 		return "", "denied", "", fmt.Errorf("this app is not allowed to message %q", targetApp)
 	}
+	if cerr := registerCorrelation(target.session, targetApp); cerr != nil {
+		return "", "", "", fmt.Errorf("register correlation: %w", cerr)
+	}
 	status = "delivered"
 	if d.sessionRunner != nil && d.sessionRunner.IsRunning(target.session) {
 		// Running: ride the live turn (mid-turn inject).
 		if ierr := d.enqueueMidTurnInjectAuthored(target.session, targetApp, targetOwner, messageID, framed, 0, author); ierr != nil {
+			dropCorrelation()
 			return "", "", "", fmt.Errorf("deliver: %w", ierr)
 		}
 	} else {
@@ -386,13 +396,11 @@ func (d *Daemon) AskAgent(ctx context.Context, callerUser, callerApp, callerAgen
 		})
 		cancelA()
 		if aerr != nil {
+			dropCorrelation()
 			return "", "", "", fmt.Errorf("deliver (idle): %w", aerr)
 		}
 		d.runTurnAsyncMsg(target.session, targetApp, targetOwner, d.wakeJWT(ctx, targetOwner, callerJWT), "", "", "", messageID, "", seq)
 		status = "woken"
-	}
-	if cerr := registerCorrelation(target.session, targetApp); cerr != nil {
-		return "", "", "", fmt.Errorf("register correlation: %w", cerr)
 	}
 	return messageID, status, target.session, nil
 }

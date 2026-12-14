@@ -368,6 +368,40 @@ func (r *sessionRunner) WakeSession(appID, sessionID, userID string) {
 	safego.Go("server.loop", func() { r.loop(st, in) })
 }
 
+// DrainInjects makes sure a message queued for a running turn is read. While
+// a turn runs, that turn reads it. A turn that ends checks the queue only
+// once, so a message queued just after that check would wait for ever: when
+// nothing runs and an inject is pending, DrainInjects starts the turn that
+// reads it.
+func (r *sessionRunner) DrainInjects(appID, sessionID, userID string) {
+	if r == nil || r.midTurnRefire == nil || sessionID == "" || appID == "" {
+		return
+	}
+	v, _ := r.states.LoadOrStore(sessionID, &sessionRunState{})
+	st := v.(*sessionRunState)
+	for {
+		st.mu.Lock()
+		if st.running {
+			st.mu.Unlock()
+			return
+		}
+		st.running = true
+		jwt := st.lastJWT
+		st.mu.Unlock()
+		if r.midTurnRefire(sessionID) {
+			in := harness.TurnInput{AppID: appID, SessionID: sessionID, UserID: userID, UserJWT: jwt}
+			safego.Go("server.loop", func() { r.loop(st, in) })
+			return
+		}
+		st.mu.Lock()
+		st.running = false
+		st.mu.Unlock()
+		if !r.midTurnRefire(sessionID) {
+			return
+		}
+	}
+}
+
 func (r *sessionRunner) Forget(sessionID string) {
 	if r == nil {
 		return

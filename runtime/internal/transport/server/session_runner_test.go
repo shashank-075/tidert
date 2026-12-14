@@ -391,3 +391,34 @@ func TestSessionRunner_ABugBetweenTurnsLeavesTheSessionUsable(t *testing.T) {
 	r.WakeTurn(harness.TurnInput{AppID: "a", SessionID: "s-bug", UserID: "u"})
 	waitUntil(t, func() bool { return turns.Load() == 2 && runnerIdle(r, "s-bug") }, "the next message is answered")
 }
+
+func TestDrainInjects_AMessageQueuedAfterTheTurnEndedIsRead(t *testing.T) {
+	var turns atomic.Int32
+	var pending atomic.Bool
+	r := newSessionRunner(func(context.Context, harness.TurnInput) error {
+		turns.Add(1)
+		pending.Store(false)
+		return nil
+	}, 0, discardLog())
+	r.midTurnRefire = func(string) bool { return pending.Load() }
+
+	r.DrainInjects("app", "s1", "u")
+	time.Sleep(50 * time.Millisecond)
+	if got := turns.Load(); got != 0 {
+		t.Fatalf("nothing queued: no turn, got %d", got)
+	}
+
+	pending.Store(true)
+	r.DrainInjects("app", "s1", "u")
+	deadline := time.Now().Add(2 * time.Second)
+	for turns.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := turns.Load(); got != 1 {
+		t.Fatalf("a message queued on an idle conversation starts one turn that reads it, got %d", got)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if got := turns.Load(); got != 1 {
+		t.Fatalf("once read, no further turn: got %d", got)
+	}
+}

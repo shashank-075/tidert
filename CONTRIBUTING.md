@@ -69,6 +69,10 @@ The maintainer on triage duty gives every new issue and pull request a first ans
 - No comments unless the *why* is non-obvious.
 - Table-driven tests preferred.
 - Run `go vet ./...` and `go test ./...` before pushing.
+- A change to what the API, the CLI or an agent does gets a scenario in
+  `runtime/e2e/`: the suite starts the built `tided`, scripts the model, and
+  goes through the public API. Run it with
+  `make -C runtime build && cd runtime && TIDE_E2E_BIN=$PWD/bin go test -tags e2e ./e2e/`.
 
 ## Adding a module
 

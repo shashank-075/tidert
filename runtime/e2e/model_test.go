@@ -1,0 +1,172 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+// A rule makes the model call a tool when the user's last message contains
+// When. Tool is matched against the end of the offered tool names, so
+// "write" matches "filesystem__write" and "open_cart" "context_builder__app_open_cart".
+type rule struct {
+	When string
+	Tool string
+	Args func(last string) map[string]any
+}
+
+type chatMessage struct {
+	Role    string `json:"role"`
+	Content any    `json:"content"`
+}
+
+type chatRequest struct {
+	Messages []chatMessage `json:"messages"`
+	Tools    []struct {
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	} `json:"tools"`
+	Stream bool `json:"stream"`
+}
+
+// model is an OpenAI-compatible model that answers from rules: it calls the
+// tool of the first rule whose text the last user message contains, answers
+// "Done: <result>" after a tool result, and echoes anything else.
+type model struct {
+	srv   *httptest.Server
+	mu    sync.Mutex
+	rules []rule
+	auth  []string
+}
+
+func newModel() *model {
+	m := &model{}
+	m.srv = httptest.NewServer(http.HandlerFunc(m.serve))
+	return m
+}
+
+func (m *model) url() string { return m.srv.URL + "/v1" }
+
+func (m *model) setRules(rs ...rule) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rules = rs
+}
+
+func (m *model) seenAuth() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.auth...)
+}
+
+func textOf(c any) string {
+	switch v := c.(type) {
+	case string:
+		return v
+	case []any:
+		var b strings.Builder
+		for _, p := range v {
+			if part, ok := p.(map[string]any); ok {
+				if t, ok := part["text"].(string); ok {
+					b.WriteString(t)
+				}
+			}
+		}
+		return b.String()
+	}
+	return ""
+}
+
+func (m *model) serve(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		writeJSONBody(w, map[string]any{"object": "list", "data": []map[string]any{{"id": "mock", "object": "model"}}})
+		return
+	}
+	var req chatRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	m.mu.Lock()
+	m.auth = append(m.auth, r.Header.Get("Authorization"))
+	rules := m.rules
+	m.mu.Unlock()
+
+	last := chatMessage{}
+	if n := len(req.Messages); n > 0 {
+		last = req.Messages[n-1]
+	}
+	text := textOf(last.Content)
+	reply, tool, args := "Echo: "+text, "", map[string]any{}
+	if last.Role == "tool" {
+		reply = "Done: " + text
+	} else {
+		for _, ru := range rules {
+			if !strings.Contains(text, ru.When) {
+				continue
+			}
+			for _, t := range req.Tools {
+				name := t.Function.Name
+				cut := len(name) - len(ru.Tool) - 1
+				if name == ru.Tool || (cut >= 0 && strings.HasSuffix(name, ru.Tool) && strings.ContainsRune("_.", rune(name[cut]))) {
+					tool = name
+					break
+				}
+			}
+			if tool != "" {
+				if ru.Args != nil {
+					args = ru.Args(text)
+				}
+				break
+			}
+		}
+	}
+	writeCompletion(w, req.Stream, reply, tool, args)
+}
+
+func writeCompletion(w http.ResponseWriter, stream bool, reply, tool string, args map[string]any) {
+	id := fmt.Sprintf("chatcmpl-%d", time.Now().UnixNano())
+	usage := map[string]int{"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25}
+	argText, _ := json.Marshal(args)
+	call := map[string]any{"id": id + "-call", "type": "function", "function": map[string]any{"name": tool, "arguments": string(argText)}}
+	if !stream {
+		msg := map[string]any{"role": "assistant", "content": reply}
+		finish := "stop"
+		if tool != "" {
+			msg = map[string]any{"role": "assistant", "content": nil, "tool_calls": []any{call}}
+			finish = "tool_calls"
+		}
+		writeJSONBody(w, map[string]any{"id": id, "object": "chat.completion", "choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": finish}}, "usage": usage})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	send := func(delta map[string]any, finish any, withUsage bool) {
+		chunk := map[string]any{"id": id, "object": "chat.completion.chunk", "choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}}}
+		if withUsage {
+			chunk["usage"] = usage
+		}
+		b, _ := json.Marshal(chunk)
+		fmt.Fprintf(w, "data: %s\n\n", b)
+	}
+	if tool != "" {
+		call["index"] = 0
+		send(map[string]any{"role": "assistant", "tool_calls": []any{call}}, nil, false)
+		send(map[string]any{}, "tool_calls", true)
+	} else {
+		send(map[string]any{"role": "assistant", "content": reply}, nil, false)
+		send(map[string]any{}, "stop", true)
+	}
+	fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+func writeJSONBody(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+var messageIDRe = regexp.MustCompile(`message_id ([0-9a-f-]{36})`)
