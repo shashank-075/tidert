@@ -30,13 +30,22 @@ type Cause struct {
 	// again). SinceStatus counts the failures after StatusNs.
 	Status      string `json:"status"`
 	StatusNote  string `json:"status_note,omitempty"`
+	StatusFix   string `json:"status_fix,omitempty"`
 	StatusBy    string `json:"status_by,omitempty"`
 	StatusNs    int64  `json:"status_ns,omitempty"`
 	SinceStatus int    `json:"since_status,omitempty"`
-	starts      []int64
-	traces      map[string]bool
-	sessions    map[string]bool
-	users       map[string]bool
+	// For a resolved cause: failures a day before and after the fix, the failures the fix avoided at the rate
+	// before, and whether it held long enough to be verified (VerifiedNs: since when).
+	RateBefore float64        `json:"rate_before,omitempty"`
+	RateAfter  float64        `json:"rate_after,omitempty"`
+	Avoided    int            `json:"avoided,omitempty"`
+	Verified   bool           `json:"verified,omitempty"`
+	VerifiedNs int64          `json:"verified_ns,omitempty"`
+	History    []FailureEvent `json:"history,omitempty"`
+	starts     []int64
+	traces     map[string]bool
+	sessions   map[string]bool
+	users      map[string]bool
 }
 
 var codeField = regexp.MustCompile(`"code"\s*:\s*"([^"]{1,80})"`)
@@ -167,7 +176,7 @@ func (s *Store) Failures(ctx context.Context, sinceNs int64, limit int) ([]Cause
 	if err != nil {
 		return nil, 0, err
 	}
-	applyStates(out, states)
+	out = applyStates(out, states, sinceNs, s.opt.Now().UnixNano(), s.opt.VerifyAfter)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Count != out[j].Count {
 			return out[i].Count > out[j].Count

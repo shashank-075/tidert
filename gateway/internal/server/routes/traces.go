@@ -274,7 +274,7 @@ func (h *TracesHandler) Failures(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not group the failures"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "causes": causes, "spans": sampled, "complete": sampled < limit})
+	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "causes": causes, "summary": traces.SummarizeFailures(causes), "spans": sampled, "complete": sampled < limit})
 }
 
 func (h *TracesHandler) windowHours() int {
@@ -298,6 +298,7 @@ func (h *TracesHandler) SetFailureState(w http.ResponseWriter, r *http.Request) 
 		Message string `json:"message"`
 		Status  string `json:"status"`
 		Note    string `json:"note"`
+		Fix     string `json:"fix"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&b); err != nil {
 		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "send kind, step, code, message as /admin/traces/failures returns them, and status"))
@@ -307,11 +308,15 @@ func (h *TracesHandler) SetFailureState(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "note: 500 characters at most"))
 		return
 	}
+	if len([]rune(b.Fix)) > 300 {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "fix: 300 characters at most (a link to the pull request or commit)"))
+		return
+	}
 	by := userIDFromCtx(r)
 	if by == "" {
 		by = "admin"
 	}
-	st, err := h.Store.SetFailureState(r.Context(), b.Kind, b.Step, b.Code, b.Message, b.Status, b.Note, by)
+	st, err := h.Store.SetFailureState(r.Context(), b.Kind, b.Step, b.Code, b.Message, b.Status, b.Note, b.Fix, by)
 	if errors.Is(err, traces.ErrBadFailureState) {
 		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "status: open, resolved or archived; kind and step name the cause"))
 		return

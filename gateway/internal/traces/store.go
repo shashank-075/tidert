@@ -25,7 +25,9 @@ type Options struct {
 	MaxSpansPerTrace int
 	ContentQueue     int
 	ContentMaxBytes  int
-	Now              func() time.Time
+	// VerifyAfter is how long a resolved failure cause must not fail again before Failures reads it as verified.
+	VerifyAfter time.Duration
+	Now         func() time.Time
 }
 
 type Store struct {

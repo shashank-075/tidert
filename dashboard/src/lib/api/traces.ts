@@ -156,7 +156,21 @@ export type FailureCause = {
   status_ns?: number;
   /** Failures after status_ns. */
   since_status?: number;
+  /** The fix linked when it was resolved: a pull request or commit. */
+  status_fix?: string;
+  /** For a resolved cause: failures a day before and after the fix, failures it avoided, and whether it held long enough to be verified. */
+  rate_before?: number;
+  rate_after?: number;
+  avoided?: number;
+  verified?: boolean;
+  verified_ns?: number;
+  history?: FailureEvent[];
 };
+
+export type FailureEvent = { status: "open" | "resolved" | "archived"; note?: string; fix?: string; changed_by: string; changed_ns: number };
+
+/** Where the team stands: open causes, causes that came back, fixes being watched, fixes verified, and failures the fixes avoided. */
+export type FailureSummary = { open: number; regressed: number; watching: number; verified: number; archived: number; avoided: number };
 
 export type FailureStatus = "open" | "resolved" | "archived" | "regressed";
 
@@ -198,7 +212,7 @@ export function useFailureOccurrences(c: Pick<FailureCause, "kind" | "step" | "c
 export function useTraceFailures(hours?: number) {
   return useQuery({
     queryKey: ["traces", "failures", hours ?? 0],
-    queryFn: () => api<{ hours: number; causes: FailureCause[]; spans: number; complete: boolean }>(`/admin/traces/failures${hours ? `?hours=${hours}` : ""}`),
+    queryFn: () => api<{ hours: number; causes: FailureCause[]; summary?: FailureSummary; spans: number; complete: boolean }>(`/admin/traces/failures${hours ? `?hours=${hours}` : ""}`),
     refetchInterval: 60_000,
     retry: (n, e) => !tracesDisabled(e) && n < 2,
   });
@@ -208,7 +222,7 @@ export function useTraceFailures(hours?: number) {
 export function useSetFailureState() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (b: Pick<FailureCause, "kind" | "step" | "code" | "message"> & { status: "open" | "resolved" | "archived"; note?: string }) =>
+    mutationFn: (b: Pick<FailureCause, "kind" | "step" | "code" | "message"> & { status: "open" | "resolved" | "archived"; note?: string; fix?: string }) =>
       api<{ status: FailureStatus; note?: string; changed_by?: string; changed_ns?: number }>("/admin/traces/failures/state", { method: "PUT", body: b }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["traces", "failures"] }),
   });

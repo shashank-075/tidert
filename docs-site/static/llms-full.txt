@@ -1192,11 +1192,20 @@ For administrators:
   with counts, conversations, users, `first_ns` and `last_ns`, and the
   cause's `status`: `open`, `resolved`, `archived`, or `regressed` when a
   resolved cause failed again (`since_status` counts the failures since).
+  A resolved cause carries the fix it links (`status_fix`), its failures a
+  day before and after the fix (`rate_before`, `rate_after`), the failures
+  the fix avoided at the rate before (`avoided`), and `verified` once it
+  has not failed for `TIDE_GATEWAY_FAILURE_VERIFY_DAYS` (3 by default).
+  Resolved and archived causes stay listed when their failures leave the
+  window. `history` lists every decision on a cause, and `summary` counts
+  the open, regressed, watched, verified and archived causes and the
+  failures avoided.
   `GET /admin/traces/failures/occurrences` (`kind`, `step`, `code`,
   `message`, `before`, `user`, `session`) lists each failure of one cause
   with its time. `PUT /admin/traces/failures/state` (`kind`, `step`,
   `code`, `message` as the list returns them, `status`: `resolved`,
-  `archived` or `open`, optional `note` up to 500 characters) records the
+  `archived` or `open`, optional `note` up to 500 characters and `fix`, a
+  link to the pull request or commit, up to 300) records the
   team's decision and who made it. The dashboard's Failures view shows
   open, resolved and archived causes in separate tabs.
 - `GET /admin/alerts` returns the rules with their state and last value,

@@ -40,10 +40,13 @@ vi.mock("@/lib/api/traces", () => ({
     data: {
       complete: true,
       spans: 30,
+      summary: { open: 3, regressed: 1, watching: 0, verified: 1, archived: 1, avoided: 10 },
       causes: [
         cause("mcp.gmail_create_draft", "tool", "invalid_input", "Write this mail in English", 23, 3),
         { ...cause("claude-sonnet", "model", "upstream_error: rate_limit", "Rate limit reached", 4, 1), status: "regressed", status_by: "paul", status_ns: now - 2e12, status_note: "raised the limit", since_status: 2 },
-        { ...cause("mcp.update_contract", "tool", "", "Contract field rejected", 5, 1), status: "resolved", status_by: "paul", status_ns: now - 1e12, status_note: "fixed by #2132" },
+        { ...cause("mcp.update_contract", "tool", "", "Contract field rejected", 5, 1), status: "resolved", status_by: "paul", status_ns: now - 1e12, status_note: "fixed by #2132",
+          status_fix: "https://github.com/acme/app/pull/2132", verified: true, rate_before: 2.5, rate_after: 0, avoided: 10, since_status: 0,
+          history: [{ status: "resolved", note: "fixed by #2132", fix: "https://github.com/acme/app/pull/2132", changed_by: "paul", changed_ns: now - 1e12 }] },
         { ...cause("mcp.fetch_thread", "tool", "not_found", "Thread gone", 1, 1), status: "archived", status_by: "paul", status_ns: now - 1e12 },
         cause("mcp.find_deal", "tool", "", "no reason recorded", 3, 2),
         { ...cause("mcp.gmail_create_draft", "reported", "blocking", "The draft tool refuses every mail to this promoter", 2, 1), tried: "Answer the Lyon offer", blocker: "Write this mail in English", needs: "The contact's language", reporter: "context_builder__report_problem" },
@@ -129,12 +132,14 @@ describe("Problems the agents report", () => {
     expect(rows).toHaveLength(1);
     expect(within(rows[0]).getByText("blocking")).toBeInTheDocument();
     expect(rows[0]).toHaveTextContent("The draft tool refuses every mail to this promoter");
-    expect(rows[0]).toHaveTextContent("Trying to Answer the Lyon offer");
-    expect(rows[0]).toHaveTextContent("Blocked by Write this mail in English");
-    expect(rows[0]).toHaveTextContent("Needs The contact's language");
+    expect(rows[0]).not.toHaveTextContent("Trying to");
     const all = within(rows[0]).getByRole("link", { name: "All traces" }).getAttribute("href")!;
     expect(new URLSearchParams(all.split("?")[1]).get("tool")).toBe("context_builder__report_problem");
     expect(new URLSearchParams(all.split("?")[1]).get("error")).toBeNull();
+    fireEvent.click(screen.getByText("The draft tool refuses every mail to this promoter"));
+    expect(screen.getByText("Trying to").parentElement).toHaveTextContent("Trying to Answer the Lyon offer");
+    expect(screen.getByText("Blocked by").parentElement).toHaveTextContent("Blocked by Write this mail in English");
+    expect(screen.getByText("Needs").parentElement).toHaveTextContent("Needs The contact's language");
   });
 });
 
@@ -151,26 +156,40 @@ describe("The status of a cause", () => {
     expect(within(regressed).getByText("Regressed")).toBeInTheDocument();
     expect(within(regressed).getByText("+2")).toBeInTheDocument();
     const firstSeen = new Date((now - 3e12) / 1e6).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    expect(within(regressed).getByText(firstSeen)).toBeInTheDocument();
+    expect(within(regressed).getByTitle(firstSeen)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Rate limit reached"));
     expect(screen.getByText(/raised the limit/)).toBeInTheDocument();
     expect(screen.getByText(/more times since/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Resolution note"), { target: { value: "moved to the second key" } });
+    fireEvent.change(screen.getByLabelText("Fix link"), { target: { value: "https://github.com/acme/app/pull/2140" } });
     fireEvent.click(screen.getByRole("button", { name: /Mark resolved/ }));
     expect(stateSaved).toHaveBeenLastCalledWith(
-      { kind: "model", step: "claude-sonnet", code: "upstream_error: rate_limit", message: "Rate limit reached", status: "resolved", note: "moved to the second key" },
+      { kind: "model", step: "claude-sonnet", code: "upstream_error: rate_limit", message: "Rate limit reached", status: "resolved", note: "moved to the second key", fix: "https://github.com/acme/app/pull/2140" },
       expect.anything(),
     );
 
     fireEvent.click(screen.getByRole("tab", { name: /Resolved/ }));
     expect(screen.queryByText("Rate limit reached")).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("Contract field rejected"));
-    expect(screen.getByText(/fixed by #2132/)).toBeInTheDocument();
+    expect(screen.getAllByText(/fixed by #2132/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: /Reopen/ }));
     expect(stateSaved).toHaveBeenLastCalledWith({ kind: "tool", step: "mcp.update_contract", code: "", message: "Contract field rejected", status: "open" });
 
     fireEvent.click(screen.getByRole("tab", { name: /Archived/ }));
     expect(screen.getByText("Thread gone")).toBeInTheDocument();
+  });
+
+  it("shows where the team stands, and whether a fix holds: its link, the rate before and after, the failures avoided, and its history", () => {
+    render(<MemoryRouter><FailuresView hours={168} /></MemoryRouter>);
+    expect(screen.getByRole("button", { name: /Verified fixes 1/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Failures avoided 10/ }));
+    const row = screen.getByText("Contract field rejected").closest("tr")!;
+    expect(within(row).getByText("Fix verified")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Contract field rejected"));
+    expect(screen.getByText("Before the fix").nextElementSibling).toHaveTextContent("2.5a day");
+    expect(screen.getByText("The fix holds")).toBeInTheDocument();
+    expect(screen.getByText("History")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "acme/app#2132" })[0]).toHaveAttribute("href", "https://github.com/acme/app/pull/2132");
   });
 });
