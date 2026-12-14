@@ -27,8 +27,6 @@ func osReadDir(name string) ([]os.DirEntry, error) { return os.ReadDir(name) }
 
 type installRequest struct {
 	Source string `json:"source"`
-	// Re-POST true after the user confirms the 409 permissions dialog. Ignored for non-hub sources.
-	AcceptPermissions bool `json:"accept_permissions"`
 }
 
 type installResponse struct {

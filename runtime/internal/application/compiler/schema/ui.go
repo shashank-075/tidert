@@ -124,36 +124,11 @@ type WorkspaceBlock struct {
 	// list.)
 	ShownViews    []WorkspaceView `yaml:"shown_views,omitempty" json:"shown_views,omitempty"`
 	SourceControl string          `yaml:"source_control,omitempty" json:"source_control,omitempty"`
-	// CustomViews adds app-defined tabs to the workspace mode menu, each
-	// backed by a static file the app already ships under its own
-	// {app}/web/dist/ bundle (the same one Excalidraw/Craft-style apps use
-	// for their whole UI) - served as-is via the existing web-static route,
-	// no daemon change required. Reuses the @tidert/sdk bridge (session,
-	// theme, workdir access) the same way the main preview does.
-	CustomViews []CustomWorkspaceView `yaml:"custom_views,omitempty" json:"custom_views,omitempty"`
 	// DiffStatsBar shows the small "+ins -del" pill above the composer,
 	// summarizing pending workspace changes with a jump-to-Code affordance.
 	// Hidden by default like every other opt-in ui: surface, and only ever
 	// shown if the app also has the Code view reachable (shown_views).
 	DiffStatsBar bool `yaml:"diff_stats_bar,omitempty" json:"diff_stats_bar,omitempty"`
-}
-
-type CustomWorkspaceView struct {
-	// ID is the tab's stable identifier - also the default_view value to
-	// open it first (e.g. default_view: dashboard).
-	ID    string `yaml:"id" json:"id"`
-	Label string `yaml:"label" json:"label"`
-	// Icon is a lucide icon name (see the workspace mode menu's other
-	// entries for examples: folder-open, eye, git-compare...).
-	Icon string `yaml:"icon,omitempty" json:"icon,omitempty"`
-	// Entry is a path inside the app's {app}/web/dist/ bundle, e.g.
-	// "dashboard.html" or "custom/dashboard/index.html".
-	Entry string `yaml:"entry" json:"entry"`
-	// Theme controls whether the view adopts TideRT's live light/dark
-	// theme via the @tidert/sdk bridge (same contract Excalidraw/Craft
-	// use). "" (default) and "tide" both mean yes; "none" leaves the
-	// view fully in charge of its own look.
-	Theme string `yaml:"theme,omitempty" json:"theme,omitempty"`
 }
 
 type PreviewChromeBlock struct {

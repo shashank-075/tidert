@@ -42,12 +42,6 @@ type RuntimeBlock struct {
 	AgentCanSwitchMode bool          `yaml:"agent_can_switch_mode,omitempty" json:"agent_can_switch_mode,omitempty"`
 	ModesOrder         []string      `yaml:"-" json:"modes_order,omitempty"`
 	Locked             *LockedConfig `yaml:"locked,omitempty" json:"locked,omitempty"`
-	// PreviewCompile is the app-declared build command the SDK `useCompile()`
-	// primitive runs in the session workdir (no agent turn), with the app's
-	// provisioned requirements on PATH. Author-defined here (same trust as the
-	// agent's bash); the iframe only triggers it, never supplies it. Empty = the
-	// compile endpoint is disabled for this app.
-	PreviewCompile string `yaml:"preview_compile,omitempty" json:"preview_compile,omitempty"`
 
 	SubAgents *SubAgentsConfig `yaml:"sub_agents,omitempty" json:"sub_agents,omitempty"`
 }
