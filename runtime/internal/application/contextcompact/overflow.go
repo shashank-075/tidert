@@ -1,6 +1,10 @@
 package contextcompact
 
-import "strings"
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
 
 var overflowMarkers = []string{
 	"maximum context length",
@@ -24,6 +28,28 @@ func IsContextOverflow(err error) bool {
 		}
 	}
 	return false
+}
+
+var overflowWindowRes = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)maximum context length is (\d+) tokens`),
+	regexp.MustCompile(`(?i)prompt is too long: \d+ tokens > (\d+) maximum`),
+	regexp.MustCompile(`(?i)context (?:window|length) (?:of|is) (\d+) tokens`),
+}
+
+// WindowFromOverflow reads the model's context window from a provider's
+// "context too long" error, or 0 when the error does not state it.
+func WindowFromOverflow(err error) int {
+	if err == nil {
+		return 0
+	}
+	for _, re := range overflowWindowRes {
+		if m := re.FindStringSubmatch(err.Error()); m != nil {
+			if n, cerr := strconv.Atoi(m[1]); cerr == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return 0
 }
 
 func EmergencyKeepRecent(keepRecent int) int {

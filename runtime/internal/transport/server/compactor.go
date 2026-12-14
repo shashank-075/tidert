@@ -223,7 +223,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 		}
 		if !applied {
 			s := &llmSummarizer{client: c.llm, brain: brain, appID: snap.AppID, sessionID: sessionID, agentID: agentID, byok: byok, userJWT: llm.UserJWTFromContext(ctx), logger: c.logger, resolver: c.credResolver, secrets: c.appSecrets, userID: snap.UserID,
-				customer: c.customerOf != nil && c.customerOf(ctx, sessionID) != ""}
+				customer: c.customerOf != nil && c.customerOf(ctx, sessionID) != "", window: c.windowOf(brain, cfg, snap)}
 			prior := ""
 			if snap.ContextCompaction != nil {
 				prior = snap.ContextCompaction.Summary
@@ -368,6 +368,18 @@ func (c *contextCompactor) tryApplyPrepared(snap sessionstore.SessionSnapshot) (
 		Summary:   prep.Summary,
 		Strategy:  contextcompact.StrategySummarize,
 	}, true
+}
+
+// windowOf is the model's context window for a summary call, 0 when unknown.
+func (c *contextCompactor) windowOf(brain schema.Brain, cfg *schema.ContextConfig, snap sessionstore.SessionSnapshot) int {
+	gw, brainMax := 0, 0
+	if c.modelWindow != nil {
+		gw = c.modelWindow(brain.Model)
+	}
+	if cfg != nil {
+		brainMax = cfg.MaxTokens
+	}
+	return contextsvc.PickWindow(brain.Model, snap.EntryModelWindow, gw, brainMax, 0)
 }
 
 func (c *contextCompactor) summaryOptions() contextcompact.SummaryOptions {
@@ -634,6 +646,9 @@ type llmSummarizer struct {
 	userID    string
 	// customer: a conversation with one customer of a business, summarized for the agent who goes on with them.
 	customer bool
+	// window is the model's context window in tokens, 0 when unknown. A
+	// transcript too long for it is summarized in pieces.
+	window int
 }
 
 func (s *llmSummarizer) summarizeFailed(err error) {
@@ -649,6 +664,8 @@ func (s *llmSummarizer) summarizeFailed(err error) {
 		slog.String("err", err.Error()))
 }
 
+const summarizeInstruction = "Compact the earlier conversation below into the handoff. If it begins with a prior recap, MERGE it with the newer messages into one up-to-date handoff — do not append.\n\n"
+
 func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Message, maxTokens int) (string, error) {
 	transcript := renderTranscript(dropped)
 	if strings.TrimSpace(transcript) == "" {
@@ -656,7 +673,80 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 		s.summarizeFailed(err)
 		return "", err
 	}
-	return s.complete(ctx, s.prompt(maxTokens), "Compact the earlier conversation below into the handoff. If it begins with a prior recap, MERGE it with the newer messages into one up-to-date handoff — do not append.\n\n"+transcript, maxTokens)
+	limit := s.transcriptLimit(maxTokens)
+	if limit <= 0 || len(transcript) <= limit {
+		return s.complete(ctx, s.prompt(maxTokens), summarizeInstruction+transcript, maxTokens)
+	}
+	recap := ""
+	for _, piece := range transcriptPieces(dropped, limit) {
+		text := piece
+		if recap != "" {
+			text = "Prior recap:\n" + recap + "\n\n" + piece
+		}
+		out, err := s.complete(ctx, s.prompt(maxTokens), summarizeInstruction+text, maxTokens)
+		if err != nil {
+			return "", err
+		}
+		recap = out
+	}
+	return recap, nil
+}
+
+// transcriptLimit is how many characters of transcript one summary call may
+// carry so the call fits the model's window: room is kept for its answer, for
+// the recap of the previous piece and for its instructions. 0 when the window
+// is unknown.
+func (s *llmSummarizer) transcriptLimit(maxTokens int) int {
+	if s.window <= 0 {
+		return 0
+	}
+	room := s.window - 2*summaryBudget(maxTokens) - summaryOverheadTokens
+	if room <= 0 {
+		return 0
+	}
+	return room * charsPerTokenFloor
+}
+
+// summaryBudget is the output allowed to a summary call: the summary's own
+// bound, with headroom for a reasoning model's thinking.
+func summaryBudget(maxTokens int) int {
+	budget := maxTokens * summaryReasoningHeadroom
+	if budget < summaryMinBudget {
+		budget = summaryMinBudget
+	}
+	return budget
+}
+
+const (
+	summaryOverheadTokens = 2000
+	charsPerTokenFloor    = 3
+)
+
+// transcriptPieces cuts the messages into transcripts of at most limit
+// characters each, keeping messages whole unless one alone is longer.
+func transcriptPieces(msgs []sessionstore.Message, limit int) []string {
+	var pieces []string
+	var cur strings.Builder
+	for i := range msgs {
+		one := renderTranscript(msgs[i : i+1])
+		for len(one) > limit {
+			if cur.Len() > 0 {
+				pieces = append(pieces, cur.String())
+				cur.Reset()
+			}
+			pieces = append(pieces, one[:limit])
+			one = one[limit:]
+		}
+		if cur.Len()+len(one) > limit && cur.Len() > 0 {
+			pieces = append(pieces, cur.String())
+			cur.Reset()
+		}
+		cur.WriteString(one)
+	}
+	if cur.Len() > 0 {
+		pieces = append(pieces, cur.String())
+	}
+	return pieces
 }
 
 func (s *llmSummarizer) complete(ctx context.Context, system, user string, maxTokens int) (string, error) {
@@ -677,10 +767,7 @@ func (s *llmSummarizer) complete(ctx context.Context, system, user string, maxTo
 			}
 		}
 	}
-	budget := maxTokens * summaryReasoningHeadroom
-	if budget < summaryMinBudget {
-		budget = summaryMinBudget
-	}
+	budget := summaryBudget(maxTokens)
 	req := &llm.ChatRequest{
 		BYOK:      s.byok,
 		Provider:  s.brain.Provider,

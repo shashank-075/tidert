@@ -42,3 +42,20 @@ func TestEmergencyKeepRecent(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowFromOverflow(t *testing.T) {
+	for msg, want := range map[string]int{
+		"This model's maximum context length is 128000 tokens. However, your messages resulted in 130512 tokens.": 128000,
+		"prompt is too long: 210331 tokens > 200000 maximum":                                                      200000,
+		"the context window of 32768 tokens was exceeded":                                                         32768,
+		"context_length_exceeded":                                                                                 0,
+		"rate limited":                                                                                            0,
+	} {
+		if got := WindowFromOverflow(errors.New(msg)); got != want {
+			t.Errorf("%q: got %d, want %d", msg, got, want)
+		}
+	}
+	if WindowFromOverflow(nil) != 0 {
+		t.Error("no error, no window")
+	}
+}

@@ -24,6 +24,22 @@ messages stay intact. It changes only what the model sees: the session
 log keeps every message, and [recall](#recall-memory-beyond-the-visible-context)
 can bring them back.
 
+## Where the model's window comes from
+
+Compaction needs the model's context window. The runtime takes the first it
+has, in this order:
+
+| Source | When |
+|---|---|
+| The gateway's model catalog | The runtime runs behind a TideRT gateway that lists the model. |
+| `max_tokens` in `brain.context` or `runtime.context` | The app declares it. It also caps a larger window. |
+| The provider's refusal | A provider refuses a request as too long and states its limit ("maximum context length is 128000 tokens"). The runtime records it for the conversation, fits the history and sends again. |
+
+Without a gateway, declare `max_tokens` for the model you use: the
+conversation then never meets that first refusal. When the history to
+summarize is longer than the window, the summary is written in pieces that
+fit, then merged.
+
 ## Configure under `runtime.context` or `brain.context`
 
 ```yaml title="app.yaml"

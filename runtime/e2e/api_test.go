@@ -5,6 +5,7 @@ package e2e
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -277,5 +278,27 @@ func TestAgentMessaging_DelegateAnswerAndStopLoops(t *testing.T) {
 	b, _ := json.Marshal(from)
 	if strings.Contains(string(b), "session_url") {
 		t.Errorf("no link to a web client: %s", b)
+	}
+}
+
+func TestLongConversation_WithoutAGatewayKeepsAnswering(t *testing.T) {
+	rt := startRuntime(t)
+	rt.llm.setWindow(200000)
+	rt.install("chat", "", "")
+	c := call{key: rt.key("chat"), user: "u1"}
+
+	_, conv := rt.do(c, "POST", "/v1/conversations", map[string]any{"agent": "chat", "message": "start", "wait": 20})
+	id := str(conv["id"])
+	for i := 0; i < 8; i++ {
+		long := fmt.Sprintf("part %d: %s", i, strings.Repeat("lorem ipsum dolor sit amet ", 1500))
+		code, next := rt.do(c, "POST", "/v1/conversations/"+id+"/messages", map[string]any{"content": long, "wait": 30})
+		if code >= 300 || str(next["status"]) != "completed" || len(asList(next["replies"])) == 0 {
+			refused, sizes := rt.llm.stats()
+			t.Fatalf("message %d: the conversation stops answering once it outgrows the model (%d refused, sizes %v): %d %v", i, refused, sizes, code, next)
+		}
+	}
+	refused, sizes := rt.llm.stats()
+	if refused > 1 {
+		t.Errorf("once the model has said its window, no request goes over it again: %d refusals, sizes %v", refused, sizes)
 	}
 }

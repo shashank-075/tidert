@@ -221,6 +221,7 @@ func (m *summaryMaintainer) prepare(sid string) {
 		secrets:   m.compactor.appSecrets,
 		userID:    snap.UserID,
 		customer:  m.compactor.customerOf != nil && m.compactor.customerOf(m.base, sid) != "",
+		window:    m.compactor.windowOf(brain, cfg, snap),
 	}
 
 	ctx, cancel := context.WithTimeout(m.base, m.timeout)
@@ -302,6 +303,7 @@ func (m *summaryMaintainer) recoverFromLog(sid string, snap sessionstore.Session
 		secrets:   m.compactor.appSecrets,
 		userID:    snap.UserID,
 		customer:  m.compactor.customerOf != nil && m.compactor.customerOf(m.base, sid) != "",
+		window:    m.compactor.windowOf(brain, cfg, snap),
 	}
 	ctx, cancel := context.WithTimeout(m.base, m.timeout)
 	defer cancel()

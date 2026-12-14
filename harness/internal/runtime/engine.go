@@ -1262,6 +1262,9 @@ func (e *Engine) runPhases(
 				}
 				if err != nil && e.Compactor != nil && !emergencyCompacted && contextcompact.IsContextOverflow(err) {
 					emergencyCompacted = true
+					if w := contextcompact.WindowFromOverflow(err); w > 0 && e.resolvedModelWindow(snap, agent.Brain) <= 0 {
+						e.learnModelWindow(ctx, in, agent, req.Model, w)
+					}
 					keep := 0
 					if agent.Brain.Context != nil {
 						keep = agent.Brain.Context.KeepRecent
@@ -1575,6 +1578,27 @@ func (e *Engine) recordContextParts(sessionID, systemPrompt string, tools []llm.
 		sys = []string{systemPrompt}
 	}
 	e.ContextRecordParts(sessionID, sys, tools)
+}
+
+// learnModelWindow records, for this session, the context window a provider
+// stated when it refused a request as too long: a model the gateway does not
+// list (or with no gateway at all) then gets compacted to fit like any other.
+func (e *Engine) learnModelWindow(ctx context.Context, in TurnInput, agent *schema.Agent, model string, window int) {
+	if e.Sessions == nil {
+		return
+	}
+	if model == "" {
+		model = agent.Brain.Model
+	}
+	if _, err := e.Sessions.AppendDurable(ctx, sessionstore.Event{
+		Type:      sessionstore.EventModelChanged,
+		SessionID: in.SessionID,
+		AppID:     in.AppID,
+		UserID:    in.UserID,
+		Meta:      &sessionstore.MetaPayload{Model: model, AgentID: agent.ID, MaxContextTokens: window},
+	}); err != nil && e.Logger != nil {
+		e.Logger.Warn("runtime: recording the model's context window failed", "session_id", in.SessionID, "err", err.Error())
+	}
 }
 
 func (e *Engine) resolvedModelWindow(snap sessionstore.SessionSnapshot, brain schema.Brain) int {

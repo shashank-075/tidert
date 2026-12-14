@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
@@ -71,5 +72,42 @@ func TestSummarizer_ReasoningWrittenInsideTheTextNeverBecomesTheSummary(t *testi
 	out, err = (&llmSummarizer{client: m, brain: brain, sessionID: "s1"}).Summarize(context.Background(), dropped, 2048)
 	if err != nil || out != "Recap: greeting." || m.calls != 2 {
 		t.Fatalf("a reasoning cut off by the limit counts as no answer and is retried: %q %v calls=%d", out, err, m.calls)
+	}
+}
+
+type sizeRecordingModel struct{ sizes []int }
+
+func (m *sizeRecordingModel) Chat(_ context.Context, req *llm.ChatRequest) (*llm.ChatResponse, error) {
+	n := 0
+	for _, msg := range req.Messages {
+		n += len(msg.Content)
+	}
+	m.sizes = append(m.sizes, n)
+	return &llm.ChatResponse{Content: "recap of the part"}, nil
+}
+
+func TestSummarize_ATranscriptTooLongForTheModelIsSummarizedInPieces(t *testing.T) {
+	var dropped []sessionstore.Message
+	for i := 0; i < 12; i++ {
+		dropped = append(dropped, sessionstore.Message{Role: "user", Content: strings.Repeat("lorem ipsum ", 3000)})
+	}
+	m := &sizeRecordingModel{}
+	s := &llmSummarizer{client: m, brain: schema.Brain{Provider: "openai", Model: "small"}, sessionID: "s1", window: 32000}
+	out, err := s.Summarize(context.Background(), dropped, 1024)
+	if err != nil || out != "recap of the part" {
+		t.Fatalf("summarize: %q %v", out, err)
+	}
+	if len(m.sizes) < 2 {
+		t.Fatalf("a transcript of %d characters for a 32000-token model is cut in pieces, got %d call(s)", 12*36000, len(m.sizes))
+	}
+	for _, n := range m.sizes {
+		if n/3 > 32000 {
+			t.Errorf("a summary call of %d characters does not fit a 32000-token window", n)
+		}
+	}
+
+	m = &sizeRecordingModel{}
+	if _, err := (&llmSummarizer{client: m, brain: schema.Brain{Provider: "openai", Model: "unknown"}, sessionID: "s1"}).Summarize(context.Background(), dropped, 1024); err != nil || len(m.sizes) != 1 {
+		t.Fatalf("with no known window the transcript goes in one call, got %d %v", len(m.sizes), err)
 	}
 }

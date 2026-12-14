@@ -34,7 +34,9 @@ type chatRequest struct {
 			Name string `json:"name"`
 		} `json:"function"`
 	} `json:"tools"`
-	Stream bool `json:"stream"`
+	Stream              bool `json:"stream"`
+	MaxTokens           int  `json:"max_tokens"`
+	MaxCompletionTokens int  `json:"max_completion_tokens"`
 }
 
 // model is an OpenAI-compatible model that answers from rules: it calls the
@@ -45,6 +47,11 @@ type model struct {
 	mu    sync.Mutex
 	rules []rule
 	auth  []string
+	// window, when set, refuses a request whose messages hold more
+	// characters, the way a provider refuses a context that is too long.
+	window  int
+	refused int
+	sizes   []int
 }
 
 func newModel() *model {
@@ -59,6 +66,18 @@ func (m *model) setRules(rs ...rule) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.rules = rs
+}
+
+func (m *model) setWindow(chars int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.window = chars
+}
+
+func (m *model) stats() (refused int, sizes []int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.refused, append([]int(nil), m.sizes...)
 }
 
 func (m *model) seenAuth() []string {
@@ -92,10 +111,24 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	var req chatRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	size := 0
+	for _, msg := range req.Messages {
+		size += len(textOf(msg.Content))
+	}
 	m.mu.Lock()
 	m.auth = append(m.auth, r.Header.Get("Authorization"))
 	rules := m.rules
+	window := m.window
+	m.sizes = append(m.sizes, size)
+	if window > 0 && size > window {
+		m.refused++
+	}
 	m.mu.Unlock()
+	if window > 0 && size > window {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSONBody(w, map[string]any{"error": map[string]any{"message": fmt.Sprintf("This model's maximum context length is %d tokens. However, your messages resulted in %d tokens.", window/4, size/4), "type": "invalid_request_error", "code": "context_length_exceeded"}})
+		return
+	}
 
 	last := chatMessage{}
 	if n := len(req.Messages); n > 0 {
@@ -125,6 +158,9 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+	}
+	if limit := max(req.MaxTokens, req.MaxCompletionTokens); limit > 0 && len(reply) > limit*4 {
+		reply = reply[:limit*4]
 	}
 	writeCompletion(w, req.Stream, reply, tool, args)
 }

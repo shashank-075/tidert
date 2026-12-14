@@ -10,6 +10,8 @@ var ApplyViewPinned = contextcompact.ApplyViewPinned
 var EffectiveSummary = contextcompact.EffectiveSummary
 var EmergencyKeepRecent = contextcompact.EmergencyKeepRecent
 var IsContextOverflow = contextcompact.IsContextOverflow
+
+var WindowFromOverflow = contextcompact.WindowFromOverflow
 var KeepRecentOrDefault = contextcompact.KeepRecentOrDefault
 var MicroCompact = contextcompact.MicroCompact
 var ResolveObsParams = contextcompact.ResolveObsParams
