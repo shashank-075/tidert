@@ -56,6 +56,8 @@ type model struct {
 	// delay holds each answer back, so a test can act while a turn runs.
 	delay time.Duration
 	calls int
+	// inputs holds, for each request, the text of all its messages.
+	inputs []string
 }
 
 func newModel() *model {
@@ -102,6 +104,18 @@ func (m *model) stats() (refused int, sizes []int) {
 	return m.refused, append([]int(nil), m.sizes...)
 }
 
+// saw reports whether a request sent to the model held text.
+func (m *model) saw(text string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, in := range m.inputs {
+		if strings.Contains(in, text) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *model) seenAuth() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -134,8 +148,12 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 	var req chatRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	size := 0
+	var input strings.Builder
 	for _, msg := range req.Messages {
-		size += len(textOf(msg.Content))
+		text := textOf(msg.Content)
+		size += len(text)
+		input.WriteString(text)
+		input.WriteString("\n")
 	}
 	m.mu.Lock()
 	m.auth = append(m.auth, r.Header.Get("Authorization"))
@@ -147,6 +165,7 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 	window := m.window
 	delay := m.delay
 	m.sizes = append(m.sizes, size)
+	m.inputs = append(m.inputs, input.String())
 	if window > 0 && size > window {
 		m.refused++
 	}

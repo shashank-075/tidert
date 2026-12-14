@@ -48,10 +48,25 @@ which is the safest way to get data that matters, like a balance or orders.
 
 ## Plans
 
-You set your project's plans with `PUT /api/published-projects/{project_id}/plans/{key}`: for example *Free*,
-5 messages a day, and *Premium*, unlimited with the `pdf` feature. The first one
-is the plan every new user gets. TideRT counts the messages and stops a user at
-their limit before the agent runs; the chat tells them when it resets.
+You set your project's plans in the dashboard (**Project → Plans**), or with
+`PUT /api/published-projects/{project_id}/plans/{key}` signed in as the
+project's owner: for example *Free*, 5 messages a day, and *Premium*, unlimited
+with the `pdf` feature.
+
+```json
+{ "name": "Free", "limits": [{ "counter": "messages", "amount": 5, "period": "day" }] }
+```
+
+The first plan you create is the one every new user gets; mark another
+`"is_default": true` to change it. TideRT counts the messages and stops a user
+at their limit before the agent runs: the API answers `429` with the counter
+and when it resets, and the chat tells them.
+
+:::note
+Plans belong to projects made by an account. A key made with
+`tided key create` has a project of its own with no plans: its users are not
+limited.
+:::
 
 Move a user to a plan, for a time if you want, when they pay on your side:
 
