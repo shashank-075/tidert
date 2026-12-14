@@ -303,7 +303,7 @@ func systemModuleManifests() []module.Manifest {
 					strOpt("app_id", "The target agent's app id (routes to its running session)."),
 					strOpt("agent_id", "A specific agent within a multi-agent app (defaults to the entry agent)."),
 					strOpt("session_id", "Target one specific running session directly."),
-					boolp("new_session", "Launch a new session of app_id to handle this; returns session_id + session_url.")),
+					boolp("new_session", "Launch a new session of app_id to handle this; returns its session_id.")),
 				low("check_agent", "Check the status of an earlier ask_agent (pending | running | answered).",
 					str("message_id", "The message_id returned by an earlier ask_agent.", true)),
 				low("list_agent_sessions", "List another app's open sessions (id, title, running) to pick which to ask.",

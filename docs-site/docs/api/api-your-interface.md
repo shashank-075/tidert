@@ -174,6 +174,13 @@ With no answer before `timeout`, the agent is told the app did not
 answer and goes on without it. A tool declared with `display: true` is
 only shown: the agent does not wait for an answer.
 
+### A message from another agent
+
+When an agent hands a task to another app's agent, or gets its answer, that
+message carries `from`: the agent that wrote it and the conversation it came
+from. Show it as that agent's message, not the user's. See
+[Let agents talk to each other](../howtos/agents-talk-to-each-other.md).
+
 ### A sub-agent's work
 
 A sub-agent works in its own conversation: `conversation` in `agent.started`.

@@ -117,6 +117,9 @@ type Message struct {
 	Attachments        []BlobRef      `json:"attachments,omitempty"`
 	TriggerEvent       map[string]any `json:"trigger_event,omitempty"`
 	Internal           bool           `json:"internal,omitempty"`
+	// Author is the agent that wrote this message, for a message another agent
+	// sent through agent messaging; nil for the user's and the agent's own.
+	Author *AgentAuthor `json:"author,omitempty"`
 
 	// Exact token count, and the vocabulary it was counted in. Filled once,
 	// off the turn path, and never recomputed: a session's total is the sum of

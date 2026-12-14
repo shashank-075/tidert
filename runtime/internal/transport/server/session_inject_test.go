@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -93,6 +94,29 @@ func TestInject_PersistsUserThenDirective(t *testing.T) {
 	}
 	if state.Messages[1].Content != midTurnInjectDirective {
 		t.Errorf("directive content mismatch:\n%s", state.Messages[1].Content)
+	}
+}
+
+func TestInject_AnotherAgentsMessageIsNotTheUsers(t *testing.T) {
+	d, done := newQueueTestDaemon(t)
+	defer done()
+
+	author := &sessionstore.AgentAuthor{Type: "agent", Handle: "@agent-b", App: "agent-b", Kind: "agent_reply", Session: "s-b"}
+	if _, err := d.injectMidTurnAuthored("s1", "app", "u", "cid-2", "[@agent-b replied]\n\n3 bags reserved", author); err != nil {
+		t.Fatalf("inject: %v", err)
+	}
+	state, _ := d.sessionStore.State("s1")
+	state.RLock()
+	defer state.RUnlock()
+	if len(state.Messages) != 2 {
+		t.Fatalf("got %d messages, want the message and its note", len(state.Messages))
+	}
+	if a := state.Messages[0].Author; a == nil || a.App != "agent-b" || a.Session != "s-b" {
+		t.Errorf("the message keeps who wrote it, got %+v", a)
+	}
+	note := state.Messages[1].Content
+	if strings.Contains(note, "The user sent") || !strings.Contains(note, "@agent-b") || !strings.Contains(note, "not from the user") {
+		t.Errorf("the note says the message came from the other agent, not the user:\n%s", note)
 	}
 }
 

@@ -135,3 +135,30 @@ func TestBuildFor_ExtraModulesSurviveConnectors(t *testing.T) {
 		t.Fatal("connectors must still be merged")
 	}
 }
+
+func replyCount(res runtime.ContextResult) int {
+	n := 0
+	for _, t := range res.Tools {
+		if t.Name == "context_builder__reply" {
+			n++
+		}
+	}
+	return n
+}
+
+func TestBuildFor_AnAgentInMessagingCanAlwaysReply(t *testing.T) {
+	app := approvalBotApp()
+	for name, universe := range map[string][]policy.AvailableAction{"no other tool": nil, "other tools": sampleUniverse()} {
+		src := &moduleActions{staticActions: staticActions{byApp: map[string][]policy.AvailableAction{"approval-bot": universe}}}
+		res, err := wiring.New(src).BuildFor(context.Background(), runtime.ContextRequest{
+			App: app, Agent: &app.Definition.Agents[0], AppName: "Approval Bot", UserID: "u1",
+			AgentMsgEnabled: true,
+		})
+		if err != nil {
+			t.Fatalf("%s: BuildFor: %v", name, err)
+		}
+		if got := replyCount(res); got != 1 {
+			t.Errorf("%s: an agent asked by another agent gets reply exactly once, got %d", name, got)
+		}
+	}
+}

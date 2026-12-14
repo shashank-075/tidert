@@ -51,19 +51,9 @@ func (m *MetaDispatcher) handleAskAgent(ctx context.Context, call runtime.ToolIn
 	}
 	if sessionID != "" {
 		out["session_id"] = sessionID
-		if targetApp != "" {
-			// A link the asker can hand to the user to open the session. Absolute
-			// (clickable) when the front origin is configured; relative otherwise.
-			path := "/agents/" + targetApp + "?session=" + sessionID
-			if m.WebBaseURL != "" {
-				out["session_url"] = strings.TrimRight(m.WebBaseURL, "/") + path
-			} else {
-				out["session_url"] = path
-			}
-		}
 	}
 	if status == "delivered" || status == "launched" {
-		out["_hint"] = "Delivered. Do NOT poll with check_agent or wait — tell the user you've delegated it (share session_url if present) and END your turn now. You will be woken automatically with the answer the moment the other agent responds or finishes."
+		out["_hint"] = "Delivered. Do NOT poll with check_agent or wait — tell the user you've delegated it and END your turn now. You will be woken automatically with the answer the moment the other agent responds or finishes."
 	}
 	return jsonOutcome(out)
 }

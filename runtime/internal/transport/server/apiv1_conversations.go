@@ -37,10 +37,30 @@ var (
 )
 
 type v1Message struct {
-	ID        string `json:"id"`
-	Role      string `json:"role"`
-	Content   string `json:"content"`
-	CreatedAt string `json:"created_at,omitempty"`
+	ID        string  `json:"id"`
+	Role      string  `json:"role"`
+	Content   string  `json:"content"`
+	CreatedAt string  `json:"created_at,omitempty"`
+	From      *v1From `json:"from,omitempty"`
+}
+
+// v1From names the agent that wrote a message another agent sent through
+// agent messaging, and the conversation it wrote from.
+type v1From struct {
+	Agent        string `json:"agent"`
+	Conversation string `json:"conversation,omitempty"`
+	Kind         string `json:"kind,omitempty"`
+}
+
+func v1FromOf(a *sessionstore.AgentAuthor) *v1From {
+	if a == nil || a.App == "" {
+		return nil
+	}
+	f := &v1From{Agent: a.App, Kind: a.Kind}
+	if a.Session != "" {
+		f.Conversation = v1PublicID(a.Session)
+	}
+	return f
 }
 
 type v1Approval struct {
@@ -203,7 +223,7 @@ func (d *Daemon) v1LastError(sid string, after uint64, replies []v1Message) map[
 }
 
 func v1MessageOf(m sessionstore.Message) v1Message {
-	return v1Message{ID: strconv.FormatUint(m.Seq, 10), Role: m.Role, Content: m.Content, CreatedAt: v1Nano(m.TsUnixNano)}
+	return v1Message{ID: strconv.FormatUint(m.Seq, 10), Role: m.Role, Content: m.Content, CreatedAt: v1Nano(m.TsUnixNano), From: v1FromOf(m.Author)}
 }
 
 func v1Nano(ns int64) string {

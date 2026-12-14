@@ -409,6 +409,10 @@ func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest)
 		// ask_agent (+ check/list/cancel) are opt-in. reply is NOT injected here:
 		// it's universal, added to every agent's builtins by the planner.
 		tools = append(tools, injection.AskAgentSpec()...)
+		reply := injection.ReplyToolSpec()
+		if !hasToolNamed(tools, reply.Name) {
+			tools = append(tools, reply)
+		}
 	}
 	if idx != nil && len(tools) > directCount {
 		ib.MergeExtra(idx, tools[directCount:])
@@ -651,4 +655,13 @@ func withKnowledgeSearch(tools []llm.ToolSpec, granted bool) []llm.ToolSpec {
 		out = append(out, search)
 	}
 	return out
+}
+
+func hasToolNamed(tools []llm.ToolSpec, name string) bool {
+	for _, t := range tools {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
 }

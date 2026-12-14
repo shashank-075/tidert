@@ -228,11 +228,36 @@ type AgentAuthor struct {
 	MessageID string `json:"message_id,omitempty"` // this message's id (askers reply to it)
 	InReplyTo string `json:"in_reply_to,omitempty"`
 	Thread    string `json:"thread,omitempty"` // conversation id (multi-agent thread)
+	// Session is the session the author wrote from: the asker's for a request,
+	// the answering agent's for a reply.
+	Session string `json:"session,omitempty"`
 }
 
 // ExtraKey is the Extra map key under which an AgentAuthor is stored on a
 // message, so both the client and any future thread reader use one shape.
 const AgentAuthorExtraKey = "agent_author"
+
+// AgentAuthorOf reads the AgentAuthor of a message's Extra, whether it is
+// still the value that was appended or its JSON form read back from disk.
+func AgentAuthorOf(extra map[string]any) *AgentAuthor {
+	switch v := extra[AgentAuthorExtraKey].(type) {
+	case *AgentAuthor:
+		return v
+	case AgentAuthor:
+		return &v
+	case map[string]any:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		var a AgentAuthor
+		if json.Unmarshal(b, &a) != nil {
+			return nil
+		}
+		return &a
+	}
+	return nil
+}
 
 type MessagePart struct {
 	Type string `json:"type"`

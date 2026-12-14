@@ -33,9 +33,3 @@ func TestAgentMsgIsolationSymmetry(t *testing.T) {
 		t.Fatal("cross-workspace messaging must be refused in both directions")
 	}
 }
-
-func TestAgentMsgHopBudgetPositive(t *testing.T) {
-	if maxAgentMsgHops < 2 {
-		t.Fatalf("hop budget must allow at least one round trip, got %d", maxAgentMsgHops)
-	}
-}

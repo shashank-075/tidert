@@ -210,6 +210,14 @@ func knowledgeSearchToolSpec() llm.ToolSpec {
 // it — no grant needed on the responder side. Initiating (ask_agent) stays
 // opt-in; answering is always available. When the agent has no inter-agent
 // message to answer, calling it just errors gracefully.
+// ReplyToolSpec is the reply tool as the model sees it, for an agent that
+// takes part in agent messaging but has no other tool to carry it.
+func ReplyToolSpec() llm.ToolSpec {
+	s := replyToolSpec()
+	s.Name = sanitizeToolName(s.Name)
+	return s
+}
+
 func replyToolSpec() llm.ToolSpec {
 	return llm.ToolSpec{
 		Name:        "context_builder.reply",
@@ -362,7 +370,7 @@ func AskAgentSpec() []llm.ToolSpec {
 	specs := []llm.ToolSpec{
 		{
 			Name:        "context_builder.ask_agent",
-			Description: "Ask ANOTHER agent (in your own workspace) to do something or answer a question — agent-to-agent, not a sub-agent you spawn. You are NOT blocked and you must NOT sit polling in a loop: the other agent's reply is delivered back to you automatically as a message when it's ready (even if it finishes without replying, you'll still get its result). Just carry on with other work or end your turn — you'll be woken when the answer lands. Use `check_agent` ONLY if you genuinely need to know the status right now. Three ways to address it:\n• `app_id` → reaches that app's currently-running session.\n• `app_id` + `new_session: true` → LAUNCH a fresh session of that app to do the task (e.g. ask the Slides agent to build a deck). The result gives you `session_id` and `session_url` so you can point the user to it; the agent replies when it's done.\n• `session_id` → target one specific session.\nThe work happens in the OTHER agent's own session and workspace, which you CANNOT see or read — its files are not in your workdir, so never try to open/verify them yourself and never report them as missing. Trust the other agent's reply for the outcome, and give the user the session_url to view the result. Everything stays within your workspace boundary (same account). Returns message_id, status, and (for a launched or targeted session) session_id + session_url.",
+			Description: "Ask ANOTHER agent (in your own workspace) to do something or answer a question — agent-to-agent, not a sub-agent you spawn. You are NOT blocked and you must NOT sit polling in a loop: the other agent's reply is delivered back to you automatically as a message when it's ready (even if it finishes without replying, you'll still get its result). Just carry on with other work or end your turn — you'll be woken when the answer lands. Use `check_agent` ONLY if you genuinely need to know the status right now. Three ways to address it:\n• `app_id` → reaches that app's currently-running session.\n• `app_id` + `new_session: true` → LAUNCH a fresh session of that app to do the task (e.g. ask the Slides agent to build a deck). The result gives you its `session_id`; the agent replies when it's done.\n• `session_id` → target one specific session.\nThe work happens in the OTHER agent's own session and workspace, which you CANNOT see or read — its files are not in your workdir, so never try to open/verify them yourself and never report them as missing. Trust the other agent's reply for the outcome. Everything stays within your workspace boundary (same account). Returns message_id, status, and (for a launched or targeted session) session_id.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -370,7 +378,7 @@ func AskAgentSpec() []llm.ToolSpec {
 					"app_id":      map[string]any{"type": "string", "description": "The target agent's app id — the normal way to address it."},
 					"agent_id":    map[string]any{"type": "string", "description": "Optional: a specific agent within a multi-agent app (defaults to the app's entry agent)."},
 					"session_id":  map[string]any{"type": "string", "description": "Optional: target one specific session directly (from list_agent_sessions). Works whether it's running or idle — an idle session is woken to answer."},
-					"new_session": map[string]any{"type": "boolean", "description": "Launch a NEW session of app_id to handle this (use for delegating a task, e.g. \"build a website\"). The result returns session_id + session_url to share with the user."},
+					"new_session": map[string]any{"type": "boolean", "description": "Launch a NEW session of app_id to handle this (use for delegating a task, e.g. \"build a website\"). The result returns its session_id."},
 					"question":    map[string]any{"type": "string", "description": "What you want the other agent to do or answer. For new_session, make this a complete, well-structured brief."},
 				},
 				"required": []string{"question"},

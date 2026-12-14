@@ -509,21 +509,27 @@ type Modules struct {
 }
 
 type Runtime struct {
-	MaxTurns                  int               `koanf:"max_turns"`
-	MaxConsecutiveFailures    int               `koanf:"max_consecutive_failures"`
-	ToolTimeout               time.Duration     `koanf:"tool_timeout"`
-	TurnIdleTimeout           time.Duration     `koanf:"turn_idle_timeout"`
-	MaxConcurrentTurnsGlobal  int               `koanf:"max_concurrent_turns_global"`
-	MaxConcurrentTurnsPerApp  int               `koanf:"max_concurrent_turns_per_app"`
-	MaxConcurrentTurnsPerUser int               `koanf:"max_concurrent_turns_per_user"`
-	MaxConcurrentLLMCalls     int               `koanf:"max_concurrent_llm_calls"`
-	MaxAgentDepth             int               `koanf:"max_agent_depth"`
-	MaxAgentsPerSession       int               `koanf:"max_agents_per_session"`
-	MaxCallAppDepth           int               `koanf:"max_call_app_depth"`
-	Streaming                 bool              `koanf:"streaming"`
-	TitleProvider             string            `koanf:"title_provider"`
-	TitleModel                string            `koanf:"title_model"`
-	Context                   map[string]string `koanf:"context"`
+	MaxTurns                  int           `koanf:"max_turns"`
+	MaxConsecutiveFailures    int           `koanf:"max_consecutive_failures"`
+	ToolTimeout               time.Duration `koanf:"tool_timeout"`
+	TurnIdleTimeout           time.Duration `koanf:"turn_idle_timeout"`
+	MaxConcurrentTurnsGlobal  int           `koanf:"max_concurrent_turns_global"`
+	MaxConcurrentTurnsPerApp  int           `koanf:"max_concurrent_turns_per_app"`
+	MaxConcurrentTurnsPerUser int           `koanf:"max_concurrent_turns_per_user"`
+	MaxConcurrentLLMCalls     int           `koanf:"max_concurrent_llm_calls"`
+	MaxAgentDepth             int           `koanf:"max_agent_depth"`
+	MaxAgentsPerSession       int           `koanf:"max_agents_per_session"`
+	MaxCallAppDepth           int           `koanf:"max_call_app_depth"`
+	// AgentMessageMaxHops bounds a chain of ask_agent messages (A asks B, B
+	// asks C…), so two agents cannot relaunch each other forever. 0: no bound.
+	AgentMessageMaxHops int `koanf:"agent_message_max_hops"`
+	// AgentMessageTimeout is how long an ask_agent may stay unanswered before
+	// the asker is told it timed out. 0: never.
+	AgentMessageTimeout time.Duration     `koanf:"agent_message_timeout"`
+	Streaming           bool              `koanf:"streaming"`
+	TitleProvider       string            `koanf:"title_provider"`
+	TitleModel          string            `koanf:"title_model"`
+	Context             map[string]string `koanf:"context"`
 }
 
 var ContextSettings = []string{
@@ -685,6 +691,8 @@ func Defaults() Config {
 			MaxConcurrentTurnsPerUser: 32,
 			Streaming:                 true,
 			MaxCallAppDepth:           4,
+			AgentMessageMaxHops:       8,
+			AgentMessageTimeout:       30 * time.Minute,
 		},
 		Logging: Logging{
 			Level:  "info",

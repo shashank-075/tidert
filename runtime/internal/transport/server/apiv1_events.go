@@ -47,7 +47,11 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		if strings.TrimSpace(content) == "" {
 			return "", nil, false
 		}
-		return "message", map[string]any{"role": m.Role, "content": content}, true
+		out := map[string]any{"role": m.Role, "content": content}
+		if from := v1FromOf(sessionstore.AgentAuthorOf(m.Extra)); from != nil {
+			out["from"] = from
+		}
+		return "message", out, true
 	case sessionstore.EventAssistantDelta:
 		if view.Message == nil {
 			return "", nil, false

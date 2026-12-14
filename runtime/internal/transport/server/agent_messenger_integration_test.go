@@ -16,6 +16,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
+	"github.com/tidert/tidert/runtime/internal/platform/config"
 )
 
 // End-to-end-ish tests of the inter-agent messaging router against a REAL
@@ -62,7 +63,9 @@ func newAgentMsgTestDaemon(t *testing.T) *Daemon {
 		flusher.Stop(ctx)
 	})
 
+	cfg := config.Defaults()
 	return &Daemon{
+		cfg:           &cfg,
 		sessionStore:  bus,
 		sessionPaths:  paths,
 		sessionRunner: newSessionRunner(func(context.Context, harness.TurnInput) error { return nil }, 0, slog.Default()),
@@ -165,6 +168,31 @@ func TestAskAgent_HopBudgetExhausted(t *testing.T) {
 		agentMsgTarget{session: "sessB"}, "q", 1, false) // hops=1 → exhausted
 	if err == nil || status != "hops_exhausted" {
 		t.Fatalf("hop budget: status=%q err=%v, want hops_exhausted + error", status, err)
+	}
+}
+
+// A chain of asks between two agents shrinks the budget at every hop, so A and
+// B can never relaunch each other forever.
+func TestAskAgent_ChainShrinksAtEveryHop(t *testing.T) {
+	d := newAgentMsgTestDaemon(t)
+	d.cfg.Runtime.AgentMessageMaxHops = 3
+	mkSession(t, d, "sessA", "userA", "appA")
+	mkSession(t, d, "sessB", "userA", "appB")
+	markRunning(t, d, "sessA")
+	markRunning(t, d, "sessB")
+	ask := func(from, to string) (string, error) {
+		_, status, _, err := d.AskAgent(context.Background(), "userA", map[string]string{"sessA": "appA", "sessB": "appB"}[from], "main", from, "",
+			agentMsgTarget{session: to}, "q", 0, false)
+		return status, err
+	}
+	if status, err := ask("sessA", "sessB"); err != nil || status != "delivered" {
+		t.Fatalf("A asks B: %q %v", status, err)
+	}
+	if status, err := ask("sessB", "sessA"); err != nil || status != "delivered" {
+		t.Fatalf("B asks A back: %q %v", status, err)
+	}
+	if status, err := ask("sessA", "sessB"); err == nil || status != "hops_exhausted" {
+		t.Fatalf("the third hop of a 3-hop budget is refused, got %q %v", status, err)
 	}
 }
 
@@ -308,7 +336,7 @@ func TestSweepAgentMsgCorrelations_TimesOutOld(t *testing.T) {
 	if err := d.gdb.Create(&models.AgentMsgCorrelation{
 		MessageID: "old", Principal: "userA", OriginApp: "appA", OriginAgent: "coordinator",
 		OriginSession: "sessO", TargetSession: "sessGone", TargetApp: "appB",
-		Hops: 5, CreatedAt: time.Now().UTC().Add(-2 * agentMsgCorrelationTTL),
+		Hops: 5, CreatedAt: time.Now().UTC().Add(-2 * d.agentMsgTimeout()),
 	}).Error; err != nil {
 		t.Fatalf("seed old: %v", err)
 	}

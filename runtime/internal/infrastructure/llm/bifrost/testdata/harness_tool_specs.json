@@ -26,7 +26,7 @@
   },
   {
     "name": "context_builder__ask_agent",
-    "description": "Ask ANOTHER agent (in your own workspace) to do something or answer a question — agent-to-agent, not a sub-agent you spawn. You are NOT blocked and you must NOT sit polling in a loop: the other agent's reply is delivered back to you automatically as a message when it's ready (even if it finishes without replying, you'll still get its result). Just carry on with other work or end your turn — you'll be woken when the answer lands. Use `check_agent` ONLY if you genuinely need to know the status right now. Three ways to address it:\n• `app_id` → reaches that app's currently-running session.\n• `app_id` + `new_session: true` → LAUNCH a fresh session of that app to do the task (e.g. ask the Slides agent to build a deck). The result gives you `session_id` and `session_url` so you can point the user to it; the agent replies when it's done.\n• `session_id` → target one specific session.\nThe work happens in the OTHER agent's own session and workspace, which you CANNOT see or read — its files are not in your workdir, so never try to open/verify them yourself and never report them as missing. Trust the other agent's reply for the outcome, and give the user the session_url to view the result. Everything stays within your workspace boundary (same account). Returns message_id, status, and (for a launched or targeted session) session_id + session_url.",
+    "description": "Ask ANOTHER agent (in your own workspace) to do something or answer a question — agent-to-agent, not a sub-agent you spawn. You are NOT blocked and you must NOT sit polling in a loop: the other agent's reply is delivered back to you automatically as a message when it's ready (even if it finishes without replying, you'll still get its result). Just carry on with other work or end your turn — you'll be woken when the answer lands. Use `check_agent` ONLY if you genuinely need to know the status right now. Three ways to address it:\n• `app_id` → reaches that app's currently-running session.\n• `app_id` + `new_session: true` → LAUNCH a fresh session of that app to do the task (e.g. ask the Slides agent to build a deck). The result gives you its `session_id`; the agent replies when it's done.\n• `session_id` → target one specific session.\nThe work happens in the OTHER agent's own session and workspace, which you CANNOT see or read — its files are not in your workdir, so never try to open/verify them yourself and never report them as missing. Trust the other agent's reply for the outcome. Everything stays within your workspace boundary (same account). Returns message_id, status, and (for a launched or targeted session) session_id.",
     "parameters": {
       "properties": {
         "agent_id": {
@@ -38,7 +38,7 @@
           "type": "string"
         },
         "new_session": {
-          "description": "Launch a NEW session of app_id to handle this (use for delegating a task, e.g. \"build a website\"). The result returns session_id + session_url to share with the user.",
+          "description": "Launch a NEW session of app_id to handle this (use for delegating a task, e.g. \"build a website\"). The result returns its session_id.",
           "type": "boolean"
         },
         "question": {

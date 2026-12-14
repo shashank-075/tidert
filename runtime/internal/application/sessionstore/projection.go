@@ -76,6 +76,7 @@ func applyLocked(s *SessionState, ev *Event) {
 			Attachments:        atts,
 			TriggerEvent:       cloneAnyMap(ev.Message.TriggerEvent),
 			Internal:           ev.Message.Extra[ExtraInternalNote] == true,
+			Author:             AgentAuthorOf(ev.Message.Extra),
 		})
 		if ev.Type == EventUserMessage {
 			s.TurnCount++

@@ -94,6 +94,7 @@
 
 ## How-tos
 
+- [Let agents talk to each other](https://tidert.github.io/tidert/docs/howtos/agents-talk-to-each-other): An agent can hand a task to the agent of another app, and get the answer back without waiting for it.
 - [Attach files to a chat session](https://tidert.github.io/tidert/docs/howtos/attach-files-to-chat): The chat composer ships with a paperclip menu that lets the user drag-drop or pick files for the current message.
 - [Build a RAG bot](https://tidert.github.io/tidert/docs/howtos/build-a-rag-bot): A RAG bot answers questions from a folder of documents.
 - [How-tos](https://tidert.github.io/tidert/docs/howtos): Task-oriented recipes.

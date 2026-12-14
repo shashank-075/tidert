@@ -132,6 +132,7 @@ const sidebars = {
         "howtos/replay-a-conversation",
         "howtos/install-an-mcp-server",
         "howtos/write-a-module",
+        "howtos/agents-talk-to-each-other",
       ],
     },
     {

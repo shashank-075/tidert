@@ -23,6 +23,7 @@ func TestV1Events_APublicShapeForEachKindOfEvent(t *testing.T) {
 		data map[string]any
 	}{
 		{sessionstore.Event{Type: sessionstore.EventUserMessage, Message: &sessionstore.MessagePayload{Role: "user", Content: "hi"}}, "message", map[string]any{"role": "user", "content": "hi"}},
+		{sessionstore.Event{Type: sessionstore.EventUserMessage, Message: &sessionstore.MessagePayload{Role: "user", Content: "Reserve 3 bags", Extra: map[string]any{sessionstore.AgentAuthorExtraKey: map[string]any{"app": "agent-a", "kind": "agent_message", "thread": "sess-a", "session": "sess-a"}}}}, "message", map[string]any{"role": "user", "content": "Reserve 3 bags", "from": map[string]any{"agent": "agent-a", "conversation": "sess-a", "kind": "agent_message"}}},
 		{sessionstore.Event{Type: sessionstore.EventAssistantDelta, Message: &sessionstore.MessagePayload{Role: "assistant", Parts: text("He")}}, "text.delta", map[string]any{"text": "He"}},
 		{sessionstore.Event{Type: sessionstore.EventAssistantMessage, Message: &sessionstore.MessagePayload{Role: "assistant", Content: "Hello"}}, "message", map[string]any{"role": "assistant", "content": "Hello"}},
 		{sessionstore.Event{Type: sessionstore.EventToolCall, Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "mcp_shop.refund", Arguments: map[string]any{"order": "7"}, Status: "pending"}}, "tool.call", map[string]any{"id": "c1", "name": "mcp_shop.refund", "arguments": map[string]any{"order": "7"}}},

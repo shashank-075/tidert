@@ -31,20 +31,10 @@ import (
 // workspace boundary. This file is additive and wired to nothing yet — the
 // agent-facing tools that call it land in a later step.
 
-// maxAgentMsgHops bounds a chain of agent→agent messages so two agents can never
-// ping-pong forever (the conversation TTL). Each relay decrements it.
-const maxAgentMsgHops = 8
-
-// agentMsgCorrelationTTL is how long an unanswered ask may stay pending before
-// the GC gives up on it: it notifies the asker that the task timed out and drops
-// the row. Covers the cases the turn-ended hook can't (target session vanished,
-// was evicted, or the daemon restarted mid-task and the hook never fired).
-const agentMsgCorrelationTTL = 30 * time.Minute
-
 // startAgentMsgGC runs a periodic sweep that times out orphaned correlations.
 // Tick, honor ctx.Done.
 func (d *Daemon) startAgentMsgGC(ctx context.Context) {
-	if d.gdb == nil {
+	if d.gdb == nil || d.agentMsgTimeout() <= 0 {
 		return
 	}
 	go func() {
@@ -74,7 +64,11 @@ func (d *Daemon) sweepAgentMsgCorrelations(ctx context.Context) {
 	}
 	// UTC to match how rows are created (time.Now().UTC()); a local-time cutoff
 	// would mis-compare against UTC-stored timestamps in SQLite.
-	cutoff := time.Now().UTC().Add(-agentMsgCorrelationTTL)
+	ttl := d.agentMsgTimeout()
+	if ttl <= 0 {
+		return
+	}
+	cutoff := time.Now().UTC().Add(-ttl)
 	var rows []models.AgentMsgCorrelation
 	if err := d.gdb.WithContext(ctx).
 		Where("created_at < ?", cutoff).Find(&rows).Error; err != nil || len(rows) == 0 {
@@ -84,10 +78,11 @@ func (d *Daemon) sweepAgentMsgCorrelations(ctx context.Context) {
 		originOwner, originApp, oerr := d.sessionOwnerApp(row.OriginSession)
 		if oerr == nil && originOwner == row.Principal {
 			framed := fmt.Sprintf("[task timed out] the agent you asked (message %s) did not respond within %s.",
-				row.MessageID, agentMsgCorrelationTTL)
+				row.MessageID, ttl)
 			author := &sessionstore.AgentAuthor{
 				Type: "agent", Handle: "@" + row.TargetApp, App: row.TargetApp,
 				Kind: "agent_reply", MessageID: uuid.NewString(), InReplyTo: row.MessageID, Thread: row.OriginSession,
+				Session: row.TargetSession,
 			}
 			if d.sessionRunner != nil && d.sessionRunner.IsRunning(row.OriginSession) {
 				_ = d.enqueueMidTurnInjectAuthored(row.OriginSession, originApp, originOwner, author.MessageID, framed, 0, author)
@@ -272,9 +267,9 @@ func (d *Daemon) AskAgent(ctx context.Context, callerUser, callerApp, callerAgen
 		return "", "", "", fmt.Errorf("caller identity required")
 	}
 	if hops <= 0 {
-		hops = maxAgentMsgHops
+		hops = d.agentMsgHopsLeft(ctx, callerSession)
 	}
-	if hops <= 1 {
+	if hops >= 0 && hops <= 1 {
 		return "", "hops_exhausted", "", fmt.Errorf("agent message hop budget exhausted")
 	}
 	messageID = uuid.NewString()
@@ -288,6 +283,7 @@ func (d *Daemon) AskAgent(ctx context.Context, callerUser, callerApp, callerAgen
 		Kind:      "agent_message",
 		MessageID: messageID,
 		Thread:    callerSession, // conversation grouping seed for the multi-agent thread
+		Session:   callerSession,
 	}
 	registerCorrelation := func(targetSession, targetApp string) error {
 		if d.gdb == nil {
@@ -555,6 +551,7 @@ func (d *Daemon) ReplyToAgent(ctx context.Context, replierUser, replierApp, repl
 		MessageID: uuid.NewString(),
 		InReplyTo: inReplyTo,
 		Thread:    row.OriginSession,
+		Session:   row.TargetSession,
 	}
 	status = "delivered"
 	if d.sessionRunner != nil && d.sessionRunner.IsRunning(row.OriginSession) {
@@ -901,6 +898,7 @@ func (d *Daemon) onSessionTurnEnded(sessionID, appID, userID, userJWT string, tu
 			MessageID: uuid.NewString(),
 			InReplyTo: row.MessageID,
 			Thread:    row.OriginSession,
+			Session:   row.TargetSession,
 		}
 		if d.sessionRunner != nil && d.sessionRunner.IsRunning(row.OriginSession) {
 			_ = d.enqueueMidTurnInjectAuthored(row.OriginSession, originApp, originOwner, author.MessageID, framed, 0, author)
@@ -977,4 +975,34 @@ func (b agentMessengerBridge) ListAgents(ctx context.Context, callerUser, caller
 		out[i] = harness.AgentDirectoryEntry{AppID: r.AppID, Name: r.Name, Description: r.Description}
 	}
 	return out, nil
+}
+
+func (d *Daemon) agentMsgTimeout() time.Duration {
+	if d.cfg == nil {
+		return 0
+	}
+	return d.cfg.Runtime.AgentMessageTimeout
+}
+
+// agentMsgHopsLeft is the hop budget of an ask from callerSession. A session
+// that is itself working on an agent's request inherits that request's
+// remaining budget, so a chain A→B→A→… shrinks at every hop. Otherwise the
+// chain starts with the configured budget; -1 means unbounded.
+func (d *Daemon) agentMsgHopsLeft(ctx context.Context, callerSession string) int {
+	max := 0
+	if d.cfg != nil {
+		max = d.cfg.Runtime.AgentMessageMaxHops
+	}
+	if max <= 0 {
+		return -1
+	}
+	if d.gdb == nil {
+		return max
+	}
+	var row models.AgentMsgCorrelation
+	if err := d.gdb.WithContext(ctx).Where("target_session = ?", callerSession).
+		Order("hops ASC").First(&row).Error; err == nil && row.Hops < max {
+		return row.Hops
+	}
+	return max
 }
