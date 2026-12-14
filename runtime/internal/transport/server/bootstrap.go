@@ -1133,7 +1133,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	if err := d.sessionStore.Start(ctx); err != nil {
 		return fmt.Errorf("daemon: session bus: %w", err)
 	}
-	if stop, err := turntrace.Start(ctx, d.sessionStore, d.logger); err != nil {
+	if stop, err := turntrace.Start(ctx, d.sessionStore, d.logger, d.cfg.Workers.LLM.AppNamespace); err != nil {
 		d.logger.Warn("daemon: agent turn traces are off", slog.String("err", err.Error()))
 	} else {
 		d.stopTurnTraces = stop

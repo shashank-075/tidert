@@ -128,7 +128,7 @@ func TestTurnTrace_OffWithoutAnEndpoint(t *testing.T) {
 	if Enabled() {
 		t.Fatal("export on without an endpoint")
 	}
-	stop, err := Start(t.Context(), nil, nil)
+	stop, err := Start(t.Context(), nil, nil, "")
 	if err != nil || stop(t.Context()) != nil {
 		t.Fatalf("start without an endpoint: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestTurnTrace_TheTurnsReachTheCollectorNamedByTheStandardVariables(t *testi
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
 
 	sessions := &capture{}
-	stop, err := Start(t.Context(), sessions, nil)
+	stop, err := Start(t.Context(), sessions, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestTurnTrace_TheTurnsAlsoReachASecondDestinationWithItsOwnHeaders(t *testi
 	t.Setenv("TIDE_TRACE_EXTRA_HEADERS", "Authorization=Bearer%20second-key")
 
 	sessions := &capture{}
-	stop, err := Start(t.Context(), sessions, nil)
+	stop, err := Start(t.Context(), sessions, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestTurnTrace_TheSecondDestinationAloneTurnsTheExportOn(t *testing.T) {
 		t.Fatal("export off with a second destination set")
 	}
 	sessions := &capture{}
-	stop, err := Start(t.Context(), sessions, nil)
+	stop, err := Start(t.Context(), sessions, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -613,6 +613,25 @@ func TestTurnTrace_AProblemTheAgentReportsShowsInTheTrace(t *testing.T) {
 			if a["tide.turn.problems_reported"] != "1" {
 				t.Fatalf("the turn does not count the report: %v", a)
 			}
+		}
+	}
+}
+
+// A turn names its app the way its model calls name it at the gateway: with the environment's namespace, so the
+// turns of production and staging do not mix in one list.
+func TestTurnTrace_TheAppIdCarriesTheEnvironment(t *testing.T) {
+	for _, tc := range []struct{ namespace, want string }{{"production", "production/support-assistant"}, {"", "support-assistant"}} {
+		rec, spans := recorder(t)
+		rec.appNamespace = tc.namespace
+		turn := &sessionstore.TurnPayload{TurnID: "turn-1", AgentID: "assistant"}
+		rec.Observe(sessionstore.Event{Type: sessionstore.EventTurnStarted, SessionID: "s1", AppID: "support-assistant", TsUnixNano: at(0), Turn: turn})
+		rec.Observe(sessionstore.Event{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(1), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}})
+		ended := spans.Ended()
+		if len(ended) != 1 {
+			t.Fatalf("spans = %d", len(ended))
+		}
+		if got := attr(ended[0], "tide.app_id").AsString(); got != tc.want {
+			t.Fatalf("namespace %q: tide.app_id = %q, want %q", tc.namespace, got, tc.want)
 		}
 	}
 }

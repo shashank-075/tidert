@@ -98,7 +98,9 @@ func textLimit() int {
 	return 4096
 }
 
-func Start(ctx context.Context, sessions Subscriber, logger *slog.Logger) (func(context.Context) error, error) {
+// Start exports agent turns as traces. appNamespace, when set (workers.llm.app_namespace), prefixes each app id
+// as the model calls name it at the gateway ("production/assistant"), so a turn and its calls sit under one app.
+func Start(ctx context.Context, sessions Subscriber, logger *slog.Logger, appNamespace string) (func(context.Context) error, error) {
 	if !Enabled() {
 		return func(context.Context) error { return nil }, nil
 	}
@@ -120,6 +122,7 @@ func Start(ctx context.Context, sessions Subscriber, logger *slog.Logger) (func(
 	}
 	provider := sdktrace.NewTracerProvider(options...)
 	rec := NewRecorder(provider.Tracer("tide/turns"))
+	rec.appNamespace = appNamespace
 	sub, err := sessions.SubscribeAll(rec.Observe)
 	if err != nil {
 		_ = provider.Shutdown(ctx)
@@ -156,14 +159,22 @@ type endedTurn struct {
 }
 
 type Recorder struct {
-	tracer trace.Tracer
-	turns  map[string]*openTurn
-	ended  map[string]endedTurn
-	now    func() time.Time
+	tracer       trace.Tracer
+	appNamespace string
+	turns        map[string]*openTurn
+	ended        map[string]endedTurn
+	now          func() time.Time
 }
 
 func NewRecorder(tracer trace.Tracer) *Recorder {
 	return &Recorder{tracer: tracer, turns: map[string]*openTurn{}, ended: map[string]endedTurn{}, now: time.Now}
+}
+
+func (r *Recorder) appID(id string) string {
+	if id == "" || r.appNamespace == "" {
+		return id
+	}
+	return r.appNamespace + "/" + id
 }
 
 func (r *Recorder) Observe(ev sessionstore.Event) {
@@ -265,7 +276,7 @@ func (r *Recorder) startTurn(ev sessionstore.Event, at time.Time) {
 	}
 	attrs := []attribute.KeyValue{
 		attribute.String("tide.session_id", ev.SessionID),
-		attribute.String("tide.app_id", ev.AppID),
+		attribute.String("tide.app_id", r.appID(ev.AppID)),
 		attribute.String("tide.user_id", ev.UserID),
 	}
 	if ev.Turn != nil {

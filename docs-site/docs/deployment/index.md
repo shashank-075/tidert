@@ -56,7 +56,10 @@ Whichever way:
 - SQLite on a durable disk for one node, or `TIDE_DATABASE__DRIVER=postgres`
   with `TIDE_DATABASE__DSN` for several;
 - the gateway deployed as in `gateway/deploy/README.md`, and
-  `TIDE_WORKERS__LLM__GATEWAY_URL` pointing at it.
+  `TIDE_WORKERS__LLM__GATEWAY_URL` pointing at it. When several
+  environments share one gateway, `TIDE_WORKERS__LLM__APP_NAMESPACE`
+  (`production`, `staging`) prefixes each app id the gateway sees, on
+  model calls and on agent-turn traces alike (`production/assistant`).
 
 ## Production tips for app authors
 
