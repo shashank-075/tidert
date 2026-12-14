@@ -144,6 +144,23 @@ func (r *recallService) joinScope(sid string) {
 	})
 }
 
+// forget drops a deleted conversation from recall: its own index, and the
+// shared index of its user, which is rebuilt from the conversations left.
+func (r *recallService) forget(sid string) {
+	r.mu.Lock()
+	key := r.scopeOf[sid]
+	delete(r.scopeOf, sid)
+	r.mu.Unlock()
+	r.mem.Forget(sid)
+	if key == "" {
+		return
+	}
+	l := r.scopeLock(key)
+	l.Lock()
+	defer l.Unlock()
+	r.mem.Forget(key)
+}
+
 func (r *recallService) scopeSessions(app, user, current string) []string {
 	type found struct {
 		sid     string

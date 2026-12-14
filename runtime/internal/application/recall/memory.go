@@ -231,6 +231,17 @@ func (m *Memory) Tracked(sid string) bool {
 	return m.session(sid, false) != nil
 }
 
+// Forget drops what is held under key; it is built again from disk when next
+// needed.
+func (m *Memory) Forget(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if el, ok := m.byID[key]; ok {
+		m.order.Remove(el)
+		delete(m.byID, key)
+	}
+}
+
 func (m *Memory) Rebuild(sid string) {
 	m.mu.Lock()
 	if el, ok := m.byID[sid]; ok {

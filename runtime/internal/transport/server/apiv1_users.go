@@ -205,7 +205,20 @@ func (d *Daemon) v1DeleteUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := publicapi.New(d.gdb).DeleteEndUser(r.Context(), p.Project.OwnerScope, p.Project.ID, u.ID); err != nil {
+	st := publicapi.New(d.gdb)
+	if err := st.SetEndUserDisabled(r.Context(), p.Project.OwnerScope, p.Project.ID, u.ID, true); err != nil {
+		if prob := v1UserErr(err); prob != nil {
+			v1Fail(w, r, *prob)
+			return
+		}
+		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+		return
+	}
+	if err := d.eraseUserSessions(r.Context(), publicapi.EndUserPrincipal(u)); err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "delete_incomplete", Message: "the user is disabled but some of their conversations are not erased yet; send the same delete again"})
+		return
+	}
+	if err := st.DeleteEndUser(r.Context(), p.Project.OwnerScope, p.Project.ID, u.ID); err != nil {
 		if prob := v1UserErr(err); prob != nil {
 			v1Fail(w, r, *prob)
 			return

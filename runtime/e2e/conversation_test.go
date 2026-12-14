@@ -287,3 +287,54 @@ func TestPlans_AProjectKeyManagesItsOwnPlans(t *testing.T) {
 		t.Fatalf("delete a plan: %d", code)
 	}
 }
+
+func TestUsers_DeletingAUserErasesTheirConversations(t *testing.T) {
+	rt := startRuntime(t)
+	rt.install("chat", "", "")
+	key := rt.key("chat")
+	ana, bob := call{key: key, user: "ana"}, call{key: key, user: "bob"}
+	for _, m := range []string{"my locker code is 4417", "my locker code is still 4417"} {
+		if code, out := rt.do(ana, "POST", "/v1/conversations", map[string]any{"agent": "chat", "message": m, "wait": 20}); code >= 300 {
+			t.Fatalf("ana's conversation: %d %v", code, out)
+		}
+	}
+	rt.do(bob, "POST", "/v1/conversations", map[string]any{"agent": "chat", "message": "bob keeps 9020", "wait": 20})
+
+	sessions := filepath.Join(rt.home, ".tide")
+	if len(filesHolding(t, sessions, "4417")) == 0 {
+		t.Fatal("ana's messages are not on disk before the delete: the check below would prove nothing")
+	}
+	if code, out := rt.do(call{key: key}, "DELETE", "/v1/users/ana", nil); code != 200 {
+		t.Fatalf("delete ana: %d %v", code, out)
+	}
+	if left := filesHolding(t, sessions, "4417"); len(left) > 0 {
+		t.Fatalf("ana is deleted but her messages are still on disk: %v", left)
+	}
+	if len(filesHolding(t, sessions, "9020")) == 0 {
+		t.Fatal("deleting ana erased bob's conversation")
+	}
+
+	rt.stop()
+	rt.launch()
+	if left := filesHolding(t, sessions, "4417"); len(left) > 0 {
+		t.Fatalf("ana's messages came back after a restart: %v", left)
+	}
+	if _, out := rt.do(ana, "GET", "/v1/conversations", nil); len(asList(out["data"])) != 0 {
+		t.Fatalf("a new user with ana's id sees conversations: %v", out["data"])
+	}
+}
+
+func filesHolding(t *testing.T, root, text string) []string {
+	t.Helper()
+	var out []string
+	_ = filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return nil
+		}
+		if b, err := os.ReadFile(path); err == nil && strings.Contains(string(b), text) {
+			out = append(out, path)
+		}
+		return nil
+	})
+	return out
+}

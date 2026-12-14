@@ -182,4 +182,4 @@ sub-agent's own turn end never ends the stream.
 | --- | --- |
 | `POST /v1/conversations/{id}/cancel` | Stops the agent's current work. |
 | `POST /v1/conversations/{id}/approvals/{approval}` | `{"decision":"approve"}` or `{"decision":"deny","reason":"…"}` for an action the agent asked to confirm (booking, ordering…). The ids are in `pending_approvals`. |
-| `DELETE /v1/conversations/{id}` | Deletes it. |
+| `DELETE /v1/conversations/{id}` | Deletes it from disk, with the conversations of its sub-agents. |

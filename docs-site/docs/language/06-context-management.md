@@ -338,7 +338,9 @@ What `shared` covers:
 - the user's most recent conversations with the app (200 by default),
   and every conversation started after, from its first message;
 - a message written later in another conversation can be recalled as
-  soon as it is written.
+  soon as it is written;
+- a deleted conversation, or every conversation of a deleted user, is
+  never recalled again.
 
 A passage from another conversation is quoted with its date and no
 `seq`, since its `seq` belongs to another log:

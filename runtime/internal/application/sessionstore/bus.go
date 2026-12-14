@@ -710,6 +710,21 @@ func (b *Bus) Transcript(sid string) ([]Message, error) {
 	return ReadTranscript(b.cfg.Paths, sid)
 }
 
+// LoadedSessionsOf returns the sessions of user held in memory, with their app.
+func (b *Bus) LoadedSessionsOf(user string) map[string]string {
+	out := map[string]string{}
+	b.states.Range(func(k, v any) bool {
+		st := v.(*SessionState)
+		st.RLock()
+		if st.UserID == user {
+			out[k.(string)] = st.AppID
+		}
+		st.RUnlock()
+		return true
+	})
+	return out
+}
+
 // FlushSession returns once the events of sid appended before the call are
 // on disk.
 func (b *Bus) FlushSession(ctx context.Context, sid string) error {

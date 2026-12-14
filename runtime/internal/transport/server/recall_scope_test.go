@@ -156,3 +156,22 @@ func TestRecallScope_EachAppChoosesBetweenSessionAndSharedMemory(t *testing.T) {
 		f.never("single-app-new", "dog allergic chicken", "Pistache")
 	}
 }
+
+func TestRecallScope_ADeletedConversationIsNoLongerRecalled(t *testing.T) {
+	f := newScopeFixture(t, true)
+	f.d.sessionPaths = f.d.recall.scope.paths
+	f.open("old", "vet", "u1")
+	f.say("old", "vet", "u1", "user", "My dog Pistache is allergic to chicken.")
+	if err := f.bus.SyncMetaToDisk("old"); err != nil {
+		t.Fatal(err)
+	}
+	f.open("new", "vet", "u1")
+	f.eventually("new", "which food is my dog allergic to", "Pistache is allergic to chicken")
+
+	if err := f.d.eraseSession(f.ctx, "vet", "old"); err != nil {
+		t.Fatal(err)
+	}
+	f.never("new", "which food is my dog allergic to", "Pistache is allergic to chicken")
+	f.say("new", "vet", "u1", "user", "The vaccination booster is set for 14 March.")
+	f.eventually("new", "when is the vaccination booster", "14 March")
+}

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -678,28 +679,93 @@ func (d *Daemon) deleteSession(w http.ResponseWriter, r *http.Request) {
 		snap := state.Snapshot()
 		d.lifecycle.FireLifecycle(r.Context(), schema.HookEventSessionEnd, snap.AppID, sid, snap.UserID)
 	}
-	if err := d.sessionStore.FlushSession(r.Context(), sid); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "delete_failed", "the conversation's last messages are still being saved; retry the delete")
-		return
-	}
-	d.sessionStore.DropFD(sid)
-	dir := d.sessionPaths.SessionDir(sid)
-	if err := os.RemoveAll(dir); err != nil {
+	if err := d.eraseSession(r.Context(), chi.URLParam(r, "app_id"), sid); err != nil {
+		if errors.Is(err, errStillSaving) {
+			writeError(w, http.StatusServiceUnavailable, "delete_failed", err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "delete_failed", err.Error())
 		return
 	}
-	d.sessionStore.Drop(sid)
-	if d.sessionRunner != nil {
-		d.sessionRunner.Forget(sid)
-	}
-	d.ctxParts.Delete(sid)
-	if d.contextTracker != nil {
-		d.contextTracker.Delete(sid)
-	}
-	if bc, ok := d.engine.(interface{ CleanupBehaviorSession(appID, sid string) }); ok {
-		bc.CleanupBehaviorSession(chi.URLParam(r, "app_id"), sid)
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"session_id": sid, "deleted": true})
+}
+
+var errStillSaving = errors.New("the conversation's last messages are still being saved; retry the delete")
+
+// eraseSession removes a conversation and the conversations of its
+// sub-agents, from disk and from memory, once the events already queued for
+// them are written.
+func (d *Daemon) eraseSession(ctx context.Context, appID, sid string) error {
+	for _, s := range d.sessionFamily(sid) {
+		if err := d.sessionStore.FlushSession(ctx, s); err != nil {
+			return errStillSaving
+		}
+		d.sessionStore.DropFD(s)
+		if err := os.RemoveAll(d.sessionPaths.SessionDir(s)); err != nil {
+			return err
+		}
+		d.sessionStore.Drop(s)
+		if d.sessionRunner != nil {
+			d.sessionRunner.Forget(s)
+		}
+		d.ctxParts.Delete(s)
+		if d.contextTracker != nil {
+			d.contextTracker.Delete(s)
+		}
+		if d.recall != nil {
+			d.recall.forget(s)
+		}
+		if bc, ok := d.engine.(interface{ CleanupBehaviorSession(appID, sid string) }); ok {
+			bc.CleanupBehaviorSession(appID, s)
+		}
+	}
+	return nil
+}
+
+// eraseUserSessions erases every conversation of a user, in every app.
+func (d *Daemon) eraseUserSessions(ctx context.Context, user string) error {
+	if user == "" || d.sessionStore == nil {
+		return nil
+	}
+	sessions := d.sessionStore.LoadedSessionsOf(user)
+	for _, path := range sessionstore.MetaIndexOf(d.sessionPaths.Root).Files(user) {
+		if m, err := sessionstore.ReadMeta(path); err == nil && m != nil && m.UserID == user {
+			sessions[m.SessionID] = m.AppID
+		}
+	}
+	var errs []error
+	for sid, app := range sessions {
+		if _, _, isSub := sessionstore.SubAgentSession(sid); !isSub && d.lifecycle != nil {
+			d.lifecycle.FireLifecycle(ctx, schema.HookEventSessionEnd, app, sid, user)
+		}
+		if err := d.eraseSession(ctx, app, sid); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// sessionFamily returns the sessions of sid's sub-agents, deepest first, then
+// sid itself.
+func (d *Daemon) sessionFamily(sid string) []string {
+	seen := map[string]bool{sid: true}
+	order := []string{sid}
+	for i := 0; i < len(order); i++ {
+		st, err := d.sessionStore.State(order[i])
+		if err != nil {
+			continue
+		}
+		st.RLock()
+		for _, c := range st.Children {
+			if c.ChildSessionID != "" && !seen[c.ChildSessionID] {
+				seen[c.ChildSessionID] = true
+				order = append(order, c.ChildSessionID)
+			}
+		}
+		st.RUnlock()
+	}
+	slices.Reverse(order)
+	return order
 }
 
 func (d *Daemon) getHistory(w http.ResponseWriter, r *http.Request) {
