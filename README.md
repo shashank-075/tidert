@@ -193,7 +193,7 @@ export PATH="$PWD/bin:$PATH"     # add to ~/.zshrc or ~/.bashrc to keep it
 | `tide list`, `app-info`, `app-reload`, `sessions` | Inspect apps and their sessions |
 | `tide enable`, `disable`, `uninstall [--purge]` | Manage an app's lifecycle |
 
-**Signing in.** A local daemon starts with authentication off (`auth.enabled: false`): no login is needed, and any caller may install from a path on the daemon's machine. When the daemon has authentication on, run `tide login --auth-url <your identity server>` (or set `TIDE_AUTH_URL`) first; installing from a path is then reserved to administrators. The CLI finds the daemon on its own; set `TIDE_URL` to point it at another one.
+**Signing in.** A local daemon starts with authentication off (`auth.enabled: false`): no login is needed, and any caller may install from a path on the daemon's machine. When the daemon has authentication on, give the CLI a token from your identity provider first (`tide login --token …`, or `TIDE_TOKEN`); installing from a path is then reserved to administrators. The CLI finds the daemon on its own; set `TIDE_URL` to point it at another one.
 
 ## How the repository is laid out
 

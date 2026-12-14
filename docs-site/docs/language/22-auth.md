@@ -36,13 +36,17 @@ Your product then reaches it in one of two ways, both described in
 
 ## The CLI on a secured runtime
 
-`tide login` opens a browser on an identity server that implements the
-CLI's sign-in flow (`GET {TIDE_AUTH_URL}/auth/oauth/{provider}?bounce_to=…`,
-which sends the token back to a local callback), then saves the token in
-`~/.tide/credentials.json`. TideRT does not ship such a server: point
-`TIDE_AUTH_URL` at yours, or use the CLI on a runtime without
-authentication. `tide whoami` shows the saved identity and `tide logout`
-forgets it.
+Give the CLI a token from the identity provider the runtime trusts:
+
+```bash
+tide login --token "$TOKEN"        # or: echo "$TOKEN" | tide login, or type it when asked
+tide whoami                        # who the token names, and when it expires
+tide logout                        # forget it
+```
+
+`tide login` asks the runtime to accept the token before it saves it in
+`~/.tide/credentials.json`. `TIDE_TOKEN`, when set, is used instead of
+the saved token. When the token expires, run `tide login` with a new one.
 
 ## Install visibility, not "scope"
 

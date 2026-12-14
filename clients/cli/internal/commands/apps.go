@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -16,37 +15,13 @@ import (
 
 func loadFreshCreds(ctx context.Context) (*client.Credentials, error) {
 	creds, err := client.LoadCredentials()
-	if err != nil {
-		return nil, err
+	if err != nil || creds == nil {
+		return creds, err
 	}
-	if creds == nil {
-		return nil, nil
+	if creds.IsExpired(0) {
+		return nil, fmt.Errorf("the saved token has expired: run `tide login` with a new one")
 	}
-	if !creds.IsExpired(60 * time.Second) {
-		return creds, nil
-	}
-	if creds.RefreshToken == "" {
-		return nil, fmt.Errorf("session expired — run `tide login` to renew")
-	}
-	fresh, err := client.RefreshAccessToken(ctx, client.OAuthConfig{Issuer: creds.AuthURL}, creds.RefreshToken)
-	if err != nil {
-		return nil, fmt.Errorf("session expired and auto-refresh failed (%v) — run `tide login`", err)
-	}
-
-	if fresh.UserID == "" {
-		fresh.UserID = creds.UserID
-	}
-	if fresh.Email == "" {
-		fresh.Email = creds.Email
-	}
-	if fresh.Name == "" {
-		fresh.Name = creds.Name
-	}
-	if fresh.AuthURL == "" {
-		fresh.AuthURL = creds.AuthURL
-	}
-	_ = client.SaveCredentials(fresh)
-	return fresh, nil
+	return creds, nil
 }
 
 func dialClient(ctx context.Context) (*client.Client, error) {
@@ -70,33 +45,7 @@ func clientOptions(url string, creds *client.Credentials) client.Options {
 		BearerToken: tokenFromCreds(creds),
 		UserID:      client.DefaultUserID(creds),
 	}
-	if creds != nil {
-		opts.RefreshToken = creds.RefreshToken
-		opts.AuthURL = creds.AuthURL
-		opts.OnTokenRefresh = func(fresh *client.Credentials) {
-			mergeCredMeta(fresh, creds)
-			_ = client.SaveCredentials(fresh)
-		}
-	}
 	return opts
-}
-
-func mergeCredMeta(fresh, prev *client.Credentials) {
-	if fresh == nil || prev == nil {
-		return
-	}
-	if fresh.UserID == "" {
-		fresh.UserID = prev.UserID
-	}
-	if fresh.Email == "" {
-		fresh.Email = prev.Email
-	}
-	if fresh.Name == "" {
-		fresh.Name = prev.Name
-	}
-	if fresh.AuthURL == "" {
-		fresh.AuthURL = prev.AuthURL
-	}
 }
 
 func NewInstall() *cobra.Command {

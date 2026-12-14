@@ -24,11 +24,6 @@ type Options struct {
 	UserID string
 
 	HTTPClient *http.Client
-
-	RefreshToken string
-	AuthURL      string
-
-	OnTokenRefresh func(*Credentials)
 }
 
 type Client struct {
@@ -36,12 +31,8 @@ type Client struct {
 	userID     string
 	httpClient *http.Client
 
-	mu           sync.Mutex
-	bearer       string
-	refreshToken string
-	authURL      string
-	onRefresh    func(*Credentials)
-	refreshing   bool
+	mu     sync.Mutex
+	bearer string
 }
 
 func New(opts Options) (*Client, error) {
@@ -60,13 +51,10 @@ func New(opts Options) (*Client, error) {
 		httpC = &http.Client{Timeout: DefaultTimeout}
 	}
 	return &Client{
-		baseURL:      u,
-		bearer:       opts.BearerToken,
-		userID:       opts.UserID,
-		httpClient:   httpC,
-		refreshToken: opts.RefreshToken,
-		authURL:      opts.AuthURL,
-		onRefresh:    opts.OnTokenRefresh,
+		baseURL:    u,
+		bearer:     opts.BearerToken,
+		userID:     opts.UserID,
+		httpClient: httpC,
 	}, nil
 }
 
@@ -81,15 +69,6 @@ func (c *Client) BearerToken() string {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
-	err := c.doOnce(ctx, method, path, query, body, out)
-	var apiErr *APIError
-	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized && c.tryRefresh(ctx) {
-		return c.doOnce(ctx, method, path, query, body, out)
-	}
-	return err
-}
-
-func (c *Client) doOnce(ctx context.Context, method, path string, query url.Values, body, out any) error {
 	u := *c.baseURL
 	u.Path = strings.TrimRight(u.Path, "/") + path
 	if query != nil {
@@ -147,37 +126,6 @@ func (c *Client) doOnce(ctx context.Context, method, path string, query url.Valu
 		}
 	}
 	return nil
-}
-
-func (c *Client) tryRefresh(ctx context.Context) bool {
-	c.mu.Lock()
-	if c.refreshToken == "" || c.refreshing {
-		c.mu.Unlock()
-		return false
-	}
-	c.refreshing = true
-	rt, au := c.refreshToken, c.authURL
-	c.mu.Unlock()
-
-	fresh, err := RefreshAccessToken(ctx, OAuthConfig{Issuer: au}, rt)
-
-	c.mu.Lock()
-	c.refreshing = false
-	if err != nil || fresh == nil || fresh.AccessToken == "" {
-		c.mu.Unlock()
-		return false
-	}
-	c.bearer = fresh.AccessToken
-	if fresh.RefreshToken != "" {
-		c.refreshToken = fresh.RefreshToken
-	}
-	cb := c.onRefresh
-	c.mu.Unlock()
-
-	if cb != nil {
-		cb(fresh)
-	}
-	return true
 }
 
 func (c *Client) Ping(ctx context.Context) error {

@@ -2,36 +2,44 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/tidert/tidert/clients/cli/internal/client"
 )
 
 func NewLogin() *cobra.Command {
-	var (
-		issuerURL string
-		provider  string
-		force     bool
-	)
+	var token string
 	cmd := &cobra.Command{
 		Use:   "login",
-		Short: "Sign in to tide via your browser",
-		Long: "Authenticate against your identity server. The CLI opens your " +
-			"default browser to the upstream OAuth provider (Google by default), " +
-			"the auth server bounces the resulting token back to a localhost " +
-			"listener, and we save it to ~/.tide/credentials.json.",
+		Short: "Sign in to a runtime with a token",
+		Long: "Save the token the CLI sends to a runtime that has authentication on: " +
+			"a token from the identity provider the runtime trusts (auth.issuer). " +
+			"Pass it with --token, pipe it on stdin, or type it when asked. The " +
+			"runtime checks it before it is saved to ~/.tide/credentials.json. " +
+			"TIDE_TOKEN, when set, is used instead of the saved token.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runLogin(cmd.Context(), issuerURL, provider, force)
+			if token == "" {
+				t, err := readToken(cmd.InOrStdin())
+				if err != nil {
+					return err
+				}
+				token = t
+			}
+			return runLogin(cmd.Context(), cmd.OutOrStdout(), token)
 		},
 	}
-	cmd.Flags().StringVar(&issuerURL, "auth-url", "", "your identity server's URL (default: env TIDE_AUTH_URL)")
-	cmd.Flags().StringVarP(&provider, "provider", "p", "google", "upstream OAuth provider : google | microsoft | azure")
-	cmd.Flags().BoolVar(&force, "force", false, "force re-login even if already signed in")
+	cmd.Flags().StringVar(&token, "token", "", "the token to save")
 	return cmd
 }
 
@@ -73,9 +81,6 @@ func NewWhoami() *cobra.Command {
 			if creds.UserID != "" {
 				fmt.Printf("%s %s\n", label.Render("user_id "), muted.Render(creds.UserID))
 			}
-			if creds.AuthURL != "" {
-				fmt.Printf("%s %s\n", label.Render("issuer  "), muted.Render(creds.AuthURL))
-			}
 			if creds.ExpiresAt > 0 {
 				exp := time.Unix(int64(creds.ExpiresAt), 0).Local()
 				remaining := time.Until(exp).Round(time.Second)
@@ -92,50 +97,57 @@ func NewWhoami() *cobra.Command {
 	}
 }
 
-func runLogin(ctx context.Context, issuer, provider string, force bool) error {
-	if issuer == "" {
-		issuer = os.Getenv("TIDE_AUTH_URL")
-	}
-	if !force {
-		existing, _ := client.LoadCredentials()
-		if existing != nil && !existing.IsExpired(0) {
-			who := existing.Email
-			if who == "" {
-				who = existing.UserID
-			}
-			fmt.Printf("already signed in as %s\n", who)
-			fmt.Println("run with --force to re-login or `tide logout` first")
-			return nil
+func readToken(in io.Reader) (string, error) {
+	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		fmt.Fprint(os.Stderr, "Token: ")
+		b, err := term.ReadPassword(int(f.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			return "", err
 		}
+		return strings.TrimSpace(string(b)), nil
 	}
-
-	fmt.Printf("opening your browser to sign in via %s...\n", provider)
-	cfg := client.OAuthConfig{
-		Issuer:   issuer,
-		Provider: provider,
-		Timeout:  3 * time.Minute,
-		PromptUser: func(authorizeURL string) {
-			fmt.Println()
-			fmt.Println("If your browser doesn't open automatically, paste this URL :")
-			fmt.Println()
-			fmt.Println("  " + authorizeURL)
-			fmt.Println()
-		},
-	}
-	creds, err := client.Login(ctx, cfg)
+	b, err := io.ReadAll(in)
 	if err != nil {
-		return fmt.Errorf("login failed : %w", err)
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+func runLogin(ctx context.Context, out io.Writer, token string) error {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return fmt.Errorf("no token: pass --token, or pipe it on stdin")
+	}
+	creds := client.CredentialsFromToken(token)
+	if creds.IsExpired(0) {
+		return fmt.Errorf("this token has already expired")
+	}
+	url, err := client.DiscoverAndPing(ctx, 0)
+	if err != nil {
+		return fmt.Errorf("%w\n\nIs the runtime running?", err)
+	}
+	c, err := client.New(clientOptions(url, creds))
+	if err != nil {
+		return err
+	}
+	if _, err := c.ListApps(ctx, false); err != nil {
+		var apiErr *client.APIError
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized {
+			return fmt.Errorf("the runtime at %s refused this token", url)
+		}
+		return fmt.Errorf("checking the token: %w", err)
 	}
 	if err := client.SaveCredentials(creds); err != nil {
-		return fmt.Errorf("save credentials : %w", err)
+		return fmt.Errorf("save credentials: %w", err)
 	}
 	who := creds.Email
 	if who == "" {
 		who = creds.UserID
 	}
-	fmt.Printf("\n✓ signed in as %s\n", who)
-	if path, _ := client.CredentialsPath(); path != "" {
-		fmt.Printf("  credentials saved to %s\n", path)
+	if who == "" {
+		who = "this token"
 	}
+	fmt.Fprintf(out, "✓ signed in to %s as %s\n", url, who)
 	return nil
 }
