@@ -163,12 +163,27 @@ func resultTokens(attrs []byte) int64 {
 // or to until after the last.
 func bucket(events []usageEvent, starts []int64, until int64) []Usage {
 	out := make([]Usage, len(starts))
+	starts = toStoredPrecision(starts)
+	if until > 0 {
+		until = toStoredPrecision([]int64{until})[0]
+	}
 	for _, e := range events {
 		i := sort.Search(len(starts), func(i int) bool { return starts[i] > e.at }) - 1
 		if i < 0 || (until > 0 && e.at >= until) {
 			continue
 		}
 		out[i].add(e.u)
+	}
+	return out
+}
+
+// toStoredPrecision floors message times to the millisecond, the precision
+// a call's time is stored at on SQLite: a call that ends in the millisecond a
+// message starts then belongs to that message, not to the one before it.
+func toStoredPrecision(ns []int64) []int64 {
+	out := make([]int64, len(ns))
+	for i, v := range ns {
+		out[i] = v - v%int64(time.Millisecond)
 	}
 	return out
 }

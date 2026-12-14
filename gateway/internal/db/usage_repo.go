@@ -86,7 +86,8 @@ INSERT INTO gateway_usage_events (
     error_code, upstream_status, error_detail,
     end_user, project_account, upstream_cost_usd,
     trace_id, parent_span_id,
-    client_version, experiment, variant
+    client_version, experiment, variant,
+    created_at
 ) VALUES (
     CASE WHEN $30::text IS NULL THEN $1
          ELSE (SELECT owner_user_id FROM gateway_project_accounts WHERE id = $30::text) END,
@@ -102,7 +103,8 @@ INSERT INTO gateway_usage_events (
     $26, $27, $28,
     $29, $30::text, $31,
     $32, $33,
-    $34, $35, $36
+    $34, $35, $36,
+    $37
 )
 `
 
@@ -118,7 +120,7 @@ func (r *UsageRepo) Insert(ctx context.Context, e UsageEvent) error {
 	return err
 }
 
-// usageArgs are the 36 parameters of one usage row, in insertUsageEventSQL order.
+// usageArgs are the 37 parameters of one usage row, in insertUsageEventSQL order.
 func usageArgs(e UsageEvent) []any {
 	if len(e.CostBreakdown) == 0 && e.TotalCostUSD > 0 {
 		provider := e.Provider
@@ -158,10 +160,20 @@ func usageArgs(e UsageEvent) []any {
 		e.EndUser, project, e.UpstreamCostUSD,
 		e.TraceID, e.ParentSpanID,
 		e.ClientVersion, e.Experiment, e.Variant,
+		callTime(e.At),
 	}
 }
 
-const usageArgCount = 36
+// callTime is when the call ended, as the recorder stamped it, so the row
+// keeps the call's own time and not the moment a batch was written.
+func callTime(at time.Time) time.Time {
+	if at.IsZero() {
+		return time.Now().UTC()
+	}
+	return at.UTC()
+}
+
+const usageArgCount = 37
 
 // MaxUsageBatch is the most rows one InsertBatch writes in a statement.
 const MaxUsageBatch = 256
@@ -218,8 +230,6 @@ func (r *UsageRepo) InsertBatch(ctx context.Context, events []UsageEvent) error 
 	}
 	return nil
 }
-
-var _ = time.Now
 
 func (r *UsageRepo) insertBatchInOneTx(ctx context.Context, events []UsageEvent) error {
 	tx, err := r.pool.Begin(ctx)

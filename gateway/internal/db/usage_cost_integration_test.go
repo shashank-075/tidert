@@ -4,6 +4,7 @@ package db_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/db/dbtest"
@@ -54,5 +55,42 @@ func TestIntegration_ACallIsStoredWithTheTraceOfTheTurnThatMadeIt(t *testing.T) 
 	}
 	if traced != 2 || untraced != 1 {
 		t.Fatalf("traced rows = %d (want 2), untraced = %d (want 1)", traced, untraced)
+	}
+}
+
+func TestIntegration_AUsageRowKeepsTheTimeOfItsCall(t *testing.T) {
+	pool, ctx := dbtest.Open(t)
+	repo := db.NewUsageRepo(pool)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	if err := repo.Insert(ctx, db.UsageEvent{UserID: "u-one", Provider: "openai", Model: "m", At: at}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.InsertBatch(ctx, []db.UsageEvent{
+		{UserID: "u-batch", Provider: "openai", Model: "m", At: at.Add(time.Second)},
+		{UserID: "u-batch", Provider: "openai", Model: "m", At: at.Add(2 * time.Second)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := pool.Query(ctx, `SELECT created_at FROM gateway_usage_events WHERE user_id IN ('u-one', 'u-batch') ORDER BY created_at`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []time.Time
+	for rows.Next() {
+		var ts time.Time
+		if err := rows.Scan(&ts); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, ts.UTC())
+	}
+	want := []time.Time{at, at.Add(time.Second), at.Add(2 * time.Second)}
+	if len(got) != len(want) {
+		t.Fatalf("rows: %v", got)
+	}
+	for i := range want {
+		if !got[i].Truncate(time.Millisecond).Equal(want[i]) {
+			t.Errorf("row %d is stored at %v, the time of its call is %v", i, got[i], want[i])
+		}
 	}
 }
