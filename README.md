@@ -87,7 +87,7 @@ tide secret set my-app OPENAI_API_KEY    # asks for the value; it never goes in 
 tide chat my-app
 ```
 
-Next: give the agent tools ([a taste of an app](#a-taste-of-an-app)), connect your own product ([Connect your product](runtime/examples/connect-your-product)), or browse [`runtime/examples`](runtime/examples).
+Next: give the agent tools ([a taste of an app](#a-taste-of-an-app)), call it from your own code ([Developer API](docs-site/docs/api/api-index.md)), connect your own product ([Connect your product](runtime/examples/connect-your-product)), or browse [`runtime/examples`](runtime/examples).
 
 **Prefer Docker?** Runtime, gateway and dashboard in one command:
 
