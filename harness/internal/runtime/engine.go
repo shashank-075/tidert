@@ -2959,6 +2959,19 @@ func (e *Engine) GateSubTool(ctx context.Context, inv ToolInvocation) *ToolOutco
 	return e.enforceGate(ctx, inv.SessionID, inv.AppID, inv.UserID, inv.CallID, app, agent, inv.Name, inv.CallID, inv.Args, nil, nil)
 }
 
+// RecoverInterruptedTurn closes the session's turn if a restart cut it short.
+func (e *Engine) RecoverInterruptedTurn(ctx context.Context, sessionID string) error {
+	if e.Sessions == nil {
+		return nil
+	}
+	st, err := e.Sessions.State(sessionID)
+	if err != nil || st == nil {
+		return err
+	}
+	_, err = turn.RecoverInFlight(ctx, st.Snapshot(), e.Sessions)
+	return err
+}
+
 func (e *Engine) ExecuteToolGated(ctx context.Context, inv ToolInvocation) ToolOutcome {
 	if e.PathPolicies != nil {
 		if pp, ok := e.PathPolicies.PathPolicyFor(inv.AppID, inv.SessionID); ok {

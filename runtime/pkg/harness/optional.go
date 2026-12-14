@@ -13,6 +13,12 @@ type ToolExecutor interface {
 	ExecuteToolGated(ctx context.Context, inv ToolInvocation) ToolOutcome
 }
 
+// TurnRecoverer closes a turn a restart cut short, the way the next turn
+// would, so what happens next is recorded after it.
+type TurnRecoverer interface {
+	RecoverInterruptedTurn(ctx context.Context, sessionID string) error
+}
+
 type VoiceContextProvider interface {
 	VoiceContextFor(ctx context.Context, appID, agentID, userID, sessionID string) (systemPrompt string, tools []llm.ToolSpec, err error)
 }

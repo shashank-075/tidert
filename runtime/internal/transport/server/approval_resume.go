@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
+	"github.com/tidert/tidert/runtime/internal/domain/tool"
+	"github.com/tidert/tidert/runtime/pkg/harness"
 )
 
 func (d *Daemon) orphanApproval(sid, approvalID string) (tool string, params map[string]any, ok bool) {
@@ -36,6 +38,79 @@ func orphanApprovalText(summary string, granted bool) string {
 		". Do not run it; tell the user in one sentence how you will proceed instead.]"
 }
 
+func orphanApprovalRanNote(summary string) string {
+	return "<tide-directive type=\"approval_resume\" severity=\"high\">\n<task>[Your previous turn was interrupted while you waited for approval. The user has now approved this action: " + summary +
+		". It has been run for you: its result is the tool result above. Do not run it again; carry on with what you were doing.]</task>\n</tide-directive>"
+}
+
+// runApprovedCall runs a call the user approved after the turn that asked
+// for it died (a restart, a crash), exactly as it was approved, and records
+// its result on the call. The resumed turn then reads that result instead of
+// counting on the model to ask again. False when the call cannot be found or
+// the engine cannot run tools; the model is then told to run it itself.
+func (d *Daemon) runApprovedCall(ctx context.Context, appID, sid, owner, approvalID, toolName string, params map[string]any, jwt string) bool {
+	eng, ok := d.engine.(harness.ToolExecutor)
+	if !ok {
+		return false
+	}
+	callID, name, agentID := d.unansweredCall(sid, approvalID, toolName)
+	if callID == "" {
+		return false
+	}
+	if rec, ok := d.engine.(harness.TurnRecoverer); ok {
+		if err := rec.RecoverInterruptedTurn(ctx, sid); err != nil {
+			return false
+		}
+	}
+	out := eng.ExecuteToolGated(tool.WithEventBus(context.WithoutCancel(ctx), d.eventBus), harness.ToolInvocation{
+		CallID: callID, Name: toolName, Args: params, AppID: appID, AgentID: agentID,
+		SessionID: sid, UserID: owner, UserJWT: jwt,
+	})
+	ctxA, cancelA := appendCtx(ctx)
+	defer cancelA()
+	_, err := d.sessionStore.AppendDurable(ctxA, sessionstore.Event{
+		Type: sessionstore.EventToolResult, SessionID: sid, AppID: appID, UserID: owner,
+		Tool: &sessionstore.ToolPayload{
+			CallID: callID, Name: name, Arguments: params, Status: out.Status,
+			Parts: out.Parts, Error: out.Error, DurationMs: out.DurationMs, Metadata: out.Metadata,
+		},
+	})
+	return err == nil
+}
+
+// unansweredCall finds the tool call an approval was asked for and that has
+// no result yet: the call of a turn cut before the user decided.
+func (d *Daemon) unansweredCall(sid, approvalID, toolName string) (callID, name, agentID string) {
+	st, err := d.sessionStore.State(sid)
+	if err != nil || st == nil {
+		return "", "", ""
+	}
+	st.RLock()
+	defer st.RUnlock()
+	ap := st.Approvals[approvalID]
+	if ap == nil {
+		return "", "", ""
+	}
+	want := canonicalToolName(toolName)
+	var best *sessionstore.ToolCallState
+	for _, tc := range st.ToolCalls {
+		if tc.CompletedSeq != 0 || canonicalToolName(tc.Name) != want {
+			continue
+		}
+		if best == nil || tc.StartedSeq > best.StartedSeq {
+			best = tc
+		}
+	}
+	if best == nil {
+		return "", "", ""
+	}
+	return best.CallID, best.Name, ap.AgentID
+}
+
+func canonicalToolName(name string) string {
+	return strings.ReplaceAll(name, "__", ".")
+}
+
 func (d *Daemon) resumeOrphanApproval(ctx context.Context, appID, sid, approvalID string, granted bool, jwt string) bool {
 	if d.sessionRunner == nil || d.sessionRunner.IsRunning(sid) {
 		return false
@@ -57,12 +132,16 @@ func (d *Daemon) resumeOrphanApproval(ctx context.Context, appID, sid, approvalI
 	if granted && d.grantOnce != nil {
 		d.grantOnce(sid, tool, params)
 	}
+	note := orphanApprovalNote(summary, granted)
+	if granted && d.runApprovedCall(ctx, appID, sid, owner, approvalID, tool, params, jwt) {
+		note = orphanApprovalRanNote(summary)
+	}
 	ctxA, cancelA := appendCtx(ctx)
 	defer cancelA()
 	if _, err := d.sessionStore.AppendDurable(ctxA, sessionstore.Event{
 		Type: sessionstore.EventSystemMessage, SessionID: sid, AppID: appID, UserID: owner,
 		Message: &sessionstore.MessagePayload{
-			Role: "system", Content: orphanApprovalNote(summary, granted),
+			Role: "system", Content: note,
 			Extra: map[string]any{"source": "approval_resume", "position": "append"},
 		},
 	}); err != nil {

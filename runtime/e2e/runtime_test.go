@@ -26,6 +26,7 @@ type runtime struct {
 	home string
 	url  string
 	llm  *model
+	cmd  *exec.Cmd
 }
 
 func freePort(t *testing.T) int {
@@ -56,36 +57,63 @@ func startRuntime(t *testing.T) *runtime {
 	port := freePort(t)
 	rt := &runtime{t: t, bin: bin, home: home, url: fmt.Sprintf("http://127.0.0.1:%d", port), llm: newModel()}
 	t.Cleanup(rt.llm.srv.Close)
-	logFile, _ := os.Create(filepath.Join(home, "tided.log"))
-	cmd := exec.Command(filepath.Join(bin, "tided"), "-config", cfg, "run")
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = home, rt.env(), logFile, logFile
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() {
-		_ = cmd.Process.Signal(os.Interrupt)
-		done := make(chan struct{})
-		go func() { _ = cmd.Wait(); close(done) }()
-		select {
-		case <-done:
-		case <-time.After(15 * time.Second):
-			_ = cmd.Process.Kill()
-		}
+		rt.stop()
 		if t.Failed() {
 			b, _ := os.ReadFile(filepath.Join(home, "tided.log"))
-			t.Logf("tided log:\n%s", lastLines(string(b), 60))
+			t.Logf("tided log:\n%s", lastLines(string(b), 400))
 		}
 	})
+	rt.launch()
+	return rt
+}
+
+// launch starts tided on the runtime's home and waits until it answers.
+func (rt *runtime) launch() {
+	rt.t.Helper()
+	logFile, _ := os.OpenFile(filepath.Join(rt.home, "tided.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	cmd := exec.Command(filepath.Join(rt.bin, "tided"), "-config", filepath.Join(rt.home, ".tide", "config.yaml"), "run")
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = rt.home, rt.env(), logFile, logFile
+	if err := cmd.Start(); err != nil {
+		rt.t.Fatal(err)
+	}
+	rt.cmd = cmd
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if resp, err := http.Get(rt.url + "/health"); err == nil {
 			resp.Body.Close()
-			return rt
+			return
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatal("tided did not answer /health within 30s")
-	return nil
+	rt.t.Fatal("tided did not answer /health within 30s")
+}
+
+// stop ends tided gracefully, as an operator does.
+func (rt *runtime) stop() {
+	if rt.cmd == nil || rt.cmd.Process == nil {
+		return
+	}
+	_ = rt.cmd.Process.Signal(os.Interrupt)
+	done := make(chan struct{})
+	go func() { _ = rt.cmd.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		_ = rt.cmd.Process.Kill()
+		<-done
+	}
+	rt.cmd = nil
+}
+
+// crash kills tided at once, as a power cut or an OOM kill does.
+func (rt *runtime) crash() {
+	if rt.cmd == nil || rt.cmd.Process == nil {
+		return
+	}
+	_ = rt.cmd.Process.Kill()
+	_ = rt.cmd.Wait()
+	rt.cmd = nil
 }
 
 func lastLines(s string, n int) string {
