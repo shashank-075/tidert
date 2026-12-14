@@ -421,14 +421,8 @@ table tr:hover td { background: var(--tide-surface-alt); }
 /* Flat mark: recolor the logo image to match the theme text
  * (white in dark, black in light). */
 .navbar__logo { height: 30px; width: 30px; margin-right: 0.5rem; }
-.navbar__logo img,
-.brand-logo { filter: brightness(0); }
-[data-theme="dark"] .navbar__logo img,
-[data-theme="dark"] .brand-logo { filter: brightness(0) invert(1); }
-
+/* The logo keeps its colours: each theme has its own file (tide-mark-light.svg, tide-mark-dark.svg). */
 .footer__logo { height: 28px; width: 28px; }
-.footer__logo img { filter: brightness(0); }
-[data-theme="dark"] .footer__logo img { filter: brightness(0) invert(1); }
 
 .navbar__title {
   font-size: 1rem;
