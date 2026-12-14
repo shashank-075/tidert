@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -347,9 +348,27 @@ func (m *Module) clientFor(cfg Config, perCallTimeoutSecs int) *gohttp.Client {
 // bounds only "does the server answer at all" - actual transfer time is
 // governed by the idleTimeoutBody wrapper and the caller's context deadline.
 func (m *Module) downloadClient(cfg Config) *gohttp.Client {
-	tr := safehttp.Transport(cfg.AllowPrivateHosts)
-	tr.ResponseHeaderTimeout = downloadHeaderTimeout
-	return &gohttp.Client{Transport: tr, CheckRedirect: m.redirectChecker(cfg)}
+	return &gohttp.Client{Transport: downloadTransport(cfg.AllowPrivateHosts), CheckRedirect: m.redirectChecker(cfg)}
+}
+
+var (
+	downloadOnce       [2]sync.Once
+	downloadTransports [2]*gohttp.Transport
+)
+
+// downloadTransport is shared by every download with the same private-host
+// setting, so downloads reuse their connections.
+func downloadTransport(allowPrivate bool) *gohttp.Transport {
+	i := 0
+	if allowPrivate {
+		i = 1
+	}
+	downloadOnce[i].Do(func() {
+		tr := safehttp.Transport(allowPrivate)
+		tr.ResponseHeaderTimeout = downloadHeaderTimeout
+		downloadTransports[i] = tr
+	})
+	return downloadTransports[i]
 }
 
 // redirectChecker re-runs host policy on each redirect target. Dial-time

@@ -86,11 +86,15 @@ func guardedDial(resolver *net.Resolver, named map[string]bool) func(ctx context
 	}
 }
 
+// Transport returns a new transport, for a caller that changes its settings.
+// Every transport keeps its own connections: a caller that does not change
+// them uses Shared, or each request opens a new connection.
 func Transport(allowPrivate bool) *http.Transport {
 	tr := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   100,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
@@ -104,8 +108,28 @@ func Transport(allowPrivate bool) *http.Transport {
 	return tr
 }
 
+var (
+	sharedOnce [2]sync.Once
+	shared     [2]*http.Transport
+)
+
+// Shared returns the process-wide transport for allowPrivate, so requests
+// reuse their connections. A connection opened where private addresses are
+// allowed is never lent to a request where they are not: each setting has its
+// own pool.
+func Shared(allowPrivate bool) *http.Transport {
+	i := 0
+	if allowPrivate {
+		i = 1
+	}
+	sharedOnce[i].Do(func() { shared[i] = Transport(allowPrivate) })
+	return shared[i]
+}
+
+// Client returns a client over the shared transport for allowPrivate. It is
+// cheap: build one per call when the timeout or the redirect policy differs.
 func Client(timeout time.Duration, allowPrivate bool, checkRedirect func(*http.Request, []*http.Request) error) *http.Client {
-	return &http.Client{Timeout: timeout, Transport: Transport(allowPrivate), CheckRedirect: checkRedirect}
+	return &http.Client{Timeout: timeout, Transport: Shared(allowPrivate), CheckRedirect: checkRedirect}
 }
 
 const EgressGuardEnv = "TIDE_EGRESS_GUARD"

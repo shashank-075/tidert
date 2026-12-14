@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -103,6 +104,30 @@ func TestGetJSONRoundTrip(t *testing.T) {
 	j, _ := data["json"].(map[string]any)
 	if j["hello"] != "world" {
 		t.Fatalf("json parse missing: %#v", data["json"])
+	}
+}
+
+func TestCallsReuseTheirConnection(t *testing.T) {
+	var opened atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, st http.ConnState) {
+		if st == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+
+	m := mustInit(t, true)
+	for i := 0; i < 20; i++ {
+		if ok, _, errMsg, err := invoke(t, m, "get", map[string]any{"url": srv.URL}); err != nil || !ok {
+			t.Fatalf("call %d failed: %v %q", i, err, errMsg)
+		}
+	}
+	if n := opened.Load(); n != 1 {
+		t.Fatalf("20 calls to one server opened %d connections, want 1", n)
 	}
 }
 
