@@ -1,6 +1,7 @@
 package contextcompact
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -36,7 +37,7 @@ func TestMicroCompact_CondensesOldBulkyKeepsRecent(t *testing.T) {
 		bigToolResult(4, "C", 8000),
 	}
 	// keepRecent=1: A and B condensed, C (most recent) kept whole.
-	out := MicroCompact(msgs, 1, 2500, 0, 0)
+	out := MicroCompact(msgs, ObsParams{KeepRecent: 1, MinChars: 2500})
 
 	if !isElidedRef(out[0].Content) {
 		t.Error("oldest bulky tool result A not condensed")
@@ -61,7 +62,7 @@ func TestMicroCompact_KeepsSmall(t *testing.T) {
 	msgs := []sessionstore.Message{
 		bigToolResult(1, "A", 100), bigToolResult(2, "B", 100), bigToolResult(3, "C", 100),
 	}
-	out := MicroCompact(msgs, 0, 2500, 0, 0)
+	out := MicroCompact(msgs, ObsParams{KeepRecent: 0, MinChars: 2500})
 	for i := range out {
 		if isElidedRef(out[i].Content) {
 			t.Errorf("small tool result %d was condensed", i)
@@ -74,7 +75,7 @@ func TestMicroCompact_DoesNotMutateInput(t *testing.T) {
 	origBody := orig.Content
 	origPartText := orig.Parts[0].ToolResult.Parts[0].Text
 	msgs := []sessionstore.Message{orig, bigToolResult(2, "B", 100)}
-	_ = MicroCompact(msgs, 0, 2500, 0, 0)
+	_ = MicroCompact(msgs, ObsParams{KeepRecent: 0, MinChars: 2500})
 	if msgs[0].Content != origBody {
 		t.Error("input Content was mutated")
 	}
@@ -86,7 +87,7 @@ func TestMicroCompact_DoesNotMutateInput(t *testing.T) {
 func TestMicroCompact_PreservesError(t *testing.T) {
 	m := bigToolResult(1, "A", 8000)
 	m.Parts[0].ToolResult.Error = "boom"
-	out := MicroCompact([]sessionstore.Message{m, bigToolResult(2, "B", 100)}, 0, 2500, 0, 0)
+	out := MicroCompact([]sessionstore.Message{m, bigToolResult(2, "B", 100)}, ObsParams{MinChars: 2500})
 	if out[0].Parts[0].ToolResult.Error != "boom" {
 		t.Error("error signal lost on condense")
 	}
@@ -98,7 +99,7 @@ func TestMicroCompact_PreservesError(t *testing.T) {
 func TestMicroCompact_IgnoresNonToolMessages(t *testing.T) {
 	big := strings.Repeat("y", 8000)
 	msgs := []sessionstore.Message{msgText(1, "user", big), msgText(2, "assistant", big)}
-	out := MicroCompact(msgs, 0, 2500, 0, 0)
+	out := MicroCompact(msgs, ObsParams{KeepRecent: 0, MinChars: 2500})
 	for i := range out {
 		if isElidedRef(out[i].Content) {
 			t.Errorf("non-tool message %d was condensed", i)
@@ -108,7 +109,7 @@ func TestMicroCompact_IgnoresNonToolMessages(t *testing.T) {
 
 func TestMicroCompact_NoToolResultsIsNoOp(t *testing.T) {
 	msgs := []sessionstore.Message{msgText(1, "user", "a"), msgText(2, "assistant", "b")}
-	out := MicroCompact(msgs, 1, 2500, 0, 0)
+	out := MicroCompact(msgs, ObsParams{KeepRecent: 1, MinChars: 2500})
 	if len(out) != len(msgs) {
 		t.Fatal("length changed")
 	}
@@ -163,13 +164,60 @@ func TestCondenseText_Idempotent(t *testing.T) {
 }
 
 func TestResolveObsParams_DefaultsAndOverrides(t *testing.T) {
-	kr, mc, hc, tc := ResolveObsParams(0, 0, 0, 0)
+	p := ResolveObsParams(ObsParams{})
 	dkr, dmc, dhc, dtc := ObsDefaultsForTest()
-	if kr != dkr || mc != dmc || hc != dhc || tc != dtc {
-		t.Errorf("zeros should map to defaults, got %d/%d/%d/%d", kr, mc, hc, tc)
+	if p.KeepRecent != dkr || p.MinChars != dmc || p.HeadChars != dhc || p.TailChars != dtc || p.ClearBatch != dkr {
+		t.Errorf("zeros should map to defaults, the batch to KeepRecent, got %+v", p)
 	}
-	kr, mc, hc, tc = ResolveObsParams(5, 1000, 300, 150)
-	if kr != 5 || mc != 1000 || hc != 300 || tc != 150 {
-		t.Errorf("explicit values should pass through, got %d/%d/%d/%d", kr, mc, hc, tc)
+	p = ResolveObsParams(ObsParams{KeepRecent: 5, MinChars: 1000, HeadChars: 300, TailChars: 150, ClearBatch: 4})
+	if p != (ObsParams{KeepRecent: 5, MinChars: 1000, HeadChars: 300, TailChars: 150, ClearBatch: 4}) {
+		t.Errorf("explicit values should pass through, got %+v", p)
+	}
+}
+
+// The view sent to the model is the provider's cache key: a message already sent must keep its exact form, or every
+// message after it is billed again uncached. Condensing one result each time a new one arrives rewrote an old
+// message on every tool call (production, 14/12: the first call of most turns re-wrote 70k+ tokens). Batches keep
+// the view append-only between two batches.
+func TestMicroCompact_TheSentViewOnlyChangesOncePerBatch(t *testing.T) {
+	rewrites := func(p ObsParams) int {
+		var msgs []sessionstore.Message
+		var prev []sessionstore.Message
+		n := 0
+		for i := 1; i <= 40; i++ {
+			msgs = append(msgs, bigToolResult(uint64(i), fmt.Sprintf("c%d", i), 20000))
+			view := MicroCompact(msgs, p)
+			for j := range prev {
+				if view[j].Content != prev[j].Content {
+					n++
+					break
+				}
+			}
+			prev = view
+		}
+		return n
+	}
+	if got := rewrites(ObsParams{KeepRecent: 8, MinChars: 12000, ClearBatch: 1}); got != 32 {
+		t.Fatalf("one result at a time rewrites a sent message at every call after the 8th: %d", got)
+	}
+	if got := rewrites(ResolveObsParams(ObsParams{KeepRecent: 8, MinChars: 12000})); got != 4 {
+		t.Fatalf("by batches of 8, a sent message changes 4 times in 40 results, not %d", got)
+	}
+}
+
+func TestMicroCompact_ABatchNeverKeepsFewerThanKeepRecentWhole(t *testing.T) {
+	var msgs []sessionstore.Message
+	p := ResolveObsParams(ObsParams{KeepRecent: 8, MinChars: 12000})
+	for i := 1; i <= 30; i++ {
+		msgs = append(msgs, bigToolResult(uint64(i), fmt.Sprintf("c%d", i), 20000))
+		whole := 0
+		for _, m := range MicroCompact(msgs, p) {
+			if !strings.Contains(m.Content, condenseMarker) {
+				whole++
+			}
+		}
+		if whole < min(i, 8) || whole > 8+p.ClearBatch-1 {
+			t.Fatalf("after %d results, %d stay whole: want between 8 and %d", i, whole, 8+p.ClearBatch-1)
+		}
 	}
 }

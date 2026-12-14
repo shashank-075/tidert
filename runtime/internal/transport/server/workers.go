@@ -700,8 +700,7 @@ func (v *contextViewSource) ContextView(sessionID string) (contextsvc.View, bool
 	// model was actually receiving far less - so the gauge now reflects the
 	// real prompt, and the drop after compaction is visible. Keep in sync with
 	// microCompactKeepRecent / microCompactMinBytes in engine.go.
-	kr, mc, hc, tc := v.d.obsParams(snap.AppID, snap.EntryAgent)
-	msgs = contextcompact.MicroCompact(msgs, kr, mc, hc, tc)
+	msgs = contextcompact.MicroCompact(msgs, v.d.obsParams(snap.AppID, snap.EntryAgent))
 	messages := make([]contextsvc.Msg, 0, len(msgs))
 	for i := range msgs {
 		messages = append(messages, contextsvc.Msg{
@@ -741,17 +740,17 @@ func (v *contextViewSource) ContextView(sessionID string) (contextsvc.View, bool
 // obsParams resolves the observation-masking parameters for an app's entry
 // agent from its YAML context config (daemon defaults for zeros). Used by the
 // background recompute so its masked view matches what buildLLMMessages sends.
-func (d *Daemon) obsParams(appID, entryAgent string) (keepRecent, minChars, headChars, tailChars int) {
-	var kr, mc, hc, tc int
+func (d *Daemon) obsParams(appID, entryAgent string) contextcompact.ObsParams {
+	var p contextcompact.ObsParams
 	if d.appMgr != nil && appID != "" {
 		if app, err := d.appMgr.Get(context.Background(), appID); err == nil && app != nil && app.Definition != nil {
 			if _, b := resolveEntryAgent(app.Definition, entryAgent); b != nil && b.Context != nil {
-				kr, mc, hc, tc = b.Context.ObsKeepRecent, b.Context.ObsMinChars,
-					b.Context.ObsHeadChars, b.Context.ObsTailChars
+				c := b.Context
+				p = contextcompact.ObsParams{KeepRecent: c.ObsKeepRecent, MinChars: c.ObsMinChars, HeadChars: c.ObsHeadChars, TailChars: c.ObsTailChars, ClearBatch: c.ObsClearBatch}
 			}
 		}
 	}
-	return contextcompact.ResolveObsParams(kr, mc, hc, tc)
+	return contextcompact.ResolveObsParams(p)
 }
 
 func (v *contextViewSource) brain(appID, entryAgent string) (provider, model string, byok bool) {

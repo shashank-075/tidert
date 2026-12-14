@@ -54,9 +54,8 @@ func TestContextGuard_UnderPressureEvenTheLatestToolResultsAreCondensed(t *testi
 	}
 	msgs := []sessionstore.Message{{Seq: 1, Role: "user", Content: "list every deal of the tour"}, big(2, "a"), big(3, "b"), big(4, "c")}
 	size := func(pressure int) int {
-		kr, mc, hc, tc := obsUnderPressure(3, 2500, 1200, 600, pressure)
 		n := 0
-		for _, m := range contextcompact.MicroCompact(msgs, kr, mc, hc, tc) {
+		for _, m := range contextcompact.MicroCompact(msgs, obsUnderPressure(contextcompact.ObsParams{KeepRecent: 3, MinChars: 2500, HeadChars: 1200, TailChars: 600}, pressure)) {
 			for _, p := range m.Parts {
 				if p.ToolResult != nil {
 					for _, rp := range p.ToolResult.Parts {

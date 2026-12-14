@@ -7,34 +7,52 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 )
 
-// MicroCompact applies observation masking to the LLM view: every tool result
-// older than the last keepRecentResults, and at least minBytes long, has its
-// verbose text condensed to headRunes+tailRunes (see condenseToolResult) — the
-// agent still sees each old result's start and end, plus its full reasoning and
-// the tool-call structure, so it keeps working coherently. Pure function over a
-// copy; the durable history is untouched. headRunes/tailRunes<=0 fall back to
-// the package defaults.
-func MicroCompact(msgs []sessionstore.Message, keepRecentResults, minBytes, headRunes, tailRunes int) []sessionstore.Message {
-	if keepRecentResults < 0 {
-		keepRecentResults = 0
-	}
-	if minBytes <= 0 {
-		minBytes = defaultObsMinChars
-	}
-	if headRunes <= 0 {
-		headRunes = defaultObsHeadChars
-	}
-	if tailRunes <= 0 {
-		tailRunes = defaultObsTailChars
-	}
+// ObsParams sets how old tool results are condensed in the view sent to the
+// model (never in the durable history).
+//
+// KeepRecent results stay whole. Older results of at least MinChars are
+// condensed to their first HeadChars and last TailChars characters. The
+// condensed results grow by ClearBatch at a time: between two batches the view
+// only grows at its end, so the provider's prompt cache keeps every earlier
+// message, and each batch rewrites the cached prefix once instead of on every
+// new result.
+type ObsParams struct {
+	KeepRecent int
+	MinChars   int
+	HeadChars  int
+	TailChars  int
+	ClearBatch int
+}
 
+// MicroCompact applies observation masking to the LLM view (see ObsParams). A
+// pure function over a copy: the same messages and parameters always give the
+// same view, call after call and after a restart.
+//
+// Callers pass parameters resolved by ResolveObsParams; KeepRecent is used as
+// given, so pressure can bring it down to 0.
+func MicroCompact(msgs []sessionstore.Message, p ObsParams) []sessionstore.Message {
+	if p.KeepRecent < 0 {
+		p.KeepRecent = 0
+	}
+	if p.MinChars <= 0 {
+		p.MinChars = defaultObsMinChars
+	}
+	if p.HeadChars <= 0 {
+		p.HeadChars = defaultObsHeadChars
+	}
+	if p.TailChars <= 0 {
+		p.TailChars = defaultObsTailChars
+	}
 	var resultIdx []int
 	for i := range msgs {
 		if isToolResultMessage(msgs[i]) {
 			resultIdx = append(resultIdx, i)
 		}
 	}
-	condenseBefore := len(resultIdx) - keepRecentResults
+	condenseBefore := len(resultIdx) - p.KeepRecent
+	if p.ClearBatch > 1 {
+		condenseBefore = condenseBefore / p.ClearBatch * p.ClearBatch
+	}
 	if condenseBefore <= 0 {
 		return msgs
 	}
@@ -42,7 +60,7 @@ func MicroCompact(msgs []sessionstore.Message, keepRecentResults, minBytes, head
 	toCondense := make(map[int]struct{})
 	for k := 0; k < condenseBefore; k++ {
 		i := resultIdx[k]
-		if toolResultTextLen(msgs[i]) >= minBytes {
+		if toolResultTextLen(msgs[i]) >= p.MinChars {
 			toCondense[i] = struct{}{}
 		}
 	}
@@ -56,7 +74,7 @@ func MicroCompact(msgs []sessionstore.Message, keepRecentResults, minBytes, head
 		if _, ok := toCondense[i]; !ok {
 			continue
 		}
-		out[i] = condenseToolResult(out[i], headRunes, tailRunes)
+		out[i] = condenseToolResult(out[i], p.HeadChars, p.TailChars)
 	}
 	return out
 }
@@ -72,24 +90,29 @@ const (
 	defaultObsTailChars  = 600
 )
 
-// ResolveObsParams turns raw (possibly-zero) YAML values into concrete masking
-// parameters, filling each zero with the daemon default. Both the LLM view and
-// the background recompute call this with the SAME app config, so the gauge and
-// what the model actually receives never diverge.
-func ResolveObsParams(keepRecent, minChars, headChars, tailChars int) (int, int, int, int) {
-	if keepRecent <= 0 {
-		keepRecent = defaultObsKeepRecent
+// ResolveObsParams fills each zero field with the daemon default. The batch
+// defaults to KeepRecent, so the cached prefix changes once every KeepRecent
+// results. Both the LLM view and the background recompute call it with the
+// same app config, so the gauge and what the model receives never diverge.
+func ResolveObsParams(p ObsParams) ObsParams {
+	if p.KeepRecent < 0 {
+		p.KeepRecent = 0
+	} else if p.KeepRecent == 0 {
+		p.KeepRecent = defaultObsKeepRecent
 	}
-	if minChars <= 0 {
-		minChars = defaultObsMinChars
+	if p.MinChars <= 0 {
+		p.MinChars = defaultObsMinChars
 	}
-	if headChars <= 0 {
-		headChars = defaultObsHeadChars
+	if p.HeadChars <= 0 {
+		p.HeadChars = defaultObsHeadChars
 	}
-	if tailChars <= 0 {
-		tailChars = defaultObsTailChars
+	if p.TailChars <= 0 {
+		p.TailChars = defaultObsTailChars
 	}
-	return keepRecent, minChars, headChars, tailChars
+	if p.ClearBatch <= 0 {
+		p.ClearBatch = max(p.KeepRecent, 1)
+	}
+	return p
 }
 
 func isToolResultMessage(m sessionstore.Message) bool {

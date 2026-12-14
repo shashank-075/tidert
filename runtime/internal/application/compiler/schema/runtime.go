@@ -151,10 +151,13 @@ type ContextConfig struct {
 	// ObsKeepRecent: how many of the most recent tool results are kept in full.
 	// ObsMinChars: only results at least this long get condensed.
 	// ObsHeadChars / ObsTailChars: kept head + tail of a condensed result.
+	// ObsClearBatch: results condensed together (default: ObsKeepRecent), so the
+	// provider's prompt cache is rewritten once per batch, not on every result.
 	ObsKeepRecent int `yaml:"obs_keep_recent,omitempty" json:"obs_keep_recent,omitempty"`
 	ObsMinChars   int `yaml:"obs_min_chars,omitempty" json:"obs_min_chars,omitempty"`
 	ObsHeadChars  int `yaml:"obs_head_chars,omitempty" json:"obs_head_chars,omitempty"`
 	ObsTailChars  int `yaml:"obs_tail_chars,omitempty" json:"obs_tail_chars,omitempty"`
+	ObsClearBatch int `yaml:"obs_clear_batch,omitempty" json:"obs_clear_batch,omitempty"`
 
 	// CompactionTarget is the fraction of the window compaction aims to shrink
 	// the total context down to (default 0.30). On a small window where the

@@ -10,10 +10,11 @@ var ApplyViewPinned = contextcompact.ApplyViewPinned
 var EffectiveSummary = contextcompact.EffectiveSummary
 var EmergencyKeepRecent = contextcompact.EmergencyKeepRecent
 var IsContextOverflow = contextcompact.IsContextOverflow
-
-var WindowFromOverflow = contextcompact.WindowFromOverflow
 var KeepRecentOrDefault = contextcompact.KeepRecentOrDefault
 var MicroCompact = contextcompact.MicroCompact
+
+type ObsParams = contextcompact.ObsParams
+
 var ResolveObsParams = contextcompact.ResolveObsParams
 
 const StrategySummarize = contextcompact.StrategySummarize
@@ -21,4 +22,5 @@ const StrategyTruncate = contextcompact.StrategyTruncate
 
 var StripKeyFactsSection = contextcompact.StripKeyFactsSection
 var Truncate = contextcompact.Truncate
+var WindowFromOverflow = contextcompact.WindowFromOverflow
 var WithHotPath = contextcompact.WithHotPath

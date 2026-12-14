@@ -1663,13 +1663,12 @@ func (e *Engine) msgByteCap(sessionID string, snap sessionstore.SessionSnapshot,
 // obsParamsFromBrain resolves the observation-masking parameters from the
 // agent's YAML context config, filling zeros with daemon defaults. The
 // background recompute resolves the same config so the gauge matches the view.
-func obsParamsFromBrain(brain schema.Brain) (keepRecent, minChars, headChars, tailChars int) {
-	var kr, mc, hc, tc int
-	if brain.Context != nil {
-		kr, mc, hc, tc = brain.Context.ObsKeepRecent, brain.Context.ObsMinChars,
-			brain.Context.ObsHeadChars, brain.Context.ObsTailChars
+func obsParamsFromBrain(brain schema.Brain) contextcompact.ObsParams {
+	var p contextcompact.ObsParams
+	if c := brain.Context; c != nil {
+		p = contextcompact.ObsParams{KeepRecent: c.ObsKeepRecent, MinChars: c.ObsMinChars, HeadChars: c.ObsHeadChars, TailChars: c.ObsTailChars, ClearBatch: c.ObsClearBatch}
 	}
-	return contextcompact.ResolveObsParams(kr, mc, hc, tc)
+	return contextcompact.ResolveObsParams(p)
 }
 
 // defaultMaxOutputTokens is the per-request output ceiling sent when neither the
@@ -1689,18 +1688,20 @@ func compactionCutoff(snap sessionstore.SessionSnapshot) uint64 {
 
 const maxContextPressure = 3
 
-func obsUnderPressure(keepRecent, minChars, headChars, tailChars, pressure int) (int, int, int, int) {
+func obsUnderPressure(p contextcompact.ObsParams, pressure int) contextcompact.ObsParams {
 	if pressure <= 0 {
-		return keepRecent, minChars, headChars, tailChars
+		return p
 	}
 	if pressure > maxContextPressure {
 		pressure = maxContextPressure
 	}
-	keepRecent = min(keepRecent, maxContextPressure-pressure)
-	minChars = min(minChars, 1000)
-	headChars = min(headChars, 800>>(pressure-1))
-	tailChars = min(tailChars, 300>>(pressure-1))
-	return keepRecent, minChars, headChars, tailChars
+	p.KeepRecent = min(p.KeepRecent, maxContextPressure-pressure)
+	p.MinChars = min(p.MinChars, 1000)
+	p.HeadChars = min(p.HeadChars, 800>>(pressure-1))
+	p.TailChars = min(p.TailChars, 300>>(pressure-1))
+	// Under pressure the context must shrink now: no batching.
+	p.ClearBatch = 1
+	return p
 }
 
 func (e *Engine) buildLLMMessages(ctx context.Context, conv *adapter.Converter, snap sessionstore.SessionSnapshot, systemPrompt, sessionID string, brain schema.Brain, pressure int) []llm.ChatMessage {
@@ -1717,9 +1718,7 @@ func (e *Engine) viewMessages(snap sessionstore.SessionSnapshot, brain schema.Br
 		viewMsgs = contextcompact.ApplyViewPinned(snap.Messages, cc.CutoffSeq, recap, cc.PinnedSeqs)
 	}
 	if e.MicroCompactView {
-		kr, mc, hc, tc := obsParamsFromBrain(brain)
-		kr, mc, hc, tc = obsUnderPressure(kr, mc, hc, tc, pressure)
-		viewMsgs = contextcompact.MicroCompact(viewMsgs, kr, mc, hc, tc)
+		viewMsgs = contextcompact.MicroCompact(viewMsgs, obsUnderPressure(obsParamsFromBrain(brain), pressure))
 	}
 	return keepRecentImages(viewMsgs, brain.MaxImagesPerTurn, attachments.Names(snap))
 }

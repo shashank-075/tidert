@@ -278,6 +278,37 @@ runtime:
       model: deepseek-chat
 ```
 
+### Old tool results in the view
+
+The view sent to the model keeps the most recent tool results whole and
+shortens older ones to their start and end. The durable history is never
+changed, and the agent can re-run a tool or read the history to get a
+full result back.
+
+A provider caches the start of a request: a message that changes once
+sent makes every message after it uncached again. So older results are
+shortened by batches: between two batches the view only grows at its
+end, and each batch changes the cached start once instead of on every
+new tool result.
+
+| `brain.context.` | Default | Effect |
+|---|---|---|
+| `obs_keep_recent` | 3 | Most recent tool results kept whole. |
+| `obs_min_chars` | 2500 | A shorter result is never shortened. |
+| `obs_head_chars` / `obs_tail_chars` | 1200 / 600 | Characters kept at the start and end of a shortened result. |
+| `obs_clear_batch` | `obs_keep_recent` | Results shortened together. Larger: fewer cache rewrites, more whole results in the view. `1`: one at a time, as before. |
+
+```yaml title="app.yaml"
+brain:
+  context:
+    obs_keep_recent: 8
+    obs_min_chars: 12000
+    obs_clear_batch: 8     # between 8 and 15 results stay whole
+```
+
+When the context nears its limit, results are shortened one at a time
+again, since the context has to shrink now.
+
 ## Recall: memory beyond the visible context
 
 Compaction takes old messages out of the model's view, never out of
