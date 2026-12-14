@@ -102,8 +102,7 @@ only way out.
 
 ## A working app
 
-Plan/Build for a coding agent. Compiles as-is (the brain uses a TideRT gateway
-model - no API key of your own needed):
+Plan/Build for a coding agent. Compiles as-is:
 
 ```yaml
 app:
@@ -132,9 +131,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code
+      model: gpt-4.1
       config:
-        api_key: placeholder
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     filesystem: {}

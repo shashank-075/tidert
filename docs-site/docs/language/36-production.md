@@ -63,12 +63,6 @@ workers:
 See [Daemon configuration](/docs/install) and
 [Deployment shapes](../deployment/index.md).
 
-## Previews
-
-Built session previews are served same-origin under
-the preview pane. See
-[Cloud preview](../deployment/cloud-preview.md).
-
 ## Hardening checklist
 
 - [ ] TLS at the reverse proxy (or equivalent edge)
@@ -78,7 +72,7 @@ the preview pane. See
 - [ ] Secrets only via the vault / env, never in app YAML
 - [ ] Database DSN and session root on durable disks
 - [ ] OS service installed (`tided install`) with restart-on-failure
-- [ ] Hub / OAuth redirect URLs match the public origin
+- [ ] OAuth redirect URLs match the public origin
 - [ ] Backup plan for `database` + `sessions` roots
 
 ## Cross-references

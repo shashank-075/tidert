@@ -44,8 +44,7 @@ routing even if an installer's vault has a matching credential.
 
 **Applied once, at install time** - not on every request.
 `internal/application/appmgr/install.go`'s `InstallWithOpts` is the single
-choke point every install path goes through (the CLI, the API, the
-Hub); when the compiled manifest declares
+choke point every install path goes through (the CLI and the API); when the compiled manifest declares
 `runtime.locked.byok`, that value is written straight into the
 app's own row (the same `byok` column the manual per-install toggle
 flips by hand) as part of the same install transaction. There is no
@@ -96,15 +95,15 @@ installer has their own copy running:
 `byok_editable` also works with no pinned `byok` value at all -
 `runtime.locked.byok_editable: true` alone grants editing without
 fixing a starting value, which only matters on a cloud host (see
-below); a desktop install is already fully editable with nothing
-declared.
+below); a runtime with `server.cloud` off is already fully editable with
+nothing declared.
 
-## Desktop vs. cloud default
+## Single-owner vs. multi-tenant default
 
 The default for an app that declares no lock at all - genuinely
 nothing under `runtime.locked` - depends on where the daemon runs:
 
-- **Desktop / self-hosted** (the default): `byok` stays a fully
+- **Single owner** (`server.cloud` off, the default): `byok` stays a fully
   free, per-install toggle. Nothing changed here from before this
   feature existed.
 - **Cloud / multi-tenant** (`server.cloud: true` in the daemon's own
@@ -118,8 +117,8 @@ nothing under `runtime.locked` - depends on where the daemon runs:
 
 An explicit `byok_editable` always wins over this default, on either
 kind of host. A pinned `byok` value with no explicit `byok_editable`
-is a hard lock everywhere, desktop or cloud, exactly as described
-above - the desktop/cloud distinction only changes what "nothing
+is a hard lock everywhere, exactly as described above - `server.cloud`
+only changes what "nothing
 declared" defaults to.
 
 ## Client behavior when locked
@@ -142,6 +141,6 @@ The daemon exposes two views of the lock to the client:
 ## Cross-references
 
 - Unlocked apps can still toggle BYOK by hand, per install - freely
-  on desktop, only if the publisher granted it on a cloud host
+  with `server.cloud` off, only if the publisher granted it with it on
 - App-config block reference: [App Configuration → runtime](../../language/02-app-config.md#runtime)
 - Credentials vault (what a BYOK app's own key actually resolves to): [Credentials](credentials.md)

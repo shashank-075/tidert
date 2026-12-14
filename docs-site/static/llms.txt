@@ -14,7 +14,6 @@
 - [3. Add a tool](https://tidert.github.io/tidert/docs/tutorial/add-a-tool): In step 2 the agent had memory but no way to look at the world.
 - [4. Multi-agent team](https://tidert.github.io/tidert/docs/tutorial/multi-agent): In step 3 a single agent did everything: think, call tools, reply.
 - [5. Background mode](https://tidert.github.io/tidert/docs/tutorial/background-mode): The first four tutorials all ran in runtime.mode: conversation - the agent only thinks when a user types something.
-- [6. UI surfaces](https://tidert.github.io/tidert/docs/tutorial/ui-surfaces): So far the agent has been a chat-only thing.
 - [7. Deploying](https://tidert.github.io/tidert/docs/tutorial/deploying): The first six tutorials all stayed in dev mode: defaultpolicy: auto, every action available, broad timeouts, no behaviour rules.
 - [Advanced 1 - Sub-agent isolation](https://tidert.github.io/tidert/docs/tutorial/advanced-01-sub-agent-isolation): In tutorial 4 you spawned specialists in parallel.
 - [Advanced 2 - Bundle namespaces and skills](https://tidert.github.io/tidert/docs/tutorial/advanced-02-bundle-skills): The previous tutorials kept the entire app in one YAML.
@@ -34,7 +33,7 @@
 - [Advanced 16 - Self-correction loop with built-in diagnostics](https://tidert.github.io/tidert/docs/tutorial/advanced-16-selfcorrect-builtin): The lsp module ships five built-in validators that need no external binary installed on the host: JSON, YAML, HTML, XML, and Mermaid.
 - [Advanced 17 - Block destructive commands with a custom behavior rule](https://tidert.github.io/tidert/docs/tutorial/advanced-17-gate-destructive): The behavior engine intercepts every tool call before it executes and runs the app's rules against it.
 - [Advanced 18 - Composing hook primitives around a tool](https://tidert.github.io/tidert/docs/tutorial/advanced-18-hook-chain): The Hooks V2 engine exposes a small set of primitive actions that compose into non-trivial workflows without writing any middleware.
-- [Advanced 19 - Slash commands: built-ins and templates](https://tidert.github.io/tidert/docs/tutorial/advanced-19-slash-commands): The chat composer's /<word palette mixes two different things: a fixed set of client-side commands every app gets for free (help, model switch, compact, stop, …), and app-declared templates under ui.s
+- [Advanced 19 - Slash command templates](https://tidert.github.io/tidert/docs/tutorial/advanced-19-slash-commands): An app can offer its users /-commands: short words that expand into a full instruction for the agent.
 - [Advanced 20 - Multimodal image input](https://tidert.github.io/tidert/docs/tutorial/advanced-20-multimodal-image): The chat API accepts image attachments on every user message.
 - [Advanced 21 - RAG knowledge base query](https://tidert.github.io/tidert/docs/tutorial/advanced-21-rag-kb): The rag module ships a complete retrieval-augmented generation pipeline: pluggable vector backend (Qdrant, pgvector, Elasticsearch), embeddings worker embeddings, hybrid search (semantic + BM25), chun
 - [Advanced 22 - MCP tool integration (Sequential Thinking)](https://tidert.github.io/tidert/docs/tutorial/advanced-22-mcp): The mcp module connects an app to any Model Context Protocol server: the reference servers (Sequential Thinking, Memory, Filesystem, Fetch), community servers (GitHub, Notion, Slack), or your own.
@@ -71,7 +70,7 @@
 - [Middleware Pipeline](https://tidert.github.io/tidert/docs/language/middleware): Middleware sits between the agent loop and the data flowing through it - intercepting, transforming, masking, or even short-circuiting LLM calls and tool calls.
 - [Web Module](https://tidert.github.io/tidert/docs/language/web): Module id web.
 - [Skills](https://tidert.github.io/tidert/docs/language/skills): Skills are reusable workflow commands packaged as markdown files.
-- [Authentication](https://tidert.github.io/tidert/docs/language/auth): The daemon's HTTP authentication surface (/auth/) and the JWT issuance / refresh / revocation flows are not part of the public documentation contract.
+- [Authentication](https://tidert.github.io/tidert/docs/language/auth): With auth.enabled off (the default), the runtime checks no identity: it listens on 127.0.0.1 and every local call acts as the machine's user.
 - [App Composition](https://tidert.github.io/tidert/docs/language/composition): Three ways to combine TideRT apps.
 - [LSP - Real-Time Code Diagnostics](https://tidert.github.io/tidert/docs/language/lsp): The lsp module runs language servers (pyright, gopls, typescript-language-server, ruff, ...) and exposes diagnostics to the agent, plus a third tool for the special case of an agent editing a TideRT a
 - [Hooks](https://tidert.github.io/tidert/docs/language/tool-hooks): Declarative condition → action pairs that fire on runtime events.
@@ -83,11 +82,8 @@
 - [Channels](https://tidert.github.io/tidert/docs/language/channels): Channels connect a background app to inbound / outbound I/O - Telegram, Discord, WhatsApp, a webhook, an RSS feed, a cron schedule, or a connector event.
 - [Modes](https://tidert.github.io/tidert/docs/language/modes): Named mode overlays that change an agent's tools, prompt and limits mid-session - switchable by the user or by the agent itself.
 - [Behavior Engine](https://tidert.github.io/tidert/docs/language/behavior): Runtime behavioural enforcement, wired directly into the agent loop.
-- [Client Manifest (`ui:`)](https://tidert.github.io/tidert/docs/language/client-manifest): Everything under ui: shapes what the chat client (your web app, the CLI, an embedded chat) renders for this app.
+- [Client Manifest (`ui:`)](https://tidert.github.io/tidert/docs/language/client-manifest): TideRT does not draw your screens: your product does, through the API.
 - [Install visibility: debug vs production](https://tidert.github.io/tidert/docs/language/multi-tenant): An appid is globally unique - there is exactly one install row per appid on a daemon, never one row per user.
-- [Custom workspace views](https://tidert.github.io/tidert/docs/language/custom-workspace-views): ui.workspace.customviews adds app-defined tabs to the workspace mode menu, next to Code / Preview / Changes / Activity / Documents.
-- [@tidert/sdk](https://tidert.github.io/tidert/docs/language/tide-sdk): @tidert/sdk is the React library any app renders behind, wherever TideRT embeds a live iframe against a running agent session: a customviews tab, an Excalidraw-style full-app preview, or a Craft-style
-- [Building advanced apps (Excalidraw class)](https://tidert.github.io/tidert/docs/language/advanced-apps): The most powerful TideRT apps — a diagram canvas, an ER-schema designer, a spreadsheet, a document editor — are not written from scratch.
 - [YAML grammar](https://tidert.github.io/tidert/docs/language/grammar): The formal grammar of the schemaversion: 2 TideRT YAML language.
 
 ## Concepts
@@ -110,6 +106,7 @@
 
 - [Reference](https://tidert.github.io/tidert/docs/reference): Field-level pages for writing TideRT apps: modules you enable in YAML and runtime features you configure in YAML.
 - [agent_spawn Module](https://tidert.github.io/tidert/docs/reference/modules/agent_spawn): One agent tool with spawn / wait / list / cancel modes (coordinator only).
+- [appdb Module](https://tidert.github.io/tidert/docs/reference/modules/appdb): SQL on a SQLite database the runtime keeps in the session's folder.
 - [bash Module](https://tidert.github.io/tidert/docs/reference/modules/bash): Run shell commands from the session workdir.
 - [behavior (runtime engine)](https://tidert.github.io/tidert/docs/reference/modules/behavior): Not an agent-callable tool module.
 - [browser Module](https://tidert.github.io/tidert/docs/reference/modules/browser): Drive a real browser session - open, act, read.
@@ -118,6 +115,7 @@
 - [connector Module](https://tidert.github.io/tidert/docs/reference/modules/connector): Native connectors (Gmail, Slack, Google Sheets, …) as agent tools.
 - [context_builder Module](https://tidert.github.io/tidert/docs/reference/modules/context_builder): Auto-loaded meta-tools and primitives (search, execute, parallel, background, ask_user, ...).
 - [database Module](https://tidert.github.io/tidert/docs/reference/modules/database): SQL/NoSQL connections - connect, query, disconnect.
+- [decide Module](https://tidert.github.io/tidert/docs/reference/modules/decide): Fast, calibrated decisions with probabilities, from a small decision model.
 - [filesystem Module](https://tidert.github.io/tidert/docs/reference/modules/filesystem): Read, write, edit, list and search files under the session workdir.
 - [http Module](https://tidert.github.io/tidert/docs/reference/modules/http): Call HTTP APIs - verbs, generic request, download, upload.
 - [Module reference](https://tidert.github.io/tidert/docs/reference/modules): Each agent-facing module has a page below.
@@ -125,11 +123,11 @@
 - [lsp Module](https://tidert.github.io/tidert/docs/reference/modules/lsp): Live code diagnostics via Language Server Protocol.
 - [mcp Module](https://tidert.github.io/tidert/docs/reference/modules/mcp): Connect MCP servers; their tools become virtual agent tools.
 - [memory Module](https://tidert.github.io/tidert/docs/reference/modules/memory): Session goal, tasks, and durable facts re-injected every turn.
-- [preview Module](https://tidert.github.io/tidert/docs/reference/modules/preview): Inspect and drive the live app preview pane in the client.
-- [previewshot Module](https://tidert.github.io/tidert/docs/reference/modules/previewshot): Headless screenshot of a built preview URL for gallery thumbs.
 - [rag Module](https://tidert.github.io/tidert/docs/reference/modules/rag): Self-hosted knowledge bases - ingest, query, reindex.
 - [scheduler Module](https://tidert.github.io/tidert/docs/reference/modules/scheduler): Recurring session wake-ups via 5-field cron (tide-background).
+- [vcs Module](https://tidert.github.io/tidert/docs/reference/modules/vcs): Git and GitHub on the session's workspace: branch, commit, push, pull request.
 - [web Module](https://tidert.github.io/tidert/docs/reference/modules/web): Search the web and fetch pages as clean text.
+- [whatsapp Module](https://tidert.github.io/tidert/docs/reference/modules/whatsapp): Send a WhatsApp message from the account's connected number.
 - [workspace Module](https://tidert.github.io/tidert/docs/reference/modules/workspace): Git-backed change tracking (baseline, diff, approve, ...).
 - [Credentials](https://tidert.github.io/tidert/docs/reference/runtime/credentials): Centralised encrypted vault for all secrets.
 - [Hooks](https://tidert.github.io/tidert/docs/reference/runtime/hooks): Condition-action hooks in the agent loop (schema + runtime).
@@ -143,8 +141,7 @@
 
 ## Deployment
 
-- [Cloud preview](https://tidert.github.io/tidert/docs/deployment/cloud-preview): When an app builds a web app into the session workdir, the daemon shows the running result in the Preview pane automatically — no SDK code and no preview-module call.
-- [Deployment](https://tidert.github.io/tidert/docs/deployment): How to ship TideRT apps you wrote in YAML: local installs, cloud preview, and production hardening tips for the app file.
+- [Deployment](https://tidert.github.io/tidert/docs/deployment): How to ship TideRT apps: local installs and production hardening tips for the app file.
 
 ## Examples
 

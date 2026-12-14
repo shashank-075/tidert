@@ -104,10 +104,6 @@ write `workspace:` in an app.yaml and get anything other than
 one of its tools is internal-only - it backs the client's own
 diff/approve UI, not something an app grants to an agent via YAML.
 
-## Preview
-
-`preview` (`inspect`, `snapshot`), `previewshot` (`screenshot`).
-
 ## Chat UI display labels
 
 The LLM always calls the real FQN (as `bash__run`,

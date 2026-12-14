@@ -28,13 +28,12 @@ an owner (the daemon rejects an anonymous debug install); a
 ```jsonc
 // POST /api/apps/install
 {
-  "source": "https://.../my-app.yaml",
-  "accept_permissions": true
+  "source": "/srv/apps/my-app"
 }
 ```
 
-That's the whole request shape - `source` and (for Hub sources
-that need a consent step) `accept_permissions`. There's no `scope`
+That's the whole request shape: `source`, a folder or an `app.yaml` on
+the runtime's own machine. There's no `scope`
 field, no `source_type`/`source_uri` split, and no CLI flag to
 request a particular visibility: `tide install` always installs
 at `production`. Only a test install requests `debug`.

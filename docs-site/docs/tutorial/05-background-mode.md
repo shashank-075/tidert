@@ -218,5 +218,4 @@ For interactive chat-driven apps, stay on `runtime.mode:
 conversation`. Mixed apps can host both - a chat surface plus a
 cron provider that posts a daily summary into the same session.
 
-Next: [6. UI surfaces](06-ui-surfaces.md) - the workspace pane
-and declarative widgets.
+Next: [Deploying](07-deploying.md).

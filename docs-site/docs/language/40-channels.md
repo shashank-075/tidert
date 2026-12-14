@@ -185,7 +185,8 @@ config:
   interval: 300
 ```
 
-**`connector`** (connector events)
+**`connector`** (connector events; needs a connector service, see
+[connector](../reference/modules/connector.md#requirements))
 
 | Field | Type | Required |
 |---|---|---|

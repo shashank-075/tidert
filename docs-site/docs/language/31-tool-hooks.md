@@ -148,7 +148,7 @@ Two hooks are attached by the runtime — you do not declare them:
 
 ## Verified examples
 
-Each of these compiles clean (`tide lint`).
+Each of these compiles clean (`tided lint`).
 
 ```yaml
 runtime:

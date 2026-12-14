@@ -8,17 +8,31 @@ description: Native connectors (Gmail, Slack, Google Sheets, …) as agent tools
 
 # connector
 
-TideRT's connector layer: hundreds of first-class integrations - Gmail, Slack,
-Google Sheets, Notion, GitHub, Stripe and more - that run as **native agent
-tools**. When an app needs an external service, this is the first thing to reach
-for.
+Integrations with outside services (Gmail, Slack, Google Sheets, Notion,
+GitHub…) that run as **native agent tools**, with each user's own account.
 
-## Prefer connectors over MCP
+## Requirements
 
-A native connector needs **no server URL**, the user connects the account in one
-click, and its actions show up as ordinary tools - so prefer `connector` over the
-[`mcp`](mcp.md) module whenever a connector fits. Reach for `mcp` only when no
-connector matches and the user specifically needs that MCP server.
+Connectors are served by a separate **connector service**: it holds the
+integrations, each user's OAuth connections, and runs the calls. The
+runtime reaches it with two environment variables:
+
+```bash
+TIDE_CONNECTORS_URL=https://connectors.example.com
+TIDE_CONNECTORS_SECRET=...        # shared secret between the runtime and the service
+```
+
+TideRT does not include a connector service yet. Without these variables
+the `connector` module exposes no tools, and the `/api/connectors/*`
+routes have nothing to serve. Until then, reach outside services through
+their MCP servers ([mcp](mcp.md)).
+
+## Connectors or MCP
+
+When a connector service is connected, a connector needs **no server
+URL**, the user connects the account in one click, and its actions show up
+as ordinary tools. Prefer `connector` over [`mcp`](mcp.md) when a
+connector fits; use `mcp` for a service no connector covers.
 
 ## How it works
 
@@ -61,7 +75,7 @@ connect.
 
 ## A working app
 
-Compiles as-is. The brain uses a TideRT gateway model (the default - no API key of your own needed); see the note below to use your own key or a local model instead.
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -77,9 +91,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     connector: {}

@@ -5,24 +5,58 @@ title: Deployment
 
 # Deployment
 
-How to ship TideRT apps you wrote in YAML: local installs,
-cloud preview, and production hardening tips for the app file.
+How to ship TideRT apps: local installs and production hardening tips
+for the app file.
 
 ## Pages
 
 | Page | What it covers |
 |------|----------------|
-| [Cloud preview](cloud-preview.md) | Preview surfaces behind a reverse proxy |
 | [Production checklist](../language/36-production.md) | Harden `app.yaml` (capabilities, credentials, sandbox) |
 | [Multi-tenant installs](../language/45-multi-tenant.md) | System-wide vs per-user apps |
 
-## Local shape
+## On your machine
 
-1. Install TideRT ([Install](../install.md)).
-2. `tide install my-app.yaml` (compiles server-side and
-   reports diagnostics if the YAML is broken)
-3. `tide chat my-app` (conversation apps) or wait for
-   triggers (background apps).
+1. Install TideRT ([Install](../install.md)) and start `tided`.
+2. `tide install ./my-app` compiles the app and reports what is wrong.
+3. `tide chat my-app`, or call it through [the API](../api/api-index.md).
+
+## In production
+
+A production runtime is the same binary with a config that turns
+authentication on, a public address, and durable storage.
+
+**With systemd.** `deploy/systemd/` holds a hardened unit (`tided.service`,
+user `tide`, binaries in `/opt/tide`, config in `/etc/tide/config.yaml`) and
+the environment file it reads (`tide.env.example`), where every setting is
+`TIDE_<SECTION>__<KEY>`:
+
+```bash
+sudo useradd --system --home /var/lib/tide --shell /usr/sbin/nologin tide
+sudo install -d -o tide -g tide /opt/tide /var/lib/tide
+sudo install -d -o root -g tide -m 0750 /etc/tide
+sudo cp ~/.local/tide/current/* /opt/tide/            # or the files of a release archive
+sudo cp /opt/tide/config.example.yaml /etc/tide/config.yaml
+sudo install -m 0640 -o root -g tide deploy/systemd/tide.env.example /etc/tide/tide.env   # then edit it
+sudo install -m 0644 deploy/systemd/tided.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now tided
+```
+
+**With containers.** The images `ghcr.io/tidert/runtime`, `ghcr.io/tidert/gateway`
+and `ghcr.io/tidert/dashboard` are published for every release.
+`deploy/quickstart/compose.yaml` runs the three on one machine; start from
+its environment blocks.
+
+Whichever way:
+
+- `TIDE_AUTH__ENABLED=true` with your identity provider ([Authentication](../language/22-auth.md)),
+  before the runtime listens on anything but `127.0.0.1`;
+- TLS at a reverse proxy in front, and `TIDE_SERVER__PUBLIC_BASE_URL` set to
+  the public address;
+- SQLite on a durable disk for one node, or `TIDE_DATABASE__DRIVER=postgres`
+  with `TIDE_DATABASE__DSN` for several;
+- the gateway deployed as in `gateway/deploy/README.md`, and
+  `TIDE_WORKERS__LLM__GATEWAY_URL` pointing at it.
 
 ## Production tips for app authors
 

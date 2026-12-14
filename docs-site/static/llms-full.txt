@@ -772,8 +772,6 @@ Declare them under `tools.modules`:
 | `lsp` | `diagnostics`, `notify_change`, `reload_app` | Language-server feedback |
 | `mcp` | Virtual tools from MCP servers | External tool servers |
 | `connector` | Dynamic (connected connectors) | TideRT connectors |
-| `preview` | `inspect`, `snapshot` | Live preview pane |
-| `previewshot` | `screenshot` | Preview screenshots |
 | `rag` | Search / ingest family (see [rag](../reference/modules/rag.md)) | Knowledge bases |
 | `scheduler` | `schedule` | Timed wake-ups |
 | `web` | `search`, `fetch` | Web search and fetch |
@@ -813,110 +811,64 @@ Under `tools.modules.channels.config.providers`, adapters such as
 
 
 ========================================================================
-# Cloud preview
-Source: https://tidert.github.io/tidert/docs/deployment/cloud-preview
-========================================================================
-
-# The auto-served Preview pane
-
-When an app builds a web app into the session workdir, the daemon shows the
-running result in the **Preview** pane **automatically — no SDK code and no
-`preview`-module call.** This is how Craft works: the agent runs `npm run build`,
-and the built `dist/` loads in the preview tab on its own. This page is the exact
-contract.
-
-## 1. Turn the Preview view on (in app YAML)
-
-The Preview view is opt-in. Enable it in `ui.workspace` — this is the real block
-from Craft (`internal/application/appmgr/builtins/tide-craft/app.yaml`), trimmed:
-
-```yaml title="app.yaml"
-ui:
-  workspace:
-    render_mode: react          # how the pane renders (react | html | markdown | …)
-    entry_file: src/App.tsx
-    position: right
-    default_open: true          # land on the pane, not an empty chat
-    auto_open_on_first_tool: true
-    default_view: preview       # open ON the preview tab
-    shown_views: [code, changes, preview]   # preview is HIDDEN unless listed here
-    preview_chrome:             # the toolbar above the auto-served iframe
-      enabled: true
-      refresh: true
-      open_in_new_tab: true
-      viewport_toggle: true     # mobile / tablet / desktop
-      url_bar: auto             # shown once the app has ≥ 2 routes
-```
-
-The one line people forget: **`preview` must be in `shown_views`** (it is hidden
-by default like every opt-in surface). Grant the [`preview`](../reference/modules/preview.md)
-module (`inspect`, `snapshot`) too if you want the agent to *see and drive* the
-pane — but that grant is not what makes the build appear.
-
-## 2. The daemon auto-detects the build
-
-With the view on, the daemon watches the workdir and serves the first built
-entry it finds — you don't point it anywhere. Detection order:
-
-```
-dist/index.html   build/index.html   out/index.html   public/index.html   index.html
-```
-
-…checked at the workdir root **and one directory deep**. Build to any of these
-(a Vite app's `dist/` is the common case) and the running app appears in the
-pane; the toolbar's Refresh re-loads it after a rebuild. Build somewhere else
-(e.g. a custom `www/`) and nothing attaches — move the output to a detected path.
-
-## 3. Agent-started dev servers (local only)
-
-If the agent starts Vite / Next on a loopback port via `bash`, the daemon can
-also attach **that** to the pane (as a `devserver` preview) — **but only on a
-local / desktop install.** On a **cloud install (`apps.channel: server`),
-dev-server auto-attach is turned off**, so a cloud app must ship a **static
-build** (`dist/index.html`) to get a live preview. Exposing a dev-server port
-*publicly* is separate infrastructure (reverse proxy / DNS), not an app-YAML
-feature.
-
-## Not to be confused with
-
-This native, auto-served preview is distinct from a hand-built
-[`usePreviewAttach()`](../language/48-tide-sdk.md) view (only needed for a
-custom SDK panel) and from a template's `preview_path` thumbnail. See
-[Which "preview" is which?](../reference/modules/preview.md#which-preview-is-which).
-
-## Related
-
-- [preview module](../reference/modules/preview.md) (`inspect` / `snapshot`)
-- [Client manifest](../language/44-client-manifest.md) — the full `ui.workspace` block
-- [UI surfaces tutorial](../tutorial/06-ui-surfaces.md)
-- [Production checklist](../language/36-production.md)
-
-
-========================================================================
 # Deployment
 Source: https://tidert.github.io/tidert/docs/deployment
 ========================================================================
 
 # Deployment
 
-How to ship TideRT apps you wrote in YAML: local installs,
-cloud preview, and production hardening tips for the app file.
+How to ship TideRT apps: local installs and production hardening tips
+for the app file.
 
 ## Pages
 
 | Page | What it covers |
 |------|----------------|
-| [Cloud preview](cloud-preview.md) | Preview surfaces behind a reverse proxy |
 | [Production checklist](../language/36-production.md) | Harden `app.yaml` (capabilities, credentials, sandbox) |
 | [Multi-tenant installs](../language/45-multi-tenant.md) | System-wide vs per-user apps |
 
-## Local shape
+## On your machine
 
-1. Install TideRT ([Install](../install.md)).
-2. `tide install my-app.yaml` (compiles server-side and
-   reports diagnostics if the YAML is broken)
-3. `tide chat my-app` (conversation apps) or wait for
-   triggers (background apps).
+1. Install TideRT ([Install](../install.md)) and start `tided`.
+2. `tide install ./my-app` compiles the app and reports what is wrong.
+3. `tide chat my-app`, or call it through [the API](../api/api-index.md).
+
+## In production
+
+A production runtime is the same binary with a config that turns
+authentication on, a public address, and durable storage.
+
+**With systemd.** `deploy/systemd/` holds a hardened unit (`tided.service`,
+user `tide`, binaries in `/opt/tide`, config in `/etc/tide/config.yaml`) and
+the environment file it reads (`tide.env.example`), where every setting is
+`TIDE_<SECTION>__<KEY>`:
+
+```bash
+sudo useradd --system --home /var/lib/tide --shell /usr/sbin/nologin tide
+sudo install -d -o tide -g tide /opt/tide /var/lib/tide
+sudo install -d -o root -g tide -m 0750 /etc/tide
+sudo cp ~/.local/tide/current/* /opt/tide/            # or the files of a release archive
+sudo cp /opt/tide/config.example.yaml /etc/tide/config.yaml
+sudo install -m 0640 -o root -g tide deploy/systemd/tide.env.example /etc/tide/tide.env   # then edit it
+sudo install -m 0644 deploy/systemd/tided.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now tided
+```
+
+**With containers.** The images `ghcr.io/tidert/runtime`, `ghcr.io/tidert/gateway`
+and `ghcr.io/tidert/dashboard` are published for every release.
+`deploy/quickstart/compose.yaml` runs the three on one machine; start from
+its environment blocks.
+
+Whichever way:
+
+- `TIDE_AUTH__ENABLED=true` with your identity provider ([Authentication](../language/22-auth.md)),
+  before the runtime listens on anything but `127.0.0.1`;
+- TLS at a reverse proxy in front, and `TIDE_SERVER__PUBLIC_BASE_URL` set to
+  the public address;
+- SQLite on a durable disk for one node, or `TIDE_DATABASE__DRIVER=postgres`
+  with `TIDE_DATABASE__DSN` for several;
+- the gateway deployed as in `gateway/deploy/README.md`, and
+  `TIDE_WORKERS__LLM__GATEWAY_URL` pointing at it.
 
 ## Production tips for app authors
 
@@ -2155,16 +2107,16 @@ If the tools you want already live in your own product, you do not need a module
 
 ## What a module is
 
-- A Go package in `internal/modules/<id>/`.
+- A Go package in `runtime/internal/infrastructure/modules/<id>/`.
 - A struct that embeds `module.Base` from `pkg/module`. `Base` gives you the lifecycle, the manifest, config binding and tool dispatch.
 - Tools registered in the constructor. Each tool has a name, a description the model reads, typed parameters, a risk level and a handler.
 - An `init()` function that registers the module, and a blank import that compiles it into the daemon.
 
-`internal/infrastructure/modules/decide` is a short, complete module to read alongside this guide.
+`runtime/internal/infrastructure/modules/decide` is a short, complete module to read alongside this guide.
 
 ## 1. Write the module
 
-Create `internal/modules/wordcount/module.go`:
+Create `runtime/internal/infrastructure/modules/wordcount/module.go`:
 
 ```go
 package wordcount
@@ -2255,7 +2207,7 @@ Points that matter:
 
 ## 2. Test it
 
-Create `internal/modules/wordcount/module_test.go`. `Invoke` runs a tool the way the runtime does, constraints included:
+Create `runtime/internal/infrastructure/modules/wordcount/module_test.go`. `Invoke` runs a tool the way the runtime does, constraints included:
 
 ```go
 package wordcount
@@ -2291,7 +2243,7 @@ func TestCount_RespectsMaxChars(t *testing.T) {
 ```
 
 ```bash
-go test ./internal/modules/wordcount/
+cd runtime && go test ./internal/infrastructure/modules/wordcount/
 ```
 
 ## 3. Compile it into the daemon
@@ -2299,10 +2251,10 @@ go test ./internal/modules/wordcount/
 Add a blank import to `runtime/cmd/tided/main.go`, with the other modules:
 
 ```go
-_ "github.com/tidert/tidert/runtime/internal/modules/wordcount"
+_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/wordcount"
 ```
 
-If the module may run in a worker process (`workers.pools` in `config.yaml`), add the same import to `runtime/cmd/tide-worker/main.go`. Rebuild with `make build`.
+If the module may run in a worker process (`workers.pools` in `config.yaml`), add the same import to `runtime/cmd/tide-worker/main.go`. Rebuild with `make -C runtime build`; the binaries land in `runtime/bin/`.
 
 ## 4. Use it from an app
 
@@ -2324,7 +2276,7 @@ Install the app, ask the agent "how many words are in this paragraph?", and watc
 
 ## Before you open a pull request
 
-- `gofmt`, `go vet ./internal/modules/wordcount/` and its tests pass.
+- `gofmt`, `go vet ./internal/infrastructure/modules/wordcount/` and its tests pass.
 - Every tool has a description that says when to use it, and its parameters are described.
 - The module never queries the database on the call path ([Architecture](https://github.com/tidert/tidert/blob/main/runtime/ARCHITECTURE.md), the hot-path rule).
 - Commits carry a DCO sign-off (`git commit -s`).
@@ -2653,8 +2605,7 @@ That's a module-name alias, not a shape migration.
 
 - [Client Manifest](44-client-manifest.md) - `features`, `theme`, `slash_commands`
 - Widgets - declarative UI primitives
-- [filesystem](../reference/modules/filesystem.md) / [workspace](../reference/modules/workspace.md) / [preview](../reference/modules/preview.md) - file I/O, Git tracking, live canvas
-- [`@tidert/sdk`](48-tide-sdk.md) - the React package any custom view or preview renders behind: hooks, components, host protocol
+- [filesystem](../reference/modules/filesystem.md) / [workspace](../reference/modules/workspace.md) - file I/O, Git tracking
 - [Bundle namespaces](38-bundle-namespaces.md) - `{{prompt.X}}`, `{{include:}}`, `app-reload`
 
 ### Shipping apps
@@ -2672,8 +2623,8 @@ inventory. Per-module pages:
 [reference/modules/](/docs/reference/modules/).
 
 Common modules: `bash`, `browser`, `database`, `filesystem`,
-`http`, `lsp`, `mcp`, `connector`, `preview`, `previewshot`, `rag`,
-`scheduler`, `web`, plus `memory`, `agent_spawn`,
+`http`, `lsp`, `mcp`, `connector`, `rag`, `scheduler`, `web`,
+`workspace`, `appdb`, `decide`, `vcs`, `whatsapp`, plus `memory`, `agent_spawn`,
 `context_builder`, and `channels`. Widgets live under
 `ui.widgets`.
 
@@ -3312,34 +3263,33 @@ nested under anything.
 | `fallback` | A full nested `Brain` the runtime switches to, for the rest of the turn, the moment this one fails with a billing/quota error - see [Brain fallback](../tutorial/advanced-06-brain-fallback.md). |
 | `vision`, `image_detail`, `max_images_per_turn` | Multimodal image input controls. |
 
-### Where the model runs: the TideRT gateway (default), BYOK, or local
+### Where the model runs: directly, or through your gateway
 
-Most apps should use the **TideRT gateway** - the managed models TideRT
-provides, billed to the user's TideRT account, with no API key of the user's
-own to manage. This is the default and the recommended path. The gateway shape:
+**Directly.** A runtime with no gateway configured calls the provider
+with the brain's own `base_url` and key. Keep the key out of the
+manifest with `{{secret.X}}`, set by `tide secret set`:
 
 ```yaml
 brain:
   provider: openai
   backend: openai_compat
-  model: kimi-k2.7-code   # a model id the gateway serves
+  model: gpt-4.1
   config:
-    api_key: placeholder  # required by the compiler, ignored in gateway mode
+    api_key: "{{secret.OPENAI_API_KEY}}"
+    base_url: https://api.openai.com/v1
 ```
 
-The `provider: openai` + `backend: openai_compat` + a placeholder `api_key` is
-what routes through the gateway: the runtime overrides the base URL to the
-gateway and injects the user's own auth. The `api_key` value is never used - it
-only satisfies the compiler's "a non-local provider must have some auth field"
-check. Pick the `model` from the gateway's catalog (`catalog.list_models`).
+A local model (Ollama, LM Studio, vLLM) is the same shape with its own
+`base_url` (`http://localhost:11434/v1` for Ollama).
 
-Only depart from the gateway when the user asks for it:
-
-- **BYOK (bring your own key)** - the user pays their own provider directly. Put
-  a real key in `config.api_key` (via `{{secret.X}}`) or a `credential`
-  reference, with the matching `provider`/`backend` for that vendor.
-- **Local** - a model served on the user's own machine (Ollama, LM Studio,
-  vLLM). Set `config.base_url` to the local endpoint; no gateway, no key.
+**Through your TideRT gateway.** When the runtime's config sets
+`workers.llm.gateway_url`, apps go through the gateway: it holds the
+provider keys, applies plans and quotas, and records each call's cost per
+customer in its traces. `model` is then a model the gateway serves, and
+`api_key` is not used (the compiler still asks for one: any value does).
+An app can keep calling its provider directly with its own key: pin it in
+the manifest with `runtime.locked.byok: true` ([Locked settings](../reference/runtime/locked.md)),
+or switch it with `PUT /api/apps/{app_id}/byok`.
 
 ## Roles and spawn
 
@@ -3741,10 +3691,6 @@ write `workspace:` in an app.yaml and get anything other than
 (git-backed status/diff/commit for the session workdir), but every
 one of its tools is internal-only - it backs the client's own
 diff/approve UI, not something an app grants to an agent via YAML.
-
-## Preview
-
-`preview` (`inspect`, `snapshot`), `previewshot` (`screenshot`).
 
 ## Chat UI display labels
 
@@ -4964,7 +4910,7 @@ Resolution time = compile time unless noted "runtime passthrough".
 | User variables | `{{my_var}}` | `dev.variables` | Compile |
 | Environment | `{{env.VAR_NAME}}` | `os.environ`. Raises a compile error when unset. Use `??` for optional. | Compile |
 | Secret | `{{secret.VAR}}` | Set with `tide secret set`, sealed at rest. At each turn: the user's own value, then the value the app's owner set, then the daemon's environment variable. | Turn |
-| System | `{{sys.X}}` | The machine that *compiles* the app (`tide lint` / `install`, or CI) - not the deployed session. `timestamp`, `date`, `time`, `hostname`, `platform`/`os`, `arch`, `cwd`, `user`, `pid`, `home`, `tmpdir`/`temp_dir`, `shell`, `is_windows`, `is_linux`, `is_macos`, `path_sep`, `locale`, `shell_family`. An unrecognized key passes through unresolved (`{{sys.whatever}}`) instead of erroring. | Compile |
+| System | `{{sys.X}}` | The machine that *compiles* the app (`tided lint` / `tide install`, or CI) - not the deployed session. `timestamp`, `date`, `time`, `hostname`, `platform`/`os`, `arch`, `cwd`, `user`, `pid`, `home`, `tmpdir`/`temp_dir`, `shell`, `is_windows`, `is_linux`, `is_macos`, `path_sep`, `locale`, `shell_family`. An unrecognized key passes through unresolved (`{{sys.whatever}}`) instead of erroring. | Compile |
 | App | `{{app.id}}`, `{{app.name}}`, `{{app.version}}`, `{{app.author}}`, `{{app.description}}` | `app:` block | Compile |
 | Prompt file | `{{prompt.X}}` → `prompts/X.md` | Bundle dir | Compile (file content inlined) |
 | Skill file | `{{skill.X}}` → `skills/X.md` | Bundle dir | Compile (file content inlined) |
@@ -6978,7 +6924,7 @@ Don't confuse `dev.skills` with `ui.slash_commands`:
 | Block | Purpose | Loaded by | Reach |
 |-------|---------|-----------|-------|
 | `dev.skills` | Reusable workflow MD files the **agent** loads via `use_skill`. | Read live from the bundle on each call. The agent calls `use_skill('/cmd')`. | Server-side. The agent reads the markdown and follows the steps. |
-| `ui.slash_commands` | Pure client-side `/` palette entries. | the chat client / web client renders the palette; the chosen command's `template:` becomes the message sent to the agent. | Client-side. The agent never knows the slash palette existed - it just sees a normal user message. |
+| `ui.slash_commands` | Pure client-side `/` palette entries. | your interface renders the palette; the chosen command's `template:` becomes the message sent to the agent. | Client-side. The agent never knows the slash palette existed - it just sees a normal user message. |
 
 A typical app declares both: the slash command exposes a typed form
 to the user; the resulting message tells the agent to invoke
@@ -7132,22 +7078,45 @@ parser, the turn-scoped injection slot, and the web composer flow
 Source: https://tidert.github.io/tidert/docs/language/auth
 ========================================================================
 
-The daemon's HTTP authentication surface (`/auth/*`) and the
-JWT issuance / refresh / revocation flows are **not part of the
-public documentation contract**.
+# Authentication
 
-Public clients should use the SDK or CLI to obtain and
-refresh tokens automatically. Manual token handling is not
-recommended.
+## A runtime on your machine
 
-| Need | Use |
-|------|-----|
-| Log in from the terminal | `tide login` (CLI) |
-| Check who you're signed in as | `tide whoami` (CLI) |
-| Pair a daemon with a hosted TideRT account | Via cloud pairing config |
+With `auth.enabled` off (the default), the runtime checks no identity: it
+listens on `127.0.0.1` and every local call acts as the machine's user.
+This is what the quick start uses.
 
-For direct HTTP integration outside of the SDKs, contact your
-daemon administrator.
+## A runtime others reach
+
+Turn authentication on before the runtime listens anywhere else than
+`127.0.0.1`:
+
+```yaml
+auth:
+  enabled: true
+  issuer: https://id.example.com          # the identity provider whose tokens it accepts
+  jwks_url: https://id.example.com/.well-known/jwks.json
+  audience: authenticated
+```
+
+Your product then reaches it in one of two ways, both described in
+[the API](../api/api-index.md):
+
+- **API keys** (`tided key create`), kept on your server, acting for one
+  of your users with the `Runtime-User` header;
+- **your users' own tokens**: the runtime trusts your identity provider
+  (`auth.issuers`), and your server exchanges a user's token for a
+  runtime token (`auth.token_exchange`).
+
+## The CLI on a secured runtime
+
+`tide login` opens a browser on an identity server that implements the
+CLI's sign-in flow (`GET {TIDE_AUTH_URL}/auth/oauth/{provider}?bounce_to=…`,
+which sends the token back to a local callback), then saves the token in
+`~/.tide/credentials.json`. TideRT does not ship such a server: point
+`TIDE_AUTH_URL` at yours, or use the CLI on a runtime without
+authentication. `tide whoami` shows the saved identity and `tide logout`
+forgets it.
 
 ## Install visibility, not "scope"
 
@@ -7537,7 +7506,7 @@ Two hooks are attached by the runtime — you do not declare them:
 
 ## Verified examples
 
-Each of these compiles clean (`tide lint`).
+Each of these compiles clean (`tided lint`).
 
 ```yaml
 runtime:
@@ -7756,12 +7725,6 @@ workers:
 See [Daemon configuration](/docs/install) and
 [Deployment shapes](../deployment/index.md).
 
-## Previews
-
-Built session previews are served same-origin under
-the preview pane. See
-[Cloud preview](../deployment/cloud-preview.md).
-
 ## Hardening checklist
 
 - [ ] TLS at the reverse proxy (or equivalent edge)
@@ -7771,7 +7734,7 @@ the preview pane. See
 - [ ] Secrets only via the vault / env, never in app YAML
 - [ ] Database DSN and session root on durable disks
 - [ ] OS service installed (`tided install`) with restart-on-failure
-- [ ] Hub / OAuth redirect URLs match the public origin
+- [ ] OAuth redirect URLs match the public origin
 - [ ] Backup plan for `database` + `sessions` roots
 
 ## Cross-references
@@ -8136,7 +8099,7 @@ reference: [Behavior Engine](43-behavior.md).
 ## `{{asset.X}}` - asset URLs
 
 Returns a client-fetchable URL under `/api/apps/{app_id}/assets/*`,
-which the chat client / web client GETs directly.
+which your interface GETs directly.
 
 ```yaml
 ui:
@@ -8470,7 +8433,8 @@ config:
   interval: 300
 ```
 
-**`connector`** (connector events)
+**`connector`** (connector events; needs a connector service, see
+[connector](../reference/modules/connector.md#requirements))
 
 | Field | Type | Required |
 |---|---|---|
@@ -8784,8 +8748,7 @@ only way out.
 
 ## A working app
 
-Plan/Build for a coding agent. Compiles as-is (the brain uses a TideRT gateway
-model - no API key of your own needed):
+Plan/Build for a coding agent. Compiles as-is:
 
 ```yaml
 app:
@@ -8814,9 +8777,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code
+      model: gpt-4.1
       config:
-        api_key: placeholder
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     filesystem: {}
@@ -8918,421 +8882,66 @@ Source: https://tidert.github.io/tidert/docs/language/client-manifest
 
 # Client Manifest (`ui:`)
 
-Everything under `ui:` shapes what the chat client (your web app,
-the CLI, an embedded chat) renders for this app. Unknown keys are
-rejected at compile time, so a typo fails loud instead of silently.
+TideRT does not draw your screens: your product does, through the
+[API](../api/api-your-interface.md). The `ui:` block is where an app tells
+that interface how it wants to be shown, and where a few settings change
+what the runtime itself does.
 
-Almost all of `ui:` is client-only. The daemon compiles it and
-serves it back through the manifest endpoint
-(`GET /api/apps/{app_id}/manifest`), but does not itself branch on
-most of these values. Two fields are read server-side too:
-`ui.activity` (copied into app meta) and `ui.tool_calls.inject_intent`
-(used to prepend an `intent` property to tool schemas). Everything
-else is display-layer only.
+The runtime checks `ui:` when it compiles the app (an unknown key is an
+error) and returns it, with the rest of the manifest, from
+`GET /api/apps/{app_id}/manifest`.
 
-## The one rule: nothing is on by default
+## What the runtime does with it
 
-Every boolean surface under `ui:`, every entry in `ui.features`,
-and every block's own `enabled` field (`ui.context_ring.enabled`,
-`ui.agent_rendering.enabled`, `ui.tool_renderers.enabled`,
-`ui.message_actions.enabled`, `ui.activity.enabled`) defaults to
-`false`. A block or flag that isn't in the YAML stays invisible in
-the client. A chat surface shows exactly what an app author asked
-for. The `code` and `changes` workspace views follow the same rule
-through `ui.workspace.shown_views` (see `workspace` below).
-
-Sub-options inside an already-enabled block can default to something
-other than `false` when that is the neutral, no-op value for that
-control. `ui.context_ring.detail` defaults `true`, because once the
-ring itself is on, letting it open a detail view is the unsurprising
-baseline. `ui.visual.font_scale` defaults `1.0`, meaning no scaling.
-The rule is about whole capabilities staying hidden until asked for,
-not about every leaf value being `false`.
-
-## `theme`
-
-`map[string]string`. Colour token overrides. No fixed key list,
-whatever the active theme accepts.
-
-## `features`
-
-```yaml
-ui:
-  features:
-    voice: true
-    attachments: true
-    tools_panel: true
-    tasks_panel: true
-    snippets: true
-    skills: true
-    slash_commands: true
-```
-
-| Key | Gates |
-|-----|-------|
-| `voice` | Mic button in the composer |
-| `attachments` | File-upload button in the composer |
-| `tools_panel` | The `/tools` slash command (opens the Tools panel) |
-| `tasks_panel` | The `/tasks` slash command (opens the Background tasks panel) |
-| `snippets` | `@`-snippet picker in the composer |
-| `skills` | "Use skill" / `/use_skill` in the composer |
-| `slash_commands` | `/`-command palette in the composer |
-
-All default `false`.
-
-## `workspace`
-
-The side/bottom pane next to the chat that shows live code, a
-preview, or documents (Craft, Code, LaTeX-style apps). Omit for a
-plain chat app.
-
-```yaml
-ui:
-  workspace:
-    render_mode: auto          # react | html | markdown | slides | code | latex | builder | auto
-    entry_file: web/index.html
-    title: Preview
-    position: right            # right | hidden
-    width_pct: 50               # 10-90, split vs. the chat
-    auto_open_on_first_tool: true
-    default_open: false         # true opens it immediately on mount
-    default_view: auto          # code | preview | changes | activity | documents | auto
-    shown_views: [code, changes, preview] # code, changes, preview, and project are hidden unless listed here
-    hidden_views: [changes]     # views to hide from the mode menu, even a shown one
-    source_control: github      # "" (hidden) or "github" - shows Open-a-repo / Sync
-    diff_stats_bar: false      # the "+ins -del" pending-changes pill above the composer
-    preview_chrome:
-      enabled: true
-      refresh: true
-      open_in_new_tab: true
-      viewport_toggle: false
-      url_bar: auto             # auto | always | never
-```
-
-`render_mode` (`react`/`html`/`markdown`/…) chooses how the **workspace
-panel** renders. It is not a template preview (that is chosen by a
-`preview_path` file extension) and not `usePreviewAttach().kind`
-(`static`/`devserver`/`web`) — the word `html` means something different in each.
-See [Which "preview" is which?](../reference/modules/preview.md#which-preview-is-which).
-
-`code`, `changes`, `preview`, and `project` are hidden by default like
-every other opt-in chat surface - list them in `shown_views` to turn
-them on. Once `preview` is shown, the **daemon fills it automatically** -
-no SDK code, no `preview`-module call. It watches the session workdir and,
-when it finds a built entry (`dist/index.html`, `build/index.html`,
-`out/index.html`, `public/index.html`, a root `index.html`, or one of those
-one directory deep), serves it in the pane; until then the tab shows a clean
-empty state. It also attaches an **agent-started dev server** it detects on a
-loopback port - **except on a cloud install (`apps.channel: server`), where
-dev-server auto-attach is off, so ship a static build there.** (The `preview`
-module - `inspect`/`snapshot` - only *sees and drives* this pane; it does not
-attach the build.) This is the zero-code live preview; a custom
-`usePreviewAttach()` view is only for a hand-built panel. `project`
-(Deploy / Database / SEO, for Craft-style
-web-project apps) would otherwise trigger from files the agent wrote
-for unrelated reasons (a `package.json` on a general coding app), so
-it needs the same explicit opt-in. `activity` and `documents` don't
-need this: `activity` needs its own `ui.activity.enabled`, and
-`documents` shows once the session has a real attachment.
-`hidden_views` still wins over `shown_views` for any view listed in
-both.
-
-`diff_stats_bar` is hidden by default like the rest of this block - it
-shows a small "+ins -del" pill above the composer summarizing pending
-workspace changes, with a jump-to-Code affordance. It only ever renders
-once `code` is also reachable (`shown_views`).
-
-**One-click recompile** is a runtime + SDK primitive, not a chrome flag.
-Declare the build command under `runtime.preview_compile` (author-defined,
-same trust as the agent's bash - the iframe only triggers it, never supplies
-it), and let the app add its own button through the SDK:
-
-```yaml
-runtime:
-  preview_compile: "tectonic main.tex > compile.log 2>&1"
-```
-
-```tsx
-// inside the app's preview (an @tidert/sdk view)
-import { useCompile, useTopBarActions } from "@tidert/sdk";
-const { compile, compiling } = useCompile();
-useTopBarActions([
-  { id: "recompile", label: compiling ? "Compiling…" : "Recompile",
-    icon: "hammer", onClick: () => void compile() },
-]);
-```
-
-`useCompile()` POSTs to the session's compile endpoint, which runs
-`runtime.preview_compile` in the workdir with the app's provisioned
-`requirements` on `PATH` (so `tectonic` resolves), **without an agent turn**
-(no LLM cost), 120s timeout. The app owns the button (any icon/label/placement
-via `useTopBarActions`); the daemon owns the command. Generic: a LaTeX viewer
-declares `tectonic main.tex`, a Vite app `npm run build`.
-
-`ui.workspace.custom_views` adds app-defined tabs of your own to this
-same mode menu, backed by a static file the app ships under its own
-`web/dist/` bundle. See [Custom workspace views](47-custom-workspace-views.md).
-
-## `slash_commands`
-
-Custom `/`-commands offered in the composer.
-
-```yaml
-ui:
-  slash_commands:
-    - command: /review
-      description: Review the current diff
-      template: "Review this change for correctness and style."
-      action: {}   # optional structured action payload
-```
-
-Needs `ui.features.slash_commands: true` to actually surface in the
-composer.
-
-## `quick_prompts`
-
-One-click suggestions on the empty conversation screen.
-
-```yaml
-ui:
-  quick_prompts:
-    - label: Summarize
-      message: "Summarize the current context…"
-      icon: sparkles
-```
-
-`app.quick_prompts` (top-level, under `app:`) is the same concept,
-compiled to the same shape.
-
-## `greeting`
-
-`string`. Empty-state message shown above the composer before the
-first message.
-
-## `composer`
-
-```yaml
-ui:
-  composer:
-    file_upload: true
-    voice: true
-    slash_commands: true
-    quick_prompts_visible: true
-```
-
-Each of these narrows the matching `ui.features.*` flag. Both must
-allow an affordance for it to show: attachments need
-`composer.file_upload: true` and `features.attachments: true`.
-
-## `density`
-
-```yaml
-ui:
-  density: comfortable   # compact | comfortable
-```
-
-Chat information density.
-
-## `thinking`
-
-```yaml
-ui:
-  thinking:
-    visible: true
-    collapsed_default: true
-```
-
-Whether the model's thinking block renders at all, and whether it
-starts collapsed.
-
-## `tool_calls`
-
-```yaml
-ui:
-  tool_calls:
-    show_silent: false      # show plumbing tools (memory ops, agent_spawn internals, discovery meta-tools)
-    inject_intent: true     # daemon prepends an intent property to every tool schema
-    hide_details: false     # only relevant when inject_intent is true; hides params/results/diffs
-    strict_mode: false      # hide every intermediate turn, show only the final answer
-    intent_phrases:
-      source: auto           # llm | static | auto
-      static:
-        phases:
-          analyzing: ["Analyzing your request..."]
-          thinking: ["Thinking"]
-          tool_streaming: ["Working on it..."]
-          between_tools: ["Reviewing results..."]
-          finalizing: ["Wrapping up..."]
-```
-
-`strict_mode` has a per-user override. See "App-level defaults vs.
-per-user overrides" below.
-
-## `visual`
-
-```yaml
-ui:
-  visual:
-    accent: "#6EE7B7"          # hex; empty falls back to theme.accent / app.color
-    font_scale: 1.0              # 0.85-1.4, multiplies chat text size for this app's chat
-```
-
-`font_scale` has a per-user override. The thinking block's own text
-size is fixed and never scales with this.
-
-## `widgets`
-
-Named panes the chat can render inside a conversation, referenced by
-`ui.slots.*.ref` and by `ui.tool_renderers`/`ui.message_actions`
-rules.
-
-```yaml
-ui:
-  widgets:
-    version: 1
-    inline:
-      my_pane:
-        root: { type: text, value: "Hello" }
-    chat_side: {}
-    workspace_tabs: []
-    modals: {}
-```
-
-`button`/`link`/`icon_button` node kinds render as placeholders; use
-`message_actions` for a real clickable action.
-
-## `slots`
-
-Extension points for inline widgets: `header`, `sidebar_left`,
-`sidebar_right`, `footer_left`, `footer_right`. Each is
-`{kind: inline, ref: <widgets.inline key>}`.
-
-```yaml
-ui:
-  slots:
-    footer_left:
-      kind: inline
-      ref: my_pane
-```
-
-## `activity`
-
-```yaml
-ui:
-  activity:
-    enabled: true
-    title: Activity
-    show_running: true
-    show_recent: true
-    show_stats: true
-    show_bg_tasks: true
-    max_recent: 60        # 5-500
-    auto_open_on_spawn: true
-```
-
-## `tool_renderers`
-
-Swaps a tool-call's default chip for a custom widget
-(`ui.widgets.inline`), by exact tool name or a regex pattern.
-
-```yaml
-ui:
-  tool_renderers:
-    enabled: false
-    by_name:
-      web.search:
-        ref: my_pane
-    by_pattern:
-      "^filesystem\\.":
-        ref: my_pane
-    fallback_on_error: true
-```
-
-## `message_actions`
-
-Renders a custom `ui.widgets.inline` pane under a message matching a
-rule.
-
-```yaml
-ui:
-  message_actions:
-    enabled: false
-    rules:
-      - match:
-          role: assistant
-          tool_used: web.search
-          tool_pattern: ""
-          content_regex: ""
-          has_tool_calls: true
-        ref: my_pane
-    fallback_on_error: true
-```
-
-This is separate from the standard copy/feedback/share/regenerate
-icon row under a reply, which each person turns on or off for
-themselves from their own App settings and does not have a YAML
-field.
-
-## `context_ring`
-
-The composer's context-usage gauge.
-
-```yaml
-ui:
-  context_ring:
-    enabled: true                 # shows the gauge at all
-    detail: true                  # click opens the detail panel; false leaves a passive gauge only
-    allow_model_change: false     # a control inside the detail panel to switch the model
-```
-
-`enabled: true, detail: false` gives a percentage-only gauge with no
-click and no way into the detail panel; the `/context` slash command
-is suppressed too. `allow_model_change: true` turns the model name in
-the detail panel into a control that opens the model picker.
-
-## `agent_rendering`
-
-App-level default for the chat layout where the response stays
-pinned at the top of the turn while thinking, tool calls, and
-approvals stream in a live activity zone below it, instead of the
-classic top-to-bottom timeline.
-
-```yaml
-ui:
-  agent_rendering:
-    enabled: false               # classic top-to-bottom rendering unless on
-    collapse_after_turn: true    # fold the activity zone into a summary once the turn ends
-```
-
-Has a per-user override for both fields.
-
-## App-level defaults vs. per-user overrides
-
-A few `ui:` fields are defaults a fresh session starts with, not
-hard settings. Each person can override them from the client's
-App settings → General → Chat dialog, stored per-app in their own
-browser and not written back to the YAML.
-
-| YAML default | App settings control | 
+| Field | Effect in the runtime |
 |---|---|
-| `ui.agent_rendering.enabled` | Agent rendering |
-| `ui.agent_rendering.collapse_after_turn` | Agent rendering's collapse sub-option |
-| `ui.tool_calls.strict_mode` | Tool-call shimmer |
-| `ui.visual.font_scale` | Font size |
-| `runtime.mid_turn_messages` | Inject mid-turn messages |
+| `client_tools` | Tools the agent calls and your interface runs. See [A tool your interface runs](../api/api-your-interface.md#a-tool-your-interface-runs). |
+| `tool_calls.inject_intent` | Adds an `intent` parameter to every tool, in which the model says why it makes the call. The runtime removes it before the tool runs; your interface can show it. |
+| `features.show_work: false` | The conversation's events no longer carry the agent's text and reasoning as they stream: only the finished messages. |
+| `features.choices: false` | On WhatsApp and Telegram, the agent's answers never carry tap-to-answer options. On by default. |
+| `features.emoji: false` | On WhatsApp, Telegram and Messenger, the agent's answers are sent without emoji. On by default. |
+| `activity` | Copied to the app's metadata, for an interface that shows the agent's activity. |
 
-The reset control next to each of these resets to the app's own
-configured default, not a fixed global value.
+## `client_tools`
 
-## Workspace preview
+```yaml
+ui:
+  client_tools:
+    - name: open_cart
+      description: Open the customer's cart in the shop's page.
+      parameters:              # JSON Schema of what the agent sends
+        type: object
+        properties:
+          item: {type: string}
+      timeout: 60              # seconds the agent waits for your answer (default 60)
+    - name: show_products
+      description: Show a list of products to the customer.
+      display: true            # shown only: the agent does not wait for an answer
+```
 
-Live app preview uses the `preview` / `previewshot` modules and
-HTTP `/preview/serve/...` plus `ui.workspace` chrome.
+## Hints for your interface
+
+The other fields change nothing in the runtime. They carry the app
+author's intent to the interface that reads the manifest:
+
+| Field | Meant for |
+|---|---|
+| `greeting` | The text shown before the first message. |
+| `quick_prompts` | Suggestions shown on an empty conversation (`label`, `message`, `icon`). |
+| `slash_commands` | `/`-commands for the composer (`command`, `description`, `template`). |
+| `theme`, `visual`, `density` | Colours, font scale and spacing. |
+| `features` (other keys) | Which controls to show: `voice`, `attachments`, `snippets`, `skills`, `slash_commands`… |
+| `composer`, `thinking`, `tool_calls`, `context_ring`, `agent_rendering` | How to show the input, the reasoning, the tool calls and the context gauge. |
+| `widgets`, `slots`, `tool_renderers`, `message_actions` | Declarative pieces of interface and the actions offered on a message. |
+| `workspace` | A pane next to the conversation that shows the session's files. |
+
+Every boolean in these blocks defaults to `false`: an interface that
+follows the manifest shows only what the author turned on.
 
 ## Related
 
+- [Plug in your interface](../api/api-your-interface.md)
 - [App config](02-app-config.md)
-- [preview](../reference/modules/preview.md)
 - [YAML building blocks](../concepts/yaml-surface.md)
 
 
@@ -9367,13 +8976,12 @@ an owner (the daemon rejects an anonymous debug install); a
 ```jsonc
 // POST /api/apps/install
 {
-  "source": "https://.../my-app.yaml",
-  "accept_permissions": true
+  "source": "/srv/apps/my-app"
 }
 ```
 
-That's the whole request shape - `source` and (for Hub sources
-that need a consent step) `accept_permissions`. There's no `scope`
+That's the whole request shape: `source`, a folder or an `app.yaml` on
+the runtime's own machine. There's no `scope`
 field, no `source_type`/`source_uri` split, and no CLI flag to
 request a particular visibility: `tide install` always installs
 at `production`. Only a test install requests `debug`.
@@ -9436,922 +9044,6 @@ from two unrelated mechanisms:
   [credentials.md](../reference/runtime/credentials.md)
 - Per-session memory isolation:
   [Cognitive Memory](05-memory.md)
-
-
-========================================================================
-# Custom workspace views
-Source: https://tidert.github.io/tidert/docs/language/custom-workspace-views
-========================================================================
-
-# Custom workspace views
-
-`ui.workspace.custom_views` adds app-defined tabs to the workspace mode
-menu, next to Code / Preview / Changes / Activity / Documents. Each tab is
-a static file the app already ships under its own `{app}/web/dist/`
-bundle, the same bundle Excalidraw/Craft-style apps use for their whole
-UI. It is served as-is through the existing `web-static` route, no daemon
-change required, and the `@tidert/sdk` bridge (session, theme, workdir
-access) works inside it exactly the way it does in the main Preview tab.
-
-This is how to add a real, custom, VSCode-style panel to an app - an
-agent dashboard, a settings screen, a diagram the agent draws into - by
-shipping a small React (or plain HTML) build, with zero changes to the
-Go daemon.
-
-## Declaring a view
-
-```yaml
-ui:
-  workspace:
-    position: right
-    custom_views:
-      - id: dashboard
-        label: Dashboard
-        icon: layout-dashboard
-        entry: dashboard.html
-```
-
-| Field | Role |
-|-------|------|
-| `id` | Stable identifier. Also works as `default_view: dashboard` to open the tab first. |
-| `label` | Tab name in the mode menu. |
-| `icon` | A [lucide](https://lucide.dev) icon name. Falls back to `layout-dashboard` when omitted or unknown. |
-| `entry` | Path inside the app's own `{app}/web/dist/` bundle, e.g. `dashboard.html` or `custom/dashboard/index.html`. |
-| `theme` | `tide` (default) or `none` - see [Theme](#theme) below. |
-
-`custom_views` is hidden by default like every other opt-in `ui:`
-surface: an app with none declared shows nothing extra in the mode menu.
-
-## What ships the actual view
-
-The YAML only carries the tab's name and which file to open - the view
-itself is a normal static build the app already has in its bundle. Any
-static site works: a plain HTML file with a `<script>` tag, or a real
-Vite/React app whose `dist/` output lands at the `entry` path. There is
-no separate build pipeline to learn: it is the exact same `web/dist/`
-folder Excalidraw, LaTeX, and Craft already ship for their own UI.
-
-## Theme
-
-By default the view follows TideRT's own light/dark theme live: it is
-seeded on load and pushed again over `postMessage` on every toggle, so
-switching the host's theme switches the view's theme too, without a
-reload. A real React app gets this for free just by rendering inside
-`<TideRT>` - `@tidert/sdk` applies `data-theme` on the document and
-exposes the current value through `useTheme()`. A view built without a
-bundler follows the same contract by hand:
-
-```html
-<script>
-  const q = new URLSearchParams(location.search);
-  document.documentElement.dataset.theme = q.get("theme") === "dark" ? "dark" : "light";
-  window.addEventListener("message", (e) => {
-    if (e.data?.type === "digi:theme-change") {
-      document.documentElement.dataset.theme = e.data.theme.mode === "dark" ? "dark" : "light";
-    }
-  });
-</script>
-```
-
-Set `theme: none` on the view to skip all of this and let it keep its
-own look, untouched:
-
-```yaml
-custom_views:
-  - id: dashboard
-    entry: dashboard.html
-    theme: none
-```
-
-## Top bar actions
-
-A view can add its own buttons - or a small dropdown menu - to the host's
-top bar, right where TideRT renders its own Code/Preview tabs and the
-GitHub/Publish buttons. They only show up while THIS view is the active
-tab; switching to another view removes them automatically, so nothing
-ever lingers from a screen the user has left.
-
-```tsx
-import { useTopBarActions, switchView } from "@tidert/sdk";
-
-useTopBarActions([
-  { id: "refresh", label: "Refresh", icon: "refresh-cw", onClick: () => reload() },
-  {
-    id: "more",
-    label: "More",
-    icon: "more-horizontal",
-    items: [
-      { id: "export", label: "Export", onClick: () => exportData() },
-      { id: "open-code", label: "Open Code tab", onClick: () => switchView("code") },
-    ],
-  },
-]);
-```
-
-| Field | Role |
-|-------|------|
-| `id` | Stable identifier, relayed back on `digi:topbar-click`. |
-| `label` | Button (or menu trigger) text. |
-| `icon` | A [lucide](https://lucide.dev) icon name. Falls back to `layout-dashboard` when omitted or unknown, same as `custom_views`. |
-| `onClick` | Runs in the view's own code. Omit it on an entry that only opens a menu (`items`) or sets `href`. |
-| `href` | Opens this URL in a new tab, opened by the host itself instead of relayed - see below. Ignored if set alongside `items`. |
-| `style` | Size, weight, shape, variant, tone - see [Styling](#styling-an-action) below. |
-| `items` | Turns the entry into a small dropdown instead of a plain button. Each sub-item takes the same `id` / `label` / `icon` / `onClick` / `href` / `style` shape. |
-
-Only `id` / `label` / `icon` / `href` cross into the host - `onClick`
-stays in the view's own code and never leaves the iframe. A click is
-relayed back by `id`, so the view decides what it means: run something
-locally, open its own modal or panel, or call `switchView("code")` to
-hand control back to TideRT and jump to another view. `switchView`
-accepts a built-in view (`code`, `preview`, `changes`, `activity`,
-`documents`, `project`) or another `custom_views` id. Because the
-handler lives entirely in the view, a click can do anything an ordinary
-web app can do - open a full settings dialog, run a multi-step form,
-drive local state - there is nothing the host needs to know about
-beyond which button was pressed.
-
-Opening a new tab is the one thing a relayed click can't do reliably -
-by the time the click reaches the view over `postMessage` and it calls
-`window.open`, the browser no longer considers it tied to the original
-click and silently blocks the popup. Set `href` instead of `onClick` for
-that entry and the host opens it directly, synchronously, in the click
-it actually received:
-
-```tsx
-useTopBarActions([
-  { id: "open-live", label: "Open live site", icon: "external-link", href: deployedUrl },
-]);
-```
-
-`href` must be an absolute `http(s)` URL - anything else (including a
-`javascript:` URI) is dropped rather than opened.
-
-Up to 6 top-level entries and 12 items per dropdown render; anything
-past that is dropped rather than crowding out the rest of the bar.
-
-### Styling an action
-
-```tsx
-useTopBarActions([
-  { id: "refresh", label: "Refresh", icon: "refresh-cw", onClick: reload, style: { size: "sm" } },
-  {
-    id: "deploy",
-    label: "Deploy",
-    icon: "rocket",
-    onClick: () => setDeployOpen(true),
-    style: { variant: "solid", tone: "accent", weight: "semibold", shape: "pill" },
-  },
-]);
-```
-
-| Field | Values | Default |
-|-------|--------|---------|
-| `size` | `sm` \| `md` \| `lg` | `md` |
-| `weight` | `normal` \| `medium` \| `semibold` \| `bold` | `medium` |
-| `shape` | `square` \| `rounded` \| `pill` | `rounded` |
-| `variant` | `ghost` \| `outline` \| `solid` | `ghost` |
-| `tone` | `default` \| `accent` | `default` |
-
-Each field is a closed enum, not a CSS string or a color value - the host
-maps every value to its own design tokens, so an action can stand out (a
-`solid` `accent` "Deploy" button reading as the primary action on a tab)
-without a view being able to hand the host arbitrary styling or markup.
-An unrecognized value is dropped rather than applied.
-
-A view built without a bundler talks the same protocol directly:
-
-```html
-<script>
-  window.parent.postMessage({
-    type: "digi:topbar-register",
-    items: [{ id: "refresh", label: "Refresh", icon: "refresh-cw" }],
-  }, "*");
-  window.addEventListener("message", (e) => {
-    if (e.data?.type === "digi:topbar-click" && e.data.id === "refresh") {
-      reload();
-    }
-  });
-</script>
-```
-
-Registering is always a full replace, never a diff - send the whole
-current set of buttons every time it changes, and an empty array clears
-them. `useTopBarActions` also clears on unmount, so leaving the screen
-inside the app (not just switching tabs) is enough to drop stale buttons.
-
-## Reading and writing the agent's workdir live
-
-Inside the view, `@tidert/sdk` gives full, reactive access to the
-session's workdir - the same primitives that make the agent draw into
-Excalidraw in real time:
-
-```tsx
-import { useSharedDoc } from "@tidert/sdk";
-
-function Dashboard() {
-  const [status] = useSharedDoc("status.json", { task: "", progress: 0 });
-  return <div>{status?.task} - {status?.progress}%</div>;
-}
-```
-
-The agent writes `status.json` to its workdir (a normal file write, no
-special tool); `useSharedDoc` re-reads it the moment the daemon reports
-the change over the same event socket the host chat uses, no polling
-loop to write. `setStatus(next)` writes back the other way, so a click
-in the dashboard can hand state back to the agent for its next turn -
-the same round trip Excalidraw uses when a user edits a shape the agent
-drew.
-
-`useWatch`, `useFile`, `useFileJson`, and `useWorkspace` are the lower-
-level primitives `useSharedDoc` is built from, for apps whose state
-is not a single JSON file - a folder, many files, binary data. See the
-SDK's own README for the full API.
-
-A view built without a bundler can reach the same data with a plain
-`fetch`, reading its own session from the query string the daemon seeds
-on load (`app`, `session`, `t`):
-
-```html
-<script>
-  const q = new URLSearchParams(location.search);
-  const url = `/api/apps/${q.get("app")}/sessions/${q.get("session")}` +
-    `/preview/files/status.json?t=${q.get("t")}`;
-  fetch(url).then(r => r.json()).then(renderStatus);
-</script>
-```
-
-## Auth
-
-The daemon issues a session-scoped preview token for the view - the same
-short-lived token Excalidraw/Craft already run under - not the user's own
-account credential. The view can read and write the session's workdir
-files; it cannot reach anything outside that session.
-
-## Example: a live agent dashboard
-
-```yaml
-ui:
-  workspace:
-    position: right
-    default_open: true
-    default_view: dashboard
-    custom_views:
-      - id: dashboard
-        label: Dashboard
-        icon: layout-dashboard
-        entry: dashboard.html
-```
-
-The agent's system prompt asks it to keep `status.json` in its workdir
-up to date as it works:
-
-```json
-{ "task": "Writing the quarterly report", "progress": 42, "updated_at": "2026-08-20T09:27:00Z" }
-```
-
-`{app}/web/dist/dashboard.html` reads that file, live, and renders it -
-no polling library, no build step, using the plain-`fetch` pattern
-above. Opening the app lands directly on the Dashboard tab
-(`default_view: dashboard`); Code, Changes, and the rest of the built-in
-views are still reachable from the mode menu once opted in via
-`shown_views` (see [Client manifest](44-client-manifest.md)).
-
-A "Refresh" button next to the tab, wired the same way the plain-HTML
-protocol example above shows, re-reads `status.json` on demand instead of
-waiting for the next `workspace_changes` push - the whole tab, from the
-YAML declaration to its live data to its own top-bar action, needs
-nothing beyond what is on this page.
-
-## Related
-
-- [Client manifest](44-client-manifest.md) - the full `ui.workspace` block
-- [preview](../reference/modules/preview.md)
-
-
-========================================================================
-# @tidert/sdk
-Source: https://tidert.github.io/tidert/docs/language/tide-sdk
-========================================================================
-
-# @tidert/sdk
-
-`@tidert/sdk` is the React library any app renders behind, wherever
-TideRT embeds a live iframe against a running agent session: a
-`custom_views` tab, an Excalidraw-style full-app preview, or a
-Craft-style dev-server preview. One provider plus a set of hooks give the
-view a live socket connection to the session - the agent's chat, its
-workdir, its status - and a way to add itself into the host's own chrome.
-
-There is no separate build pipeline. The view is a normal React app (Vite,
-or any bundler) whose `dist/` output ships inside the TideRT app's own
-`{app}/web/dist/` bundle - the exact same static folder Excalidraw, LaTeX,
-and Craft already use for their whole UI.
-
-## Install
-
-`@tidert/sdk` is a public npm package. In your view's React project:
-
-```bash
-npm install @tidert/sdk socket.io-client
-```
-
-Install `socket.io-client` alongside it — it is a **peer dependency** (the live
-session runs over Socket.IO), so the SDK does not pull it in for you and the
-hooks fail without it. `react` and `react-dom` (the SDK's other peers) come from
-your React app already. Then render `<TideRT>` at the root and every hook below
-is a normal React hook.
-
-## Setup
-
-```tsx
-import { TideRT } from "@tidert/sdk";
-import { createRoot } from "react-dom/client";
-
-createRoot(document.getElementById("root")!).render(
-  <TideRT>
-    <App />
-  </TideRT>,
-);
-```
-
-`TideRT` resolves the session from the URL the host already put there -
-`app` (or `app_id`), `session` (or `session_id`), `t` (preview token) or
-`token` (JWT), `daemon` (an explicit daemon origin, otherwise the page's
-own `window.location.origin`). Nothing to wire by hand: the same query
-string a `custom_views` entry or an embedded preview receives on load
-already carries all of this.
-
-## Everything it exports
-
-| Export | What it does |
-|--------|---------------|
-| `<TideRT>` | Root provider. Opens the session's live socket, everything else reads from it. |
-| `useTideRT()` | Raw context (state, session, `send`, `abort`, `resolveApproval`, `onEvent`) - an escape hatch, most apps never need it directly. |
-| `useTheme()` | The host's current theme (`mode`, `accent`), live. |
-| `useThumbnailMode()` | `true` when rendered for a gallery-thumbnail capture (`?thumbnail=1`) - render clean, no chrome, no interaction. |
-| `useConnection()` | `{ connected, error }` for the live socket. |
-| `useChat()` | `{ messages, send, abort, busy }` - the full conversation. |
-| `useStream()` | The assistant's current in-flight message (`content`, `reasoning`, `toolCalls`, `streaming`). |
-| `useAgentStatus()` | `"idle" \| "thinking" \| "tool_use" \| "streaming" \| "error"`. |
-| `useApprovals()` | `{ pending, approve, reject }` - tool-call approvals waiting on a decision. |
-| `useEvents(filter?)` | The raw envelope stream - every event type the session emits, live. |
-| `useWorkspace()` | Imperative workdir access: `readFile`, `writeFile`, `writeBinary`, `readDir`. |
-| `useWatch(match, handler)` | Fires `handler` when matching workdir files change - the core "react to what the agent did" primitive. |
-| `useFile(path)` | A file's text, live - re-reads itself on every matching change. |
-| `useFileJson<T>(path)` | Same, parsed as JSON. |
-| `useSharedDoc<T>(path, initial)` | `[value, setValue]` - a two-way JSON document synced with the agent's workdir. |
-| `useWorkspaceEndpoint()` | Low-level URL/auth builder `useWorkspace` is built from - for a view that wants to make its own fetch calls. |
-| `useAgentSnapshot(capture, opts?)` | Publishes a real PNG of the view on the agent's request, for multimodal vision. |
-| `useTopBarActions(actions)` | Adds buttons/menus to the host's top bar while this view is the active tab. |
-| `switchView(id)` | Asks the host to switch the workspace to another view. |
-| `usePreviewAttach()` | The agent's build/dev-server preview - checked once on mount, then live. `undefined` until something is attached. |
-
-## Live chat and turn state
-
-A custom view sees the same live conversation the main chat panel does -
-messages, streaming content, tool calls, status - and can build its own
-read-only board from it:
-
-```tsx
-import { useChat, useStream, useAgentStatus } from "@tidert/sdk";
-
-function StatusBoard() {
-  const { messages, busy } = useChat();
-  const { content, streaming, toolCalls } = useStream();
-  const status = useAgentStatus();
-
-  return (
-    <div>
-      <div>status: {status}{busy ? " (working)" : ""}</div>
-      {messages.map((m, i) => <p key={i}>{m.role}: {m.content}</p>)}
-      {streaming && <p>assistant (typing): {content}</p>}
-      {toolCalls.map((c) => <p key={c.callId}>{c.name} - {c.status}{c.result ? `: ${c.result}` : ""}</p>)}
-    </div>
-  );
-}
-```
-
-`send`, `abort`, and `useApprovals()`'s `approve`/`reject` are part of the
-same hooks but do NOT work from inside a custom view - the daemon rejects
-them with "session belongs to another user". A view's preview token
-identifies it as its own read-only identity, deliberately unable to act
-as the real account owner; only the host app (its own JWT) can drive the
-conversation or resolve approvals. A view can watch a tool call happen
-and show its result, but the turn itself has to come from the user typing
-in the actual chat.
-
-`useEvents(filter?)` is the raw feed underneath all of the above - every
-envelope the session emits, live, matched against an optional predicate:
-
-```tsx
-import { useEvents } from "@tidert/sdk";
-
-const toolCalls = useEvents((e) => e.type === "message_started");
-```
-
-## Theme
-
-```tsx
-import { useTheme } from "@tidert/sdk";
-
-function Widget() {
-  const theme = useTheme(); // { mode: "light" | "dark", accent, locale }
-  return <span>{theme.mode}</span>;
-}
-```
-
-Most apps never call this directly - `<TideRT>` already applies
-`data-theme` and `--tide-accent` on the document root, so plain CSS
-(`:root[data-theme="dark"] { … }`) reacts on its own. Reach for the hook
-only when the app has its own theming API to drive (Excalidraw's
-`appState.theme`, a charting library's own dark-mode flag).
-
-## The agent's workdir
-
-The core idea: the agent's files ARE the state. A view reads them,
-watches them for live updates, and writes back to hand state to the
-agent for its next turn.
-
-```tsx
-import { useWorkspace, useWatch, useFile, useSharedDoc } from "@tidert/sdk";
-
-// Imperative - read/write/list on demand.
-function FileBrowser() {
-  const { readDir, readFile, writeFile } = useWorkspace();
-  const [entries, setEntries] = React.useState<{ name: string; path: string; type: string }[]>([]);
-  React.useEffect(() => { void readDir(".").then(setEntries); }, [readDir]);
-  return <ul>{entries.map((e) => <li key={e.path}>{e.name} ({e.type})</li>)}</ul>;
-}
-
-// Reactive - re-renders itself whenever the agent edits the file.
-function Notes() {
-  const notes = useFile("notes.md");
-  return <pre>{notes ?? "(nothing yet)"}</pre>;
-}
-
-// Two-way - the agent edits it, the view re-renders; the view edits it,
-// the agent sees it on its next turn.
-function Settings() {
-  const [config, setConfig] = useSharedDoc("config.json", { priority: "normal" });
-  return (
-    <select value={config?.priority} onChange={(e) => setConfig({ ...config!, priority: e.target.value })}>
-      <option value="low">Low</option>
-      <option value="normal">Normal</option>
-      <option value="high">High</option>
-    </select>
-  );
-}
-```
-
-`useWatch` is what all of the above are built from - the one primitive
-for "react to what changed":
-
-```tsx
-useWatch("*", (changes) => console.log(changes));         // everything
-useWatch("scene.json", () => reloadScene());               // one file
-useWatch("pages/", async () => setPages(await readDir("pages"))); // a whole folder
-useWatch((path) => path.endsWith(".png"), () => refreshGallery()); // a predicate
-```
-
-It is push-based, not polling: the daemon watches the workdir and sends a
-debounced `workspace_changes` event over the same socket the chat uses.
-The only time it falls back to polling is while the socket itself is not
-connected (a sandboxed iframe that briefly failed to open it) - and it
-stops the instant the socket comes back up.
-
-## Agent vision
-
-An agent that wants to SEE what a view is currently showing - not just
-read its files - can request a real screenshot:
-
-```tsx
-import { useAgentSnapshot } from "@tidert/sdk";
-
-function Canvas({ exportToBlob }: { exportToBlob: () => Promise<Blob> }) {
-  useAgentSnapshot(async () => new Uint8Array(await (await exportToBlob()).arrayBuffer()));
-  return <canvas />;
-}
-```
-
-The agent writes any non-empty value to `snapshot.request` in its workdir
-(or calls the `preview.snapshot` platform tool, which is the simpler
-default path and works for every app without wiring this hook at all).
-This hook exists for the higher-quality case: an app that can export its
-own canvas directly (Excalidraw's `exportToBlob`) gets a cleaner capture
-than a generic headless screenshot of the rendered page.
-
-## Adding to the host's chrome
-
-A view can put its own buttons - or a small dropdown - into the host's
-top bar, right where TideRT renders its Code/Preview tabs and the
-GitHub/Publish buttons. They only exist while this view is the active
-tab; switching away removes them automatically.
-
-```tsx
-import { useTopBarActions, switchView } from "@tidert/sdk";
-
-useTopBarActions([
-  { id: "refresh", label: "Refresh", icon: "refresh-cw", onClick: () => reload() },
-  {
-    id: "more",
-    label: "More",
-    icon: "more-horizontal",
-    items: [
-      { id: "export", label: "Export", onClick: () => exportData() },
-      { id: "open-code", label: "Open Code tab", onClick: () => switchView("code") },
-    ],
-  },
-]);
-```
-
-Only `id` / `label` / `icon` / `href` cross into the host - `onClick`
-stays in the view's own code and never leaves the iframe; a click is
-relayed back by `id`, and the view decides what it means. `switchView`
-accepts a built-in view (`code`, `preview`, `changes`, `activity`,
-`documents`, `project`) or another `custom_views` id. Up to 6 top-level
-entries and 12 items per dropdown render; past that, extra entries are
-dropped rather than crowding the rest of the bar.
-
-Set `href` instead of `onClick` for an entry that opens a new tab - a
-relayed click that calls `window.open` gets silently popup-blocked
-(the browser no longer treats it as tied to the original click by the
-time the postMessage round-trip completes), so the host opens `href`
-itself, synchronously, in the click it actually received:
-
-```tsx
-useTopBarActions([
-  { id: "open-live", label: "Open live site", icon: "external-link", href: deployedUrl },
-]);
-```
-
-`style` gives a button its own size/weight/shape/variant/tone - a bounded
-enum, not raw CSS, so an action can read as the tab's primary CTA (a
-`solid` `accent` "Deploy" button, say) while staying visually native to
-the bar:
-
-```tsx
-useTopBarActions([
-  { id: "deploy", label: "Deploy", icon: "rocket", onClick: deploy,
-    style: { variant: "solid", tone: "accent", shape: "pill" } },
-]);
-```
-
-Full reference, including the bundler-free plain-HTML wire protocol, in
-[Custom workspace views](47-custom-workspace-views.md#top-bar-actions).
-
-## Advanced: building a Lovable-style build → preview flow
-
-`usePreviewAttach()` is the one primitive a custom view needs to render
-its own welcome/empty state until the agent has built something, then
-switch itself to showing the build - and keep switching every time a new
-one lands:
-
-```tsx
-import { usePreviewAttach } from "@tidert/sdk";
-
-function LiveBuildPreview() {
-  const attach = usePreviewAttach();
-  if (!attach) return <Welcome />;   // your own branded empty state - anything at all
-  return <iframe src={attach.url} title="build" style={{ width: "100%", height: "100%", border: 0 }} />;
-}
-```
-
-`attach.url` is a fully authenticated, session-scoped URL - drop it
-straight into an `<iframe src>`. It fires whenever the daemon detects a
-built `index.html` (also `dist/index.html`, `build/index.html`,
-`out/index.html`, `public/index.html`) written into the workdir, or a dev
-server the agent started on its own port - no polling, no extra tool call
-required from the agent beyond writing its build output where it
-normally would. It also checks once on mount, so reopening a session that
-already has a build shows it immediately - not just builds that happen
-while the view is open.
-
-`attach.kind` is `static` (a built `index.html`), `devserver` (a running dev
-server) or `web` (the app's own bundled `web/dist/` UI). This is the SDK live
-build's own kind — unrelated to `ui.workspace.render_mode` and to a template's
-`preview_path` extension. See
-[Which "preview" is which?](../reference/modules/preview.md#which-preview-is-which).
-
-A view isn't limited to swapping what it renders in place - the same
-trigger can drive a full page navigation instead:
-
-```tsx
-const attach = usePreviewAttach();
-React.useEffect(() => {
-  if (attach) window.location.href = "/built.html";
-}, [attach]);
-```
-
-## Advanced: a live multi-file dashboard
-
-Combining `readDir` with a wildcard `useWatch` gives a view a live file
-tree without re-implementing any polling of its own:
-
-```tsx
-import { useWorkspace, useWatch } from "@tidert/sdk";
-
-function LiveTree() {
-  const { readDir } = useWorkspace();
-  const [entries, setEntries] = React.useState<{ name: string; path: string; type: string }[]>([]);
-  const refresh = React.useCallback(() => void readDir(".").then(setEntries), [readDir]);
-  React.useEffect(refresh, [refresh]);
-  useWatch("*", refresh);
-  return (
-    <ul>
-      {entries.map((e) => <li key={e.path}>{e.type === "dir" ? "[dir]" : "[file]"} {e.path}</li>)}
-    </ul>
-  );
-}
-```
-
-Every file the agent adds, edits, or removes updates this list the
-moment it happens - the same live explorer behind TideRT's own Code
-tab, built from public primitives.
-
-## Advanced: a Lovable-style builder, no native primitives at all
-
-A full "clone a repo, watch it build, deploy it" app is entirely
-reachable with the primitives above - no `source_control`
-YAML flag, no native Preview tab, every view hand-built as a
-`custom_views` entry:
-
-- **Clone**: called straight from the view's own code, no agent turn
-  needed. GitHub's Git Trees API (`GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1`,
-  CORS-open) lists every path in one call; `raw.githubusercontent.com`
-  (also CORS-open) serves each file's bytes. The view writes each one to
-  the workdir with `useWorkspace().writeFile`/`writeBinary` - the same
-  primitives every other recipe on this page uses, nothing repo-specific
-  about them.
-- **Build**: the agent's own job, from the real chat - the view has no
-  way to start a turn (see [Live chat and turn state](#live-chat-and-turn-state)).
-  Once the agent runs its build with its own tools, `usePreviewAttach()`
-  picks it up exactly like the [build → preview recipe](#advanced-building-a-lovable-style-build--preview-flow)
-  above.
-- **Deploy**: also called straight from the view's own code. Read the
-  built files back out of the workdir with `useWorkspace().readDir`/`readFile`
-  (or `useWorkspaceEndpoint().fileUrl` directly, for binary assets), then
-  POST them to Vercel's `POST /v13/deployments` with a personal access
-  token the user pastes in - inlining file content directly in the
-  request body needs no separate upload step.
-
-Nothing here is a new primitive - it's the same handful (`writeFile`,
-`writeBinary`, `readDir`, `usePreviewAttach`, `useTopBarActions`) composed
-around two external REST APIs called directly from the view. That
-composability is the point: the SDK doesn't special-case "a repo" or "a
-deploy" - it gives a view real workdir access and a live build signal,
-and the view does whatever it wants with them.
-
-## Auth model
-
-Two modes, transparent to every hook above:
-
-- **Embedded / custom view** (the normal case): the URL carries a
-  short-lived, session-scoped preview token (`t=`). The view can read and
-  write that session's workdir files and use the live socket; it cannot
-  reach anything outside that session, and it is not the user's own
-  account credential.
-- **Host app** (a JWT is present instead): full `workspace/*` routes
-  under the user's own auth.
-
-`useWorkspaceEndpoint()` exposes which mode is active (`preview: boolean`)
-for a view that wants to build its own requests instead of going through
-`useWorkspace()`.
-
-## Related
-
-- [Custom workspace views](47-custom-workspace-views.md) - the `ui.workspace.custom_views` YAML block a view is declared under
-- [Client manifest](44-client-manifest.md) - the full `ui.workspace` block
-
-
-========================================================================
-# Building advanced apps (Excalidraw class)
-Source: https://tidert.github.io/tidert/docs/language/advanced-apps
-========================================================================
-
-# Building advanced apps (Excalidraw class)
-
-The most powerful TideRT apps — a diagram canvas, an ER-schema designer, a
-spreadsheet, a document editor — are not written from scratch. Each is a
-**capable existing frontend adopted whole and bound to the agent** through
-`@tidert/sdk`. The heavy lifting (the editor) is borrowed; the value TideRT
-adds is a thin **bridge** that makes the agent and the user co-drive the same
-live document.
-
-Every claim on this page is anchored to real, shipped apps you can read:
-
-| App | Adopted frontend | Bridge source |
-|-----|------------------|---------------|
-| **Excalidraw** (canvas) | npm `@excalidraw/excalidraw` | `packages/tide-sdk/examples/excalidraw/src/App.tsx` |
-| **Univer** (spreadsheet) | npm `@univerjs/presets` | `.../examples/univer/src/App.tsx` + `agent-actions.ts` |
-| **LaTeX** (document viewer) | npm `pdfjs-dist` | `.../examples/latex/src/App.tsx` |
-
-Read [`48-tide-sdk.md`](48-tide-sdk.md) for every hook's exact signature,
-[`47-custom-workspace-views.md`](47-custom-workspace-views.md) for the view YAML,
-and [`44-client-manifest.md`](44-client-manifest.md) for the `ui.workspace` block.
-This page is how you put them together into something advanced. **Never rewrite a
-capable editor — adopt one.**
-
-## Two adoption routes
-
-1. **Wrap an npm component** (Excalidraw, Univer, a PDF viewer). The app is a
-   thin `App.tsx` that renders the component and wires the bridge inline. Fastest
-   and cleanest when a good component exists on npm.
-2. **Vendor a whole open source project.** Copy its `src/` into the app, add a
-   small `src/tide/` bridge folder, and build. Use this when the capability
-   lives in a full app, not a single package. Check its license first: yours has
-   to allow shipping it.
-
-Either way the built `dist/` ships at `{app}/web/dist/` and the app declares
-`ui.workspace.render_mode: react` + `entry_file:` (the document file the editor
-centers on — `scene.excalidraw`, `workbook.json`,
-`main.tex`).
-
-## The bridge: bind the editor to ONE workdir file
-
-The core idea (see `excalidraw/src/App.tsx`): the editor's document is bound to **one** workdir
-file with `useSharedDoc`, so it round-trips through the agent — the agent edits
-the file → the editor updates; the user edits the canvas → the file updates → the
-agent sees it next turn.
-
-```tsx
-const [scene, setScene] = useSharedDoc<Scene>("scene.excalidraw", { elements: [] });
-```
-
-That single line is deceptively simple. Making it not-broken requires **four
-invariants** — the example bridges implement all four, because
-skipping any one produces a write loop or a clobbered document:
-
-1. **Fingerprint baseline.** Compute a `fingerprint()` of the *meaningful* state
-   (elements, not zoom/scroll/selection) and keep it in a ref (`appliedFp`). It
-   is the shared baseline for both directions.
-2. **Drop your own echo.** A programmatic update you push into the editor fires
-   the editor's `onChange`; if its fingerprint matches `appliedFp`, it is *your
-   own echo* — drop it, don't write it back. (Excalidraw also sets a `suppress`
-   ref right before a programmatic `updateScene` to catch the echo.)
-3. **Read-only until interacted.** The editor fires an empty `onChange([])` while
-   it mounts. Gate writes behind an `interacted` ref so that mount-time empty
-   state cannot overwrite a document the agent already wrote to the file.
-4. **High-level inputs expand INTO state, never rewritten.** An input like
-   `diagram.mmd` (Excalidraw) is the agent's small,
-   human-readable source; you expand it into the real document but treat it as
-   an INPUT you never write back — otherwise expansion loops forever. On a
-   failure, write the error to a file the agent can read (`diagram.error.txt`)
-   instead of clobbering a good document.
-
-If your bridge scrolls, churns the file on zoom, or wipes the agent's work on
-load, it is missing one of these four. They are the whole game.
-
-## Exploit the SDK to the maximum
-
-An advanced app uses far more than `useSharedDoc`. The full power surface, each
-verified against the SDK source:
-
-### The agent drives the LIVE app (the "wow" layer)
-
-`useAgentActions` lets the agent invoke **semantic actions on the running
-editor** — not just write files. The app defines what each action means; the
-agent calls it by name through the preview channel.
-
-```tsx
-useAgentActions({
-  add_chart: (args) => chartManager.create(toSpec(args)),
-  switch_sheet: ({ name }) => workbook.setActiveSheet(String(name)),
-  select: ({ range }) => selection.set(String(range)),
-});
-```
-
-This is exactly Univer's edge (`examples/univer/src/agent-actions.ts`): the agent
-creates and updates **native charts on the live canvas** in natural language,
-while the user keeps full manual control of the same engine — no conflict. Any
-advanced app should expose its high-value operations this way.
-
-### The app asks the agent (select → Ask AI)
-
-A view **cannot** directly drive the turn — `useChat().send`, `abort`, and
-`useApprovals().approve/reject` are exported but rejected by the daemon from
-inside a view (its preview token is a read-only identity: "session belongs to
-another user"). That limit is real; don't build a UI that pretends to send as
-the user.
-
-What a view CAN do is **ask the host to relay an instruction**, which the host
-posts into the chat under the user's own auth: `sendToAgent(instruction, context)`
-and the ready-made `askAI({ anchor, context })` bubble. This is the powerful
-"select something in the editor → Ask AI → the agent acts on exactly that"
-pattern, and the `askAI` UI ships inside the SDK so every app gets the same flow:
-
-```tsx
-const rect = range.getBoundingClientRect();
-askAI({ anchor: rect, context: { kind: "selection", source: "document.docx", text } });
-```
-
-### The agent SEES the app
-
-`useAgentSnapshot(capture)` publishes a real PNG of the view when the agent
-requests one (it writes `snapshot.request`; your capture writes the PNG and
-stamps `snapshot.ready`). Wire it when the app can export its own canvas cleanly
-(Excalidraw's `exportToBlob`) for a sharper image than the generic
-`preview.snapshot` tool's headless shot.
-
-### Host chrome, live build, review, theme
-
-- **`useTopBarActions([...])` + `switchView(id)`** — put the app's own buttons and
-  menus into the host top bar (Deploy, Export, Refresh); they appear only while
-  this view is active. `style` gives a native-looking primary CTA.
-- **`useCompile()`** — a one-click rebuild of the current document with no agent
-  turn (the app owns the button via `useTopBarActions`, this owns the action).
-- **`usePreviewAttach()`** — render your own empty state until the agent has built
-  something, then switch to the live build; keeps switching on every new build.
-  The primitive behind a Lovable-style build→preview.
-- **`reportProposals(state)` / `onReviewCommand(handler)`** — surface a review
-  affordance ("12 suggestions") and accept/reject/next/prev pending changes, for
-  a suggest-then-apply workflow.
-- **`useTheme()` + `useThumbnailMode()`** — match the host's light/dark live, and
-  render clean (no chrome, fit-to-frame) when captured for a gallery thumbnail.
-
-## Four complete archetypes
-
-### 1. Canvas editor — Excalidraw (wrap an npm component)
-
-```
-deps:        @excalidraw/excalidraw + @excalidraw/mermaid-to-excalidraw
-entry_file:  scene.excalidraw            # useSharedDoc document
-bridge:      examples/excalidraw/src/App.tsx
-uses:        useSharedDoc + all 4 invariants, useFile("diagram.mmd") high-level
-             input, useAgentSnapshot (exportToBlob), useTheme, useThumbnailMode
-```
-
-The whole editor is the npm component; the bridge binds `{elements, appState,
-files}` to `scene.excalidraw`, expands `diagram.mmd` into elements, and strips the
-stock socials/Export in favor of a TideRT "Generate PNG/SVG" that writes to the
-workdir.
-
-### 2. Spreadsheet — Univer (wrap npm + agent-driven canvas)
-
-```
-deps:        @univerjs/presets (+ conditional-formatting, data-validation, …)
-entry_file:  workbook.json
-bridge:      examples/univer/src/App.tsx + agent-actions.ts
-uses:        useSharedDoc (workbook), useAgentActions (create/update native
-             charts, scroll, switch sheet, select — on the LIVE sheet)
-```
-
-The standout: `agent-actions.ts` exposes live-sheet operations the agent drives in
-natural language, beating a manual-only tool — while the user edits the same
-engine simultaneously.
-
-### 3. Document viewer — LaTeX (wrap a renderer, read-only preview)
-
-```
-deps:        pdfjs-dist
-entry_file:  main.tex
-bridge:      examples/latex/src/App.tsx
-uses:        useWorkspaceEndpoint().fileUrl to load the compiled PDF, useWatch to
-             re-render when the agent recompiles
-```
-
-Not every advanced app is a two-way editor. LaTeX is a **render/preview**
-archetype: the agent compiles `main.tex` → PDF with its own tools, and the view
-shows it live via `pdfjs`, re-rendering on each rebuild.
-
-## Build and ship
-
-Same for all four:
-
-```bash
-# in .tide-work/<app>/ — source stays out of the app bundle
-npm install @tidert/sdk socket.io-client <the-adopted-frontend>
-# socket.io-client is a required peer dependency of @tidert/sdk
-# vite.config: base: "./", build.outDir: "dist"
-npm run build
-mkdir -p ../../web/dist && cp -r dist/* ../../web/dist/   # only the build crosses in
-```
-
-Then declare it:
-
-```yaml
-ui:
-  workspace:
-    render_mode: react
-    entry_file: scene.excalidraw   # the document the editor centers on
-    position: right
-    default_view: preview
-```
-
-`base: "./"` is mandatory (the bundle is served from a nested path); without it
-the view loads blank. At runtime the app needs no Node — `web/dist/` is static.
-
-## Caveats (all verified — keep them true)
-
-- **A view can't act as the account owner.** `useChat().send`/`abort` and
-  approvals are blocked from a view; use `sendToAgent`/`askAI` to relay through
-  the host instead.
-- **The four bridge invariants are not optional** — skipping any one gives a write
-  loop or a clobbered document.
-- **Adopt, don't rewrite.** If a capable frontend exists (npm or OSS), wrap or
-  vendor it; hand-writing an Excalidraw-class editor is neither realistic nor the
-  point.
-- **Only claim what you built and verified live** in the preview (`preview.inspect`):
-  the editor renders, the agent's edits appear, the user's edits reach the file.
 
 
 ========================================================================
@@ -10717,6 +9409,47 @@ mechanics, including the `{id, instructions}` form.
 
 
 ========================================================================
+# appdb Module
+Source: https://tidert.github.io/tidert/docs/reference/modules/appdb
+========================================================================
+
+# appdb
+
+Gives the agent a SQLite database with nothing to connect: no account, no
+URL. The file is created on first use in the session's working folder, so
+sessions that share a working folder share the database (see
+`runtime.workdir_mode` in [App config](../../language/02-app-config.md)).
+
+## Enable
+
+```yaml
+tools:
+  modules:
+    appdb: {}
+  capabilities:
+    grant:
+      - module: appdb
+```
+
+## Actions
+
+| Action | Risk | Parameters | Returns |
+|---|---|---|---|
+| `run_sql` | high | `sql` (string, required): the SQL to run. Several statements separated by `;` are allowed for schema work. | The rows of a `SELECT`. |
+
+Full SQLite: `CREATE`/`ALTER`/`DROP TABLE`, indexes, joins, transactions,
+JSON functions and full-text search.
+
+The action is `high` risk: with the default policy it needs a grant, and
+an approval if your `max_risk_level` is lower. To let the agent read but not
+write, keep the grant and ask for approval on writes with a
+[tool hook](../../language/31-tool-hooks.md).
+
+For a database you already run (Postgres, MySQL), use
+[database](database.md).
+
+
+========================================================================
 # bash Module
 Source: https://tidert.github.io/tidert/docs/reference/modules/bash
 ========================================================================
@@ -10747,7 +9480,7 @@ Tool, at a glance: `run`.
 
 ## A working app
 
-Compiles as-is. The brain uses a TideRT gateway model (the default - no API key of your own needed); see the note below to use your own key or a local model instead.
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -10763,9 +9496,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     bash: {}
@@ -10840,7 +9574,7 @@ tools:
 
 ## A working app
 
-Compiles as-is. The brain uses a TideRT gateway model (the default - no API key of your own needed); see the note below to use your own key or a local model instead.
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -10856,9 +9590,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     browser:
@@ -10905,7 +9640,7 @@ appears, it means a name was guessed - `list_modules` has the real one.
 ## A working app
 
 A builder-style agent that looks modules up before wiring them. Compiles as-is
-The brain uses a TideRT gateway model (the default - no API key of your own needed):
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -10923,9 +9658,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     catalog: {}
@@ -10977,17 +9713,31 @@ Source: https://tidert.github.io/tidert/docs/reference/modules/connector
 
 # connector
 
-TideRT's connector layer: hundreds of first-class integrations - Gmail, Slack,
-Google Sheets, Notion, GitHub, Stripe and more - that run as **native agent
-tools**. When an app needs an external service, this is the first thing to reach
-for.
+Integrations with outside services (Gmail, Slack, Google Sheets, Notion,
+GitHub…) that run as **native agent tools**, with each user's own account.
 
-## Prefer connectors over MCP
+## Requirements
 
-A native connector needs **no server URL**, the user connects the account in one
-click, and its actions show up as ordinary tools - so prefer `connector` over the
-[`mcp`](mcp.md) module whenever a connector fits. Reach for `mcp` only when no
-connector matches and the user specifically needs that MCP server.
+Connectors are served by a separate **connector service**: it holds the
+integrations, each user's OAuth connections, and runs the calls. The
+runtime reaches it with two environment variables:
+
+```bash
+TIDE_CONNECTORS_URL=https://connectors.example.com
+TIDE_CONNECTORS_SECRET=...        # shared secret between the runtime and the service
+```
+
+TideRT does not include a connector service yet. Without these variables
+the `connector` module exposes no tools, and the `/api/connectors/*`
+routes have nothing to serve. Until then, reach outside services through
+their MCP servers ([mcp](mcp.md)).
+
+## Connectors or MCP
+
+When a connector service is connected, a connector needs **no server
+URL**, the user connects the account in one click, and its actions show up
+as ordinary tools. Prefer `connector` over [`mcp`](mcp.md) when a
+connector fits; use `mcp` for a service no connector covers.
 
 ## How it works
 
@@ -11030,7 +9780,7 @@ connect.
 
 ## A working app
 
-Compiles as-is. The brain uses a TideRT gateway model (the default - no API key of your own needed); see the note below to use your own key or a local model instead.
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -11046,9 +9796,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     connector: {}
@@ -11143,7 +9894,7 @@ Tools, at a glance: `connect`, `query`, `disconnect`.
 
 ## A working app
 
-Compiles as-is. The brain uses a TideRT gateway model (the default - no API key of your own needed); see the note below to use your own key or a local model instead.
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -11159,9 +9910,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     database: {}
@@ -11174,6 +9926,69 @@ tools:
 ## Related
 
 - [Security / capabilities](../../language/11-security.md)
+
+
+========================================================================
+# decide Module
+Source: https://tidert.github.io/tidert/docs/reference/modules/decide
+========================================================================
+
+# decide
+
+Answers typed questions about a text or a record with a small, fast
+decision model, and returns probabilities instead of prose. Use it to
+triage, route or check before heavier work: is this e-mail urgent, which
+team does it go to, how complete is this form.
+
+## Requirements
+
+`decide` calls `POST /v1/decisions` on a TideRT gateway:
+
+- the runtime's `workers.llm.gateway_url` points at the gateway;
+- the gateway runs its media service (`gateway-modal`), reached through
+  `TIDE_GATEWAY_MODAL_PROXY_URL`;
+- a decision model is registered on the gateway (the Cloudflare Workers AI
+  provider serves them).
+
+Without them, the action fails with `decisions are not available on this
+server: no gateway configured`. The Docker quick start leaves the media
+service off.
+
+## Enable
+
+```yaml
+tools:
+  modules:
+    decide:
+      config:
+        model: ""        # decision model alias on the gateway; empty uses the default
+  capabilities:
+    grant:
+      - module: decide
+```
+
+## Actions
+
+| Action | Risk | Parameters |
+|---|---|---|
+| `evaluate` | low | `state` (string, required): the text, or a JSON object as a string. `questions` (object, required): named typed questions. `model` (string): a decision model alias; empty uses the default. |
+
+Each question has a `type`, `instructions`, and for some types `criteria`:
+
+| Type | Answers | `criteria` |
+|---|---|---|
+| `noul` | yes or no, with a probability | none |
+| `choice` | one option id | maps each option id to its meaning |
+| `score` | a number | describes the scale |
+
+```json
+{
+  "kind": {"type": "choice", "instructions": "What is this e-mail?",
+           "criteria": {"client": "a customer request", "invoice": "an invoice or payment",
+                        "newsletter": "marketing or automatic notification"}},
+  "urgent": {"type": "noul", "instructions": "Is it urgent?"}
+}
+```
 
 
 ========================================================================
@@ -11236,7 +10051,7 @@ rejected. Full sandboxing rules: [Workdir Sandbox](../runtime/workdir-sandbox.md
 ## A working app
 
 A minimal app that grants the whole filesystem surface and tells the agent how
-to use it. This compiles as-is. The brain uses a TideRT gateway model (the default - no API key needed); see the note below to use your own key or a local model instead.
+to use it. Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -11253,9 +10068,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     filesystem: {}
@@ -11303,7 +10119,7 @@ Tools, at a glance: `get`, `post`, `put`, `patch`, `delete`, `head`, `request`,
 
 ## A working app
 
-Compiles as-is. The brain uses a TideRT gateway model (the default - no API key of your own needed); see the note below to use your own key or a local model instead.
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -11319,9 +10135,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     http: {}
@@ -11372,6 +10189,7 @@ up there rather than trusting any hand-written list.
 | [web](web.md) | Web search + fetch (extract is a `fetch` parameter, not a separate tool). |
 | [browser](browser.md) | Drive a real browser session (open / act / read). |
 | [database](database.md) | Connect to a database (postgres, mysql, mongodb, redis). |
+| [appdb](appdb.md) | SQL on a SQLite database the runtime keeps in the session's folder. |
 
 ### Intelligence and orchestration
 
@@ -11381,6 +10199,7 @@ up there rather than trusting any hand-written list.
 | [agent_spawn](agent_spawn.md) | Spawn sub-agents (modes via one `Agent` tool). |
 | [behavior](behavior.md) | Runtime rule engine: pre/post-tool checks, semantic classifier. |
 | [context_builder](context_builder.md) | Auto-loaded. Tool index, discovery meta-tools, prompt assembly. |
+| [decide](decide.md) | Calibrated yes/no, choice and score decisions from a small model. |
 | [scheduler](scheduler.md) | Recurring session wake-up (`schedule` → tide-background). |
 | [llm_provider](llm_provider.md) | Brain / LLM call configuration. |
 
@@ -11397,18 +10216,13 @@ up there rather than trusting any hand-written list.
 |--------|-----------|
 | [catalog](catalog.md) | Discover the real modules/tools with exact params (`list_modules`, `describe_module`). |
 
-### UI / preview surfaces
+### Workspace and source control
 
 | Module | One-liner |
 |--------|-----------|
 | [workspace](workspace.md) | Git-backed change tracking (baseline / diff / approve). File I/O: see filesystem. |
-| [preview](preview.md) | Inspect and drive the live app preview pane. |
-| [previewshot](previewshot.md) | Headless screenshot of a built preview (gallery thumbs). |
+| [vcs](vcs.md) | Git and GitHub: branch, commit, push, pull request. |
 
-Built previews are also served over HTTP under
-the session preview URL served by TideRT.
-
-Widgets live under `ui.widgets` in the client manifest.
 
 ### Integration
 
@@ -11417,12 +10231,12 @@ Widgets live under `ui.widgets` in the client manifest.
 | [mcp](mcp.md) | Connect to external MCP servers. |
 | [channels](channels.md) | Bidirectional I/O: webhook, cron, rss, telegram, discord, whatsapp, connector. |
 | [connector](connector.md) | Native connectors (Gmail, Slack, GitHub, …) as agent tools. |
+| [whatsapp](whatsapp.md) | Send a WhatsApp message from the connected number. |
 | [lsp](lsp.md) | Language Server Protocol diagnostics (`notify_change`, `diagnostics`). |
 
-**Registered in `tided`:** `bash`, `browser`, `catalog`,
-`database`, `filesystem`, `http`, `lsp`, `mcp`, `connector`,
-`preview`, `previewshot`, `rag`, `scheduler`,
-`web`, `workspace`. (The authoritative, always-current
+**Registered in `tided`:** `appdb`, `bash`, `browser`, `catalog`,
+`connector`, `database`, `decide`, `filesystem`, `http`, `lsp`, `mcp`,
+`rag`, `scheduler`, `vcs`, `web`, `whatsapp`, `workspace`. (The authoritative, always-current
 list is `catalog.list_modules`.)
 
 **System catalog modules (built into the runtime directly, not a
@@ -11527,7 +10341,7 @@ tools:
 
 ## A working app
 
-Compiles as-is. The brain uses a TideRT gateway model (the default - no API key of your own needed); see the note below to use your own key or a local model instead.
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -11543,9 +10357,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     lsp: {}
@@ -11678,132 +10493,6 @@ the running daemon.
 
 
 ========================================================================
-# preview Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/preview
-========================================================================
-
-# preview
-
-Lets an agent **see and drive the app running in the user's
-Preview pane**. Use it after a build, when the user says something
-is broken, or to walk a UI flow end to end.
-
-## Which "preview" is which?
-
-"Preview" names **five unrelated things** in TideRT. They each have their own
-"type/kind" values, and the same words (`html`, `web`, `snapshot`) mean different
-things in each — this table is the one place that pins them down. Pick by *what
-you are doing*, never by the word alone:
-
-| You want to… | Use | Its type/kind values |
-|--------------|-----|----------------------|
-| Show a **template's gallery thumbnail** | `preview_path` in `templates.yaml` | none — chosen by file **extension**: raster image (`<img>`) or `.html` (`<iframe>`) |
-| Have an app's **build auto-appear** in the native Preview tab (no SDK) | enable `ui.workspace` preview + build `dist/index.html` — [Auto-served Preview pane](../../deployment/cloud-preview.md) | daemon auto-detects the build (static; also dev-server, local only) |
-| Render the **workspace panel** for an app | `ui.workspace.render_mode` — [Client manifest](../../language/44-client-manifest.md) | `react \| html \| markdown \| slides \| code \| latex \| builder \| auto` |
-| Show the **agent's live build** inside a custom view | `usePreviewAttach()` — [SDK](../../language/48-tide-sdk.md) | `static \| devserver \| web` |
-| **See / drive** the running Preview pane (this module) | `preview.inspect` / `preview.snapshot` | — |
-| **Screenshot** a built preview URL to a thumbnail | [`previewshot`](previewshot.md) (**internal**) | `kind: html \| pdf \| embed`, `format: jpeg \| png` |
-
-If a task ever makes you reach for a "preview type," find your row here first: a
-template thumbnail is an image or `.html` file (no field), the workspace panel is
-a `render_mode`, the SDK live build is a `usePreviewAttach` kind — they are never
-interchangeable.
-
-| Property | Value |
-|----------|-------|
-| Module id | `preview` |
-| Version | `2.0.0` |
-| Tools | `inspect`, `snapshot` (LLM-visible) |
-
-Built preview assets are served by the daemon over HTTP under
-the session preview surface in the TideRT UI. This module
-talks to the live iframe directly (agent shim + runtime endpoint).
-
-## Tools
-
-### `preview.inspect`
-
-Look at the running preview and optionally run UI actions first.
-
-Useful returns: whether the page rendered or came up blank, the
-route on screen, runtime failures (crashes, rejected promises,
-console errors with file/line), failed network calls, console
-logs, viewport size, visible text, and actionable elements with
-`ref`s.
-
-| Param | Notes |
-|-------|-------|
-| `actions` | Optional ordered interactions (`navigate`, `click`, `type`, `press`, `hover`, `check`, `select`, `scroll`, `viewport`, `wait_for`, `detail`, `wait`). Prefer `match` (visible label) over stale `ref`s inside a sequence. |
-| `full` | Return everything (default false). |
-| `text` | Include visible text (default true). |
-
-Requires an open Preview pane for the session. If the pane is
-still loading after a build, inspect waits briefly for it to
-come live.
-
-### `preview.snapshot`
-
-Pixel / layout capture for visual checks (positions, overlaps,
-polish). Use together with `inspect` when console/DOM alone is
-not enough.
-
-## Related
-
-- Gallery thumbs: [`previewshot`](previewshot.md)
-- External / headless browser (not the app preview pane):
-  [`browser`](browser.md)
-
-
-========================================================================
-# previewshot Module
-Source: https://tidert.github.io/tidert/docs/reference/modules/previewshot
-========================================================================
-
-# previewshot
-
-Renders a headless screenshot of a session's **built** preview so
-galleries can show a real thumbnail. Kept separate from `web` /
-`browser` so thumbnail work can run in its own worker pool without
-blocking the daemon hot path.
-
-> **Internal module — not granted to agents by default.** The daemon uses it
-> itself to make project thumbnails; a builder-assistant does not normally call
-> it. To capture a real image *for a template preview*, an agent renders the file
-> with its own shell (`soffice`/`pdftoppm`, headless Chrome) — see
-> the template's own build steps.
-> This tool's `kind` (`html`/`pdf`/`embed`) and `format` (`jpeg`/`png`) are its
-> own — unrelated to a template's `preview_path` extension, to
-> `ui.workspace.render_mode`, or to `usePreviewAttach().kind`. See
-> [Which "preview" is which?](preview.md#which-preview-is-which).
-
-| Property | Value |
-|----------|-------|
-| Module id | `previewshot` |
-| Tool | `screenshot` |
-
-## Tool
-
-### `previewshot.screenshot`
-
-| Param | Notes |
-|-------|-------|
-| `url` | Required. Preview URL to capture. |
-| `kind` | `html` (default), `pdf`, or `embed`. |
-| `settle_ms` | Optional wait after load. |
-| `format` | `jpeg` (default) or `png`. |
-| `page` | PDF page (1-based); ignored for html/embed. |
-
-Returns image bytes (typically as a data URL) for the caller to
-store or display.
-
-## Related
-
-- Live inspect / drive of the preview pane: [`preview`](preview.md)
-- HTTP serve path for built assets:
-  the session preview surface
-
-
-========================================================================
 # rag Module
 Source: https://tidert.github.io/tidert/docs/reference/modules/rag
 ========================================================================
@@ -11833,7 +10522,7 @@ Tools, at a glance: `create_knowledge_base`, `list_knowledge_bases`,
 
 ## A working app
 
-Compiles as-is. The brain uses a TideRT gateway model (the default - no API key of your own needed); see the note below to use your own key or a local model instead.
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -11849,9 +10538,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     rag: {}
@@ -11947,6 +10637,49 @@ API.
 
 
 ========================================================================
+# vcs Module
+Source: https://tidert.github.io/tidert/docs/reference/modules/vcs
+========================================================================
+
+# vcs
+
+Source control on the session's workspace, with the user's connected GitHub
+account for everything remote. The agent never handles a token.
+
+## Requirements
+
+- The user's GitHub account is connected to the runtime. The runtime's
+  GitHub OAuth app is set with `TIDE_GITHUB_CLIENT_ID` and
+  `TIDE_GITHUB_CLIENT_SECRET`.
+- `git` is installed where the runtime runs.
+
+`git_status` reports what is missing (`github_connected`, `repo_linked`,
+`remote_ready`) before the agent asks the user for anything.
+
+## Enable
+
+```yaml
+tools:
+  modules:
+    vcs: {}
+  capabilities:
+    grant:
+      - module: vcs
+```
+
+## Actions
+
+| Action | Risk | Parameters | What it does |
+|---|---|---|---|
+| `git_status` | low | none | GitHub connected, repository linked, remote ready, branch, uncommitted changes. |
+| `link_repo` | medium | `repo` (required), `create`, `private` | Bind the workspace to an existing repository (`owner/name` or `name`), or create one. |
+| `create_branch` | low | `name` (required) | Create or switch to a branch, keeping the changes. |
+| `commit_push` | medium | `message` (required) | Stage everything, commit, push the current branch. Returns the commit SHA. |
+| `open_pr` | medium | `title` (required), `body`, `base` | Open a pull request from the current branch. Returns its URL. |
+| `git` | medium | `args` (list of strings, required) | Any git command, as argv. `-C`, `--git-dir` and `--work-tree` are refused, and so is the runtime's own `.tide/` folder. |
+
+
+========================================================================
 # web Module
 Source: https://tidert.github.io/tidert/docs/reference/modules/web
 ========================================================================
@@ -11975,7 +10708,7 @@ The default search backend is DuckDuckGo (no API key). Module `config` can set
 
 ## A working app
 
-Compiles as-is. The brain uses a TideRT gateway model (the default - no API key of your own needed); see the note below to use your own key or a local model instead.
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -11991,9 +10724,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     web:
@@ -12009,6 +10743,44 @@ tools:
 
 - [http](http.md) - raw HTTP verbs and requests
 - [browser](browser.md) - interactive browser control
+
+
+========================================================================
+# whatsapp Module
+Source: https://tidert.github.io/tidert/docs/reference/modules/whatsapp
+========================================================================
+
+# whatsapp
+
+Lets the agent write on WhatsApp from the account's connected number: a
+follow-up, a confirmation, the answer it promised.
+
+## Requirements
+
+A WhatsApp number is connected to the account through the WhatsApp channel
+(see [channels](channels.md)). WhatsApp only lets a business write to a
+contact who wrote to it in the last 24 hours.
+
+## Enable
+
+```yaml
+tools:
+  modules:
+    whatsapp: {}
+  capabilities:
+    grant:
+      - module: whatsapp
+```
+
+## Actions
+
+| Action | Risk | Parameters |
+|---|---|---|
+| `send` | medium | `to` (string, required): the number, international format (`+33612345678`). `text` (string, required): the message, plain text. |
+
+To answer the person who is writing in a WhatsApp conversation, the agent
+just replies: the channel sends the answer. `send` is for writing to
+someone else, or later.
 
 
 ========================================================================
@@ -12384,8 +11156,7 @@ routing even if an installer's vault has a matching credential.
 
 **Applied once, at install time** - not on every request.
 `internal/application/appmgr/install.go`'s `InstallWithOpts` is the single
-choke point every install path goes through (the CLI, the API, the
-Hub); when the compiled manifest declares
+choke point every install path goes through (the CLI and the API); when the compiled manifest declares
 `runtime.locked.byok`, that value is written straight into the
 app's own row (the same `byok` column the manual per-install toggle
 flips by hand) as part of the same install transaction. There is no
@@ -12436,15 +11207,15 @@ installer has their own copy running:
 `byok_editable` also works with no pinned `byok` value at all -
 `runtime.locked.byok_editable: true` alone grants editing without
 fixing a starting value, which only matters on a cloud host (see
-below); a desktop install is already fully editable with nothing
-declared.
+below); a runtime with `server.cloud` off is already fully editable with
+nothing declared.
 
-## Desktop vs. cloud default
+## Single-owner vs. multi-tenant default
 
 The default for an app that declares no lock at all - genuinely
 nothing under `runtime.locked` - depends on where the daemon runs:
 
-- **Desktop / self-hosted** (the default): `byok` stays a fully
+- **Single owner** (`server.cloud` off, the default): `byok` stays a fully
   free, per-install toggle. Nothing changed here from before this
   feature existed.
 - **Cloud / multi-tenant** (`server.cloud: true` in the daemon's own
@@ -12458,8 +11229,8 @@ nothing under `runtime.locked` - depends on where the daemon runs:
 
 An explicit `byok_editable` always wins over this default, on either
 kind of host. A pinned `byok` value with no explicit `byok_editable`
-is a hard lock everywhere, desktop or cloud, exactly as described
-above - the desktop/cloud distinction only changes what "nothing
+is a hard lock everywhere, exactly as described above - `server.cloud`
+only changes what "nothing
 declared" defaults to.
 
 ## Client behavior when locked
@@ -12482,7 +11253,7 @@ The daemon exposes two views of the lock to the client:
 ## Cross-references
 
 - Unlocked apps can still toggle BYOK by hand, per install - freely
-  on desktop, only if the publisher granted it on a cloud host
+  with `server.cloud` off, only if the publisher granted it with it on
 - App-config block reference: [App Configuration → runtime](../../language/02-app-config.md#runtime)
 - Credentials vault (what a BYOK app's own key actually resolves to): [Credentials](credentials.md)
 
@@ -12958,26 +11729,7 @@ hooks:
         content: "Notion page {{tool.params.page_id}}: {{tool.result.title}} (last edited {{tool.result.last_edited}})"
 ```
 
-### 3. Push search results to a preview channel
-
-```yaml
-hooks:
-  - "on": tool_end
-    condition:
-      type: tool_name
-      match: ["mcp_search.query"]
-    action:
-      type: pipe
-      to: preview.set_resource
-      map:
-        channel: search_results
-        id: "{{tool.params.query}}"
-        payload:
-          hits: "{{tool.result.hits}}"
-          took: "{{tool.result.took_ms}}"
-```
-
-### 4. Forward tool errors as user-facing notifications
+### 3. Forward tool errors as user-facing notifications
 
 `notify` is a **hook action**, not a tool - call it directly, not
 through `pipe`:
@@ -12994,7 +11746,7 @@ hooks:
       level: error
 ```
 
-### 5. Trigger a build on commit - stop the chain on lint failure
+### 4. Trigger a build on commit - stop the chain on lint failure
 
 ```yaml
 hooks:
@@ -14033,184 +12785,7 @@ For interactive chat-driven apps, stay on `runtime.mode:
 conversation`. Mixed apps can host both - a chat surface plus a
 cron provider that posts a daily summary into the same session.
 
-Next: [6. UI surfaces](06-ui-surfaces.md) - the workspace pane
-and declarative widgets.
-
-
-========================================================================
-# 6. UI surfaces
-Source: https://tidert.github.io/tidert/docs/tutorial/ui-surfaces
-========================================================================
-
-So far the agent has been a chat-only thing. In this step you give
-it a **workspace pane**: a side panel the client mounts while the
-agent writes real files with the `filesystem` module. TideRT
-apps such as LaTeX, Univer, and Craft use the same shape.
-
-Two pieces:
-
-- The `filesystem` module exposes file tools (`read`, `write`,
-  `edit`, `glob`, `grep`, `delete`, ...).
-- The `ui.workspace` block tells the client how to render the
-  pane (renderer mode, entry file, position, width).
-
-Optional: grant the `preview` **module** (`inspect`, `snapshot`) when the
-agent should *see and drive* the pane. This is separate from showing the
-Preview **tab** (that is `preview` in `ui.workspace.shown_views`, and the
-build is auto-served — see [Auto-served Preview pane](../deployment/cloud-preview.md)).
-The module grant does not make the tab appear, and the tab does not require
-the module.
-
-The Go `workspace` module is different: it is the Git / revision
-toolkit (`baseline`, `changes`, `diff`, `approve`, ...), not a
-virtual in-memory filesystem.
-
-## Prerequisites
-
-Same daemon and credential as the previous tutorials.
-
-## The YAML
-
-Save this as `workspace-bot.yaml`:
-
-```yaml title="app.yaml"
-app:
-  app_id: workspace-bot
-  name: Workspace Bot
-  version: "1.0"
-
-runtime:
-  mode: conversation
-  workdir_mode: auto
-  max_turns: 6
-  timeout: 90
-
-agents:
-  - id: main
-    role: assistant
-    brain:
-      provider: deepseek
-      model: deepseek-chat
-      backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
-      config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
-        base_url: https://api.deepseek.com/v1
-      temperature: 0
-      max_tokens: 512
-    system_prompt: |
-      You write files with filesystem.write / edit. After every
-      file you write, reply with one short confirmation line
-      naming the file you wrote.
-
-tools:
-  modules:
-    filesystem:
-      config:
-        workspace: "."
-    preview: {}
-  capabilities:
-    default_policy: block
-    grant:
-      - module: filesystem
-        actions: [write, read, edit, glob, grep, delete]
-      - module: preview
-        actions: [inspect, snapshot]
-
-ui:
-  workspace:
-    render_mode: code
-    entry_file: README.md
-    title: Workspace Bot
-    position: right
-    width_pct: 60
-  greeting: "Ask me to scaffold a project; I'll write files into the workspace pane."
-```
-
-Three things changed vs the previous tutorials.
-
-The capability block is **deny-by-default** with explicit grants.
-This is the canonical production shape: name only the actions the
-agent actually needs. Auto-policy is fine for tutorials but you
-want something tighter for live apps.
-
-The `ui.workspace` block tells the client to mount the pane on the
-right at 60 % width with the `code` renderer (other choices: `react`,
-`html` for live previews, `slides`, `markdown`, `latex`, `builder`,
-`auto`).
-
-## Deploy and chat
-
-```bash
-tide install workspace-bot.yaml
-tide chat workspace-bot
-```
-
-When you chat in the daemon's UI, the workspace pane appears on
-the right and the agent's writes stream live into it.
-
-## Live transcript
-
-Sample shape (exact wording depends on the model):
-
-```text
-> Create README.md that says hello
-
-Wrote README.md.
-```
-
-The pane shows `README.md` with the new content.
-
-## Widgets (optional)
-
-Workspace files are one surface; **widgets** are another. Where
-the workspace is "files the agent writes", widgets are static UI
-trees declared in the app manifest and mounted via `ui.slots`
-(`header`, `sidebar_left`, `sidebar_right`, `footer_left`,
-`footer_right`).
-
-The simplest example - a status card:
-
-```yaml
-ui:
-  widgets:
-    inline:
-      status_card:
-        tree:
-          type: card
-          children:
-            - { type: text, text: "Status" }
-            - { type: text, text: "All systems normal" }
-  slots:
-    footer_left:
-      kind: inline
-      ref: status_card
-```
-
-These trees render as declared - there's no live data binding on
-this path, and `button` / `link` / `icon_button` nodes render as
-inert placeholders, not clickable controls. For content that reacts
-to a specific tool call or message (`{{tool.result.X}}`,
-`{{tool.status}}`, ...) or a real clickable action, use
-`ui.tool_renderers` / `ui.message_actions` instead - see the
-[client manifest reference](../language/44-client-manifest.md) for
-both. Preview tools are `inspect` and `snapshot`.
-
-## When to use which
-
-- **`ui.workspace` + `filesystem`** - the agent produces files
-  (code, docs, slides, static sites).
-- **Widgets** - interactive forms / panels when your client
-  supports them.
-- **`preview`** - inspect / snapshot a live preview surface.
-- **`workspace` module** - Git baseline / approve / reject flows,
-  not file I/O.
-
-Next: [7. Deploying](07-deploying.md) - hardening, credentials
-vault, and the production checklist.
+Next: [Deploying](07-deploying.md).
 
 
 ========================================================================
@@ -14350,7 +12925,7 @@ every tool call. The profile is read-only safe; for code-editing
 apps you'd pick `coding` instead.
 
 **`security.credentials_schema`** declares which credentials the
-app needs to run. The the chat client / web client uses this to render a
+app needs to run. Your interface uses this to render a
 "Connect your DeepSeek account" form when the user installs the
 app. The compiler also uses it to validate every `credential.ref`
 in the YAML, catching typos at compile time rather than at the
@@ -14799,18 +13374,13 @@ dev:
 A compileable full bundle (with `{{prompt.system}}` + the files
 above) lives at `examples/bundle-bot/` in the repo root (kept
 outside `docs-site/docs/` so Docusaurus does not treat skill
-markdown as MDX pages). `lint`/`compile` are dev-tool commands -
-they only exist if you've cloned the source repo and built it
-yourself (`make build-cli`), not in the CLI most users download.
-With the repo cloned:
+markdown as MDX pages). Check it without installing it:
 
 ```bash
-tide lint examples/bundle-bot/app.yaml
-tide compile examples/bundle-bot
+tided lint runtime/examples/bundle-bot
 ```
 
-Otherwise, `tide install examples/bundle-bot/app.yaml`
-against a running daemon gets you the same compiler diagnostics.
+`tide install runtime/examples/bundle-bot` runs the same checks.
 
 Three things happen at compile time:
 
@@ -14818,8 +13388,8 @@ Three things happen at compile time:
   `prompts/system.md`. The system prompt the LLM sees is the
   expanded version, not the placeholder.
 - The `dev.skills` list registers `/review` with the bundled
-  procedure. The the chat client / web client's slash menu picks this up
-  and shows it.
+  procedure. The agent opens it with `use_skill('/review')` when the
+  task fits.
 - The compiler walks for any other `{{namespace.X}}` references;
   the alias pass and validate the resolved YAML.
 
@@ -17269,8 +15839,8 @@ condition:
 ```
 
 You don't have to remember this yourself - the compiler warns
-you automatically (at `tide lint` time if you have the dev
-CLI, or at `tide install` time either way) if a `block` rule
+you automatically (at `tided lint` time, or at `tide install`
+time) if a `block` rule
 leans on `param_contains`:
 
 ```text
@@ -18195,52 +16765,28 @@ Hooks are NOT the right tool for:
 
 
 ========================================================================
-# Advanced 19 - Slash commands: built-ins and templates
+# Advanced 19 - Slash command templates
 Source: https://tidert.github.io/tidert/docs/tutorial/advanced-19-slash-commands
 ========================================================================
 
-The chat composer's `/<word>` palette mixes two different things:
-a **fixed set of client-side commands** every app gets for free
-(help, model switch, compact, stop, …), and **app-declared
-templates** under `ui.slash_commands:` in the YAML. There is no
-third, server-dispatched "builtin" kind - the daemon never parses
-`ui.slash_commands` at all; only the chat client does.
+An app can offer its users `/`-commands: short words that expand into a
+full instruction for the agent. They are declared under
+`ui.slash_commands`, and your interface expands them: the runtime does not
+read them, and `tide chat` does not either.
 
-## The two real flavours
+## How a template command works
 
-| Flavour | Declared with | Handled by | LLM cost | Persisted in history |
-|---|---|---|---|---|
-| Client built-in | Nothing - fixed, ships with the client | The chat client itself (opens a panel, calls a REST endpoint, or updates local state) | 0 | No |
-| Template | `command` / `description` / `template` under `ui.slash_commands:` | Chat client fills `{{var}}` and sends the rendered text as a normal message | 1 normal turn | Yes (as user + assistant message) |
+| Declared with | Expanded by | LLM cost | Kept in history |
+|---|---|---|---|
+| `command` / `description` / `template` under `ui.slash_commands:` | Your interface: it fills `{{var}}` and sends the result as a normal message | 1 normal turn | Yes, as the user's message and the reply |
 
-`ui.slash_commands` entries only ever carry `command`,
-`description`, and `template` - the client reads nothing else from
-an entry. There's no way to make an app-declared command run
-server-side without an LLM turn; that's what the client built-ins
-below are for, and their list is fixed, not YAML-configurable.
+Your interface reads the commands from `GET /api/apps/{app_id}/manifest`.
+`tide chat` has its own fixed commands, the same for every app:
+`/sessions`, `/apps`, `/new`, `/theme`, `/help` and `/quit`.
 
-## The client built-ins
-
-Every app gets these for free (some are hidden when the feature
-they open is unavailable - e.g. `/tools` disappears if
-`ui.features.tools_panel` is off):
-
-| Command | What it does |
-|---|---|
-| `/help` | Show the list of built-in commands |
-| `/use_skill` | Pick a skill to hand the agent for this message |
-| `/model` | Switch the model (and reasoning effort) per agent |
-| `/compact` | Compact the conversation context (calls the real `.../sessions/{id}/compact` endpoint) |
-| `/stop` | Stop the current response |
-| `/new` | Start a new session |
-| `/context` | Open the context window panel |
-| `/activity` | Open the Activity panel (sub-agents + tasks) |
-| `/tools` | Open the Tools panel |
-| `/tasks` | Open the Background tasks panel |
-| `/snippets` | Open the Snippets panel |
-
-None of these are declared in `app.yaml` - they exist purely in the
-chat client and are the same across every app.
+Skills (`dev.skills`) are a different thing: the agent opens one itself
+with the `use_skill` tool. See
+[Bundle and skills](advanced-02-bundle-skills.md).
 
 ## The YAML - app-declared templates
 
@@ -18316,8 +16862,8 @@ Three things to know:
   silently registers nothing.
 - **Variables must be declared.** Any `{{var}}` in a
   template must have a matching key in `dev.variables`. The
-  declared value is the default; the chat client supplies
-  the real value when the user fills the form. Without the
+  declared value is the default; your interface supplies
+  the real value. Without the
   declaration the compiler rejects the YAML with
   `placeholder '{{var}}' references undefined variable`.
 - **Variable values are strings.** `dev.variables.name: "there"`
@@ -18325,58 +16871,36 @@ Three things to know:
   *"schema error at 'dev.variables.name': Input should be a
   valid string"*.
 
-## Sample flow: template `/greet` (client-side fill)
+## What your interface sends
 
-When the user types `/greet Alex` in the chat composer,
-the client looks up the template, fills `{{name}}` with
-`"Alex"`, and POSTs the rendered string as a regular user
-message. The daemon never sees the slash form.
-
-```bash
-tide install tuto-slash-commands.yaml
-tide chat tuto-slash-commands
-# type: /greet Alex
-```
-
-The composer expands the template and the agent replies:
+When the user types `/greet Alex`, your interface looks up the template,
+fills `{{name}}` with `Alex`, and sends the rendered text as a regular
+message:
 
 ```text
-[user] Reply with a short greeting for Alex in three
-       different languages. One line per language, format:
-       `<language>: <greeting>`.
-
-[assistant]
-       English: Hi Alex!
-       Spanish: ¡Hola, Alex!
-       French: Salut Alex!
+Reply with a short greeting for Alex in three
+different languages. One line per language, format:
+`<language>: <greeting>`.
 ```
 
-Both the user and assistant turns are persisted in the
-session message history, exactly like any other turn.
+The runtime receives a normal message and never sees the `/greet` form.
 
 ## When to reach for a template command
 
 Use a `ui.slash_commands` template when the LLM does the work but
 the prompt follows a stable pattern: `/commit <msg>`,
 `/translate <lang> <text>`, `/code-review <file>`,
-`/explain <symbol>`. The client form-fills the variables before
+`/explain <symbol>`. Your interface fills the variables before
 sending; the agent gets a clean instruction without the user
 typing the boilerplate.
 
-Reach for one of the client built-ins (or ask for a new one) when
-the action doesn't need the LLM at all - there's no way to add a
-new no-LLM command from an app's own YAML today.
+A command that must not cost a model turn belongs in your interface:
+it calls the API itself instead of sending a message.
 
 ## Going further
 
-- Combine with skills: declare an app skill under
-  `skills:` and invoke it via the runtime's
-  `/use_skill <name>` shortcut (different mechanism, see
-  [Advanced 2](advanced-02-bundle-skills.md)).
-- Let users author their own templates per-app: set
-  `dev.allow_user_skills: true` so the chat composer's
-  skill picker stores user-defined entries in
-  `user_skills` (per-user, per-app).
+- Skills: declare one under `dev.skills` and the agent opens it with
+  `use_skill` when it fits ([Advanced 2](advanced-02-bundle-skills.md)).
 
 
 ========================================================================
@@ -19146,7 +17670,6 @@ with a verified live test.
 | [3. Add a tool](03-add-a-tool.md)                             | Bot that reads files in your workspace     | Modules, capabilities, the filesystem module              |
 | [4. Multi-agent team](04-multi-agent.md)                      | Coordinator + 2 parallel specialists       | The `Agent` tool, role-based delegation, isolation        |
 | [5. Background mode](05-background-mode.md)                   | Cron-driven monitor                        | Triggers, channels, payload schemas                       |
-| [6. UI surfaces](06-ui-surfaces.md)                           | Workspace pane the agent writes into       | `ui.workspace` (renderer), workspace module               |
 | [7. Deploying](07-deploying.md)                               | Production-shape app with deny-by-default  | Capabilities, behaviour profile, credential schema        |
 
 Every step is written and tested live: each YAML deploys against

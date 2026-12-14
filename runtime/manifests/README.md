@@ -14,10 +14,10 @@ legacy tooling. It is **not** the source of truth for what
 | Consumer | Catalog source |
 |----------|----------------|
 | `tided` | blank-imports + `RegistrySource` |
-| `tide lint` / `compile` | same as daemon |
-| Docs | [daemon-surface](../docs-site/docs/concepts/daemon-surface.md) |
+| `tided lint` | same as daemon |
+| Docs | [YAML building blocks](../../docs-site/docs/concepts/yaml-surface.md) |
 
-The Go modules live in `internal/modules/`; that folder is the list.
+The Go modules live in `internal/infrastructure/modules/`; that folder is the list.
 
 System / catalog-only ids include `memory`, `agent_spawn`,
 `context_builder`, `channels` (see

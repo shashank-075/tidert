@@ -181,26 +181,7 @@ hooks:
         content: "Notion page {{tool.params.page_id}}: {{tool.result.title}} (last edited {{tool.result.last_edited}})"
 ```
 
-### 3. Push search results to a preview channel
-
-```yaml
-hooks:
-  - "on": tool_end
-    condition:
-      type: tool_name
-      match: ["mcp_search.query"]
-    action:
-      type: pipe
-      to: preview.set_resource
-      map:
-        channel: search_results
-        id: "{{tool.params.query}}"
-        payload:
-          hits: "{{tool.result.hits}}"
-          took: "{{tool.result.took_ms}}"
-```
-
-### 4. Forward tool errors as user-facing notifications
+### 3. Forward tool errors as user-facing notifications
 
 `notify` is a **hook action**, not a tool - call it directly, not
 through `pipe`:
@@ -217,7 +198,7 @@ hooks:
       level: error
 ```
 
-### 5. Trigger a build on commit - stop the chain on lint failure
+### 4. Trigger a build on commit - stop the chain on lint failure
 
 ```yaml
 hooks:

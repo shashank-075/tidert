@@ -60,34 +60,33 @@ nested under anything.
 | `fallback` | A full nested `Brain` the runtime switches to, for the rest of the turn, the moment this one fails with a billing/quota error - see [Brain fallback](../tutorial/advanced-06-brain-fallback.md). |
 | `vision`, `image_detail`, `max_images_per_turn` | Multimodal image input controls. |
 
-### Where the model runs: the TideRT gateway (default), BYOK, or local
+### Where the model runs: directly, or through your gateway
 
-Most apps should use the **TideRT gateway** - the managed models TideRT
-provides, billed to the user's TideRT account, with no API key of the user's
-own to manage. This is the default and the recommended path. The gateway shape:
+**Directly.** A runtime with no gateway configured calls the provider
+with the brain's own `base_url` and key. Keep the key out of the
+manifest with `{{secret.X}}`, set by `tide secret set`:
 
 ```yaml
 brain:
   provider: openai
   backend: openai_compat
-  model: kimi-k2.7-code   # a model id the gateway serves
+  model: gpt-4.1
   config:
-    api_key: placeholder  # required by the compiler, ignored in gateway mode
+    api_key: "{{secret.OPENAI_API_KEY}}"
+    base_url: https://api.openai.com/v1
 ```
 
-The `provider: openai` + `backend: openai_compat` + a placeholder `api_key` is
-what routes through the gateway: the runtime overrides the base URL to the
-gateway and injects the user's own auth. The `api_key` value is never used - it
-only satisfies the compiler's "a non-local provider must have some auth field"
-check. Pick the `model` from the gateway's catalog (`catalog.list_models`).
+A local model (Ollama, LM Studio, vLLM) is the same shape with its own
+`base_url` (`http://localhost:11434/v1` for Ollama).
 
-Only depart from the gateway when the user asks for it:
-
-- **BYOK (bring your own key)** - the user pays their own provider directly. Put
-  a real key in `config.api_key` (via `{{secret.X}}`) or a `credential`
-  reference, with the matching `provider`/`backend` for that vendor.
-- **Local** - a model served on the user's own machine (Ollama, LM Studio,
-  vLLM). Set `config.base_url` to the local endpoint; no gateway, no key.
+**Through your TideRT gateway.** When the runtime's config sets
+`workers.llm.gateway_url`, apps go through the gateway: it holds the
+provider keys, applies plans and quotas, and records each call's cost per
+customer in its traces. `model` is then a model the gateway serves, and
+`api_key` is not used (the compiler still asks for one: any value does).
+An app can keep calling its provider directly with its own key: pin it in
+the manifest with `runtime.locked.byok: true` ([Locked settings](../reference/runtime/locked.md)),
+or switch it with `PUT /api/apps/{app_id}/byok`.
 
 ## Roles and spawn
 

@@ -4,21 +4,15 @@
 # VPS. Idempotent: re-running upgrades in place.
 #
 # Pre-reqs on the target machine:
-#   - Debian/Ubuntu/Alpine with systemd
-#   - Postgres accessible via DATABASE_URL (any host)
-#   - Caddy (or nginx) already in front for TLS — we expose plain
-#     HTTP on 127.0.0.1:8002 by default
+#   - Linux with systemd
+#   - A database for TIDE_GATEWAY_DATABASE_URL (Postgres, or a SQLite path)
+#   - Caddy (or nginx) in front for TLS: the gateway serves plain HTTP on
+#     127.0.0.1:8002 by default
 #
-# Usage (from your dev machine):
-#   GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
-#     -pgo=auto -o gateway-go ./cmd/gateway
+# Usage, with the binary from a release (named tide-gateway there) copied
+# next to this script as gateway-go:
 #   scp gateway-go deploy/install-linux.sh deploy/systemd/tide-gateway.service root@VPS:/tmp/
 #   ssh root@VPS bash /tmp/install-linux.sh
-#
-# Or pull-mode (machine fetches itself):
-#   ssh root@VPS
-#   curl -fsSL https://raw.githubusercontent.com/your/repo/main/deploy/install-linux.sh | sudo bash
-
 set -euo pipefail
 
 INSTALL_DIR="${INSTALL_DIR:-/opt/tide-gateway}"

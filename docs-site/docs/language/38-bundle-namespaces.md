@@ -220,7 +220,7 @@ reference: [Behavior Engine](43-behavior.md).
 ## `{{asset.X}}` - asset URLs
 
 Returns a client-fetchable URL under `/api/apps/{app_id}/assets/*`,
-which the chat client / web client GETs directly.
+which your interface GETs directly.
 
 ```yaml
 ui:

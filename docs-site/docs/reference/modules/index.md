@@ -33,6 +33,7 @@ up there rather than trusting any hand-written list.
 | [web](web.md) | Web search + fetch (extract is a `fetch` parameter, not a separate tool). |
 | [browser](browser.md) | Drive a real browser session (open / act / read). |
 | [database](database.md) | Connect to a database (postgres, mysql, mongodb, redis). |
+| [appdb](appdb.md) | SQL on a SQLite database the runtime keeps in the session's folder. |
 
 ### Intelligence and orchestration
 
@@ -42,6 +43,7 @@ up there rather than trusting any hand-written list.
 | [agent_spawn](agent_spawn.md) | Spawn sub-agents (modes via one `Agent` tool). |
 | [behavior](behavior.md) | Runtime rule engine: pre/post-tool checks, semantic classifier. |
 | [context_builder](context_builder.md) | Auto-loaded. Tool index, discovery meta-tools, prompt assembly. |
+| [decide](decide.md) | Calibrated yes/no, choice and score decisions from a small model. |
 | [scheduler](scheduler.md) | Recurring session wake-up (`schedule` → tide-background). |
 | [llm_provider](llm_provider.md) | Brain / LLM call configuration. |
 
@@ -58,18 +60,13 @@ up there rather than trusting any hand-written list.
 |--------|-----------|
 | [catalog](catalog.md) | Discover the real modules/tools with exact params (`list_modules`, `describe_module`). |
 
-### UI / preview surfaces
+### Workspace and source control
 
 | Module | One-liner |
 |--------|-----------|
 | [workspace](workspace.md) | Git-backed change tracking (baseline / diff / approve). File I/O: see filesystem. |
-| [preview](preview.md) | Inspect and drive the live app preview pane. |
-| [previewshot](previewshot.md) | Headless screenshot of a built preview (gallery thumbs). |
+| [vcs](vcs.md) | Git and GitHub: branch, commit, push, pull request. |
 
-Built previews are also served over HTTP under
-the session preview URL served by TideRT.
-
-Widgets live under `ui.widgets` in the client manifest.
 
 ### Integration
 
@@ -78,12 +75,12 @@ Widgets live under `ui.widgets` in the client manifest.
 | [mcp](mcp.md) | Connect to external MCP servers. |
 | [channels](channels.md) | Bidirectional I/O: webhook, cron, rss, telegram, discord, whatsapp, connector. |
 | [connector](connector.md) | Native connectors (Gmail, Slack, GitHub, …) as agent tools. |
+| [whatsapp](whatsapp.md) | Send a WhatsApp message from the connected number. |
 | [lsp](lsp.md) | Language Server Protocol diagnostics (`notify_change`, `diagnostics`). |
 
-**Registered in `tided`:** `bash`, `browser`, `catalog`,
-`database`, `filesystem`, `http`, `lsp`, `mcp`, `connector`,
-`preview`, `previewshot`, `rag`, `scheduler`,
-`web`, `workspace`. (The authoritative, always-current
+**Registered in `tided`:** `appdb`, `bash`, `browser`, `catalog`,
+`connector`, `database`, `decide`, `filesystem`, `http`, `lsp`, `mcp`,
+`rag`, `scheduler`, `vcs`, `web`, `whatsapp`, `workspace`. (The authoritative, always-current
 list is `catalog.list_modules`.)
 
 **System catalog modules (built into the runtime directly, not a

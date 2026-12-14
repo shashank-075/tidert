@@ -152,8 +152,7 @@ That's a module-name alias, not a shape migration.
 
 - [Client Manifest](44-client-manifest.md) - `features`, `theme`, `slash_commands`
 - Widgets - declarative UI primitives
-- [filesystem](../reference/modules/filesystem.md) / [workspace](../reference/modules/workspace.md) / [preview](../reference/modules/preview.md) - file I/O, Git tracking, live canvas
-- [`@tidert/sdk`](48-tide-sdk.md) - the React package any custom view or preview renders behind: hooks, components, host protocol
+- [filesystem](../reference/modules/filesystem.md) / [workspace](../reference/modules/workspace.md) - file I/O, Git tracking
 - [Bundle namespaces](38-bundle-namespaces.md) - `{{prompt.X}}`, `{{include:}}`, `app-reload`
 
 ### Shipping apps
@@ -171,8 +170,8 @@ inventory. Per-module pages:
 [reference/modules/](/docs/reference/modules/).
 
 Common modules: `bash`, `browser`, `database`, `filesystem`,
-`http`, `lsp`, `mcp`, `connector`, `preview`, `previewshot`, `rag`,
-`scheduler`, `web`, plus `memory`, `agent_spawn`,
+`http`, `lsp`, `mcp`, `connector`, `rag`, `scheduler`, `web`,
+`workspace`, `appdb`, `decide`, `vcs`, `whatsapp`, plus `memory`, `agent_spawn`,
 `context_builder`, and `channels`. Widgets live under
 `ui.widgets`.
 

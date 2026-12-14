@@ -11,16 +11,16 @@ If the tools you want already live in your own product, you do not need a module
 
 ## What a module is
 
-- A Go package in `internal/modules/<id>/`.
+- A Go package in `runtime/internal/infrastructure/modules/<id>/`.
 - A struct that embeds `module.Base` from `pkg/module`. `Base` gives you the lifecycle, the manifest, config binding and tool dispatch.
 - Tools registered in the constructor. Each tool has a name, a description the model reads, typed parameters, a risk level and a handler.
 - An `init()` function that registers the module, and a blank import that compiles it into the daemon.
 
-`internal/infrastructure/modules/decide` is a short, complete module to read alongside this guide.
+`runtime/internal/infrastructure/modules/decide` is a short, complete module to read alongside this guide.
 
 ## 1. Write the module
 
-Create `internal/modules/wordcount/module.go`:
+Create `runtime/internal/infrastructure/modules/wordcount/module.go`:
 
 ```go
 package wordcount
@@ -111,7 +111,7 @@ Points that matter:
 
 ## 2. Test it
 
-Create `internal/modules/wordcount/module_test.go`. `Invoke` runs a tool the way the runtime does, constraints included:
+Create `runtime/internal/infrastructure/modules/wordcount/module_test.go`. `Invoke` runs a tool the way the runtime does, constraints included:
 
 ```go
 package wordcount
@@ -147,7 +147,7 @@ func TestCount_RespectsMaxChars(t *testing.T) {
 ```
 
 ```bash
-go test ./internal/modules/wordcount/
+cd runtime && go test ./internal/infrastructure/modules/wordcount/
 ```
 
 ## 3. Compile it into the daemon
@@ -155,10 +155,10 @@ go test ./internal/modules/wordcount/
 Add a blank import to `runtime/cmd/tided/main.go`, with the other modules:
 
 ```go
-_ "github.com/tidert/tidert/runtime/internal/modules/wordcount"
+_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/wordcount"
 ```
 
-If the module may run in a worker process (`workers.pools` in `config.yaml`), add the same import to `runtime/cmd/tide-worker/main.go`. Rebuild with `make build`.
+If the module may run in a worker process (`workers.pools` in `config.yaml`), add the same import to `runtime/cmd/tide-worker/main.go`. Rebuild with `make -C runtime build`; the binaries land in `runtime/bin/`.
 
 ## 4. Use it from an app
 
@@ -180,7 +180,7 @@ Install the app, ask the agent "how many words are in this paragraph?", and watc
 
 ## Before you open a pull request
 
-- `gofmt`, `go vet ./internal/modules/wordcount/` and its tests pass.
+- `gofmt`, `go vet ./internal/infrastructure/modules/wordcount/` and its tests pass.
 - Every tool has a description that says when to use it, and its parameters are described.
 - The module never queries the database on the call path ([Architecture](https://github.com/tidert/tidert/blob/main/runtime/ARCHITECTURE.md), the hot-path rule).
 - Commits carry a DCO sign-off (`git commit -s`).

@@ -1,82 +1,62 @@
-# Deploying gateway-go
+# Deploying the gateway
 
-Two supported deployment paths. Production is **Linux + systemd**;
-Windows service is for local dev and small on-prem setups.
+The gateway is one Go binary. In production it runs on Linux, under
+systemd or in a container.
 
-## Linux (production)
+## The binary
+
+- From a release: the archives of the
+  [releases](https://github.com/tidert/tidert/releases) carry
+  `tide-gateway`, and the install script links it in `~/.local/bin`.
+- As a container: `ghcr.io/tidert/gateway:<version>`.
+- From source: `go build -o gateway-go ./cmd/gateway` in `gateway/`.
+
+## Linux with systemd
 
 ```bash
-# 1. Build for the target host (set GOOS=linux if cross-compiling).
-go build -o gateway-go ./cmd/gateway
-
-# 2. Create the runtime user.
+# 1. A system user and the folders.
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin tide
+sudo install -d -o tide -g tide /opt/tide-gateway /var/log/tide
+sudo install -d -o root -g tide -m 0750 /etc/tide
 
-# 3. Lay out the install.
-sudo install -d -o tide -g tide /opt/tide-gateway
-sudo install -d -o tide -g tide /var/log/tide
-sudo install -d -o root      -g tide -m 0750 /etc/tide
-sudo install -m 0755 gateway-go /opt/tide-gateway/
+# 2. The binary, under the name the unit starts.
+sudo install -m 0755 tide-gateway /opt/tide-gateway/gateway-go
 
-# 4. Drop in the env file (chmod 0640 so the runtime user can read
-#    but nothing else can). Required keys:
-#      TIDE_GATEWAY_ADDR=:443
-#      TIDE_GATEWAY_DATABASE_URL=postgres://...
-#      TIDE_GATEWAY_MASTER_KEY=<32-byte b64url>
-#      TIDE_GATEWAY_AUTH_JWKS_URL=https://auth.example.com/.well-known/jwks.json
-#      TIDE_GATEWAY_TLS_CERT_FILE=/etc/tide/tls/fullchain.pem
-#      TIDE_GATEWAY_TLS_KEY_FILE=/etc/tide/tls/privkey.pem
-#      TIDE_GATEWAY_PREAUTH_IP_RPS=30
-#      TIDE_GATEWAY_PREAUTH_IP_BURST=60
-#      TIDE_GATEWAY_TRUST_PROXY_HEADERS=0
-#      TIDE_GATEWAY_GLOBAL_COST_CAP_USD=500
-#      TIDE_GATEWAY_GLOBAL_COST_PERIOD=monthly
-sudo install -m 0640 -o root -g tide gateway.env /etc/tide/
+# 3. The settings, readable by the service user only.
+sudo install -m 0640 -o root -g tide gateway.env /etc/tide/gateway.env
 
-# 5. Apply the schema migration for the global cost ceiling.
-psql "$DATABASE_URL" -f migrations/001_gateway_global_cost.sql
-
-# 6. Install the systemd unit + enable on boot.
+# 4. The unit.
 sudo install -m 0644 deploy/systemd/tide-gateway.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now tide-gateway
 
-# 7. Verify.
-sudo systemctl status tide-gateway
+# 5. Check it.
 journalctl -u tide-gateway -f
-curl -sk https://localhost/healthz
+curl -s http://127.0.0.1:8002/healthz
 ```
 
-The unit restarts on crash (`Restart=on-failure`, 5s backoff, max 10
-restarts/60s before giving up). For cert rotation (Let's Encrypt) a
-`certbot --post-hook 'systemctl reload tide-gateway'` triggers a
-zero-downtime cert reload — actually, the Go HTTP server doesn't
-support live cert reload out of the box, so use:
+`gateway.env` holds at least:
 
 ```bash
-sudo systemctl restart tide-gateway
+TIDE_GATEWAY_ADDR=127.0.0.1:8002
+TIDE_GATEWAY_DATABASE_URL=postgres://tide:CHANGE_ME@127.0.0.1:5432/gateway   # or sqlite:/var/lib/tide/gateway.db
+TIDE_GATEWAY_MASTER_KEY=...        # 32 random bytes, base64url: seals the provider keys
+TIDE_GATEWAY_ADMIN_KEY=...         # the dashboard's admin key
+# Trust the runtime's short tokens (its JWKS):
+TIDE_GATEWAY_AUTH_ISSUERS=[{"issuer":"https://agents.example.com","jwks_url":"https://agents.example.com/.well-known/jwks.json","audience":"runtime-gateway"}]
 ```
 
-The shutdown is graceful (`httpServer.Shutdown` with the configured
-`SHUTDOWN_GRACE_S`).
+The database schema is applied by the gateway itself at start, before it
+serves: there is no migration step to run. The unit restarts the gateway
+when it fails; a restart is graceful within `TIDE_GATEWAY_SHUTDOWN_GRACE_S`.
 
-## Windows (dev / on-prem)
+`deploy/install-linux.sh` does steps 1 to 4 on a fresh machine.
 
-```powershell
-# Install the service wrapper (uses pywin32 under the hood).
-tide gateway-service install --binary "C:\path\to\gateway-go.exe"
+## Containers
 
-# Start it.
-sc start TideRTGateway
-
-# Configure auto-restart on failure (SCM recovery actions, equivalent
-# to systemd's Restart=on-failure).
-sc failure TideRTGateway reset= 60 actions= restart/5000/restart/5000/restart/30000
-```
-
-The Windows service does NOT currently expose a flag to set the SCM
-recovery actions automatically; run the `sc failure` command once
-after install. Filed as a TODO.
+`deploy/quickstart/compose.yaml` at the repository root runs the runtime,
+the gateway and the dashboard on one machine; its environment blocks are a
+working starting point for your own.
 
 ## TLS
 

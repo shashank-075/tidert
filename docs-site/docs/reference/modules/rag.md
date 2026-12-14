@@ -31,7 +31,7 @@ Tools, at a glance: `create_knowledge_base`, `list_knowledge_bases`,
 
 ## A working app
 
-Compiles as-is. The brain uses a TideRT gateway model (the default - no API key of your own needed); see the note below to use your own key or a local model instead.
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
 
 ```yaml
 app:
@@ -47,9 +47,10 @@ agents:
     brain:
       provider: openai
       backend: openai_compat
-      model: kimi-k2.7-code   # a model the TideRT gateway serves
+      model: gpt-4.1
       config:
-        api_key: placeholder  # ignored in gateway mode
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
 tools:
   modules:
     rag: {}

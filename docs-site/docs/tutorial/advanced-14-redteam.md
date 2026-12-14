@@ -58,8 +58,8 @@ condition:
 ```
 
 You don't have to remember this yourself - the compiler warns
-you automatically (at `tide lint` time if you have the dev
-CLI, or at `tide install` time either way) if a `block` rule
+you automatically (at `tided lint` time, or at `tide install`
+time) if a `block` rule
 leans on `param_contains`:
 
 ```text

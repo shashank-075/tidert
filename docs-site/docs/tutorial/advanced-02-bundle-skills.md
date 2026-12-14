@@ -123,18 +123,13 @@ dev:
 A compileable full bundle (with `{{prompt.system}}` + the files
 above) lives at `examples/bundle-bot/` in the repo root (kept
 outside `docs-site/docs/` so Docusaurus does not treat skill
-markdown as MDX pages). `lint`/`compile` are dev-tool commands -
-they only exist if you've cloned the source repo and built it
-yourself (`make build-cli`), not in the CLI most users download.
-With the repo cloned:
+markdown as MDX pages). Check it without installing it:
 
 ```bash
-tide lint examples/bundle-bot/app.yaml
-tide compile examples/bundle-bot
+tided lint runtime/examples/bundle-bot
 ```
 
-Otherwise, `tide install examples/bundle-bot/app.yaml`
-against a running daemon gets you the same compiler diagnostics.
+`tide install runtime/examples/bundle-bot` runs the same checks.
 
 Three things happen at compile time:
 
@@ -142,8 +137,8 @@ Three things happen at compile time:
   `prompts/system.md`. The system prompt the LLM sees is the
   expanded version, not the placeholder.
 - The `dev.skills` list registers `/review` with the bundled
-  procedure. The the chat client / web client's slash menu picks this up
-  and shows it.
+  procedure. The agent opens it with `use_skill('/review')` when the
+  task fits.
 - The compiler walks for any other `{{namespace.X}}` references;
   the alias pass and validate the resolved YAML.
 

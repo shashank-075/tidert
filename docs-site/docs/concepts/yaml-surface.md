@@ -26,8 +26,6 @@ Declare them under `tools.modules`:
 | `lsp` | `diagnostics`, `notify_change`, `reload_app` | Language-server feedback |
 | `mcp` | Virtual tools from MCP servers | External tool servers |
 | `connector` | Dynamic (connected connectors) | TideRT connectors |
-| `preview` | `inspect`, `snapshot` | Live preview pane |
-| `previewshot` | `screenshot` | Preview screenshots |
 | `rag` | Search / ingest family (see [rag](../reference/modules/rag.md)) | Knowledge bases |
 | `scheduler` | `schedule` | Timed wake-ups |
 | `web` | `search`, `fetch` | Web search and fetch |
