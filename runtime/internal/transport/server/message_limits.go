@@ -16,21 +16,28 @@ func envLimit(name string, def int) int {
 	return def
 }
 
+// withinLimit counts one use of key against limit per window; a limit of 0
+// or less is no limit.
+func withinLimit(key string, limit int, window time.Duration) bool {
+	return limit <= 0 || publicFormLimiter.allow(key, limit, window)
+}
+
+// visitorMayWrite bounds the messages a visitor's browser writes. A product's
+// server, which acts with its secret key for its own customers, is not a
+// visitor: what it sends is the product's to bound, with
+// TIDE_API_REQUESTS_PER_MIN or its plans.
 func (d *Daemon) visitorMayWrite(r *http.Request) bool {
 	e := embedUserOf(r.Context())
 	if e == nil || !e.valid() {
 		return true
 	}
-	if !publicFormLimiter.allow("vmsg:"+e.User, envLimit("TIDE_VISITOR_MESSAGES_PER_10MIN", 30), 10*time.Minute) {
-		return false
-	}
-	// A secret key acts from the product's server, so all its customers share one
-	// address: it is limited per key by the public API, not per address. Only this
-	// daemon's own public API puts the principal in the context.
 	if p := v1PrincipalOf(r.Context()); p != nil && p.Kind == v1Project && p.User != nil {
 		return true
 	}
-	return publicFormLimiter.allow("vmsg-ip:"+clientIP(r), envLimit("TIDE_VISITOR_MESSAGES_PER_IP_HOUR", 200), time.Hour)
+	if !withinLimit("vmsg:"+e.User, envLimit("TIDE_VISITOR_MESSAGES_PER_10MIN", 30), 10*time.Minute) {
+		return false
+	}
+	return withinLimit("vmsg-ip:"+clientIP(r), envLimit("TIDE_VISITOR_MESSAGES_PER_IP_HOUR", 200), time.Hour)
 }
 
 func (d *Daemon) customerMayWrite(owner, appID, sessionID, channel, key, customer string) bool {

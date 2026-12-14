@@ -154,7 +154,7 @@ func (d *Daemon) publishedTokenExchange(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "bad_request", "user_id: 1 to 128 characters among letters, digits and . _ : @ + -")
 		return
 	}
-	if !publicFormLimiter.allow("sk-exchange:"+p.ID, envLimit("TIDE_TOKEN_EXCHANGES_PER_PROJECT_MIN", 600), time.Minute) {
+	if !withinLimit("sk-exchange:"+p.ID, envLimit("TIDE_TOKEN_EXCHANGES_PER_PROJECT_MIN", 0), time.Minute) {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many token requests for this project; retry in a minute")
 		return

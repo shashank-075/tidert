@@ -251,7 +251,7 @@ func (d *Daemon) v1LaunchUser(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, *prob)
 		return
 	}
-	if !publicFormLimiter.allow("v1-launch:"+p.Project.ID, envLimit("TIDE_LAUNCHES_PER_PROJECT_MIN", 600), time.Minute) {
+	if !withinLimit("v1-launch:"+p.Project.ID, envLimit("TIDE_LAUNCHES_PER_PROJECT_MIN", 0), time.Minute) {
 		v1Fail(w, r, v1Problem{Status: http.StatusTooManyRequests, Code: "rate_limited", Message: "too many launches for this project", RetryAfter: 60})
 		return
 	}

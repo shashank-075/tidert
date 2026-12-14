@@ -326,8 +326,12 @@ Every error has the same shape and says whether to retry:
   key returns the first answer (`Idempotent-Replayed: true`) instead of acting
   twice. The same key with a different request is refused
   (`idempotency_key_reused`). Keys are kept 24 hours.
-- **Rate limit** per key, announced in `RateLimit-Limit` and
-  `RateLimit-Remaining`; over it you get `429` with `Retry-After`.
+- **Rate limit** per key, off by default. Set `TIDE_API_REQUESTS_PER_MIN`
+  on the runtime to turn it on: answers then carry `RateLimit-Limit` and
+  `RateLimit-Remaining`, and over it you get `429` with `Retry-After`.
+  `TIDE_LAUNCHES_PER_PROJECT_MIN` bounds new conversations per project the
+  same way. Your users' plans bound what each user spends, whatever these
+  are.
 - Bodies are JSON, at most 1 MB. Dates are ISO 8601 in UTC.
 
 ## Next

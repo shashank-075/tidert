@@ -390,7 +390,11 @@ func (l *v1Limiter) take(key string, perMin int, now time.Time) (bool, int, int)
 func (d *Daemon) v1Limit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := v1PrincipalOf(r.Context())
-		perMin := envLimit("TIDE_API_REQUESTS_PER_MIN", 600)
+		perMin := envLimit("TIDE_API_REQUESTS_PER_MIN", 0)
+		if perMin <= 0 {
+			next.ServeHTTP(w, r)
+			return
+		}
 		ok, left, wait := v1RateLimiter.take(p.Scope, perMin, time.Now())
 		h := w.Header()
 		h.Set("RateLimit-Limit", strconv.Itoa(perMin))

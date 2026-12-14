@@ -330,3 +330,22 @@ func TestBackgroundSummary_OnlyWhenCompactionIsNear(t *testing.T) {
 		t.Errorf("a conversation close to its window prepares its summary")
 	}
 }
+
+func TestLimits_AProductsOwnTrafficIsNotCapped(t *testing.T) {
+	rt := startRuntime(t)
+	rt.install("chat", "", "")
+	c := call{key: rt.key("chat"), user: "busy-customer"}
+
+	_, conv := rt.do(c, "POST", "/v1/conversations", map[string]any{"agent": "chat", "message": "hello", "wait": 20})
+	for i := 0; i < 40; i++ {
+		code, next := rt.do(c, "POST", "/v1/conversations/"+str(conv["id"])+"/messages", map[string]any{"content": fmt.Sprintf("message %d", i), "wait": 20})
+		if code >= 300 {
+			t.Fatalf("message %d of one customer, sent by the product's server, was refused: %d %v", i, code, next)
+		}
+	}
+	for i := 0; i < 700; i++ {
+		if code, out := rt.do(call{key: c.key}, "GET", "/v1/agents", nil); code != 200 {
+			t.Fatalf("request %d of the product's key was refused: %d %v", i, code, out)
+		}
+	}
+}
