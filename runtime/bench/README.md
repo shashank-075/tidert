@@ -76,7 +76,9 @@ Needs Go, Python 3.10+, `curl` and `jq`. The LangGraph side installs its package
 
 ## Results
 
-To be filled from a run on a dedicated machine. Write down the CPU, the RAM, the OS and the commit.
+- [2026-12-14, GitHub-hosted runner](results/2026-12-14-github-runner.md): 4 cores, 16 GB, the published series on
+  SQLite and Postgres, median of 3 runs. A shared runner, not a dedicated machine: take the ratios more than the
+  absolute figures, and run the series yourself to compare on your hardware.
 
 ## Sub-agents in parallel
 
