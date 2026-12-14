@@ -450,7 +450,10 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 	if n := resultChars(ev.Tool); n > 0 {
 		span.SetAttributes(attribute.Int("tide.tool.result_tokens", (n+3)/4))
 	}
-	if ev.Tool.Error != "" || ev.Tool.Status == "error" {
+	if decision, ok := ev.Tool.Metadata["approval"].(string); ok && (decision == "declined" || decision == "pending") {
+		// The person declined the action or has not decided yet: their decision, not a failure of the tool.
+		span.SetAttributes(attribute.String("tide.tool.approval", decision))
+	} else if ev.Tool.Error != "" || ev.Tool.Status == "error" {
 		message := clip(firstNonEmpty(ev.Tool.Error, ev.Tool.Detail, "the tool failed"))
 		span.SetAttributes(attribute.String("tide.tool.error", message))
 		span.SetStatus(codes.Error, message)

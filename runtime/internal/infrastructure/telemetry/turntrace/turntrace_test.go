@@ -617,6 +617,52 @@ func TestTurnTrace_AProblemTheAgentReportsShowsInTheTrace(t *testing.T) {
 	}
 }
 
+// A declined action or one still waiting for a decision is the person's choice: the trace keeps it on the tool's span
+// without marking the tool or the turn as failed. A real tool error still is one.
+func TestTurnTrace_ADeclinedOrPendingApprovalIsNotAFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		metadata map[string]any
+		failed   bool
+	}{
+		{"declined", map[string]any{"approval": "declined"}, false},
+		{"pending", map[string]any{"approval": "pending"}, false},
+		{"a real error", nil, true},
+	} {
+		rec, spans := recorder(t)
+		turn := &sessionstore.TurnPayload{TurnID: "turn-1", AgentID: "assistant"}
+		for _, ev := range []sessionstore.Event{
+			{Type: sessionstore.EventTurnStarted, SessionID: "s1", AppID: "support", TsUnixNano: at(0), Turn: turn},
+			{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "refund_order"}},
+			{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "refund_order", Status: "errored", Error: "The person declined this action, so it was not run.", Metadata: tc.metadata}},
+			{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(3), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
+		} {
+			rec.Observe(ev)
+		}
+		var tool, root sdktrace.ReadOnlySpan
+		for _, s := range spans.Ended() {
+			switch s.Name() {
+			case "tool refund_order":
+				tool = s
+			case "agent turn":
+				root = s
+			}
+		}
+		if tool == nil || root == nil {
+			t.Fatalf("%s: spans missing", tc.name)
+		}
+		if failed := tool.Status().Code == codes.Error; failed != tc.failed {
+			t.Fatalf("%s: tool marked failed = %v, want %v", tc.name, failed, tc.failed)
+		}
+		if failed := attr(root, "tide.turn.tool_failed").AsBool(); failed != tc.failed {
+			t.Fatalf("%s: turn marked tool_failed = %v, want %v", tc.name, failed, tc.failed)
+		}
+		if !tc.failed && attr(tool, "tide.tool.approval").AsString() != tc.metadata["approval"] {
+			t.Fatalf("%s: the decision is kept on the span: %v", tc.name, attr(tool, "tide.tool.approval"))
+		}
+	}
+}
+
 // A turn names its app the way its model calls name it at the gateway: with the environment's namespace, so the
 // turns of production and staging do not mix in one list.
 func TestTurnTrace_TheAppIdCarriesTheEnvironment(t *testing.T) {

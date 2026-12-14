@@ -196,6 +196,9 @@ func TestSG5_Denied_NoDispatcher_OutcomeErrored(t *testing.T) {
 	if tr.Tool.Status != "errored" {
 		t.Errorf("status = %q, want errored", tr.Tool.Status)
 	}
+	if tr.Tool.Metadata["approval"] != "declined" {
+		t.Errorf("a declined action is the person's decision, not a tool failure: metadata = %v", tr.Tool.Metadata)
+	}
 	if !strings.Contains(tr.Tool.Error, "too risky") {
 		t.Errorf("error should include reason : %q", tr.Tool.Error)
 	}

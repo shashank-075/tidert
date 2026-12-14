@@ -2849,9 +2849,9 @@ func (e *Engine) enforceGate(
 				case approval.ResultApproved, approval.ResultApprovedAlways:
 					ownerApproved = true
 				case approval.ResultDenied:
-					return &ToolOutcome{Status: "errored", Error: DeniedApprovalMessage(res.Reason)}
+					return approvalOutcome("declined", DeniedApprovalMessage(res.Reason))
 				case approval.ResultTimeout:
-					return &ToolOutcome{Status: "errored", Error: ParkedApprovalMessage}
+					return approvalOutcome("pending", ParkedApprovalMessage)
 				default:
 					return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}
 				}
@@ -2895,9 +2895,9 @@ func (e *Engine) enforceGate(
 		case approval.ResultApproved, approval.ResultApprovedAlways:
 			return nil
 		case approval.ResultDenied:
-			return &ToolOutcome{Status: "errored", Error: DeniedApprovalMessage(res.Reason)}
+			return approvalOutcome("declined", DeniedApprovalMessage(res.Reason))
 		case approval.ResultTimeout:
-			return &ToolOutcome{Status: "errored", Error: ParkedApprovalMessage}
+			return approvalOutcome("pending", ParkedApprovalMessage)
 		case approval.ResultCancelled:
 			return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}
 		}
@@ -3680,6 +3680,12 @@ func (e *Engine) connectorScopes(sessionID string) []string {
 		return nil
 	}
 	return e.ConnectorScopes(sessionID)
+}
+
+// approvalOutcome is the result of an action the person declined or has not decided on yet. The agent reads it as an
+// error, so it stops; Metadata["approval"] tells observers it is a person's decision, not a failure of the tool.
+func approvalOutcome(decision, message string) *ToolOutcome {
+	return &ToolOutcome{Status: "errored", Error: message, Metadata: map[string]any{"approval": decision}}
 }
 
 func DeniedApprovalMessage(reason string) string {
