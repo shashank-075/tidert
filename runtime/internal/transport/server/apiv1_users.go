@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -215,6 +216,7 @@ func (d *Daemon) v1DeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := d.eraseUserSessions(r.Context(), publicapi.EndUserPrincipal(u)); err != nil {
+		d.logger.Warn("users: conversations not erased yet; the delete can be sent again", slog.String("user", u.ExternalID), slog.String("err", err.Error()))
 		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "delete_incomplete", Message: "the user is disabled but some of their conversations are not erased yet; send the same delete again"})
 		return
 	}

@@ -1435,14 +1435,16 @@ func (e *Engine) runPhases(
 			}
 		}
 
-		outcomes := e.dispatchToolsParallel(ctx, tr, in, app, agent, resp.ToolCalls, metrics, modeGate, beBlocks)
+		readable := canReadSpilledFiles(tools, reachable)
+		batch := e.newToolBatch(tr, in, resp.ToolCalls, readable)
+		outcomes := e.dispatchToolsParallel(withToolBatch(ctx, batch), tr, in, app, agent, resp.ToolCalls, metrics, modeGate, beBlocks)
 		if !agentHasTools {
 			explainNoToolsDeclared(outcomes, resp.ToolCalls)
 		}
 
 		PingTurnKeepalive(ctx)
 
-		if err := e.persistToolResults(ctx, tr, in, resp.ToolCalls, outcomes, canReadSpilledFiles(tools, reachable)); err != nil {
+		if err := e.persistToolResults(ctx, tr, in, resp.ToolCalls, outcomes, readable, batch.savedSet()); err != nil {
 			return nil, hooks.Payload{}, err
 		}
 
@@ -2322,12 +2324,15 @@ func (e *Engine) dispatchToolsParallel(
 		}
 	}
 	outcomes := make([]ToolOutcome, len(calls))
+	batch := toolBatchOf(ctx)
+	batch.track(ctx, outcomes)
 	var wg sync.WaitGroup
 	wg.Add(len(calls))
 	for i, tc := range calls {
 		go func(i int, tc llm.ChatToolCall) {
 			defer safego.Recover("runtime.dispatchToolsParallel")
 			defer wg.Done()
+			defer batch.finished(i)
 			start := time.Now()
 			defer func() {
 				if r := recover(); r != nil {
@@ -2673,6 +2678,7 @@ func (e *Engine) awaitApproval(
 	}
 
 	pending := e.ApprovalRegistry.Arm(requestID)
+	toolBatchOf(ctx).awaitingApproval()
 
 	var approvalExtra map[string]any
 	if e.ApprovalSummary != nil {
@@ -3092,65 +3098,25 @@ func splitToolName(name string) (module, action string) {
 
 func (e *Engine) persistToolResults(
 	ctx context.Context, tr *turn.Turn, in TurnInput,
-	calls []llm.ChatToolCall, outcomes []ToolOutcome, readable bool,
+	calls []llm.ChatToolCall, outcomes []ToolOutcome, readable bool, saved map[int]bool,
 ) error {
 	if ctx.Err() != nil {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 	}
-	// Session workdir, resolved once: an oversized tool result is spilled to a
-	// file there and replaced inline with a bounded head+tail + pointer, so no
-	// single result can swallow the context window (compaction can't fix that —
-	// it never cuts past the current turn).
-	spillWorkdir := ""
-	if st, err := e.Sessions.State(in.SessionID); err == nil && st != nil {
-		spillWorkdir = strings.TrimSpace(st.Snapshot().Workdir)
-	}
-
-	evs := make([]sessionstore.Event, len(calls))
+	spillWorkdir := e.spillWorkdir(in.SessionID)
+	evs := make([]sessionstore.Event, 0, len(calls))
+	var ids []string
 	for i, tc := range calls {
-		out := outcomes[i]
-		if newParts, spilled := boundOversizedToolResult(spillWorkdir, tc.ID, tc.Name, out.Parts, readable); spilled {
-			out.Parts = newParts
+		if saved[i] {
+			continue
 		}
-		var output any
-		if len(out.Parts) == 0 {
-			output = ""
-		}
-		tp := &sessionstore.ToolPayload{
-			CallID:     tc.ID,
-			Name:       tc.Name,
-			Arguments:  maps.Clone(tc.Arguments),
-			Status:     out.Status,
-			Parts:      out.Parts,
-			Output:     output,
-			Error:      out.Error,
-			DurationMs: out.DurationMs,
-			Metadata:   maps.Clone(out.Metadata),
-		}
-		if d := out.Diff; d != nil {
-			tp.Diff = d.Summary
-			tp.UnifiedDiff = d.Unified
-			tp.PreviousContent = d.PreviousContent
-			tp.NewContent = d.NewContent
-			if d.Additions > 0 || d.Deletions > 0 {
-				if tp.Metadata == nil {
-					tp.Metadata = map[string]any{}
-				}
-				tp.Metadata["additions"] = d.Additions
-				tp.Metadata["deletions"] = d.Deletions
-			}
-		}
-		evs[i] = sessionstore.Event{
-			Type:          sessionstore.EventToolResult,
-			SessionID:     in.SessionID,
-			AppID:         in.AppID,
-			UserID:        in.UserID,
-			CorrelationID: tr.Corr(),
-			StepID:        tr.StepID,
-			Tool:          tp,
-		}
+		evs = append(evs, toolResultEvent(spillWorkdir, readable, tr, in, tc, outcomes[i]))
+		ids = append(ids, tc.ID)
+	}
+	if len(evs) == 0 {
+		return nil
 	}
 
 	if len(evs) > 1 {
@@ -3164,11 +3130,64 @@ func (e *Engine) persistToolResults(
 	}
 	for i := range evs {
 		if _, err := e.Sessions.AppendDurable(ctx, evs[i]); err != nil {
-			return fmt.Errorf("runtime: persist tool_result %q: %w", calls[i].ID, err)
+			return fmt.Errorf("runtime: persist tool_result %q: %w", ids[i], err)
 		}
 	}
 	e.touchContext(in.SessionID)
 	return nil
+}
+
+// spillWorkdir is the session's workdir: an oversized tool result is spilled to a file there and replaced inline
+// with a bounded head and tail plus a pointer, so no single result can swallow the context window (compaction
+// never cuts past the current turn).
+func (e *Engine) spillWorkdir(sessionID string) string {
+	if st, err := e.Sessions.State(sessionID); err == nil && st != nil {
+		return strings.TrimSpace(st.Snapshot().Workdir)
+	}
+	return ""
+}
+
+func toolResultEvent(spillWorkdir string, readable bool, tr *turn.Turn, in TurnInput, tc llm.ChatToolCall, out ToolOutcome) sessionstore.Event {
+	if newParts, spilled := boundOversizedToolResult(spillWorkdir, tc.ID, tc.Name, out.Parts, readable); spilled {
+		out.Parts = newParts
+	}
+	var output any
+	if len(out.Parts) == 0 {
+		output = ""
+	}
+	tp := &sessionstore.ToolPayload{
+		CallID:     tc.ID,
+		Name:       tc.Name,
+		Arguments:  maps.Clone(tc.Arguments),
+		Status:     out.Status,
+		Parts:      out.Parts,
+		Output:     output,
+		Error:      out.Error,
+		DurationMs: out.DurationMs,
+		Metadata:   maps.Clone(out.Metadata),
+	}
+	if d := out.Diff; d != nil {
+		tp.Diff = d.Summary
+		tp.UnifiedDiff = d.Unified
+		tp.PreviousContent = d.PreviousContent
+		tp.NewContent = d.NewContent
+		if d.Additions > 0 || d.Deletions > 0 {
+			if tp.Metadata == nil {
+				tp.Metadata = map[string]any{}
+			}
+			tp.Metadata["additions"] = d.Additions
+			tp.Metadata["deletions"] = d.Deletions
+		}
+	}
+	return sessionstore.Event{
+		Type:          sessionstore.EventToolResult,
+		SessionID:     in.SessionID,
+		AppID:         in.AppID,
+		UserID:        in.UserID,
+		CorrelationID: tr.Corr(),
+		StepID:        tr.StepID,
+		Tool:          tp,
+	}
 }
 
 type durableBatcher interface {

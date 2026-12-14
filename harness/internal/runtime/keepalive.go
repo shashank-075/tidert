@@ -9,10 +9,14 @@ import (
 	"github.com/tidert/tidert/runtime/pkg/harness/toolname"
 )
 
-var keepaliveTickInterval = 30 * time.Second
+const keepaliveTickInterval = 30 * time.Second
 
 func keepaliveTicker(ctx context.Context, stop <-chan struct{}) {
-	t := time.NewTicker(keepaliveTickInterval)
+	keepaliveEvery(ctx, stop, keepaliveTickInterval)
+}
+
+func keepaliveEvery(ctx context.Context, stop <-chan struct{}, every time.Duration) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {

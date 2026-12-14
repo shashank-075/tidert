@@ -907,7 +907,9 @@ func TestExperiments_TwoVariantsOfTheSameConversationsAreComparedSideBySide(t *t
 		call(v.name, v.version, "replay-"+v.name+"-nicolas::agent::w1", strings.Repeat("b", 31)+string(v.name[0]), v.cost)
 	}
 	up.reply = usageCostReply(false, 0.02)
-	g.do("POST", "/v1/chat/completions", chatOf("not in the experiment"), user...)
+	if code, out := g.do("POST", "/v1/chat/completions", chatOf("not in the experiment"), user...); code != 200 {
+		t.Fatalf("chat: %d %s", code, out)
+	}
 
 	var list struct {
 		Experiments []struct {
@@ -962,10 +964,10 @@ func TestExperiments_TwoVariantsOfTheSameConversationsAreComparedSideBySide(t *t
 			Calls   int    `json:"calls"`
 		} `json:"points"`
 	}
-	_, out = g.do("GET", "/admin/usage/versions", nil, g.adminAuth...)
-	if err := json.Unmarshal(out, &versions); err != nil || len(versions.Points) != 3 {
-		t.Fatalf("versions: %v %s", err, out)
-	}
+	eventually(t, "the three versions, the call outside the experiment included", func() bool {
+		_, out = g.do("GET", "/admin/usage/versions", nil, g.adminAuth...)
+		return json.Unmarshal(out, &versions) == nil && len(versions.Points) == 3
+	})
 	if code, _ := g.do("GET", "/admin/experiments", nil, user...); code != http.StatusForbidden {
 		t.Fatalf("a non-admin read the experiments: %d", code)
 	}
