@@ -1,4 +1,4 @@
-import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { api, GatewayApiError } from "./client";
 
 export type TraceSpan = {
@@ -116,7 +116,7 @@ export type StepStats = {
   p50_ms: number;
   p95_ms: number;
   max_ms: number;
-  top_errors: { message: string; count: number; trace_id: string }[];
+  top_errors: { message: string; count: number; trace_id: string; last_ns?: number }[];
 };
 
 export type TraceStats = { hours: number; tools: StepStats[]; models: StepStats[]; spans: number; complete: boolean };
@@ -149,7 +149,16 @@ export type FailureCause = {
   blocker?: string;
   needs?: string;
   reporter?: string;
+  /** open, resolved, archived, or regressed: resolved, then failed again. */
+  status: FailureStatus;
+  status_note?: string;
+  status_by?: string;
+  status_ns?: number;
+  /** Failures after status_ns. */
+  since_status?: number;
 };
+
+export type FailureStatus = "open" | "resolved" | "archived" | "regressed";
 
 export type FailureOccurrence = {
   trace_id: string;
@@ -192,5 +201,15 @@ export function useTraceFailures(hours?: number) {
     queryFn: () => api<{ hours: number; causes: FailureCause[]; spans: number; complete: boolean }>(`/admin/traces/failures${hours ? `?hours=${hours}` : ""}`),
     refetchInterval: 60_000,
     retry: (n, e) => !tracesDisabled(e) && n < 2,
+  });
+}
+
+/** Marks a cause of the failures resolved (with a note, such as the fix), archived, or open again. */
+export function useSetFailureState() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (b: Pick<FailureCause, "kind" | "step" | "code" | "message"> & { status: "open" | "resolved" | "archived"; note?: string }) =>
+      api<{ status: FailureStatus; note?: string; changed_by?: string; changed_ns?: number }>("/admin/traces/failures/state", { method: "PUT", body: b }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["traces", "failures"] }),
   });
 }

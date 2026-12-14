@@ -4,6 +4,7 @@ package traces_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -152,5 +153,61 @@ func TestStore_ARetentionOfZeroKeepsTracesForever(t *testing.T) {
 	years.KeepOnce(ctx)
 	if got, _, _ := s.Get(ctx, trace(5)); len(got) != 1 {
 		t.Fatal("a trace kept forever was deleted three years later")
+	}
+}
+
+// A team marks what it handled: a failure cause is resolved with a note, comes back as regressed when it fails again,
+// can be archived, and reopened.
+func TestStore_AFailureCauseIsResolvedRegressesArchivedAndReopened(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s, ctx := newStore(t, now)
+	failed := func(trace string, at time.Time) traces.Span {
+		sp := span(trace, "t1", "", at, 5, 0, true)
+		sp.Name, sp.StatusMessage = "tool search_entities", "The action could not be completed."
+		return sp
+	}
+	s.Record([]traces.Span{failed(trace(1), now.Add(-time.Hour)), failed(trace(2), now.Add(-30*time.Minute))})
+	waitWritten(t, s, 2)
+	cause := func() traces.Cause {
+		t.Helper()
+		causes, _, err := s.Failures(ctx, now.Add(-24*time.Hour).UnixNano(), 1000)
+		if err != nil || len(causes) != 1 {
+			t.Fatalf("one cause: %v %+v", err, causes)
+		}
+		return causes[0]
+	}
+	c := cause()
+	if c.Status != traces.FailureOpen {
+		t.Fatalf("a cause nobody handled is open: %q", c.Status)
+	}
+
+	st, err := s.SetFailureState(ctx, c.Kind, c.Step, c.Code, c.Message, traces.FailureResolved, "fixed by #2133", "paul")
+	if err != nil || st.ChangedNs != now.UnixNano() {
+		t.Fatalf("resolve: %v %+v", err, st)
+	}
+	if c = cause(); c.Status != traces.FailureResolved || c.StatusNote != "fixed by #2133" || c.StatusBy != "paul" || c.SinceStatus != 0 {
+		t.Fatalf("resolved with its note and author, no failure since: %+v", c)
+	}
+
+	s.Record([]traces.Span{failed(trace(3), now.Add(time.Minute))})
+	waitWritten(t, s, 3)
+	if c = cause(); c.Status != traces.FailureRegressed || c.SinceStatus != 1 {
+		t.Fatalf("a resolved cause that fails again is regressed, with the failures since: %+v", c)
+	}
+
+	if _, err := s.SetFailureState(ctx, c.Kind, c.Step, c.Code, c.Message, traces.FailureArchived, "", "paul"); err != nil {
+		t.Fatal(err)
+	}
+	if c = cause(); c.Status != traces.FailureArchived {
+		t.Fatalf("archived: %+v", c)
+	}
+	if _, err := s.SetFailureState(ctx, c.Kind, c.Step, c.Code, c.Message, traces.FailureOpen, "", "paul"); err != nil {
+		t.Fatal(err)
+	}
+	if c = cause(); c.Status != traces.FailureOpen || c.StatusNs != 0 {
+		t.Fatalf("reopened: %+v", c)
+	}
+	if _, err := s.SetFailureState(ctx, c.Kind, c.Step, c.Code, c.Message, "done", "", "paul"); !errors.Is(err, traces.ErrBadFailureState) {
+		t.Fatalf("an unknown status is refused: %v", err)
 	}
 }

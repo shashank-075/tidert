@@ -2,6 +2,7 @@ package routes
 
 import (
 	"compress/gzip"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -253,6 +254,45 @@ func (h *TracesHandler) windowHours() int {
 		return h.RetentionDays * 24
 	}
 	return 100 * 365 * 24
+}
+
+// SetFailureState records what the team decided about one cause of Failures:
+// resolved (with a note, such as the fix), archived, or open again. A resolved
+// cause that fails again reads as regressed in Failures.
+func (h *TracesHandler) SetFailureState(w http.ResponseWriter, r *http.Request) {
+	if !h.RequireAdmin(w, r) {
+		return
+	}
+	var b struct {
+		Kind    string `json:"kind"`
+		Step    string `json:"step"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Status  string `json:"status"`
+		Note    string `json:"note"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&b); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "send kind, step, code, message as /admin/traces/failures returns them, and status"))
+		return
+	}
+	if len([]rune(b.Note)) > 500 {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "note: 500 characters at most"))
+		return
+	}
+	by := userIDFromCtx(r)
+	if by == "" {
+		by = "admin"
+	}
+	st, err := h.Store.SetFailureState(r.Context(), b.Kind, b.Step, b.Code, b.Message, b.Status, b.Note, by)
+	if errors.Is(err, traces.ErrBadFailureState) {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "status: open, resolved or archived; kind and step name the cause"))
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not record the status"))
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
 }
 
 // FailureOccurrences lists the failed steps of one cause of Failures, newest

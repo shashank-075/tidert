@@ -1168,6 +1168,18 @@ For administrators:
   `app_id`, `session_id`, `errors=true` or `hours`, with each trace's
   span count, errors and cost.
 - `GET /admin/traces/{trace_id}` returns every span of one trace.
+- `GET /admin/traces/failures` (`hours`) groups the failed steps and the
+  problems agents reported by cause (what failed, its code and message),
+  with counts, conversations, users, `first_ns` and `last_ns`, and the
+  cause's `status`: `open`, `resolved`, `archived`, or `regressed` when a
+  resolved cause failed again (`since_status` counts the failures since).
+  `GET /admin/traces/failures/occurrences` (`kind`, `step`, `code`,
+  `message`, `before`, `user`, `session`) lists each failure of one cause
+  with its time. `PUT /admin/traces/failures/state` (`kind`, `step`,
+  `code`, `message` as the list returns them, `status`: `resolved`,
+  `archived` or `open`, optional `note` up to 500 characters) records the
+  team's decision and who made it. The dashboard's Failures view shows
+  open, resolved and archived causes in separate tabs.
 - `GET /admin/alerts` returns the rules with their state and last value,
   and the channels. `POST /admin/alerts/rules` (`name`, `kind`:
   `failures`, `reports`, `bad_feedback` or `cost`, `threshold`,

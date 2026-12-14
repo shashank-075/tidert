@@ -1,3 +1,4 @@
+import { ago, when } from "@/lib/traces/when";
 import { Link } from "react-router-dom";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
 import { Paged } from "@/components/admin/Paged";
@@ -73,6 +74,7 @@ function StatsTable({ rows: input, kind, hours }: { rows: StepStats[]; kind: "to
                       <span className="mr-1.5 rounded-full bg-destructive/15 px-1.5 font-mono text-[11px] text-destructive">{r.top_errors[0].count}×</span>
                       <span className="text-[13px] group-hover:underline">{r.top_errors[0].message}</span>
                       {r.top_errors.length > 1 && <span className="ml-1.5 text-xs text-muted-foreground">+{r.top_errors.length - 1} other</span>}
+                      {!!r.top_errors[0].last_ns && <span className="mt-0.5 block text-[11px] text-muted-foreground">last {when(r.top_errors[0].last_ns)} · {ago(r.top_errors[0].last_ns)}</span>}
                     </Link>
                   ) : (
                     <span className="text-muted-foreground">—</span>

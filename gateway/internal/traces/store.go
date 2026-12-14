@@ -388,6 +388,8 @@ type ErrorCount struct {
 	Message string `json:"message"`
 	Count   int    `json:"count"`
 	TraceID string `json:"trace_id"`
+	// LastNs is when this error last happened; TraceID is that trace.
+	LastNs int64 `json:"last_ns"`
 }
 
 type StepStats struct {
@@ -440,7 +442,7 @@ func (s *Store) Stats(ctx context.Context, sinceNs int64, limit int) (tools, mod
 			key := errorKey(msg)
 			ec := st.errs[key]
 			if ec == nil {
-				ec = &ErrorCount{Message: key, TraceID: traceID}
+				ec = &ErrorCount{Message: key, TraceID: traceID, LastNs: start}
 				st.errs[key] = ec
 			}
 			ec.Count++

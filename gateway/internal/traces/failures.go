@@ -26,9 +26,17 @@ type Cause struct {
 	Blocker  string         `json:"blocker,omitempty"`
 	Needs    string         `json:"needs,omitempty"`
 	Reporter string         `json:"reporter,omitempty"`
-	traces   map[string]bool
-	sessions map[string]bool
-	users    map[string]bool
+	// Status: open, resolved, archived, or regressed (resolved, then failed
+	// again). SinceStatus counts the failures after StatusNs.
+	Status      string `json:"status"`
+	StatusNote  string `json:"status_note,omitempty"`
+	StatusBy    string `json:"status_by,omitempty"`
+	StatusNs    int64  `json:"status_ns,omitempty"`
+	SinceStatus int    `json:"since_status,omitempty"`
+	starts      []int64
+	traces      map[string]bool
+	sessions    map[string]bool
+	users       map[string]bool
 }
 
 var codeField = regexp.MustCompile(`"code"\s*:\s*"([^"]{1,80})"`)
@@ -129,6 +137,7 @@ func (s *Store) Failures(ctx context.Context, sinceNs int64, limit int) ([]Cause
 			}
 		}
 		c.Count++
+		c.starts = append(c.starts, start)
 		c.FirstNs = min(c.FirstNs, start)
 		c.LastNs = max(c.LastNs, start)
 		c.PerDay[time.Unix(0, start).UTC().Format("2006-01-02")]++
@@ -154,6 +163,11 @@ func (s *Store) Failures(ctx context.Context, sinceNs int64, limit int) ([]Cause
 		c.Traces, c.Sessions, c.Users = len(c.traces), len(c.sessions), len(c.users)
 		out = append(out, *c)
 	}
+	states, err := s.failureStates(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	applyStates(out, states)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Count != out[j].Count {
 			return out[i].Count > out[j].Count

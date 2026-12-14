@@ -633,6 +633,7 @@ func TestTraceStore_SearchAcrossTracesAndSumUpEachTool(t *testing.T) {
 				Message string `json:"message"`
 				Count   int    `json:"count"`
 				TraceID string `json:"trace_id"`
+				LastNs  int64  `json:"last_ns"`
 			} `json:"top_errors"`
 		} `json:"tools"`
 		Complete bool `json:"complete"`
@@ -642,7 +643,7 @@ func TestTraceStore_SearchAcrossTracesAndSumUpEachTool(t *testing.T) {
 		t.Fatalf("stats: %v %s", err, out)
 	}
 	for _, tl := range stats.Tools {
-		if tl.Name == "mcp.gmail_create_draft" && (tl.Calls != 2 || tl.Errors != 1 || len(tl.TopErrors) != 1 || tl.TopErrors[0].Message != "Write this mail in English" || tl.TopErrors[0].TraceID != failed) {
+		if tl.Name == "mcp.gmail_create_draft" && (tl.Calls != 2 || tl.Errors != 1 || len(tl.TopErrors) != 1 || tl.TopErrors[0].Message != "Write this mail in English" || tl.TopErrors[0].TraceID != failed || tl.TopErrors[0].LastNs == 0) {
 			t.Fatalf("the draft tool's stats: %+v", tl)
 		}
 	}
@@ -693,6 +694,40 @@ func TestTraceStore_SearchAcrossTracesAndSumUpEachTool(t *testing.T) {
 	}
 	if code, _ := g.do("GET", "/admin/traces/failures", nil, user...); code != http.StatusForbidden {
 		t.Fatalf("a non-admin read the failures: %d", code)
+	}
+
+	resolve := map[string]string{"kind": draft.Kind, "step": draft.Step, "code": draft.Code, "message": draft.Message, "status": "resolved", "note": "the writer reads the thread's language"}
+	if code, _ := g.do("PUT", "/admin/traces/failures/state", resolve, user...); code != http.StatusForbidden {
+		t.Fatalf("a non-admin changed a failure's status: %d", code)
+	}
+	if code, out := g.do("PUT", "/admin/traces/failures/state", map[string]string{"kind": draft.Kind, "step": draft.Step, "status": "done"}, g.adminAuth...); code != http.StatusBadRequest {
+		t.Fatalf("an unknown status: %d %s", code, out)
+	}
+	if code, out := g.do("PUT", "/admin/traces/failures/state", resolve, g.adminAuth...); code != http.StatusOK {
+		t.Fatalf("resolve: %d %s", code, out)
+	}
+	var states struct {
+		Causes []struct {
+			Kind       string `json:"kind"`
+			Status     string `json:"status"`
+			StatusNote string `json:"status_note"`
+			StatusNs   int64  `json:"status_ns"`
+			FirstNs    int64  `json:"first_ns"`
+			LastNs     int64  `json:"last_ns"`
+		} `json:"causes"`
+	}
+	_, out = g.do("GET", "/admin/traces/failures", nil, g.adminAuth...)
+	if err := json.Unmarshal(out, &states); err != nil || len(states.Causes) != 2 {
+		t.Fatalf("failures after the decision: %v %s", err, out)
+	}
+	for _, c := range states.Causes {
+		want := "open"
+		if c.Kind == "tool" {
+			want = "resolved"
+		}
+		if c.Status != want || c.FirstNs == 0 || c.LastNs < c.FirstNs || (want == "resolved" && (c.StatusNote != resolve["note"] || c.StatusNs == 0)) {
+			t.Fatalf("each cause carries when it failed and what was decided: %+v", states.Causes)
+		}
 	}
 }
 

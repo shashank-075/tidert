@@ -8,6 +8,7 @@ import { SearchPicker } from "@/components/admin/SearchPicker";
 import { TraceSearch, TraceSearchButton } from "@/components/traces/TraceSearch";
 import { ToolsView } from "@/components/traces/ToolsView";
 import { FailuresView } from "@/components/traces/FailuresView";
+import { stateOf } from "@/lib/traces/failure-state";
 import { FeedbackView } from "@/components/traces/FeedbackView";
 import { useFeedbackSummary } from "@/lib/api/feedback";
 import { useUsageByApp, useUsageSessionsList } from "@/lib/api/usage";
@@ -71,8 +72,9 @@ export default function TracesList() {
   const toolStats = useTraceStats(hours);
   const failingTools = (toolStats.data?.tools ?? []).filter((t) => t.errors > 0).length;
   const failures = useTraceFailures(hours);
-  const failedSteps = (failures.data?.causes ?? []).filter((c) => c.kind !== "reported").reduce((n, c) => n + c.count, 0);
-  const reportedProblems = (failures.data?.causes ?? []).filter((c) => c.kind === "reported").reduce((n, c) => n + c.count, 0);
+  const openCauses = (failures.data?.causes ?? []).filter((c) => stateOf(c) === "open");
+  const failedSteps = openCauses.filter((c) => c.kind !== "reported").reduce((n, c) => n + c.count, 0);
+  const reportedProblems = openCauses.filter((c) => c.kind === "reported").reduce((n, c) => n + c.count, 0);
   const toReview = useFeedbackSummary(hours).data?.summary.to_review ?? 0;
   const pick = (k: string, v: string, clears: string[] = []) => {
     const next = new URLSearchParams(params);

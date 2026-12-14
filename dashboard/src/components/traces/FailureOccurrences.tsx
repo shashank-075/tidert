@@ -6,13 +6,10 @@ import { AddToDataset } from "@/components/admin/AddToDataset";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
 import { useCallContent, useFailureOccurrences, type FailureCause, type FailureOccurrence } from "@/lib/api/traces";
 import { useUserDirectory } from "@/lib/api/auth";
+import { when } from "@/lib/traces/when";
 import { argsPreview, readInput, readOutput, toolExchange } from "@/lib/traces/content";
 
 const PAGE = 10;
-
-function when(ns: number): string {
-  return new Date(ns / 1e6).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
 
 function pretty(raw: string): string {
   try {

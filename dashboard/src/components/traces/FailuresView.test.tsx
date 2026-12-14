@@ -6,8 +6,9 @@ import { FailuresView } from "./FailuresView";
 const now = Date.now() * 1e6;
 const cause = (step: string, kind: string, code: string, message: string, count: number, users: number) => ({
   kind, step, code, message, count, traces: count, sessions: 2, users, first_ns: now - 3e12, last_ns: now - 6e10,
-  per_day: { [new Date().toISOString().slice(0, 10)]: count }, recent_traces: [`t-${step}`],
+  per_day: { [new Date().toISOString().slice(0, 10)]: count }, recent_traces: [`t-${step}`], status: "open",
 });
+const stateSaved = vi.fn();
 
 const occurrencesAsked = vi.fn();
 const occurrence = (n: number, over: Record<string, unknown> = {}) => ({
@@ -22,6 +23,7 @@ let contentKept = true;
 vi.mock("@/lib/api/auth", () => ({ useUserDirectory: () => ({ data: new Map([["u-ada", { email: "ada@acme.test" }]]) }) }));
 
 vi.mock("@/lib/api/traces", () => ({
+  useSetFailureState: () => ({ mutate: stateSaved, isPending: false, error: null }),
   useFailureOccurrences: (_c: unknown, _h: number, opts: { user?: string; before?: string }) => {
     occurrencesAsked(opts);
     const items = opts.before ? [occurrence(3, { user_id: "u-bob", conversation: "conv-2", session_id: "conv-2", sub_agent: false, agent: "assistant" })] : [occurrence(1), occurrence(2)];
@@ -40,7 +42,9 @@ vi.mock("@/lib/api/traces", () => ({
       spans: 30,
       causes: [
         cause("mcp.gmail_create_draft", "tool", "invalid_input", "Write this mail in English", 23, 3),
-        cause("claude-sonnet", "model", "upstream_error: rate_limit", "Rate limit reached", 4, 1),
+        { ...cause("claude-sonnet", "model", "upstream_error: rate_limit", "Rate limit reached", 4, 1), status: "regressed", status_by: "paul", status_ns: now - 2e12, status_note: "raised the limit", since_status: 2 },
+        { ...cause("mcp.update_contract", "tool", "", "Contract field rejected", 5, 1), status: "resolved", status_by: "paul", status_ns: now - 1e12, status_note: "fixed by #2132" },
+        { ...cause("mcp.fetch_thread", "tool", "not_found", "Thread gone", 1, 1), status: "archived", status_by: "paul", status_ns: now - 1e12 },
         cause("mcp.find_deal", "tool", "", "no reason recorded", 3, 2),
         { ...cause("mcp.gmail_create_draft", "reported", "blocking", "The draft tool refuses every mail to this promoter", 2, 1), tried: "Answer the Lyon offer", blocker: "Write this mail in English", needs: "The contact's language", reporter: "context_builder__report_problem" },
       ],
@@ -131,5 +135,42 @@ describe("Problems the agents report", () => {
     const all = within(rows[0]).getByRole("link", { name: "All traces" }).getAttribute("href")!;
     expect(new URLSearchParams(all.split("?")[1]).get("tool")).toBe("context_builder__report_problem");
     expect(new URLSearchParams(all.split("?")[1]).get("error")).toBeNull();
+  });
+});
+
+describe("The status of a cause", () => {
+  it("shows when each cause first and last failed, keeps resolved and archived causes apart, flags a resolved cause that fails again, and saves a decision", () => {
+    stateSaved.mockClear();
+    render(<MemoryRouter><FailuresView hours={168} /></MemoryRouter>);
+    expect(screen.getByRole("tab", { name: /Open/ })).toHaveTextContent("Open 4");
+    expect(screen.queryByText("Contract field rejected")).not.toBeInTheDocument();
+    expect(screen.queryByText("Thread gone")).not.toBeInTheDocument();
+    expect(screen.getByText(/1 resolved cause fails again/)).toBeInTheDocument();
+
+    const regressed = screen.getByText("Rate limit reached").closest("tr")!;
+    expect(within(regressed).getByText("Regressed")).toBeInTheDocument();
+    expect(within(regressed).getByText("+2")).toBeInTheDocument();
+    const firstSeen = new Date((now - 3e12) / 1e6).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    expect(within(regressed).getByText(firstSeen)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Rate limit reached"));
+    expect(screen.getByText(/raised the limit/)).toBeInTheDocument();
+    expect(screen.getByText(/more times since/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Resolution note"), { target: { value: "moved to the second key" } });
+    fireEvent.click(screen.getByRole("button", { name: /Mark resolved/ }));
+    expect(stateSaved).toHaveBeenLastCalledWith(
+      { kind: "model", step: "claude-sonnet", code: "upstream_error: rate_limit", message: "Rate limit reached", status: "resolved", note: "moved to the second key" },
+      expect.anything(),
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: /Resolved/ }));
+    expect(screen.queryByText("Rate limit reached")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Contract field rejected"));
+    expect(screen.getByText(/fixed by #2132/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Reopen/ }));
+    expect(stateSaved).toHaveBeenLastCalledWith({ kind: "tool", step: "mcp.update_contract", code: "", message: "Contract field rejected", status: "open" });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Archived/ }));
+    expect(screen.getByText("Thread gone")).toBeInTheDocument();
   });
 });
