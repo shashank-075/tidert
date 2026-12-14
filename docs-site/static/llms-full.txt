@@ -1176,6 +1176,17 @@ For administrators:
   `app_id`, `session_id`, `errors=true` or `hours`, with each trace's
   span count, errors and cost.
 - `GET /admin/traces/{trace_id}` returns every span of one trace.
+- `GET /admin/traces/tools` (`hours`, `app_id`) sums up how agents use
+  each tool, from the agent-turn traces: calls (direct, or reached
+  through `execute_tool`), turns, sessions and users, calls per turn and
+  the turns where one tool ran 5 or more times, failures grouped by
+  message, how often the agent called a failed tool again, calls a
+  person declined or that had no result when their turn ended, result
+  sizes in tokens, timings (time spent waiting for approval kept apart),
+  the tools called right before and after, and a trend. `discovery`
+  holds the tool searches, what they looked for, the tools reached
+  through a search and the tool names agents invented. `findings` lists
+  what to look at first. The dashboard's Tools view shows it.
 - `GET /admin/traces/failures` (`hours`) groups the failed steps and the
   problems agents reported by cause (what failed, its code and message),
   with counts, conversations, users, `first_ns` and `last_ns`, and the

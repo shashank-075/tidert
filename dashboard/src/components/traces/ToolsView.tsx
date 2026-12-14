@@ -8,6 +8,7 @@ import { TableScroll } from "@/components/ui/table-scroll";
 import { tracesDisabled, useTraceStats, type StepStats } from "@/lib/api/traces";
 import { dur, usd } from "@/lib/traces/format";
 import { cn } from "@/lib/utils";
+import { ToolInsightsView } from "./ToolInsightsView";
 
 
 function Rate({ errors, calls }: { errors: number; calls: number }) {
@@ -94,7 +95,13 @@ function StatsTable({ rows: input, kind, hours }: { rows: StepStats[]; kind: "to
 }
 
 /** Every tool or every model the agents called in the window, from the stored traces: how often, how often it failed, how long it took, and its most frequent error. */
-export function ToolsView({ kind, hours }: { kind: "tool" | "model"; hours: number }) {
+export function ToolsView({ kind, hours, appId }: { kind: "tool" | "model"; hours: number; appId?: string }) {
+  if (kind === "tool") return <ToolInsightsView hours={hours} appId={appId} />;
+  return <ModelsView hours={hours} />;
+}
+
+function ModelsView({ hours }: { hours: number }) {
+  const kind = "model" as const;
   const q = useTraceStats(hours);
   if (q.isLoading) return <TableLoading rows={8} />;
   if (tracesDisabled(q.error)) return <TableEmpty title="Traces are not stored on this gateway" description="Tool statistics come from the stored traces (TIDE_GATEWAY_TRACES)." />;
@@ -102,7 +109,7 @@ export function ToolsView({ kind, hours }: { kind: "tool" | "model"; hours: numb
   return (
     <>
       <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <StatsTable rows={(kind === "tool" ? q.data?.tools : q.data?.models) ?? []} kind={kind} hours={q.data?.hours ?? hours} />
+        <StatsTable rows={q.data?.models ?? []} kind={kind} hours={q.data?.hours ?? hours} />
       </div>
       {q.data && !q.data.complete && <p className="mt-2 text-xs text-muted-foreground">Computed on the latest {q.data.spans.toLocaleString()} calls of the window.</p>}
     </>

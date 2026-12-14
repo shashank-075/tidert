@@ -213,3 +213,83 @@ export function useSetFailureState() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["traces", "failures"] }),
   });
 }
+
+export type TrendPoint = { at_ns: number; calls: number; errors: number };
+export type NameCount = { name: string; count: number; trace_id?: string };
+
+export type ToolUsage = {
+  name: string;
+  kind: "tool" | "discovery";
+  calls: number;
+  direct: number;
+  via_discovery: number;
+  share: number;
+  turns: number;
+  turn_share: number;
+  sessions: number;
+  users: number;
+  per_turn_avg: number;
+  per_turn_max: number;
+  per_turn_max_trace?: string;
+  loop_turns: number;
+  errors: number;
+  error_rate: number;
+  retried_after_failure: number;
+  recovered_after_failure: number;
+  declined: number;
+  pending: number;
+  interrupted: number;
+  tokens: { avg: number; p50: number; p95: number; max: number; total: number; share: number; max_trace?: string; sizes: number[] };
+  latency: { avg: number; p50: number; p95: number; max: number; total: number; share: number; slowest_trace?: string; approval_wait: number };
+  error_groups: { message: string; count: number; trace_id: string; last_ns?: number }[];
+  before: NameCount[];
+  after: NameCount[];
+  trend: TrendPoint[];
+  first_ns: number;
+  last_ns: number;
+  recent_traces: string[];
+};
+
+export type ToolFinding = { severity: "high" | "medium" | "info"; kind: string; tool?: string; title: string; detail: string; trace_id?: string };
+
+export type ToolInsights = {
+  hours: number;
+  app_id?: string;
+  spans: number;
+  complete: boolean;
+  bucket: "hour" | "day";
+  turns: number;
+  turns_with_tools: number;
+  calls: number;
+  errors: number;
+  result_tokens: number;
+  tool_ms: number;
+  calls_per_turn: number;
+  trend: TrendPoint[];
+  tools: ToolUsage[];
+  discovery: {
+    searches: number;
+    search_turns: number;
+    searches_per_turn: number;
+    executes: number;
+    execute_errors: number;
+    reached: NameCount[];
+    queries: { query: string; count: number; trace_id: string }[];
+    unknown_tools: NameCount[];
+  };
+  findings: ToolFinding[];
+};
+
+/** How the agents use each tool in the window, for one app or all of them, with what deserves a look first. */
+export function useToolInsights(hours: number, appId?: string) {
+  return useQuery({
+    queryKey: ["traces", "tools", hours, appId ?? ""],
+    queryFn: () => {
+      const qs = new URLSearchParams({ hours: String(hours) });
+      if (appId) qs.set("app_id", appId);
+      return api<ToolInsights>(`/admin/traces/tools?${qs}`);
+    },
+    refetchInterval: 60_000,
+    retry: (n, e) => !tracesDisabled(e) && n < 2,
+  });
+}

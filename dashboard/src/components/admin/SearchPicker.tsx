@@ -22,6 +22,7 @@ export function SearchPicker({
   value,
   onSelect,
   width = "w-52",
+  compact = false,
 }: {
   label: string;
   placeholder: string;
@@ -29,12 +30,14 @@ export function SearchPicker({
   value: string;
   onSelect: (v: string) => void;
   width?: string;
+  /** In a toolbar: no label above, a lower button; the label stays for screen readers. */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const selected = options.find((o) => o.value === value);
   return (
-    <div className="flex flex-col gap-1">
-      <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+    <div className={compact ? "flex" : "flex flex-col gap-1"}>
+      <label className={compact ? "sr-only" : "font-mono text-[10px] uppercase tracking-wider text-muted-foreground"}>
         {label}
       </label>
       <Popover open={open} onOpenChange={setOpen}>
@@ -44,7 +47,7 @@ export function SearchPicker({
             role="combobox"
             aria-label={label}
             aria-expanded={open}
-            className={`h-8 ${width} justify-between font-mono text-xs font-normal`}
+            className={`${compact ? "h-7" : "h-8"} ${width} justify-between font-mono text-xs font-normal`}
           >
             <span className="truncate">{selected ? selected.label : placeholder}</span>
             <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />

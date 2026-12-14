@@ -224,6 +224,34 @@ func (h *TracesHandler) Stats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "tools": tools, "models": models, "spans": sampled, "complete": sampled < limit})
 }
 
+// Tools sums up how agents use their tools in the window, for one app (app_id) or all of them: usage, failures,
+// retries and loops, result sizes, latency, neighbours, tool discovery, and findings.
+func (h *TracesHandler) Tools(w http.ResponseWriter, r *http.Request) {
+	if !h.RequireAdmin(w, r) {
+		return
+	}
+	limit, ok := mustLimit(w, r, 50000, 500000)
+	if !ok {
+		return
+	}
+	hours := h.windowHours()
+	if v := r.URL.Query().Get("hours"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "hours must be a positive number"))
+			return
+		}
+		hours = min(n, hours)
+	}
+	report, err := h.Store.ToolInsights(r.Context(), time.Now().Add(-time.Duration(hours)*time.Hour).UnixNano(), strings.TrimSpace(r.URL.Query().Get("app_id")), limit, traces.DefaultToolFindings())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not sum up the tool calls"))
+		return
+	}
+	report.Hours = hours
+	writeJSON(w, http.StatusOK, report)
+}
+
 func (h *TracesHandler) Failures(w http.ResponseWriter, r *http.Request) {
 	if !h.RequireAdmin(w, r) {
 		return

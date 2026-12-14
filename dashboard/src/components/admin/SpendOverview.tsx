@@ -86,7 +86,7 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
         </div>
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={spendSplit.rows}>
+            <AreaChart data={spendSplit.rows} margin={{ top: 8, right: 20, bottom: 0, left: 0 }}>
               <defs>
                 <linearGradient id="spendFill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
@@ -94,8 +94,8 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-              <XAxis dataKey="date" tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`} minTickGap={16} />
-              <YAxis tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(v: number) => usd(v)} width={56} />
+              <XAxis dataKey="date" tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`} interval="equidistantPreserveStart" minTickGap={24} tickMargin={6} />
+              <YAxis tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(v: number) => (v === 0 ? "$0" : usd(v))} width={56} />
               <Tooltip
                 contentStyle={tooltipStyle}
                 formatter={(v: number, name: string) => [usd(v), name === "current" ? "this day" : `same day, previous period`]}

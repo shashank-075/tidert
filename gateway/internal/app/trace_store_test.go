@@ -1286,3 +1286,188 @@ func TestFeedback_UsersRateTheirTracesAndReviewersWorkThroughTheNegativeOnes(t *
 		t.Fatalf("a non-admin reviewed: %d", code)
 	}
 }
+
+// A developer reads how the agents use each tool: how often and in how many turns, which fail and how, whether the
+// agent calls a failed tool again, how large the results are, what comes before and after, what agents search for,
+// the tools they reach through discovery and the ones they invent, for all apps or one.
+func TestTraceStore_ToolInsightsExplainHowAgentsUseTheirTools(t *testing.T) {
+	id := newIssuer(t)
+	g := newGateway(t, func(c *config.Config) { id.trust(c); c.Traces.Enabled = true })
+	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	user := bearer(id.token(t, "c1"))
+	now := time.Now()
+	sv := func(k, v string) *commonpb.KeyValue {
+		return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}}}
+	}
+	iv := func(k string, v int64) *commonpb.KeyValue {
+		return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: v}}}
+	}
+	turn := func(trace byte, app string) *tracepb.Span {
+		return &tracepb.Span{
+			TraceId: bytes.Repeat([]byte{trace}, 16), SpanId: []byte{trace, 0, 0, 0, 0, 0, 0, 1}, Name: "agent turn",
+			StartTimeUnixNano: uint64(now.Add(-time.Minute).UnixNano()), EndTimeUnixNano: uint64(now.UnixNano()),
+			Attributes: []*commonpb.KeyValue{sv("tide.app_id", app), sv("tide.session_id", "s-"+app), sv("tide.user_id", "u-"+app), sv("tide.turn.status", "done")},
+		}
+	}
+	var spans []*tracepb.Span
+	tool := func(trace, n byte, name, failure string, attrs ...*commonpb.KeyValue) {
+		s := &tracepb.Span{
+			TraceId: bytes.Repeat([]byte{trace}, 16), SpanId: []byte{trace, n, 0, 0, 0, 0, 0, 2}, ParentSpanId: []byte{trace, 0, 0, 0, 0, 0, 0, 1}, Name: "tool " + name,
+			StartTimeUnixNano: uint64(now.Add(-time.Minute + time.Duration(n)*time.Second).UnixNano()), EndTimeUnixNano: uint64(now.Add(-time.Minute + time.Duration(n)*time.Second + 300*time.Millisecond).UnixNano()),
+			Attributes: attrs,
+		}
+		if failure != "" {
+			s.Status = &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: failure}
+		}
+		spans = append(spans, s)
+	}
+	spans = append(spans, turn(0xa1, "shop"), turn(0xa2, "shop"), turn(0xa3, "desk"))
+	notFound := `tool=shop.lookup_order: {"status":"error","error":{"code":"not_found","message":"No order with this number"}}`
+	tool(0xa1, 1, "context_builder.search_tools", "", sv("tide.tool.query", "refund an order"))
+	tool(0xa1, 2, "context_builder.execute_tool", "", sv("tide.tool.target", "shop.refund_order"), iv("tide.tool.result_tokens", 300))
+	tool(0xa1, 3, "shop.lookup_order", notFound, iv("tide.tool.result_tokens", 40))
+	tool(0xa1, 4, "shop.lookup_order", notFound, iv("tide.tool.result_tokens", 40))
+	tool(0xa1, 5, "shop.lookup_order", "", iv("tide.tool.result_tokens", 9000))
+	tool(0xa2, 1, "context_builder.search_tools", "", sv("tide.tool.query", "Refund an order"))
+	tool(0xa2, 2, "shop.lookup_order", "", iv("tide.tool.result_tokens", 200))
+	tool(0xa2, 3, "shop.lookup_order", "", iv("tide.tool.result_tokens", 200))
+	tool(0xa3, 1, "shop_refund_order", "", iv("tide.tool.result_tokens", 100), sv("tide.tool.approval", "declined"))
+	tool(0xa3, 4, "shop.issue_voucher", "", iv("tide.tool.approval_wait_ms", 200))
+	tool(0xa3, 3, "shop.notify_customer", "", &commonpb.KeyValue{Key: "tide.tool.interrupted", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_BoolValue{BoolValue: true}}})
+	tool(0xa3, 2, "shop.cancel_all", `denied by security policy (gate1a_module): tool "shop.cancel_all" is not one of this agent's tools; do not call it again`)
+	body, err := proto.Marshal(&coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
+		Resource:   &resourcepb.Resource{Attributes: []*commonpb.KeyValue{sv("service.name", "tide")}},
+		ScopeSpans: []*tracepb.ScopeSpans{{Spans: spans}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := g.export(body, user...); code != 200 {
+		t.Fatalf("export: %d", code)
+	}
+
+	type usage struct {
+		Name         string `json:"name"`
+		Kind         string `json:"kind"`
+		Calls        int    `json:"calls"`
+		ViaDiscovery int    `json:"via_discovery"`
+		Turns        int    `json:"turns"`
+		PerTurnMax   int    `json:"per_turn_max"`
+		Errors       int    `json:"errors"`
+		Retried      int    `json:"retried_after_failure"`
+		Declined     int    `json:"declined"`
+		Interrupted  int    `json:"interrupted"`
+		Latency      struct {
+			Max          float64 `json:"max"`
+			ApprovalWait float64 `json:"approval_wait"`
+		} `json:"latency"`
+		Tokens struct {
+			Max   float64 `json:"max"`
+			Total int64   `json:"total"`
+			Sizes [5]int  `json:"sizes"`
+		} `json:"tokens"`
+		ErrorGroups []struct {
+			Message string `json:"message"`
+			Count   int    `json:"count"`
+		} `json:"error_groups"`
+		Before []struct {
+			Name string `json:"name"`
+		} `json:"before"`
+	}
+	var report struct {
+		Turns     int     `json:"turns"`
+		Calls     int     `json:"calls"`
+		Errors    int     `json:"errors"`
+		Tools     []usage `json:"tools"`
+		Discovery struct {
+			Searches int `json:"searches"`
+			Executes int `json:"executes"`
+			Queries  []struct {
+				Query string `json:"query"`
+				Count int    `json:"count"`
+			} `json:"queries"`
+			Reached []struct {
+				Name  string `json:"name"`
+				Count int    `json:"count"`
+			} `json:"reached"`
+			Unknown []struct {
+				Name string `json:"name"`
+			} `json:"unknown_tools"`
+		} `json:"discovery"`
+		Findings []struct {
+			Kind string `json:"kind"`
+			Tool string `json:"tool"`
+		} `json:"findings"`
+	}
+	read := func(app string) map[string]usage {
+		eventually(t, "the eleven tool calls", func() bool {
+			_, out := g.do("GET", "/admin/traces/tools?hours=24&app_id="+app, nil, g.adminAuth...)
+			_ = json.Unmarshal(out, &report)
+			return app != "" || report.Calls == 12
+		})
+		byName := map[string]usage{}
+		for _, u := range report.Tools {
+			byName[u.Name] = u
+		}
+		return byName
+	}
+
+	all := read("")
+	if report.Turns != 3 || report.Errors != 3 {
+		t.Fatalf("turns %d errors %d", report.Turns, report.Errors)
+	}
+	lookup := all["shop.lookup_order"]
+	if lookup.Calls != 5 || lookup.Turns != 2 || lookup.PerTurnMax != 3 || lookup.Errors != 2 || lookup.Retried != 2 {
+		t.Fatalf("lookup_order: %+v", lookup)
+	}
+	if len(lookup.ErrorGroups) != 1 || lookup.ErrorGroups[0].Message != "No order with this number" || lookup.ErrorGroups[0].Count != 2 {
+		t.Fatalf("its failures are grouped by what the tool said: %+v", lookup.ErrorGroups)
+	}
+	if lookup.Tokens.Max != 9000 || lookup.Tokens.Total != 9480 || lookup.Tokens.Sizes != [5]int{4, 0, 0, 1, 0} {
+		t.Fatalf("result sizes: %+v", lookup.Tokens)
+	}
+	if len(lookup.Before) == 0 || lookup.Before[0].Name != "shop.lookup_order" {
+		t.Fatalf("what comes before: %+v", lookup.Before)
+	}
+	refund := all["shop.refund_order"]
+	if refund.Calls != 2 || refund.ViaDiscovery != 1 || refund.Declined != 1 {
+		t.Fatalf("the tool reached through execute_tool and called by its wire name is one tool: %+v", refund)
+	}
+	if v := all["shop.issue_voucher"]; v.Latency.Max != 100 || v.Latency.ApprovalWait != 200 {
+		t.Fatalf("the wait for a person is not the tool's time: %+v", v.Latency)
+	}
+	if n := all["shop.notify_customer"]; n.Interrupted != 1 || n.Errors != 0 {
+		t.Fatalf("a call cut by the end of its turn is interrupted, not failed: %+v", n)
+	}
+	if _, ok := all["context_builder.execute_tool"]; ok {
+		t.Fatal("execute_tool is counted as the tool it ran")
+	}
+	if all["context_builder.search_tools"].Kind != "discovery" {
+		t.Fatalf("search_tools is discovery: %+v", all["context_builder.search_tools"])
+	}
+	d := report.Discovery
+	if d.Searches != 2 || d.Executes != 1 || len(d.Queries) != 1 || d.Queries[0].Count != 2 || d.Reached[0].Name != "shop.refund_order" {
+		t.Fatalf("discovery: %+v", d)
+	}
+	if len(d.Unknown) != 1 || d.Unknown[0].Name != "shop.cancel_all" {
+		t.Fatalf("a tool the agent does not have: %+v", d.Unknown)
+	}
+	kinds := map[string]string{}
+	for _, f := range report.Findings {
+		kinds[f.Kind] = f.Tool
+	}
+	if kinds["failing"] != "shop.lookup_order" || kinds["unknown_tool"] != "shop.cancel_all" || kinds["context"] != "shop.lookup_order" {
+		t.Fatalf("findings: %+v", report.Findings)
+	}
+	if report.Findings[0].Kind != "unknown_tool" {
+		t.Fatalf("the most serious finding comes first: %+v", report.Findings)
+	}
+
+	desk := read("desk")
+	if report.Turns != 1 || report.Calls != 4 || desk["shop.lookup_order"].Calls != 0 || desk["shop.refund_order"].Calls != 1 {
+		t.Fatalf("one app's tools: %+v", report.Tools)
+	}
+	if code, _ := g.do("GET", "/admin/traces/tools", nil, user...); code != http.StatusForbidden {
+		t.Fatalf("a non-admin read the tool statistics: %d", code)
+	}
+}
