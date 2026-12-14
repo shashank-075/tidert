@@ -1595,7 +1595,7 @@ func (e *Engine) learnModelWindow(ctx context.Context, in TurnInput, agent *sche
 		SessionID: in.SessionID,
 		AppID:     in.AppID,
 		UserID:    in.UserID,
-		Meta:      &sessionstore.MetaPayload{Model: model, AgentID: agent.ID, MaxContextTokens: window},
+		Meta:      &sessionstore.MetaPayload{Model: model, AgentID: agent.ID, MaxContextTokens: window, WindowOnly: true},
 	}); err != nil && e.Logger != nil {
 		e.Logger.Warn("runtime: recording the model's context window failed", "session_id", in.SessionID, "err", err.Error())
 	}

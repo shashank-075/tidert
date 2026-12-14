@@ -511,9 +511,12 @@ type MetaPayload struct {
 	ReasoningEffort  string `json:"reasoning_effort,omitempty"`
 	Provider         string `json:"provider,omitempty"`
 	MaxOutputTokens  int    `json:"max_output_tokens,omitempty"`
-	EntryAgent       string `json:"entry_agent,omitempty"`
-	ContextExtra     string `json:"context,omitempty"`
-	Actor            string `json:"actor,omitempty"`
+	// WindowOnly: a model_changed event that only records the context window
+	// of the model the session runs on. It never pins that model.
+	WindowOnly   bool   `json:"window_only,omitempty"`
+	EntryAgent   string `json:"entry_agent,omitempty"`
+	ContextExtra string `json:"context,omitempty"`
+	Actor        string `json:"actor,omitempty"`
 	// WorkspaceAppID: when this session edits ANOTHER app's bundle (an
 	// builder-assistant editing the app open on the canvas), the target app id.
 	// Empty for a normal session working in its own workdir. Lets session

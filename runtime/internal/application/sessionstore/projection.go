@@ -505,6 +505,12 @@ func applyLocked(s *SessionState, ev *Event) {
 		}
 
 	case EventModelChanged:
+		if ev.Meta != nil && ev.Meta.WindowOnly {
+			if ev.Meta.MaxContextTokens > 0 {
+				s.EntryModelWindow = ev.Meta.MaxContextTokens
+			}
+			break
+		}
 		if ev.Meta != nil {
 			if ev.Meta.Model == "" {
 				delete(s.ModelOverrides, ev.Meta.AgentID)

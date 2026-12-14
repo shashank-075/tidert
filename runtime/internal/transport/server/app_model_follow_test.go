@@ -76,3 +76,28 @@ func TestFollowAppModel_AppsWithoutTheSettingAreUntouched(t *testing.T) {
 		t.Fatal("an app with no runtime block is untouched and never panics")
 	}
 }
+
+// Recording a session's context window must never pin its model: an app that changes its model, without
+// model_follows_app, still moves every session that never chose a model (a product with one long session per user
+// stayed on its old model: every turn after the switch ran on the previous one).
+func TestEnsureSessionModelWindow_RecordingTheWindowDoesNotPinTheModel(t *testing.T) {
+	bus := newCompactorTestBus(t)
+	app := followApp("acme", "model-a", false)
+	d := &Daemon{appMgr: &fakeAppMgr{apps: map[string]*appmgr.RuntimeApp{"acme": app}}, sessionStore: bus, logger: discardLog()}
+	setGatewayWindows(t, map[string]int{"model-a": 128000, "model-b": 256000})
+	if _, err := bus.AppendDurable(context.Background(), sessionstore.Event{Type: sessionstore.EventSessionStarted, SessionID: "s1", AppID: "acme", UserID: "u", Meta: &sessionstore.MetaPayload{EntryAgent: "main"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	d.ensureSessionModelWindow(context.Background(), "u", "acme", "s1", "")
+	st, _ := bus.State("s1")
+	if snap := st.Snapshot(); snap.EntryModelWindow != 128000 || snap.ModelOverrides["main"] != "" {
+		t.Fatalf("the window is recorded and no model is pinned: window %d, overrides %v", snap.EntryModelWindow, snap.ModelOverrides)
+	}
+
+	app.Definition.Agents[0].Brain.Model = "model-b"
+	_, brain := resolveEntryAgent(app.Definition, "main")
+	if got := st.Snapshot().ModelOverrides["main"]; got != "" || brain.Model != "model-b" {
+		t.Fatalf("the session runs on the app's new model: override %q, app model %q", got, brain.Model)
+	}
+}

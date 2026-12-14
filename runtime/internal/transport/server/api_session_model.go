@@ -381,6 +381,7 @@ func (d *Daemon) ensureSessionModelWindow(ctx context.Context, userID, appID, si
 			Model:            model,
 			AgentID:          agentID,
 			MaxContextTokens: w,
+			WindowOnly:       true,
 		},
 	}); err != nil {
 		d.logger.Warn("ensureSessionModelWindow: append failed",

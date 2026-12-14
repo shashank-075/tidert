@@ -118,6 +118,27 @@ Each agent has identity (`id`, `role`, ...), `brain`, `system_prompt`,
 module grants, and related fields from `schema.Agent`. Brain backends
 are resolved by the LLM stack (OpenAI-compatible, Anthropic, ...).
 
+### The model a conversation runs on
+
+A conversation runs on its agent's `brain.model`. Change the model in
+`app.yaml` and every conversation moves to it at its next turn, unless a
+model was chosen for that conversation (a model picked in the chat, or
+given when the conversation was created). That choice stays until it is
+changed or cleared.
+
+`runtime.model_follows_app: true` puts every conversation back on the
+app's model before each turn, and drops a model chosen for it:
+
+```yaml
+runtime:
+  model_follows_app: true
+```
+
+Use it when users never pick a model, so a model change in `app.yaml`
+always reaches everyone. Up to TideRT 0.2.0, recording a conversation's
+context window also kept the conversation on the model it started with;
+set `model_follows_app` to move those conversations too.
+
 ### The tools an agent sees first
 
 With `runtime.tool_injection: focused`, an agent starts each turn with a
