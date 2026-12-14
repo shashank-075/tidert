@@ -35,7 +35,7 @@
 - [Advanced 18 - Composing hook primitives around a tool](https://tidert.github.io/tidert/docs/tutorial/advanced-18-hook-chain): The Hooks V2 engine exposes a small set of primitive actions that compose into non-trivial workflows without writing any middleware.
 - [Advanced 19 - Slash command templates](https://tidert.github.io/tidert/docs/tutorial/advanced-19-slash-commands): An app can offer its users /-commands: short words that expand into a full instruction for the agent.
 - [Advanced 20 - Multimodal image input](https://tidert.github.io/tidert/docs/tutorial/advanced-20-multimodal-image): The chat API accepts image attachments on every user message.
-- [Advanced 21 - RAG knowledge base query](https://tidert.github.io/tidert/docs/tutorial/advanced-21-rag-kb): The rag module ships a complete retrieval-augmented generation pipeline: pluggable vector backend (Qdrant, pgvector, Elasticsearch), embeddings worker embeddings, hybrid search (semantic + BM25), chun
+- [Advanced 21 - Knowledge base query](https://tidert.github.io/tidert/docs/tutorial/advanced-21-rag-kb): The rag module ships a complete retrieval-augmented generation pipeline: pluggable vector backend (Qdrant, pgvector, Elasticsearch), embeddings worker embeddings, hybrid search (semantic + BM25), chun
 - [Advanced 22 - MCP tool integration (Sequential Thinking)](https://tidert.github.io/tidert/docs/tutorial/advanced-22-mcp): The mcp module connects an app to any Model Context Protocol server: the reference servers (Sequential Thinking, Memory, Filesystem, Fetch), community servers (GitHub, Notion, Slack), or your own.
 - [Advanced tutorials](https://tidert.github.io/tidert/docs/tutorial/advanced-index): The first seven tutorials covered the basic shape of a TideRT app: a YAML, a brain, a few tools, capabilities, deploy, chat.
 - [Tutorial](https://tidert.github.io/tidert/docs/tutorial): A linear path from "hello world" to a production-shape multi-agent app.
@@ -76,7 +76,7 @@
 - [Hooks](https://tidert.github.io/tidert/docs/language/tool-hooks): Declarative condition → action pairs that fire on runtime events.
 - [Project Memory](https://tidert.github.io/tidert/docs/language/rules): Persistent, file-backed knowledge that survives context compaction and session restarts.
 - [Production Deployment](https://tidert.github.io/tidert/docs/language/production): What changes when you take a TideRT Go daemon off localhost and put it on the open internet.
-- [RAG Module](https://tidert.github.io/tidert/docs/language/rag): Knowledge bases, ingest, query, reindex.
+- [Knowledge bases (rag module)](https://tidert.github.io/tidert/docs/language/rag): Knowledge bases, ingest, query, reindex.
 - [Background sessions](https://tidert.github.io/tidert/docs/language/background-sessions): Background apps activate without a live chat turn.
 - [Bundle namespaces - compile-time filesystem injection](https://tidert.github.io/tidert/docs/language/bundle-namespaces): An app isn't just one YAML file - it's a bundle directory: the YAML plus a structured set of supporting files (prompts, skills, behavior profiles, assets, and YAML fragments).
 - [Channels](https://tidert.github.io/tidert/docs/language/channels): Channels connect a background app to inbound / outbound I/O - Telegram, Discord, WhatsApp, a webhook, an RSS feed, a cron schedule, or a connector event.
@@ -96,7 +96,7 @@
 
 - [Let agents talk to each other](https://tidert.github.io/tidert/docs/howtos/agents-talk-to-each-other): An agent can hand a task to the agent of another app, and get the answer back without waiting for it.
 - [Attach files to a chat session](https://tidert.github.io/tidert/docs/howtos/attach-files-to-chat): The chat composer ships with a paperclip menu that lets the user drag-drop or pick files for the current message.
-- [Build a RAG bot](https://tidert.github.io/tidert/docs/howtos/build-a-rag-bot): A RAG bot answers questions from a folder of documents.
+- [Give an agent a knowledge base](https://tidert.github.io/tidert/docs/howtos/build-a-rag-bot): An agent with a knowledge base answers questions from your documents.
 - [How-tos](https://tidert.github.io/tidert/docs/howtos): Task-oriented recipes.
 - [How to install an MCP server](https://tidert.github.io/tidert/docs/howtos/install-an-mcp-server): An MCP server reaches your agents in one of two ways: declared in the app's app.yaml, the same for every user, or installed by one user for themselves, with their own credentials.
 - [Let installers customize a module](https://tidert.github.io/tidert/docs/howtos/let-installers-customize-modules): Decide, module by module, whether the people who install your app can see and change its settings for their own copy.

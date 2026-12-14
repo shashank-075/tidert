@@ -205,6 +205,6 @@ servers:
   tool's params are typed and validated upstream).
 
 For purely in-process actions (filesystem, shell, workspace,
-RAG), a native TideRT module is faster and avoids the
+knowledge bases), a native TideRT module is faster and avoids the
 subprocess overhead. MCP is the bridge to "everything outside
 the TideRT codebase that speaks the protocol".

@@ -35,7 +35,7 @@ one that solves a problem you actually have.
 | [Advanced 18 - Composing hook primitives](advanced-18-hook-chain.md)           | Chaining Hooks V2 primitives (`transform_params`, `pipe`, ...) around one tool |
 | [Advanced 19 - Slash commands](advanced-19-slash-commands.md)                  | Client-side built-in commands vs app-declared `ui.slash_commands:` templates  |
 | [Advanced 20 - Multimodal image input](advanced-20-multimodal-image.md)        | Sending image attachments to a vision-capable brain                          |
-| [Advanced 21 - RAG knowledge base query](advanced-21-rag-kb.md)                | The `rag` module's bootstrap → ingest → query → answer pipeline              |
+| [Advanced 21 - Knowledge base query](advanced-21-rag-kb.md)                | The `rag` module's bootstrap → ingest → query → answer pipeline              |
 | [Advanced 22 - MCP tool integration](advanced-22-mcp.md)                       | Wiring a public MCP server (Sequential Thinking) via the `mcp` module        |
 
 ## What "advanced" means here
@@ -96,7 +96,7 @@ For the runtime knobs not covered in any tutorial:
   pre/post-tool callbacks (gate, transform_params,
   transform_result, pipe).
 - [Middleware](../language/17-middleware.md) - LLM-call wrappers
-  for secret masking, content filtering, RAG injection.
+  for secret masking, content filtering, knowledge-base injection.
 - [Triggers and channels](../language/40-channels.md) - seven
   adapters for webhooks, cron, RSS, Telegram, Discord, WhatsApp,
   and connectors.

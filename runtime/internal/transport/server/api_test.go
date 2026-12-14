@@ -387,6 +387,28 @@ func TestAPI_DeleteSession_RemovesDirectory(t *testing.T) {
 	}
 }
 
+func TestAPI_DeleteSession_WhileEventsAreStillQueued(t *testing.T) {
+	h := newAPIHarness(t)
+	_, body := h.do(t, "POST", "/api/apps/app-1/sessions", "user-A", `{}`)
+	var created map[string]any
+	decodeBody(t, body, &created)
+	sid := created["session_id"].(string)
+	for i := 0; i < 2000; i++ {
+		h.bus.Append(context.Background(), sessionstore.Event{
+			Type: sessionstore.EventSystemMessage, SessionID: sid, AppID: "app-1", UserID: "user-A",
+			Message: &sessionstore.MessagePayload{Role: "system", Content: "queued"},
+		})
+	}
+
+	if code, body := h.do(t, "DELETE", "/api/apps/app-1/sessions/"+sid, "user-A", ""); code != http.StatusOK {
+		t.Fatalf("delete: %d %s", code, body)
+	}
+	h.flusher.Flush(context.Background())
+	if _, err := os.Stat(h.paths.SessionDir(sid)); !os.IsNotExist(err) {
+		t.Fatalf("the deleted conversation's folder is back on disk: stat err=%v", err)
+	}
+}
+
 func TestAPI_ListSessions_FiltersByUser(t *testing.T) {
 	h := newAPIHarness(t)
 	mkSession := func(user string) {

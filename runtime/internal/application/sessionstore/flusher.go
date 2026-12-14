@@ -200,6 +200,17 @@ func (f *DiskFlusher) Flush(ctx context.Context) error {
 	}
 }
 
+// FlushSession returns once every event of sid queued before the call is on
+// disk, without waiting for other sessions' later events.
+func (f *DiskFlusher) FlushSession(ctx context.Context, sid string) error {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if !f.started || f.stopped {
+		return nil
+	}
+	return f.shards[ShardOf(sid, len(f.shards))].waitWritten(ctx)
+}
+
 func (f *DiskFlusher) DropFD(sid string) {
 	idx := ShardOf(sid, len(f.shards))
 	path := f.cfg.Paths.EventsFile(sid)

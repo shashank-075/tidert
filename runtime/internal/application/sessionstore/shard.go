@@ -50,8 +50,9 @@ type shardConfig struct {
 }
 
 type queuedEvent struct {
-	ev  Event
-	ack chan error
+	ev      Event
+	ack     chan error
+	barrier bool
 }
 
 type shard struct {
@@ -313,6 +314,27 @@ func (s *shard) tryEnqueueDurableBatch(ctx context.Context, evs []Event) []error
 	return res
 }
 
+// waitWritten returns once every event queued on this shard before the call
+// is on disk.
+func (s *shard) waitWritten(ctx context.Context) error {
+	ack := make(chan error, 1)
+	select {
+	case s.queue <- &queuedEvent{ack: ack, barrier: true}:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.stop:
+		return ErrFlusherStop
+	}
+	select {
+	case err := <-ack:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.done:
+		return nil
+	}
+}
+
 func (s *shard) decPending(sid string) {
 	s.mu.Lock()
 	cur := s.sidPending[sid]
@@ -355,10 +377,19 @@ func (s *shard) run() {
 		s.decPending(qe.ev.SessionID)
 	}
 
+	passBarrier := func(qe *queuedEvent) {
+		flush()
+		qe.ack <- nil
+	}
+
 	drainPending := func() {
 		for {
 			select {
 			case qe := <-s.queue:
+				if qe.barrier {
+					passBarrier(qe)
+					continue
+				}
 				addToBatch(qe)
 				if len(batch) >= s.cfg.batchMax {
 					flush()
@@ -389,6 +420,10 @@ func (s *shard) run() {
 			}()
 			select {
 			case qe := <-s.queue:
+				if qe.barrier {
+					passBarrier(qe)
+					return false
+				}
 				addToBatch(qe)
 				// A caller waits for this event: write it now, with whatever else
 				// is already queued, rather than at the next tick.

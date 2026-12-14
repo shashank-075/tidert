@@ -36,6 +36,7 @@ type Config struct {
 	PublicAPI  PublicAPI       `koanf:"public_api"`
 	Features   map[string]bool `koanf:"features"`
 	Replay     Replay          `koanf:"replay"`
+	Knowledge  Knowledge       `koanf:"knowledge"`
 }
 
 // Replay lets a conversation be run again against recorded tool results, to
@@ -828,4 +829,21 @@ type QuotaPlan struct {
 	KnowledgeMaxWebsitePages int64 `koanf:"knowledge_max_website_pages"`
 	BundleMaxFileBytes       int64 `koanf:"bundle_max_file_bytes"`
 	BundleMaxTotalBytes      int64 `koanf:"bundle_max_total_bytes"`
+}
+
+// Knowledge is where every app's knowledge bases live, unless an app names its
+// own vector store in its rag module config.
+type Knowledge struct {
+	Vector VectorStore `koanf:"vector"`
+}
+
+// VectorStore is a vector database the runtime connects to. Type is qdrant,
+// postgres (pgvector) or elasticsearch. A postgres store with no DSN uses the
+// runtime's own database.
+type VectorStore struct {
+	Type      string `koanf:"type"`
+	URL       string `koanf:"url"`
+	APIKey    string `koanf:"api_key"`
+	DSN       string `koanf:"dsn"`
+	IndexName string `koanf:"index_name"`
 }

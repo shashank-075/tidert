@@ -710,6 +710,15 @@ func (b *Bus) Transcript(sid string) ([]Message, error) {
 	return ReadTranscript(b.cfg.Paths, sid)
 }
 
+// FlushSession returns once the events of sid appended before the call are
+// on disk.
+func (b *Bus) FlushSession(ctx context.Context, sid string) error {
+	if b.cfg.Flusher != nil {
+		return b.cfg.Flusher.FlushSession(ctx, sid)
+	}
+	return nil
+}
+
 func (b *Bus) FlushPending(ctx context.Context) error {
 	if b.cfg.Flusher != nil {
 		return b.cfg.Flusher.Flush(ctx)

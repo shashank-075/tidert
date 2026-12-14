@@ -22,10 +22,13 @@ import (
 type Manager struct {
 	logger *slog.Logger
 
-	mu      sync.RWMutex
-	pools   map[Kind]*pool
-	stopped atomic.Bool
-	started atomic.Bool
+	mu    sync.RWMutex
+	pools map[Kind]*pool
+	// spawning holds, for a kind being spawned, a channel closed when the
+	// spawn ends, so a call made meanwhile waits for it instead of failing.
+	spawning map[Kind]chan struct{}
+	stopped  atomic.Bool
+	started  atomic.Bool
 }
 
 type pool struct {
@@ -59,6 +62,20 @@ func (m *Manager) Spawn(ctx context.Context, spec Spec) error {
 		return fmt.Errorf("%w: kind %q already registered", ErrInvalidSpec, spec.Kind)
 	}
 	m.mu.Unlock()
+
+	done := make(chan struct{})
+	m.mu.Lock()
+	if m.spawning == nil {
+		m.spawning = map[Kind]chan struct{}{}
+	}
+	m.spawning[spec.Kind] = done
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.spawning, spec.Kind)
+		m.mu.Unlock()
+		close(done)
+	}()
 
 	supers := make([]*supervisor, 0, spec.Count)
 	clients := make([]*managedConn, 0, spec.Count)
@@ -112,7 +129,28 @@ func (m *Manager) Pool(kind Kind) []Handle {
 	return out
 }
 
+// Pick returns a connection to a healthy instance of kind. While the kind is
+// still being spawned, it waits for the spawn to end, within ctx.
 func (m *Manager) Pick(ctx context.Context, kind Kind) (Conn, error) {
+	conn, err := m.pick(ctx, kind)
+	if !errors.Is(err, ErrNoHealthyWorker) {
+		return conn, err
+	}
+	m.mu.RLock()
+	done := m.spawning[kind]
+	m.mu.RUnlock()
+	if done == nil {
+		return nil, err
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return m.pick(ctx, kind)
+}
+
+func (m *Manager) pick(ctx context.Context, kind Kind) (Conn, error) {
 	if m.stopped.Load() {
 		return nil, ErrManagerStopped
 	}

@@ -42,6 +42,12 @@ func freePort(t *testing.T) int {
 // stops it when the test ends.
 func startRuntime(t *testing.T) *runtime {
 	t.Helper()
+	return startRuntimeWith(t, "")
+}
+
+// startRuntimeWith starts a runtime whose config gets extra YAML appended.
+func startRuntimeWith(t *testing.T, extra string) *runtime {
+	t.Helper()
 	bin, err := filepath.Abs(os.Getenv("TIDE_E2E_BIN"))
 	if os.Getenv("TIDE_E2E_BIN") == "" || err != nil {
 		t.Skip("TIDE_E2E_BIN is not set: build with make build and point it at runtime/bin")
@@ -51,7 +57,7 @@ func startRuntime(t *testing.T) *runtime {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(home, ".tide", "config.yaml")
-	if err := os.WriteFile(cfg, []byte("public_api:\n  enabled: true\n"), 0o644); err != nil {
+	if err := os.WriteFile(cfg, []byte("public_api:\n  enabled: true\n"+extra), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	port := freePort(t)

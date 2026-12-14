@@ -5,13 +5,13 @@ sidebar_label: Let installers customize modules
 description: Decide, module by module, whether the people who install your app can see and change its settings for their own copy.
 ---
 
-Every module your app uses (a database connection, a RAG index, an
+Every module your app uses (a database connection, a knowledge base, an
 MCP server, a channel...) ships with the config values you gave it
 in your app's own configuration. By default, that's the whole
 story: installers get exactly what you configured, and nothing
 about that module shows up in their own app settings at all.
 
-Sometimes that's not what you want. Maybe your app's RAG module
+Sometimes that's not what you want. Maybe your app's knowledge base
 should point at a folder the installer picks themselves, or your
 database module should use their own connection instead of yours.
 For those cases, you can open up a specific module for the
@@ -39,7 +39,7 @@ they can see and edit its config - the values you set stay as the
 starting point, and the installer's own changes are theirs alone,
 per install.
 
-This is a per-module choice. Turning it on for your RAG module
+This is a per-module choice. Turning it on for your knowledge base
 doesn't touch your database module, your MCP servers, or anything
 else - each one keeps its own switch.
 

@@ -1,7 +1,7 @@
 ---
 id: advanced-21-rag-kb
-title: "Advanced 21 - RAG knowledge base query"
-sidebar_label: "Advanced 21: RAG"
+title: "Advanced 21 - Knowledge base query"
+sidebar_label: "Advanced 21: Knowledge base"
 ---
 
 The `rag` module ships a complete retrieval-augmented
@@ -17,7 +17,7 @@ with citations** loop.
 ```yaml title="app.yaml"
 app:
   app_id: tuto-rag-kb
-  name: Tuto - RAG Knowledge Base Query
+  name: Tuto - Knowledge Base Query
   version: "1.0"
 
 runtime:
@@ -257,7 +257,7 @@ file path inline.
 For sessionless, one-shot semantic search (no agent loop), call
 `rag.query` via the HTTP / module execute API when your deploy
 exposes it. There is **no** `rag.sql_query` tool in this build;
-structure SQL access through `database.query` or RAG sources
+structure SQL access through `database.query` or knowledge-base sources
 configured for DB ingestion.
 
 ## Production deployment

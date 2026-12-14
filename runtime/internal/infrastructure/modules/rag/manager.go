@@ -68,7 +68,9 @@ func ChunkIDs(kb, source string, chunks int) []string {
 }
 
 func (e *Engine) DeleteChunks(ctx context.Context, kb, idKey string, chunks int) error {
-	err := e.backend.DeleteByIDs(ctx, kb, ChunkIDs(kb, idKey, chunks))
+	ids := ChunkIDs(kb, idKey, chunks)
+	err := e.backend.DeleteByIDs(ctx, kb, ids)
+	e.indexFor(kb).remove(ids...)
 	e.invalidate(kb)
 	return err
 }

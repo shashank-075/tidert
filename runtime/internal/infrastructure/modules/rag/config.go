@@ -132,7 +132,7 @@ type Backend struct {
 	// aliases newBackend already accepts, which made the compiler's own
 	// generic config-vs-schema check (validate.CheckConfig) reject a
 	// perfectly working `type: postgres` as invalid.
-	Type         string `json:"type" jsonschema:"title=Type,enum=qdrant,enum=pgvector,enum=postgres,enum=postgresql,enum=pg,enum=elasticsearch,enum=elastic,enum=es,enum=managed"`
+	Type         string `json:"type" jsonschema:"title=Type,enum=qdrant,enum=pgvector,enum=postgres,enum=postgresql,enum=pg,enum=elasticsearch,enum=elastic,enum=es"`
 	Path         string `json:"path" jsonschema:"title=Path"`
 	URL          string `json:"url" jsonschema:"title=URL"`
 	APIKey       string `json:"api_key" jsonschema:"title=API key,format=password"`

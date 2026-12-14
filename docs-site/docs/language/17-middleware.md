@@ -111,8 +111,8 @@ configurable per entry.
 #### `rag_inject`
 
 Retrieve chunks for the latest user message and inject them into
-the system prompt before the LLM call, when the app has a RAG
-retriever wired (see [RAG](37-rag.md)) - a no-op otherwise.
+the system prompt before the LLM call, when the app has a knowledge
+base wired (see [Knowledge bases](37-rag.md)) - a no-op otherwise.
 
 ```yaml
 - rag_inject:

@@ -1,17 +1,16 @@
 ---
 id: howtos-rag
-title: Build a RAG bot
-sidebar_label: RAG bot
+title: Give an agent a knowledge base
+sidebar_label: Knowledge base
 ---
 
-A RAG bot answers questions from a folder of documents. The agent
+An agent with a knowledge base answers questions from your documents. The agent
 indexes the folder once, then on each question retrieves the
 relevant chunks and uses them as context for the reply. Citations
 make it easy to verify what the agent claims.
 
 This how-to puts together three things from the tutorials:
-**memory** isn't needed (RAG keeps state in its own knowledge
-base), **tools** are the `rag.*` actions, and the agent loop is
+**memory** isn't needed (the knowledge base keeps its own state), **tools** are the `rag.*` actions, and the agent loop is
 unchanged.
 
 ## What you'll build
@@ -24,11 +23,27 @@ unchanged.
 
 ## Prerequisites
 
-- A running daemon (with the gateway component up; embeddings go
-  through it). `tided -config config.yaml run` covers both.
-- An authenticated user in the daemon.
-- A `deepseek_main` credential (or whatever provider you prefer)
-  in the per-user vault. Adjust the `brain` block to taste.
+- A vector database the runtime can reach, named once in the
+  runtime's config. Any of these works; the runtime does the rest
+  (chunking, embeddings, indexing, search):
+
+  ```yaml title="config.yaml"
+  knowledge:
+    vector:
+      type: postgres        # the runtime's own Postgres, with pgvector
+      # type: qdrant
+      # url: http://127.0.0.1:6334
+      # type: elasticsearch
+      # url: http://127.0.0.1:9200
+  ```
+
+  With `type: postgres` and no `dsn`, the runtime uses its own
+  database (`database.dsn`); it creates the `vector` extension, which
+  needs a role allowed to. Setting `knowledge.vector` also starts the
+  embeddings worker: release builds compute embeddings on your
+  machine, with a model downloaded on first use into
+  `~/.tide/models`.
+- A model key for the agent. Adjust the `brain` block to taste.
 
 ## Sample data
 
@@ -81,7 +96,7 @@ the remaining months minus a 10% admin fee.
 ```yaml title="app.yaml"
 app:
   app_id: rag-bot
-  name: RAG Bot
+  name: Docs assistant
   version: "1.0"
 
 runtime:
@@ -222,7 +237,7 @@ two-step order because it reads clearly and keeps the two actions
 conceptually separate, not because skipping the first step would
 error.
 
-The "cite the file name" rule turns RAG from a black box into
+The "cite the file name" rule turns the answer from a black box into
 something verifiable. The user can `cat pricing.md` and check the
 quote line by line. Without the citation rule the agent often
 paraphrases without attribution.
@@ -231,8 +246,9 @@ paraphrases without attribution.
 
 The demo YAML is fine locally. For production:
 
-- Persist the vector backend (Qdrant path or remote URL) under
-  `tools.modules.rag.config.backend`.
+- One vector database serves every app (`knowledge.vector`). An app
+  that needs its own sets `tools.modules.rag.config.backend`
+  (`type`, `url` or `dsn`, `api_key`), which wins over the runtime's.
 - Use the real tool names: `rag.create_knowledge_base`,
   `rag.ingest_directory`, `rag.query`, etc. (see
   [rag](../reference/modules/rag.md) for the full list).
@@ -240,5 +256,5 @@ The demo YAML is fine locally. For production:
 ## Cross-references
 
 - [rag module reference](../reference/modules/rag.md)
-- [RAG language page](../language/37-rag.md)
+- [Knowledge bases in YAML](../language/37-rag.md)
 - [YAML building blocks](../concepts/yaml-surface.md)

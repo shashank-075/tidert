@@ -85,7 +85,7 @@ func (s ragSink) Upsert(ctx context.Context, kb string, docs []indexer.Document)
 			defer safego.Recover("rag.Upsert")
 			defer wg.Done()
 			defer func() { <-sem }()
-			_ = s.eng.backend.DeleteBySource(ctx, kb, id)
+			_ = s.eng.DeleteSource(ctx, kb, id)
 		}(d.ID)
 	}
 	wg.Wait()
@@ -99,7 +99,7 @@ func (s ragSink) Upsert(ctx context.Context, kb string, docs []indexer.Document)
 }
 
 func (s ragSink) Delete(ctx context.Context, kb, id string) error {
-	return s.eng.backend.DeleteBySource(ctx, kb, id)
+	return s.eng.DeleteSource(ctx, kb, id)
 }
 
 func isWebSource(t string) bool {

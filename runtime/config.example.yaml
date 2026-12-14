@@ -108,6 +108,15 @@ workers:
   #     count: 2
   #     transport: "unix"
 
+# Knowledge bases: the vector database every app's rag module uses. Setting
+# it also starts the embeddings worker.
+# knowledge:
+#   vector:
+#     type: postgres            # qdrant, postgres (pgvector) or elasticsearch
+#     # dsn: postgres://...     # empty with postgres = the database above
+#     # url: http://127.0.0.1:6334
+#     # api_key: ...
+
 logging:
   level: "info"  # debug, info, warn, error
   format: "tint"  # tint (color), json

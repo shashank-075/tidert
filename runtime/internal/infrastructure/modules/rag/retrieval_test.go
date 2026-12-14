@@ -87,3 +87,100 @@ func indexOf(ss []string, s string) int {
 	}
 	return len(ss)
 }
+
+func TestBM25_MatchesPluralsAndIgnoresFunctionWords(t *testing.T) {
+	b := NewBM25()
+	b.Add("pricing", "Starter: $29/month, 1 user. Team: $99/month, 5 users. We do not offer free trials.")
+	b.Add("onboarding", "Signup, email verification (the link expires in 24h), workspace creation, then invite teammates.")
+	b.Add("refunds", "Full refunds are issued within 30 days of purchase, no questions asked.")
+	hits := b.Search("how long do I have to ask for a refund?", 3)
+	if len(hits) == 0 || hits[0].ID != "refunds" {
+		t.Fatalf("top = %+v, want refunds", hits)
+	}
+	if hits := b.Search("Remboursé", 3); len(hits) != 0 {
+		t.Fatalf("no document mentions it: %+v", hits)
+	}
+	b.Add("fr", "Les remboursements sont effectués sous 30 jours.")
+	if hits := b.Search("remboursement", 3); len(hits) == 0 || hits[0].ID != "fr" {
+		t.Fatalf("a French plural must match its singular: %+v", hits)
+	}
+}
+
+func TestBM25_ARemovedDocumentIsNeverFound(t *testing.T) {
+	b := NewBM25()
+	b.Add("a", "kubernetes rollout")
+	b.Add("b", "kubernetes backup")
+	b.Remove("a")
+	for _, h := range b.Search("kubernetes rollout", 5) {
+		if h.ID == "a" {
+			t.Fatalf("removed document found: %+v", h)
+		}
+	}
+	if b.Len() != 1 {
+		t.Fatalf("len = %d, want 1", b.Len())
+	}
+}
+
+func keywordEngine(t *testing.T, be *fakeBackend) *Engine {
+	t.Helper()
+	cfg, err := ParseConfig(map[string]any{"pipeline": map[string]any{"retrieval": "bm25"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewEngine(cfg, be, fakeEmbedder{dim: 64}, nil)
+}
+
+func foundSource(t *testing.T, eng *Engine, kb, query, source string) bool {
+	t.Helper()
+	hits, err := eng.Query(context.Background(), kb, query, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hits {
+		if h.Source == source {
+			return true
+		}
+	}
+	return false
+}
+
+func TestEngine_KeywordSearchForgetsADeletedSource(t *testing.T) {
+	ctx := context.Background()
+	eng := keywordEngine(t, newFakeBackend())
+	_, _ = eng.Ingest(ctx, "kb", "Full refunds are issued within 30 days.", "refunds.md")
+	_, _ = eng.Ingest(ctx, "kb", "Team plan: $99 per month.", "pricing.md")
+	if !foundSource(t, eng, "kb", "refund", "refunds.md") {
+		t.Fatal("refunds.md not found before the delete")
+	}
+	if err := eng.DeleteSource(ctx, "kb", "refunds.md"); err != nil {
+		t.Fatal(err)
+	}
+	if foundSource(t, eng, "kb", "refund", "refunds.md") {
+		t.Fatal("a deleted document is still found by keyword")
+	}
+}
+
+func TestEngine_KeywordSearchSeesDocumentsFromBeforeARestart(t *testing.T) {
+	ctx := context.Background()
+	be := newFakeBackend()
+	_, _ = keywordEngine(t, be).Ingest(ctx, "kb", "Full refunds are issued within 30 days.", "refunds.md")
+	restarted := keywordEngine(t, be)
+	_, _ = restarted.Ingest(ctx, "kb", "Team plan: $99 per month.", "pricing.md")
+	if !foundSource(t, restarted, "kb", "refund", "refunds.md") {
+		t.Fatal("after a restart and a new ingest, documents from before are not found by keyword")
+	}
+}
+
+func TestEngine_ADroppedKnowledgeBaseComesBackEmpty(t *testing.T) {
+	ctx := context.Background()
+	eng := keywordEngine(t, newFakeBackend())
+	_, _ = eng.Ingest(ctx, "kb", "Full refunds are issued within 30 days.", "refunds.md")
+	_ = foundSource(t, eng, "kb", "refund", "refunds.md")
+	if err := eng.DeleteKB(ctx, "kb"); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = eng.Ingest(ctx, "kb", "Team plan: $99 per month.", "pricing.md")
+	if foundSource(t, eng, "kb", "refund", "refunds.md") {
+		t.Fatal("a document of the dropped knowledge base is still found")
+	}
+}

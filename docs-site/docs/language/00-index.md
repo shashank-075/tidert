@@ -127,7 +127,7 @@ That's a module-name alias, not a shape migration.
 
 - [Cognitive Memory](05-memory.md) - working memory, tasks, notes, facts
 - [Context Management](06-context-management.md) - compaction, summary brain, hooks
-- [Advanced RAG](37-rag.md) - hybrid retrieval, citations, multiple vector-store backends
+- [Knowledge bases](37-rag.md) - hybrid retrieval, citations, multiple vector-store backends
 
 ### Runtime control
 

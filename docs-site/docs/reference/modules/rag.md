@@ -62,4 +62,4 @@ tools:
 
 ## Related
 
-- Longer YAML / concepts: [RAG](../../language/37-rag.md)
+- Longer YAML / concepts: [Knowledge bases](../../language/37-rag.md)

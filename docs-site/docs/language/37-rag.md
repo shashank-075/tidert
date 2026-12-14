@@ -1,12 +1,12 @@
 ---
 id: rag
-title: RAG Module
-sidebar_label: RAG
+title: Knowledge bases (rag module)
+sidebar_label: Knowledge bases
 sidebar_position: 37
 description: Knowledge bases, ingest, query, reindex.
 ---
 
-# RAG Module
+# Knowledge bases (rag module)
 
 The `rag` module indexes sources into knowledge bases and retrieves
 for agents.
@@ -74,4 +74,4 @@ tools:
 
 - [rag module reference](../reference/modules/rag.md)
 - [Built-in tools](04b-builtin-tools.md)
-- [scheduler](../reference/modules/scheduler.md) for session wake-ups (unrelated to RAG auto_index)
+- [scheduler](../reference/modules/scheduler.md) for session wake-ups (unrelated to knowledge-base auto_index)

@@ -60,40 +60,26 @@ func kbDocViewOf(m *models.KBDocument) kbDocView {
 	}
 }
 
-// kbConfig builds the RAG config for KB ingestion: the managed vector service
-// when configured (cloud), otherwise the default (qdrant self-host).
-func kbManaged() bool { return strings.TrimSpace(os.Getenv("TIDE_VECTOR_URL")) != "" }
-
-func kbConfigMap() map[string]any {
-	// Production-grade default: bge-m3 (1024d), state-of-the-art multilingual
-	// retrieval — matches TideRT's multilingual product. Overridable per KB later.
-	raw := map[string]any{"embedding_model": "bge-m3"}
-	if kbManaged() {
-		// Managed backend embeds server-side (nothing local); self-host uses qdrant.
-		raw["backend"] = map[string]any{"type": "managed"}
-	}
-	return raw
+// kbConfigMap is the rag config of the knowledge bases managed through the
+// API: the runtime's vector store (knowledge.vector), or a local Qdrant.
+func (d *Daemon) kbConfigMap() map[string]any {
+	// bge-m3 (1024 dimensions): multilingual retrieval.
+	return withKnowledgeBackend(map[string]any{"embedding_model": "bge-m3"}, knowledgeBackend(d.cfg))
 }
 
-func kbConfig() (rag.Config, error) {
-	return rag.ParseConfig(kbConfigMap())
+func (d *Daemon) kbConfig() (rag.Config, error) {
+	return rag.ParseConfig(d.kbConfigMap())
 }
 
-// kbBackendReady reports whether a vector/embedding backend is available. Cloud
-// (managed) needs only TIDE_VECTOR_URL; self-host needs the local embeddings
-// worker. When not ready, writes an actionable error telling the operator the
-// two supported ways to turn it on, and returns false.
+// kbBackendReady reports whether embeddings are available, and otherwise
+// answers with what to configure.
 func (d *Daemon) kbBackendReady(w http.ResponseWriter) bool {
-	if kbManaged() || d.embeddingsClient != nil {
+	if d.embeddingsClient != nil {
 		return true
 	}
 	writeError(w, http.StatusServiceUnavailable, "embeddings_unavailable",
-		"Knowledge bases need a vector/embedding backend, which isn't configured. "+
-			"Two ways to enable it: (1) Managed (recommended, works on any OS incl. Windows, no local setup): "+
-			"set TIDE_VECTOR_URL and TIDE_VECTOR_SECRET to your vector service. "+
-			"(2) Self-host: run a Qdrant instance and the local embeddings worker "+
-			"(built with the 'onnx' tag). Once either is in place, uploads and website "+
-			"indexing work as usual.")
+		"Knowledge bases need a vector database: set knowledge.vector in the runtime config "+
+			"(type qdrant, postgres or elasticsearch, and its url or dsn), then restart the runtime.")
 	return false
 }
 
@@ -109,7 +95,7 @@ func (d *Daemon) knowledgeSearch(ctx context.Context, userID, appID, query strin
 	if err != nil || len(granted) == 0 {
 		return nil, err
 	}
-	cfg, err := kbConfig()
+	cfg, err := d.kbConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +315,7 @@ func (d *Daemon) ingestKBDocument(ownerScope, kbID, docID, stagePath string) {
 	params, _ := json.Marshal(map[string]any{
 		"knowledge_base": kbID, "path": stagePath, "source": docID, "owner_scope": ownerScope,
 	})
-	wctx := pkgmodule.WithModuleConfig(ctx, kbConfigMap())
+	wctx := pkgmodule.WithModuleConfig(ctx, d.kbConfigMap())
 	res, err := d.bus.Call(wctx, "rag", "ingest_kb_file", params)
 	if err != nil {
 		setFailed("ingest: " + err.Error())
@@ -570,7 +556,7 @@ func (d *Daemon) ingestKBConnector(ownerScope, connectorUser, kbID, docID, conne
 		pmap["items"] = items
 	}
 	params, _ := json.Marshal(pmap)
-	wctx := pkgmodule.WithModuleConfig(ctx, kbConfigMap())
+	wctx := pkgmodule.WithModuleConfig(ctx, d.kbConfigMap())
 	res, err := d.bus.Call(wctx, "rag", "ingest_connector", params)
 	if err != nil {
 		setFailed("index: " + err.Error())
@@ -598,7 +584,7 @@ func (d *Daemon) ingestKBConnector(ownerScope, connectorUser, kbID, docID, conne
 	}
 	// Deleted mid-index → remove the vectors so they aren't orphaned.
 	if d.docGone(kbID, docID) {
-		ing2, _ := rag.NewScopedIngestor(mustKBConfig(), kbEmbedder{c: d.embeddingsClient}, ownerScope)
+		ing2, _ := rag.NewScopedIngestor(d.mustKBConfig(), kbEmbedder{c: d.embeddingsClient}, ownerScope)
 		if ing2 != nil {
 			_ = ing2.DeleteWebsite(context.Background(), kbID, docID, pages)
 		}
@@ -685,7 +671,7 @@ func (d *Daemon) ingestKBWebsite(ownerScope, kbID, docID, site string, maxPages 
 		"max_pages": maxPages, "max_bytes": maxBytes,
 		"files": wopts.Files, "render_js": wopts.RenderJS, "headers": wopts.Headers,
 	})
-	wctx := pkgmodule.WithModuleConfig(ctx, kbConfigMap())
+	wctx := pkgmodule.WithModuleConfig(ctx, d.kbConfigMap())
 	res, err := d.bus.Call(wctx, "rag", "ingest_website", params)
 	if err != nil {
 		setFailed("crawl: " + err.Error())
@@ -722,7 +708,7 @@ func (d *Daemon) ingestKBWebsite(ownerScope, kbID, docID, site string, maxPages 
 	}
 	// Deleted mid-crawl → the crawled page vectors would be orphans; remove them.
 	if d.docGone(kbID, docID) {
-		ing2, _ := rag.NewScopedIngestor(mustKBConfig(), kbEmbedder{c: d.embeddingsClient}, ownerScope)
+		ing2, _ := rag.NewScopedIngestor(d.mustKBConfig(), kbEmbedder{c: d.embeddingsClient}, ownerScope)
 		if ing2 != nil {
 			_ = ing2.DeleteWebsite(context.Background(), kbID, docID, pages)
 		}
@@ -733,8 +719,8 @@ func (d *Daemon) ingestKBWebsite(ownerScope, kbID, docID, site string, maxPages 
 		Updates(map[string]any{"status": "ready", "chunks": chunks, "bytes": bytes, "pages": string(pj), "error": note, "updated_at": time.Now()})
 }
 
-func mustKBConfig() rag.Config {
-	cfg, _ := kbConfig()
+func (d *Daemon) mustKBConfig() rag.Config {
+	cfg, _ := d.kbConfig()
 	return cfg
 }
 
@@ -764,7 +750,7 @@ func (d *Daemon) queryKB(w http.ResponseWriter, r *http.Request) {
 	if req.TopK <= 0 {
 		req.TopK = 5
 	}
-	cfg, err := kbConfig()
+	cfg, err := d.kbConfig()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "kb_failed", err.Error())
 		return
@@ -825,7 +811,7 @@ func (d *Daemon) deleteDocVectors(ctx context.Context, ownerScope, kbID string, 
 	if doc.Chunks <= 0 {
 		return
 	}
-	cfg, cerr := kbConfig()
+	cfg, cerr := d.kbConfig()
 	if cerr != nil {
 		return
 	}

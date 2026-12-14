@@ -87,6 +87,32 @@ setting, its environment variable and its default are listed in
 An app's own `runtime.context`, in its `app.yaml`, sets its budget,
 strategy and whether its memory is shared across a user's conversations.
 
+## Knowledge bases
+
+Agents search documents through the `rag` module and the knowledge-base
+API. Name your vector database once, and every app uses it:
+
+```yaml title="config.yaml"
+knowledge:
+  vector:
+    type: qdrant                 # qdrant, postgres or elasticsearch
+    url: http://qdrant:6334      # qdrant / elasticsearch
+    # api_key: ...
+    # dsn: postgres://...        # postgres; empty = the runtime's database
+```
+
+| Setting | Meaning |
+|---|---|
+| `type` | `qdrant`, `postgres` (pgvector) or `elasticsearch` |
+| `url`, `api_key` | where the Qdrant or Elasticsearch server answers |
+| `dsn` | the Postgres to use; empty with `type: postgres` = the runtime's own database |
+| `index_name` | Elasticsearch index prefix |
+
+Setting it starts the embeddings worker (`workers.embeddings.count`,
+1 by default then). An app can still name its own store in
+`tools.modules.rag.config.backend`. Without `knowledge.vector`, the
+`rag` module expects a Qdrant on `127.0.0.1:6334`.
+
 ## Traces of agent turns
 
 `tided` sends each agent turn as an OpenTelemetry trace when the

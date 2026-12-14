@@ -226,7 +226,7 @@ a keyword inverted index.
 
 - **Semantic** - an in-process vector index built at bootstrap
   (cosine similarity over embeddings, no external vector DB - this
-  is a different, lighter-weight store than the RAG module's).
+  is a different, lighter-weight store than a knowledge base's).
   Multilingual model `paraphrase-multilingual-MiniLM-L12-v2`
   (384 dims). Supports ~50 languages.
 - **Keyword** - inverted index with prefix matching.

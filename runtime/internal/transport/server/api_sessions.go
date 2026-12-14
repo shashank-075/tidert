@@ -678,6 +678,10 @@ func (d *Daemon) deleteSession(w http.ResponseWriter, r *http.Request) {
 		snap := state.Snapshot()
 		d.lifecycle.FireLifecycle(r.Context(), schema.HookEventSessionEnd, snap.AppID, sid, snap.UserID)
 	}
+	if err := d.sessionStore.FlushSession(r.Context(), sid); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "delete_failed", "the conversation's last messages are still being saved; retry the delete")
+		return
+	}
 	d.sessionStore.DropFD(sid)
 	dir := d.sessionPaths.SessionDir(sid)
 	if err := os.RemoveAll(dir); err != nil {

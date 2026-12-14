@@ -315,3 +315,46 @@ func TestManager_NoHealthyWorker_WhenKindUnknown(t *testing.T) {
 		t.Fatalf("err: %v (want %v)", err, ErrNoHealthyWorker)
 	}
 }
+
+func TestManager_PickWaitsForAPoolThatIsStarting(t *testing.T) {
+	exe := buildDummyWorker(t)
+	m := NewManager(quietLogger())
+	_ = m.Start()
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = m.Stop(ctx)
+	}()
+
+	spawned := make(chan error, 1)
+	go func() {
+		spawned <- m.Spawn(context.Background(), Spec{
+			Kind: "slow", Binary: exe, Count: 1, StartTimeout: 10 * time.Second,
+			Env: map[string]string{"DUMMY_STARTUP_DELAY_MS": "800"},
+		})
+	}()
+	time.Sleep(150 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := m.Pick(ctx, "slow")
+	if err != nil {
+		t.Fatalf("a call made while the worker starts failed instead of waiting: %v", err)
+	}
+	_ = conn.Close()
+	if err := <-spawned; err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+}
+
+func TestManager_PickDoesNotWaitForAnUnknownKind(t *testing.T) {
+	m := NewManager(quietLogger())
+	_ = m.Start()
+	start := time.Now()
+	if _, err := m.Pick(context.Background(), "nothing"); !errors.Is(err, ErrNoHealthyWorker) {
+		t.Fatalf("err = %v, want ErrNoHealthyWorker", err)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatal("Pick waited for a kind nobody spawns")
+	}
+}

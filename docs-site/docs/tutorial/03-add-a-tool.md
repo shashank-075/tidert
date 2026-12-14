@@ -169,5 +169,5 @@ write, edit, or delete.
 
 Next: [4. Multi-agent team](04-multi-agent.md) - one coordinator
 dispatching work to specialists in parallel. Or jump to
-[Build a RAG bot](../howtos/build-a-rag-bot.md) - a how-to that
+[Give an agent a knowledge base](../howtos/build-a-rag-bot.md) - a how-to that
 puts the rag module to work over a folder of markdowns.

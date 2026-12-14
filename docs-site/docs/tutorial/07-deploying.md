@@ -187,8 +187,8 @@ The YAML above is the application layer. For a real deploy, also:
 
 - **Deny-by-default capabilities** and explicit grants (this page).
 - **`security.credentials_schema`** so users supply keys safely.
-- **RAG / memory backends** appropriate to your host (see
-  [RAG](../language/37-rag.md)) when you leave a single machine.
+- **Knowledge base and memory stores** appropriate to your host (see
+  [Knowledge bases](../language/37-rag.md)) when you leave a single machine.
 - Platform TLS / auth in front of TideRT is an ops concern;
   keep app secrets in `{{secret.X}}`, never in git.
   Tighten or loosen depending on traffic profile.

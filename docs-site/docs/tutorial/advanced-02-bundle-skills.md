@@ -268,7 +268,7 @@ canonical shape.
 - Full bundle documentation:
   [Bundle namespaces](../language/38-bundle-namespaces.md).
 - Skill system surface (slash command syntax, frontmatter
-  metadata, version checks, RAG-backed help):
+  metadata, version checks, knowledge-base-backed help):
   [Skills](../language/21-skills.md).
 - Behavior profile namespace and the engine that consumes it:
   [Behavior Engine](../language/43-behavior.md).

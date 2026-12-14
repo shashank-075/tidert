@@ -936,6 +936,32 @@ setting, its environment variable and its default are listed in
 An app's own `runtime.context`, in its `app.yaml`, sets its budget,
 strategy and whether its memory is shared across a user's conversations.
 
+## Knowledge bases
+
+Agents search documents through the `rag` module and the knowledge-base
+API. Name your vector database once, and every app uses it:
+
+```yaml title="config.yaml"
+knowledge:
+  vector:
+    type: qdrant                 # qdrant, postgres or elasticsearch
+    url: http://qdrant:6334      # qdrant / elasticsearch
+    # api_key: ...
+    # dsn: postgres://...        # postgres; empty = the runtime's database
+```
+
+| Setting | Meaning |
+|---|---|
+| `type` | `qdrant`, `postgres` (pgvector) or `elasticsearch` |
+| `url`, `api_key` | where the Qdrant or Elasticsearch server answers |
+| `dsn` | the Postgres to use; empty with `type: postgres` = the runtime's own database |
+| `index_name` | Elasticsearch index prefix |
+
+Setting it starts the embeddings worker (`workers.embeddings.count`,
+1 by default then). An app can still name its own store in
+`tools.modules.rag.config.backend`. Without `knowledge.vector`, the
+`rag` module expects a Qdrant on `127.0.0.1:6334`.
+
 ## Traces of agent turns
 
 `tided` sends each agent turn as an OpenTelemetry trace when the
@@ -1238,7 +1264,7 @@ authoring a new YAML.
 
 ## Real-world examples
 
-For production-shape apps (multi-agent, RAG, channels, sandboxed
+For production-shape apps (multi-agent, knowledge bases, channels, sandboxed
 MCP, credentialed brains), see
 [language/15-examples.md](../language/15-examples.md). Each example
 there names the modules it requires, the credentials it expects,
@@ -1553,18 +1579,17 @@ Check, in order:
 
 
 ========================================================================
-# Build a RAG bot
+# Give an agent a knowledge base
 Source: https://tidert.github.io/tidert/docs/howtos/build-a-rag-bot
 ========================================================================
 
-A RAG bot answers questions from a folder of documents. The agent
+An agent with a knowledge base answers questions from your documents. The agent
 indexes the folder once, then on each question retrieves the
 relevant chunks and uses them as context for the reply. Citations
 make it easy to verify what the agent claims.
 
 This how-to puts together three things from the tutorials:
-**memory** isn't needed (RAG keeps state in its own knowledge
-base), **tools** are the `rag.*` actions, and the agent loop is
+**memory** isn't needed (the knowledge base keeps its own state), **tools** are the `rag.*` actions, and the agent loop is
 unchanged.
 
 ## What you'll build
@@ -1577,11 +1602,27 @@ unchanged.
 
 ## Prerequisites
 
-- A running daemon (with the gateway component up; embeddings go
-  through it). `tided -config config.yaml run` covers both.
-- An authenticated user in the daemon.
-- A `deepseek_main` credential (or whatever provider you prefer)
-  in the per-user vault. Adjust the `brain` block to taste.
+- A vector database the runtime can reach, named once in the
+  runtime's config. Any of these works; the runtime does the rest
+  (chunking, embeddings, indexing, search):
+
+  ```yaml title="config.yaml"
+  knowledge:
+    vector:
+      type: postgres        # the runtime's own Postgres, with pgvector
+      # type: qdrant
+      # url: http://127.0.0.1:6334
+      # type: elasticsearch
+      # url: http://127.0.0.1:9200
+  ```
+
+  With `type: postgres` and no `dsn`, the runtime uses its own
+  database (`database.dsn`); it creates the `vector` extension, which
+  needs a role allowed to. Setting `knowledge.vector` also starts the
+  embeddings worker: release builds compute embeddings on your
+  machine, with a model downloaded on first use into
+  `~/.tide/models`.
+- A model key for the agent. Adjust the `brain` block to taste.
 
 ## Sample data
 
@@ -1634,7 +1675,7 @@ the remaining months minus a 10% admin fee.
 ```yaml title="app.yaml"
 app:
   app_id: rag-bot
-  name: RAG Bot
+  name: Docs assistant
   version: "1.0"
 
 runtime:
@@ -1775,7 +1816,7 @@ two-step order because it reads clearly and keeps the two actions
 conceptually separate, not because skipping the first step would
 error.
 
-The "cite the file name" rule turns RAG from a black box into
+The "cite the file name" rule turns the answer from a black box into
 something verifiable. The user can `cat pricing.md` and check the
 quote line by line. Without the citation rule the agent often
 paraphrases without attribution.
@@ -1784,8 +1825,9 @@ paraphrases without attribution.
 
 The demo YAML is fine locally. For production:
 
-- Persist the vector backend (Qdrant path or remote URL) under
-  `tools.modules.rag.config.backend`.
+- One vector database serves every app (`knowledge.vector`). An app
+  that needs its own sets `tools.modules.rag.config.backend`
+  (`type`, `url` or `dsn`, `api_key`), which wins over the runtime's.
 - Use the real tool names: `rag.create_knowledge_base`,
   `rag.ingest_directory`, `rag.query`, etc. (see
   [rag](../reference/modules/rag.md) for the full list).
@@ -1793,7 +1835,7 @@ The demo YAML is fine locally. For production:
 ## Cross-references
 
 - [rag module reference](../reference/modules/rag.md)
-- [RAG language page](../language/37-rag.md)
+- [Knowledge bases in YAML](../language/37-rag.md)
 - [YAML building blocks](../concepts/yaml-surface.md)
 
 
@@ -1812,7 +1854,7 @@ to the full module reference instead of repeating it.
 | Recipe                                           | Page                                                |
 |--------------------------------------------------|-----------------------------------------------------|
 | Let installers customize a module's own settings | [Let installers customize modules](let-installers-customize-modules.md) |
-| Build a RAG bot over a folder of markdowns       | [Build a RAG bot](build-a-rag-bot.md)               |
+| Give an agent a knowledge base of your documents | [Give an agent a knowledge base](build-a-rag-bot.md) |
 | Attach files to a chat session (paperclip menu)  | [Attach files to chat](attach-files-to-chat.md)     |
 | Replay a conversation on a new runtime or model | [Replay a conversation](replay-a-conversation.md) |
 | Install an MCP server (app or per user)          | [Install an MCP server](install-an-mcp-server.md)   |
@@ -1970,13 +2012,13 @@ For the full troubleshooting reference, see the
 Source: https://tidert.github.io/tidert/docs/howtos/let-installers-customize-modules
 ========================================================================
 
-Every module your app uses (a database connection, a RAG index, an
+Every module your app uses (a database connection, a knowledge base, an
 MCP server, a channel...) ships with the config values you gave it
 in your app's own configuration. By default, that's the whole
 story: installers get exactly what you configured, and nothing
 about that module shows up in their own app settings at all.
 
-Sometimes that's not what you want. Maybe your app's RAG module
+Sometimes that's not what you want. Maybe your app's knowledge base
 should point at a folder the installer picks themselves, or your
 database module should use their own connection instead of yours.
 For those cases, you can open up a specific module for the
@@ -2004,7 +2046,7 @@ they can see and edit its config - the values you set stay as the
 starting point, and the installer's own changes are theirs alone,
 per install.
 
-This is a per-module choice. Turning it on for your RAG module
+This is a per-module choice. Turning it on for your knowledge base
 doesn't touch your database module, your MCP servers, or anything
 else - each one keeps its own switch.
 
@@ -2703,7 +2745,7 @@ That's a module-name alias, not a shape migration.
 
 - [Cognitive Memory](05-memory.md) - working memory, tasks, notes, facts
 - [Context Management](06-context-management.md) - compaction, summary brain, hooks
-- [Advanced RAG](37-rag.md) - hybrid retrieval, citations, multiple vector-store backends
+- [Knowledge bases](37-rag.md) - hybrid retrieval, citations, multiple vector-store backends
 
 ### Runtime control
 
@@ -3669,7 +3711,7 @@ a keyword inverted index.
 
 - **Semantic** - an in-process vector index built at bootstrap
   (cosine similarity over embeddings, no external vector DB - this
-  is a different, lighter-weight store than the RAG module's).
+  is a different, lighter-weight store than a knowledge base's).
   Multilingual model `paraphrase-multilingual-MiniLM-L12-v2`
   (384 dims). Supports ~50 languages.
 - **Keyword** - inverted index with prefix matching.
@@ -6708,8 +6750,8 @@ configurable per entry.
 #### `rag_inject`
 
 Retrieve chunks for the latest user message and inject them into
-the system prompt before the LLM call, when the app has a RAG
-retriever wired (see [RAG](37-rag.md)) - a no-op otherwise.
+the system prompt before the LLM call, when the app has a knowledge
+base wired (see [Knowledge bases](37-rag.md)) - a no-op otherwise.
 
 ```yaml
 - rag_inject:
@@ -7890,11 +7932,11 @@ See [Daemon configuration](/docs/install) and
 
 
 ========================================================================
-# RAG Module
+# Knowledge bases (rag module)
 Source: https://tidert.github.io/tidert/docs/language/rag
 ========================================================================
 
-# RAG Module
+# Knowledge bases (rag module)
 
 The `rag` module indexes sources into knowledge bases and retrieves
 for agents.
@@ -7962,7 +8004,7 @@ tools:
 
 - [rag module reference](../reference/modules/rag.md)
 - [Built-in tools](04b-builtin-tools.md)
-- [scheduler](../reference/modules/scheduler.md) for session wake-ups (unrelated to RAG auto_index)
+- [scheduler](../reference/modules/scheduler.md) for session wake-ups (unrelated to knowledge-base auto_index)
 
 
 ========================================================================
@@ -10697,7 +10739,7 @@ tools:
 
 ## Related
 
-- Longer YAML / concepts: [RAG](../../language/37-rag.md)
+- Longer YAML / concepts: [Knowledge bases](../../language/37-rag.md)
 
 
 ========================================================================
@@ -12473,7 +12515,7 @@ write, edit, or delete.
 
 Next: [4. Multi-agent team](04-multi-agent.md) - one coordinator
 dispatching work to specialists in parallel. Or jump to
-[Build a RAG bot](../howtos/build-a-rag-bot.md) - a how-to that
+[Give an agent a knowledge base](../howtos/build-a-rag-bot.md) - a how-to that
 puts the rag module to work over a folder of markdowns.
 
 
@@ -13120,8 +13162,8 @@ The YAML above is the application layer. For a real deploy, also:
 
 - **Deny-by-default capabilities** and explicit grants (this page).
 - **`security.credentials_schema`** so users supply keys safely.
-- **RAG / memory backends** appropriate to your host (see
-  [RAG](../language/37-rag.md)) when you leave a single machine.
+- **Knowledge base and memory stores** appropriate to your host (see
+  [Knowledge bases](../language/37-rag.md)) when you leave a single machine.
 - Platform TLS / auth in front of TideRT is an ops concern;
   keep app secrets in `{{secret.X}}`, never in git.
   Tighten or loosen depending on traffic profile.
@@ -13663,7 +13705,7 @@ canonical shape.
 - Full bundle documentation:
   [Bundle namespaces](../language/38-bundle-namespaces.md).
 - Skill system surface (slash command syntax, frontmatter
-  metadata, version checks, RAG-backed help):
+  metadata, version checks, knowledge-base-backed help):
   [Skills](../language/21-skills.md).
 - Behavior profile namespace and the engine that consumes it:
   [Behavior Engine](../language/43-behavior.md).
@@ -14613,7 +14655,7 @@ different scope:
 
 | Layer            | Fires on                           | Scope                  | Typical use                       |
 |------------------|------------------------------------|------------------------|-----------------------------------|
-| Middleware       | LLM call                           | Per request to the model | Mask secrets, content filter, RAG inject |
+| Middleware       | LLM call                           | Per request to the model | Mask secrets, content filter, knowledge-base inject |
 | Hooks            | Tool call lifecycle (start / end)  | Per individual tool call | Pipe chaining, lint after write, gate     |
 | Behaviour engine | Tool call (with rule evaluation)   | Per tool call (rules)  | "Read before edit", "no `rm -rf`"  |
 
@@ -17193,7 +17235,7 @@ height, turn number) beyond what's shown above is tracked.
 
 
 ========================================================================
-# Advanced 21 - RAG knowledge base query
+# Advanced 21 - Knowledge base query
 Source: https://tidert.github.io/tidert/docs/tutorial/advanced-21-rag-kb
 ========================================================================
 
@@ -17210,7 +17252,7 @@ with citations** loop.
 ```yaml title="app.yaml"
 app:
   app_id: tuto-rag-kb
-  name: Tuto - RAG Knowledge Base Query
+  name: Tuto - Knowledge Base Query
   version: "1.0"
 
 runtime:
@@ -17450,7 +17492,7 @@ file path inline.
 For sessionless, one-shot semantic search (no agent loop), call
 `rag.query` via the HTTP / module execute API when your deploy
 exposes it. There is **no** `rag.sql_query` tool in this build;
-structure SQL access through `database.query` or RAG sources
+structure SQL access through `database.query` or knowledge-base sources
 configured for DB ingestion.
 
 ## Production deployment
@@ -17675,7 +17717,7 @@ servers:
   tool's params are typed and validated upstream).
 
 For purely in-process actions (filesystem, shell, workspace,
-RAG), a native TideRT module is faster and avoids the
+knowledge bases), a native TideRT module is faster and avoids the
 subprocess overhead. MCP is the bridge to "everything outside
 the TideRT codebase that speaks the protocol".
 
@@ -17716,7 +17758,7 @@ one that solves a problem you actually have.
 | [Advanced 18 - Composing hook primitives](advanced-18-hook-chain.md)           | Chaining Hooks V2 primitives (`transform_params`, `pipe`, ...) around one tool |
 | [Advanced 19 - Slash commands](advanced-19-slash-commands.md)                  | Client-side built-in commands vs app-declared `ui.slash_commands:` templates  |
 | [Advanced 20 - Multimodal image input](advanced-20-multimodal-image.md)        | Sending image attachments to a vision-capable brain                          |
-| [Advanced 21 - RAG knowledge base query](advanced-21-rag-kb.md)                | The `rag` module's bootstrap → ingest → query → answer pipeline              |
+| [Advanced 21 - Knowledge base query](advanced-21-rag-kb.md)                | The `rag` module's bootstrap → ingest → query → answer pipeline              |
 | [Advanced 22 - MCP tool integration](advanced-22-mcp.md)                       | Wiring a public MCP server (Sequential Thinking) via the `mcp` module        |
 
 ## What "advanced" means here
@@ -17777,7 +17819,7 @@ For the runtime knobs not covered in any tutorial:
   pre/post-tool callbacks (gate, transform_params,
   transform_result, pipe).
 - [Middleware](../language/17-middleware.md) - LLM-call wrappers
-  for secret masking, content filtering, RAG injection.
+  for secret masking, content filtering, knowledge-base injection.
 - [Triggers and channels](../language/40-channels.md) - seven
   adapters for webhooks, cron, RSS, Telegram, Discord, WhatsApp,
   and connectors.

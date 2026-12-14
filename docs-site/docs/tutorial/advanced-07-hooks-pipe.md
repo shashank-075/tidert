@@ -204,7 +204,7 @@ different scope:
 
 | Layer            | Fires on                           | Scope                  | Typical use                       |
 |------------------|------------------------------------|------------------------|-----------------------------------|
-| Middleware       | LLM call                           | Per request to the model | Mask secrets, content filter, RAG inject |
+| Middleware       | LLM call                           | Per request to the model | Mask secrets, content filter, knowledge-base inject |
 | Hooks            | Tool call lifecycle (start / end)  | Per individual tool call | Pipe chaining, lint after write, gate     |
 | Behaviour engine | Tool call (with rule evaluation)   | Per tool call (rules)  | "Read before edit", "no `rm -rf`"  |
 

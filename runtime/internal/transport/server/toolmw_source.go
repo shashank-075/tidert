@@ -62,6 +62,9 @@ type appModuleConfigSource struct {
 	apps    appGetter
 	deltas  moduleDeltas
 	secrets appSecretAny
+	// knowledge is the runtime's vector store, given to a rag module whose
+	// app names none.
+	knowledge map[string]any
 }
 
 func (s appModuleConfigSource) ModuleConstraints(appID, moduleID string) map[string]any {
@@ -88,6 +91,9 @@ func (s appModuleConfigSource) ModuleConfig(appID, userID, moduleID string) map[
 		return nil
 	}
 	cfg := mb.Config
+	if moduleID == "rag" {
+		cfg = withKnowledgeBackend(cfg, s.knowledge)
+	}
 	if ra.Meta != nil && ra.Meta.BYOK && userID != "" && s.deltas != nil {
 		if d := s.deltas.Deltas(context.Background(), userID, appID, moduleID); len(d) > 0 {
 			cfg = modulesettings.DeepMerge(mb.Config, d)

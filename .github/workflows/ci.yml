@@ -156,6 +156,15 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      pgvector:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     defaults:
       run:
         working-directory: runtime
@@ -171,6 +180,8 @@ jobs:
       - run: make build
       - name: The runtime end to end, through the API and the CLI, with a scripted model
         run: TIDE_E2E_BIN=$PWD/bin go test -tags e2e -count=1 -v ./e2e/
+        env:
+          TIDE_E2E_PGVECTOR_DSN: postgres://postgres:e2e@127.0.0.1:5432/postgres?sslmode=disable
 
   connect-your-product:
     runs-on: ubuntu-latest

@@ -40,6 +40,9 @@ import (
 )
 
 func (d *Daemon) startWorkers(ctx context.Context) {
+	if knowledgeBackend(d.cfg) != nil && d.cfg.Workers.Embeddings.Count == 0 {
+		d.cfg.Workers.Embeddings.Count = 1
+	}
 	if d.cfg.Workers.LLM.Count > 0 {
 		if err := d.startLLMWorker(ctx); err != nil {
 			d.logger.Error("daemon: LLM worker setup failed; LLM calls disabled",

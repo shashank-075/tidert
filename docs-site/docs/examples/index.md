@@ -49,7 +49,7 @@ authoring a new YAML.
 
 ## Real-world examples
 
-For production-shape apps (multi-agent, RAG, channels, sandboxed
+For production-shape apps (multi-agent, knowledge bases, channels, sandboxed
 MCP, credentialed brains), see
 [language/15-examples.md](../language/15-examples.md). Each example
 there names the modules it requires, the credentials it expects,

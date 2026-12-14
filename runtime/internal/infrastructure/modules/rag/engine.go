@@ -26,22 +26,61 @@ type Engine struct {
 }
 
 type kbIndex struct {
-	mu   sync.RWMutex
-	bm25 *BM25
-	docs map[string]Document
+	mu       sync.RWMutex
+	bm25     *BM25
+	docs     map[string]Document
+	bySource map[string]map[string]struct{}
+	loadMu   sync.Mutex
+	loaded   bool
+}
+
+func newKBIndex() *kbIndex {
+	return &kbIndex{bm25: NewBM25(), docs: map[string]Document{}, bySource: map[string]map[string]struct{}{}}
 }
 
 func (ix *kbIndex) add(d Document) {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
+	ix.removeLocked(d.ID)
 	ix.bm25.Add(d.ID, d.Text)
 	ix.docs[d.ID] = Document{ID: d.ID, Text: d.Text, Source: d.Source, Chunk: d.Chunk, Meta: d.Meta}
+	ids := ix.bySource[d.Source]
+	if ids == nil {
+		ids = map[string]struct{}{}
+		ix.bySource[d.Source] = ids
+	}
+	ids[d.ID] = struct{}{}
 }
 
-func (ix *kbIndex) length() int {
-	ix.mu.RLock()
-	defer ix.mu.RUnlock()
-	return ix.bm25.Len()
+func (ix *kbIndex) remove(ids ...string) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	for _, id := range ids {
+		ix.removeLocked(id)
+	}
+}
+
+func (ix *kbIndex) removeSource(source string) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	for id := range ix.bySource[source] {
+		ix.removeLocked(id)
+	}
+}
+
+func (ix *kbIndex) removeLocked(id string) {
+	d, ok := ix.docs[id]
+	if !ok {
+		return
+	}
+	ix.bm25.Remove(id)
+	delete(ix.docs, id)
+	if ids := ix.bySource[d.Source]; ids != nil {
+		delete(ids, id)
+		if len(ids) == 0 {
+			delete(ix.bySource, d.Source)
+		}
+	}
 }
 
 func (ix *kbIndex) search(query string, topN int) []bm25Hit {
@@ -95,7 +134,7 @@ func (e *Engine) IngestLabeled(ctx context.Context, kb, text, idKey, label strin
 
 func (e *Engine) ingest(ctx context.Context, kb, text, idKey, source string, meta map[string]any) (int, error) {
 	if e.embed == nil {
-		return 0, fmt.Errorf("rag: embeddings unavailable (no gateway)")
+		return 0, fmt.Errorf("knowledge base unavailable: set knowledge.vector in the runtime config")
 	}
 	chunks := Chunkize(text, e.cfg.Chunking.Strategy, e.cfg.Chunking.Size, e.cfg.Chunking.Overlap)
 	if len(chunks) == 0 {
@@ -153,7 +192,7 @@ type SourceDoc struct {
 
 func (e *Engine) IngestBatch(ctx context.Context, kb string, items []SourceDoc) (int, error) {
 	if e.embed == nil {
-		return 0, fmt.Errorf("rag: embeddings unavailable (no gateway)")
+		return 0, fmt.Errorf("knowledge base unavailable: set knowledge.vector in the runtime config")
 	}
 	type ref struct{ item, chunk int }
 	var texts []string
@@ -239,15 +278,19 @@ func (e *Engine) indexFor(kb string) *kbIndex {
 	defer e.mu.Unlock()
 	ix := e.idx[kb]
 	if ix == nil {
-		ix = &kbIndex{bm25: NewBM25(), docs: map[string]Document{}}
+		ix = newKBIndex()
 		e.idx[kb] = ix
 	}
 	return ix
 }
 
+// ensureIndex loads the keyword index of kb from the backend once per
+// process, even when documents were added since start.
 func (e *Engine) ensureIndex(ctx context.Context, kb string) (*kbIndex, error) {
 	ix := e.indexFor(kb)
-	if ix.length() > 0 {
+	ix.loadMu.Lock()
+	defer ix.loadMu.Unlock()
+	if ix.loaded {
 		return ix, nil
 	}
 	docs, err := e.backend.Scan(ctx, kb)
@@ -257,7 +300,27 @@ func (e *Engine) ensureIndex(ctx context.Context, kb string) (*kbIndex, error) {
 	for _, d := range docs {
 		ix.add(d)
 	}
+	ix.loaded = true
 	return ix, nil
+}
+
+// DeleteSource removes every chunk of a source from the store and from the
+// keyword index.
+func (e *Engine) DeleteSource(ctx context.Context, kb, source string) error {
+	err := e.backend.DeleteBySource(ctx, kb, source)
+	e.indexFor(kb).removeSource(source)
+	e.invalidate(kb)
+	return err
+}
+
+// DeleteKB drops a knowledge base from the store and from the keyword index.
+func (e *Engine) DeleteKB(ctx context.Context, kb string) error {
+	err := e.backend.DeleteKB(ctx, kb)
+	e.mu.Lock()
+	delete(e.idx, kb)
+	e.mu.Unlock()
+	e.invalidate(kb)
+	return err
 }
 
 func (e *Engine) Query(ctx context.Context, kb, query string, topK int) ([]SearchHit, error) {
@@ -332,7 +395,7 @@ func (e *Engine) rerankHits(ctx context.Context, query string, hits []SearchHit)
 
 func (e *Engine) embedQuery(ctx context.Context, query string) ([]float32, error) {
 	if e.embed == nil {
-		return nil, fmt.Errorf("rag: embeddings unavailable (no gateway)")
+		return nil, fmt.Errorf("knowledge base unavailable: set knowledge.vector in the runtime config")
 	}
 	vecs, _, err := e.embed.EmbedModel(ctx, e.model, pkgmoduleRoleQuery, []string{query})
 	if err != nil {
