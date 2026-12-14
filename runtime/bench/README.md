@@ -19,13 +19,43 @@ The model is `bench/mockllm`, a deterministic OpenAI-compatible server on the sa
 | | TideRT | LangGraph |
 |---|---|---|
 | Agent | `bench/tide/bench-agent/app.yaml` | `bench/langgraph/server.py`, `create_react_agent` |
-| Served by | `tided`, public API `/v1/conversations` with `wait` | FastAPI and uvicorn, one process |
-| Conversation state | sessions on disk, SQLite | `AsyncSqliteSaver` checkpointer |
+| Served by | `tided`, public API `/v1/conversations` with `wait` | FastAPI and uvicorn |
 | Tool | `http.get` | an `httpx` tool |
+| Storage, `BACKEND=sqlite` | SQLite and the session journal | `AsyncSqliteSaver`, one process (SQLite does not take several writers) |
+| Storage, `BACKEND=postgres` | Postgres | `AsyncPostgresSaver` over a `psycopg` pool, `LG_WORKERS` uvicorn workers (default: one per core) |
 
-`bench/load` opens conversations at a fixed concurrency and sends `TURNS` messages in each. It reports turns per second, p50, p95 and p99 latency per turn, and the peak resident memory of the server and its child processes (Linux).
+The LangGraph side follows LangGraph's own production guidance, and its
+versions are pinned in `bench/langgraph/requirements.txt`.
+
+`bench/load` opens conversations at a fixed concurrency and sends `TURNS` messages in each. For each level it reports:
+
+- turns per second, and p50, p95 and p99 latency per turn;
+- the peak resident memory of the server and all its descendant processes (Linux);
+- the CPU time, user and system, those processes used per turn: what a turn costs in server time.
+
+The database server is counted on neither side.
 
 The mock counts the model calls and tool calls it receives. The script prints the totals: each turn must cost two model calls and one tool call on both sides.
+
+## The published series
+
+```bash
+PG_DSN=postgres://user:pass@127.0.0.1:5432/postgres bench/suite.sh
+```
+
+| Scenario | Model latency | Concurrent conversations | Turns each | Question |
+|---|---|---|---|---|
+| `overhead` | 0 | 1, 10, 50, 100 | 5 | What does the runtime itself cost per turn? |
+| `model` | 1 s per call | 100, 500, 1000 | 3 | How many conversations waiting on a model does it carry? |
+| `long` | 0 | 10 | 60 | Does a turn get slower as the conversation grows? |
+
+Each scenario runs on SQLite and, with `PG_DSN`, on Postgres, `REPEAT` times
+(default 3). `bench/report.py` writes `REPORT.md`: the machine, the versions,
+and the median of the runs side by side. The `Bench` workflow runs the series
+on a GitHub runner and attaches the report and the raw results.
+
+For figures to publish, use a dedicated machine, and keep the runtimes off
+the cores of the load generator and the mock: `SERVER_CPUS=0-11 CLIENT_CPUS=12-15`.
 
 ## Options
 
@@ -35,6 +65,11 @@ The mock counts the model calls and tool calls it receives. The script prints th
 | `TURNS` | `5` | messages per conversation |
 | `LATENCY` | `0s` | time each model call takes |
 | `ONLY` | | `tide` or `langgraph` |
+| `BACKEND` | `sqlite` | `sqlite` or `postgres` |
+| `PG_DSN` | | a Postgres DSN allowed to create databases, for `postgres` |
+| `LG_WORKERS` | cores | uvicorn workers for LangGraph on Postgres |
+| `SERVER_CPUS`, `CLIENT_CPUS` | | `taskset` core lists for the runtimes and for the mock and load generator |
+| `CONVS` | 10 × concurrency | conversations per level |
 | `WORK` | a temp dir | where builds, logs, databases and `results.jsonl` go |
 
 Needs Go, Python 3.10+, `curl` and `jq`. The LangGraph side installs its packages in a virtualenv inside `WORK`.

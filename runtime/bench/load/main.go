@@ -34,6 +34,8 @@ type result struct {
 	MeanMs      float64 `json:"mean_ms"`
 	RSSMB       float64 `json:"rss_mb,omitempty"`
 	PeakRSSMB   float64 `json:"peak_rss_mb,omitempty"`
+	CPUSec      float64 `json:"cpu_s,omitempty"`
+	CPUMsTurn   float64 `json:"cpu_ms_per_turn,omitempty"`
 	FirstError  string  `json:"first_error,omitempty"`
 }
 
@@ -110,6 +112,10 @@ func main() {
 		}()
 	}
 
+	cpu0 := 0.0
+	if *pids != "" {
+		cpu0 = cpuSec(*pids)
+	}
 	start := time.Now()
 	var wg sync.WaitGroup
 	for w := 0; w < *conc; w++ {
@@ -155,6 +161,10 @@ func main() {
 	if *pids != "" {
 		res.RSSMB = rssMB(*pids)
 		res.PeakRSSMB = peak
+		res.CPUSec = cpuSec(*pids) - cpu0
+		if len(lat) > 0 {
+			res.CPUMsTurn = res.CPUSec * 1000 / float64(len(lat))
+		}
 	}
 	line, _ := json.Marshal(res)
 	if *outFile != "" {
@@ -167,8 +177,8 @@ func main() {
 		fmt.Println(string(line))
 		return
 	}
-	fmt.Printf("%-10s c=%-5d turns=%-6d err=%-4d %8.1f turns/s  p50 %7.2f ms  p95 %7.2f ms  p99 %7.2f ms  peak RSS %6.0f MB\n",
-		res.Target, res.Concurrency, res.Turns, res.Errors, res.Throughput, res.P50ms, res.P95ms, res.P99ms, res.PeakRSSMB)
+	fmt.Printf("%-10s c=%-5d turns=%-6d err=%-4d %8.1f turns/s  p50 %7.2f ms  p95 %7.2f ms  p99 %7.2f ms  peak RSS %6.0f MB  CPU %6.2f ms/turn\n",
+		res.Target, res.Concurrency, res.Turns, res.Errors, res.Throughput, res.P50ms, res.P95ms, res.P99ms, res.PeakRSSMB, res.CPUMsTurn)
 	if firstErr != "" {
 		fmt.Println("  first error:", firstErr)
 	}
@@ -308,10 +318,11 @@ func pct(sorted []time.Duration, p int) time.Duration {
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
-// rssMB sums the resident memory of the given processes and their children,
-// read from /proc (Linux).
-func rssMB(pids string) float64 {
-	total := 0.0
+// tree lists the given processes and all their descendants, read from
+// /proc (Linux): the children of every thread, since a Go program starts its
+// workers from any of them.
+func tree(pids string) []string {
+	var out []string
 	seen := map[string]bool{}
 	var walk func(pid string)
 	walk = func(pid string) {
@@ -319,26 +330,62 @@ func rssMB(pids string) float64 {
 			return
 		}
 		seen[pid] = true
-		if b, err := os.ReadFile("/proc/" + pid + "/status"); err == nil {
-			for _, line := range strings.Split(string(b), "\n") {
-				if strings.HasPrefix(line, "VmRSS:") {
-					f := strings.Fields(line)
-					if len(f) >= 2 {
-						kb, _ := strconv.ParseFloat(f[1], 64)
-						total += kb / 1024
-					}
+		out = append(out, pid)
+		tasks, _ := os.ReadDir("/proc/" + pid + "/task")
+		for _, task := range tasks {
+			if b, err := os.ReadFile("/proc/" + pid + "/task/" + task.Name() + "/children"); err == nil {
+				for _, c := range strings.Fields(string(b)) {
+					walk(c)
 				}
-			}
-		}
-		if b, err := os.ReadFile("/proc/" + pid + "/task/" + pid + "/children"); err == nil {
-			for _, c := range strings.Fields(string(b)) {
-				walk(c)
 			}
 		}
 	}
 	for _, p := range strings.Split(pids, ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			walk(p)
+		}
+	}
+	return out
+}
+
+// rssMB sums the resident memory of the given processes and their
+// descendants.
+func rssMB(pids string) float64 {
+	total := 0.0
+	for _, pid := range tree(pids) {
+		b, err := os.ReadFile("/proc/" + pid + "/status")
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(line, "VmRSS:") {
+				if f := strings.Fields(line); len(f) >= 2 {
+					kb, _ := strconv.ParseFloat(f[1], 64)
+					total += kb / 1024
+				}
+			}
+		}
+	}
+	return total
+}
+
+// cpuSec is the CPU time, user and system, that the given processes and
+// their descendants have used, those that ended included.
+func cpuSec(pids string) float64 {
+	const ticks = 100.0
+	total := 0.0
+	for _, pid := range tree(pids) {
+		b, err := os.ReadFile("/proc/" + pid + "/stat")
+		if err != nil {
+			continue
+		}
+		s := string(b)
+		f := strings.Fields(s[strings.LastIndexByte(s, ')')+2:])
+		for _, i := range []int{11, 12, 13, 14} {
+			if i < len(f) {
+				v, _ := strconv.ParseFloat(f[i], 64)
+				total += v / ticks
+			}
 		}
 	}
 	return total

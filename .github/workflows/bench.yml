@@ -1,0 +1,69 @@
+name: Bench
+
+on:
+  pull_request:
+    paths:
+      - runtime/bench/**
+      - .github/workflows/bench.yml
+  workflow_dispatch:
+    inputs:
+      repeat:
+        description: Runs of each scenario (the report keeps the median)
+        default: "3"
+      scenarios:
+        description: "Scenarios, one per line: name|latency|levels|turns|convs (empty: the published set)"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: bench
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: runtime
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: runtime/go.mod
+          cache-dependency-path: |
+            runtime/go.sum
+            harness/go.sum
+            runtime/cmd/tided/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq jq postgresql-client
+      - name: The series
+        env:
+          PG_DSN: postgres://postgres:bench@127.0.0.1:5432/postgres?sslmode=disable
+          REPEAT: ${{ inputs.repeat || '1' }}
+          SCENARIOS: ${{ github.event_name == 'pull_request' && 'overhead|0s|1 10|3|' || inputs.scenarios }}
+          OUT: ${{ runner.temp }}/bench
+        run: |
+          [ -n "$SCENARIOS" ] || unset SCENARIOS
+          bench/suite.sh
+          cat "$OUT/REPORT.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench
+          path: |
+            ${{ runner.temp }}/bench/REPORT.md
+            ${{ runner.temp }}/bench/all.jsonl
+            ${{ runner.temp }}/bench/*/run.log
+            ${{ runner.temp }}/bench/*/*.log
