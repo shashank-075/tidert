@@ -869,7 +869,7 @@ func (d *Daemon) buildEngine() {
 	if d.credResolver != nil {
 		host.Credentials = d.credResolver
 	}
-	host.AppSecrets = daemonAppSecrets{store: d.ensureSecretStore()}
+	host.AppSecrets = daemonAppSecrets{store: d.ensureSecretStore(), owner: d.appOwner}
 
 	if gw := strings.TrimSpace(d.cfg.Workers.LLM.GatewayURL); gw != "" {
 		host.MediaGen = mediagen.New(gw)
@@ -972,7 +972,7 @@ func (d *Daemon) buildEngine() {
 	compactor.touch = d.touchContext
 	compactor.touchSync = d.touchContextSync
 	compactor.credResolver = d.credResolver
-	compactor.appSecrets = daemonAppSecrets{store: d.ensureSecretStore()}
+	compactor.appSecrets = daemonAppSecrets{store: d.ensureSecretStore(), owner: d.appOwner}
 	compactor.modelWindow = d.gatewayModelWindow
 	compactor.customerOf = d.customerOwner
 	compactor.recount = func(sid string) {

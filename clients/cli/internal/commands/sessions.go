@@ -35,13 +35,10 @@ func runSessions(ctx context.Context, out io.Writer, appID string, limit int) er
 	if err != nil {
 		return err
 	}
-	if creds == nil || creds.AccessToken == "" {
-		return fmt.Errorf("not signed in — run `tide login` first")
-	}
 	url, err := client.DiscoverAndPing(ctx, 0)
 	if err != nil {
 		if client.IsUnreachable(err) {
-			return fmt.Errorf("%w\n\nIs the daemon running ?", err)
+			return fmt.Errorf("%w\n\nIs the daemon running?", err)
 		}
 		return err
 	}
@@ -51,7 +48,7 @@ func runSessions(ctx context.Context, out io.Writer, appID string, limit int) er
 	}
 	resp, err := c.ListSessions(ctx, appID, limit, 0)
 	if err != nil {
-		return fmt.Errorf("list sessions of %q : %w", appID, err)
+		return fmt.Errorf("list sessions of %q: %w", appID, err)
 	}
 	if resp == nil || len(resp.Sessions) == 0 {
 		fmt.Fprintln(out, "no sessions yet — start one with `tide chat "+appID+"`")

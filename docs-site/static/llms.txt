@@ -4,7 +4,7 @@
 
 ## Getting started
 
-- [TideRT Documentation](https://tidert.github.io/tidert/docs): Build AI agent apps in YAML.
+- [TideRT Documentation](https://tidert.github.io/tidert/docs): The complete agent backend, ready to plug into your product.
 - [Install](https://tidert.github.io/tidert/docs/install): The runtime is one Go program and its workers.
 - [Versioning and stability](https://tidert.github.io/tidert/docs/versioning): TideRT ships under semantic versioning at the release level and an explicit YAML language version (schemaversion).
 

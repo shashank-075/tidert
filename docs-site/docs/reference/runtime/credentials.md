@@ -170,6 +170,14 @@ tide secret set <app-id> <key> [value]
 tide secret delete <app-id> <key>
 ```
 
+A secret belongs to the user who sets it. When a turn reads
+`{{secret.X}}`, it takes the user's own value, then the value the app's
+owner set (the user who installed it), then the daemon's environment
+variable `X`. So the owner sets the model key once with
+`tide secret set`, and every user of the app reaches the model through
+it; a user who sets their own key uses theirs. A user never reads
+another user's value.
+
 App credential *schema* (what keys an app expects) is declared in YAML
 under `security.credentials_schema`. Values are stored with
 `tide secret`, not inlined in the manifest.

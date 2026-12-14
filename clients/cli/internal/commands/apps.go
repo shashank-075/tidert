@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -224,7 +225,7 @@ func NewAppInfo() *cobra.Command {
 func NewAppStatus() *cobra.Command {
 	return &cobra.Command{
 		Use:   "app-status <app-id>",
-		Short: "Show app health checks",
+		Short: "Show whether an app is ready to answer",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := dialClient(cmd.Context())
@@ -239,12 +240,23 @@ func NewAppStatus() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "Status:  %s\n", status["status"])
 			if checks, ok := status["checks"].(map[string]any); ok {
 				fmt.Fprintln(cmd.OutOrStdout(), "Checks:")
-				for name, ok := range checks {
+				names := make([]string, 0, len(checks))
+				for name := range checks {
+					names = append(names, name)
+				}
+				sort.Strings(names)
+				for _, name := range names {
+					ok := checks[name]
 					mark := "✓"
-					if !ok.(bool) {
+					if b, _ := ok.(bool); !b {
 						mark = "✗"
 					}
 					fmt.Fprintf(cmd.OutOrStdout(), "  %s %s\n", mark, name)
+				}
+			}
+			if missing, ok := status["missing_secrets"].([]any); ok {
+				for _, k := range missing {
+					fmt.Fprintf(cmd.OutOrStdout(), "Set the model key: tide secret set %s %v\n", args[0], k)
 				}
 			}
 			return nil

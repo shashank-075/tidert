@@ -131,6 +131,7 @@ func main() {
 	// later start.
 	dataDir := flag.String("data", "", "Data directory to serve (defaults to ~/.tide)")
 	showVersion := flag.Bool("version", false, "Print version and exit")
+	flag.Usage = usage
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("tided " + version.String())
@@ -232,4 +233,32 @@ func statusText(st service.Status) string {
 	default:
 		return "unknown (not installed?)"
 	}
+}
+
+const usageText = `tided runs the TideRT runtime.
+
+usage: tided [-config FILE] [-data DIR] <command> [args]
+
+commands:
+  run                 run the runtime in the foreground (the default)
+  install             register the runtime as a service of this machine
+  uninstall           remove the service
+  start | stop | restart | status
+                      control the service
+  key create          create an API key for the public API
+  lint PATH           check an app folder or app.yaml without installing it
+  replay              replay a recorded conversation on a running runtime
+  eval                replay a gateway dataset and score the replies
+  eval-runner         claim replays queued in the gateway's dashboard and run them
+
+flags:
+  -config FILE        runtime config file (default config.yaml)
+  -data DIR           data directory (default ~/.tide)
+  -version            print the version and exit
+
+Each command takes -h for its own flags.
+`
+
+func usage() {
+	fmt.Fprint(flag.CommandLine.Output(), usageText)
 }

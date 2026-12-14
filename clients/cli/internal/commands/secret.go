@@ -12,10 +12,11 @@ func NewSecret() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "secret",
 		Short: "Manage per-app secrets",
-		Long: `Manage encrypted secrets for a tide app.
+		Long: `Manage the secrets an app reads as {{secret.NAME}} in its manifest.
 
-Secrets are stored encrypted at rest and injected into the agent's
-environment at runtime.`,
+Secrets are sealed at rest. Each user has their own; a user who has not set
+one uses the value the app's owner set, then the daemon's environment
+variable of the same name.`,
 	}
 	cmd.AddCommand(
 		newSecretList(),
@@ -80,7 +81,8 @@ func newSecretSet() *cobra.Command {
 		Use:   "set <app-id> <key> [value]",
 		Short: "Set a secret value",
 		Long: `Set a secret for an app. If value is omitted, reads from stdin.
-The value is stored encrypted at rest on the daemon.`,
+The value is sealed at rest on the daemon. Set by the app's owner, it also
+serves the app's other users who have not set their own.`,
 		Args: cobra.RangeArgs(2, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			appID, key := args[0], args[1]

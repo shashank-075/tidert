@@ -6,60 +6,67 @@ slug: /
 
 # TideRT
 
-Build AI agent apps in YAML. You declare agents, tools, security,
-and UI; TideRT runs them.
+The complete agent backend, ready to plug into your product. You describe
+your agents in a manifest; TideRT runs them behind an API, with durable
+sessions, your end users, MCP tools, human approvals, channels, and a
+model gateway that tracks costs per customer.
 
-```yaml title="hello.yaml"
+```yaml title="hello/app.yaml"
+schema_version: 2
+
 app:
   app_id: hello
-  name: "Hello"
+  name: Hello
+  version: "0.1.0"
+
+runtime:
+  mode: conversation
 
 agents:
-  - id: assistant
-    role: assistant
+  - id: main
+    role: worker
     brain:
-      provider: ollama
-      model: qwen25-7b-gpu:latest
+      provider: openai
       backend: openai_compat
+      model: gpt-4.1
       config:
-        base_url: http://localhost:11434/v1
-        api_key: ollama
-    system_prompt: "Reply with exactly one word: pong."
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
+    system_prompt: You are a helpful assistant. Be concise.
 ```
 
 ```bash
-tide install hello.yaml
+tided lint hello                         # check it without installing
+tide install ./hello
+tide secret set hello OPENAI_API_KEY     # asks for the value
 tide chat hello
-# -> pong
 ```
 
-Use the copy button on code blocks to paste examples into your
-own files.
-
-**Plug in your product:** [Connect your product](https://github.com/tidert/tidert/tree/main/runtime/examples/connect-your-product),
-then [Plug in your interface](api/api-your-interface.md).
+Any OpenAI-compatible endpoint works the same way: change `base_url`,
+`model` and the key (Ollama: `http://localhost:11434/v1`).
 
 ---
 
 ## Where to start
 
-1. [Install](/docs/install) TideRT on your machine.
-2. Follow the [Tutorial](/docs/tutorial/) from hello-world to a
+1. [Install](/docs/install) TideRT and run the runtime.
+2. Follow the [Tutorial](/docs/tutorial/) from a first agent to a
    production-shaped app.
-3. Keep [Language](/docs/language/) open while you edit YAML.
-4. Look up tools in [Module reference](/docs/reference/modules/).
-5. Check [What you can use in app YAML](/docs/concepts/yaml-surface)
-   when you are unsure a name still exists.
+3. Connect your product: [the API](api/api-index.md), then
+   [Plug in your interface](api/api-your-interface.md). A complete
+   example runs in
+   [Connect your product](https://github.com/tidert/tidert/tree/main/runtime/examples/connect-your-product).
+4. Keep [Language](/docs/language/) open while you write the manifest,
+   and look up tools in the [Module reference](/docs/reference/modules/).
 
-Practical recipes: [How-tos](/docs/howtos/). Sample shapes:
-[Examples](/docs/examples/).
+Practical recipes: [How-tos](/docs/howtos/).
 
 ---
 
-## The app YAML
+## The manifest
 
-A TideRT app is one YAML file (or a small bundle directory).
-The usual top-level blocks:
+An app is one `app.yaml` (or a folder with its prompts and skills). The
+usual top-level blocks:
 
 | Block | Purpose | Reference |
 |-------|---------|-----------|
@@ -68,26 +75,9 @@ The usual top-level blocks:
 | `agents:` | Brains, prompts, multi-agent roles. | [Agents](language/03-agents.md) |
 | `tools:` | Modules, capabilities, channels. | [Tools](language/04-tools.md) |
 | `security:` | Behavior profile, credential schema. | [Security](language/11-security.md) |
-| `ui:` | Greeting, workspace pane, widgets. | [Client UI](language/44-client-manifest.md) |
+| `ui:` | Hints for the client that shows the conversation. | [Client UI](language/44-client-manifest.md) |
 | `dev:` | Variables, skills, local helpers. | [Bundle / skills](language/38-bundle-namespaces.md) |
 | `flow:` | Optional fixed pipelines. | [Flows](language/07-flows.md) |
 
-Also valid when you need them: `context`, `documents`, `docs`,
-`templates`, `requirements`.
-
-Validate any file by installing it - the daemon compiles the
-YAML server-side and reports diagnostics if anything's wrong,
-so there's no separate dry-run step needed:
-
-```bash
-tide install path/to/app.yaml
-```
-
----
-
-## Documentation scope
-
-These docs explain **how to write TideRT applications in YAML**.
-They are not an internal handbook of the runtime process or its
-HTTP surface. Stay on Language, Tutorial, Modules, and Concepts
-above.
+`tided lint <folder or app.yaml>` compiles a manifest and prints every
+diagnostic without installing it; `tide install` runs the same checks.

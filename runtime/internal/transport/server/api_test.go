@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -524,17 +523,6 @@ func TestAPI_Diagnostics_ReturnsAllStats(t *testing.T) {
 		if resp[key] == nil {
 			t.Errorf("diag missing key: %s", key)
 		}
-	}
-}
-
-func TestAPI_AppStatus_OK(t *testing.T) {
-	h := newAPIHarness(t)
-	code, body := h.do(t, "GET", "/api/apps/app-1/status", "user-A", "")
-	if code != http.StatusOK {
-		t.Fatalf("status: %d", code)
-	}
-	if !bytes.Contains(body, []byte(`"status":"running"`)) {
-		t.Fatalf("status body: %s", body)
 	}
 }
 

@@ -137,6 +137,43 @@ Show the question with its `choices` as buttons, and a text field when
 
 `deny` means the user skipped it.
 
+### A tool your interface runs
+
+Some actions belong to your screen: open the cart, scroll to a product,
+fill a form. Declare them in the manifest, with the parameters the
+agent sends:
+
+```yaml
+ui:
+  client_tools:
+    - name: open_cart
+      description: Open the customer's cart in the shop's page.
+      parameters:
+        type: object
+        properties:
+          item: {type: string}
+      timeout: 60          # seconds the agent waits for your answer
+```
+
+When the agent calls one, the event is an approval of
+`kind: "client_tool"`, with the tool in `action` and its `params`:
+
+```json
+{ "id": "1354…", "kind": "client_tool", "action": "open_cart",
+  "params": { "item": "rice" } }
+```
+
+Run it, then answer with `approve` and what happened as `reason` (the
+agent reads it), or `deny` with the reason it could not be done:
+
+```json
+{ "decision": "approve", "reason": "cart opened with 1 bag of rice" }
+```
+
+With no answer before `timeout`, the agent is told the app did not
+answer and goes on without it. A tool declared with `display: true` is
+only shown: the agent does not wait for an answer.
+
 ### A sub-agent's work
 
 A sub-agent works in its own conversation: `conversation` in `agent.started`.

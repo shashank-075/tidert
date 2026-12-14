@@ -40,7 +40,7 @@ Resolution time = compile time unless noted "runtime passthrough".
 |-----------|---------|--------|-----------------|
 | User variables | `{{my_var}}` | `dev.variables` | Compile |
 | Environment | `{{env.VAR_NAME}}` | `os.environ`. Raises a compile error when unset. Use `??` for optional. | Compile |
-| Secret | `{{secret.VAR}}` | Encrypted DB first, `os.environ` fallback. | Compile |
+| Secret | `{{secret.VAR}}` | Set with `tide secret set`, sealed at rest. At each turn: the user's own value, then the value the app's owner set, then the daemon's environment variable. | Turn |
 | System | `{{sys.X}}` | The machine that *compiles* the app (`tide lint` / `install`, or CI) - not the deployed session. `timestamp`, `date`, `time`, `hostname`, `platform`/`os`, `arch`, `cwd`, `user`, `pid`, `home`, `tmpdir`/`temp_dir`, `shell`, `is_windows`, `is_linux`, `is_macos`, `path_sep`, `locale`, `shell_family`. An unrecognized key passes through unresolved (`{{sys.whatever}}`) instead of erroring. | Compile |
 | App | `{{app.id}}`, `{{app.name}}`, `{{app.version}}`, `{{app.author}}`, `{{app.description}}` | `app:` block | Compile |
 | Prompt file | `{{prompt.X}}` → `prompts/X.md` | Bundle dir | Compile (file content inlined) |

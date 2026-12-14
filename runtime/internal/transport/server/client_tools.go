@@ -75,10 +75,12 @@ func (b *clientToolBridge) RunClientTool(ctx context.Context, req harness.Client
 		AppID:     req.AppID,
 		UserID:    req.UserID,
 		Approval: &sessionstore.ApprovalPayload{
-			ID:     id,
-			Kind:   "client_tool",
-			Status: "pending",
-			Reason: req.Name,
+			ID:         id,
+			Kind:       "client_tool",
+			Status:     "pending",
+			Reason:     req.Name,
+			ToolName:   req.Name,
+			ToolParams: req.Args,
 			Payload: map[string]any{
 				"tool":   req.Name,
 				"params": req.Args,

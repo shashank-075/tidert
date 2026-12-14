@@ -45,7 +45,7 @@ func runUpgrade(ctx context.Context, checkOnly bool) error {
 		current = "v" + current
 	}
 
-	repo := selfupdate.NewRepositorySlug("tide", "tide")
+	repo := selfupdate.NewRepositorySlug("tidert", "tidert")
 	latest, found, err := selfupdate.DetectLatest(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("checking for updates: %w", err)
@@ -92,7 +92,7 @@ func runUpgrade(ctx context.Context, checkOnly bool) error {
 		return fmt.Errorf("download: %w", err)
 	}
 
-	verDir := filepath.Join(instDir, latestVer)
+	verDir := filepath.Join(instDir, versionDir)
 	if err := extractTarball(tarball, verDir); err != nil {
 		return fmt.Errorf("extract: %w", err)
 	}

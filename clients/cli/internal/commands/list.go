@@ -35,7 +35,7 @@ func runList(ctx context.Context, out io.Writer, includeDisabled bool) error {
 	url, err := client.DiscoverAndPing(ctx, 0)
 	if err != nil {
 		if client.IsUnreachable(err) {
-			return fmt.Errorf("%w\n\nIs the daemon running ? Try: tided -config config.yaml", err)
+			return fmt.Errorf("%w\n\nIs the daemon running? Try: tided -config ~/.tide/config.yaml run", err)
 		}
 		return err
 	}
@@ -47,10 +47,16 @@ func runList(ctx context.Context, out io.Writer, includeDisabled bool) error {
 
 	apps, err := c.ListApps(ctx, includeDisabled)
 	if err != nil {
-		return fmt.Errorf("list apps : %w", err)
+		return fmt.Errorf("list apps: %w", err)
+	}
+	if len(apps) == 0 && !includeDisabled {
+		if all, err := c.ListApps(ctx, true); err == nil && len(all) > 0 {
+			fmt.Fprintf(out, "no enabled apps; %d disabled (tide list --all)\n", len(all))
+			return nil
+		}
 	}
 	if len(apps) == 0 {
-		fmt.Fprintln(out, "no apps installed (try : tide install <source>)")
+		fmt.Fprintln(out, "no apps installed (try: tide install <source>)")
 		return nil
 	}
 	renderAppsTable(out, apps)

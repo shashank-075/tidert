@@ -50,6 +50,12 @@ func TestClientToolBridge(t *testing.T) {
 				for k, ap := range st.Approvals {
 					if ap.Kind == "client_tool" && ap.Status == "pending" {
 						id = k
+						if ap.ToolName != "add_to_cart" {
+							t.Errorf("the interface is told which tool to run, got %q", ap.ToolName)
+						}
+						if sid == "root-1" && ap.ToolParams["sku"] != "X" {
+							t.Errorf("the interface gets the tool's parameters, got %v", ap.ToolParams)
+						}
 					}
 				}
 				st.RUnlock()

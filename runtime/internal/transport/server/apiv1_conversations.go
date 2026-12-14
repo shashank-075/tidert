@@ -45,6 +45,7 @@ type v1Message struct {
 
 type v1Approval struct {
 	ID        string         `json:"id"`
+	Kind      string         `json:"kind,omitempty"`
 	Action    string         `json:"action"`
 	Params    map[string]any `json:"params,omitempty"`
 	Risk      string         `json:"risk,omitempty"`
@@ -155,7 +156,7 @@ func (d *Daemon) v1Progress(sid string, after uint64) (running bool, replies []v
 	for _, a := range snap.Approvals {
 		if a.Status == "pending" || a.Status == "" {
 			params, _ := paramsInFolder(a.ToolParams, folder).(map[string]any)
-			pending = append(pending, v1Approval{ID: a.ID, Action: a.ToolName, Params: params, Risk: a.RiskLevel, CreatedAt: v1Nano(a.CreatedAt)})
+			pending = append(pending, v1Approval{ID: a.ID, Kind: a.Kind, Action: a.ToolName, Params: params, Risk: a.RiskLevel, CreatedAt: v1Nano(a.CreatedAt)})
 		}
 	}
 	sort.Slice(pending, func(i, j int) bool { return pending[i].CreatedAt < pending[j].CreatedAt })

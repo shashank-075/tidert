@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -653,14 +655,65 @@ func (d *Daemon) diagnostics(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) appStatus(w http.ResponseWriter, r *http.Request) {
 	appID := chi.URLParam(r, "app_id")
-	writeJSON(w, http.StatusOK, map[string]any{
+	ra, err := d.appMgr.Get(r.Context(), appID)
+	switch {
+	case errors.Is(err, appmgr.ErrAppDisabled):
+		writeJSON(w, http.StatusOK, map[string]any{
+			"app_id": appID,
+			"status": "disabled",
+			"checks": map[string]bool{"enabled": false},
+		})
+		return
+	case err != nil || ra == nil:
+		writeError(w, appMgrErrStatus(err), "app_not_found", "no app "+appID)
+		return
+	}
+	secrets := daemonAppSecrets{store: d.ensureSecretStore(), owner: d.appOwner}
+	uid := userIDOf(r.Context())
+	keysSet := true
+	missing := []string{}
+	if ra.Definition != nil {
+		for _, a := range ra.Definition.Agents {
+			key := brainSecretName(a.Brain.Config)
+			if key == "" {
+				continue
+			}
+			if _, ok := secrets.GetForUser(uid, appID, key); !ok {
+				keysSet = false
+				missing = append(missing, key)
+			}
+		}
+	}
+	status := "ready"
+	switch {
+	case ra.Definition == nil:
+		status = "not compiled"
+	case !keysSet:
+		status = "missing model key"
+	}
+	out := map[string]any{
 		"app_id": appID,
-		"status": "running",
+		"status": status,
 		"checks": map[string]bool{
-			"session_store": true,
-			"realtime":      true,
+			"enabled":    true,
+			"compiled":   ra.Definition != nil,
+			"model_keys": keysSet,
 		},
-	})
+	}
+	if len(missing) > 0 {
+		out["missing_secrets"] = missing
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+var brainSecretRef = regexp.MustCompile(`^\{\{\s*secret\.([A-Za-z0-9_]+)\s*\}\}$`)
+
+func brainSecretName(cfg map[string]any) string {
+	v, _ := cfg["api_key"].(string)
+	if m := brainSecretRef.FindStringSubmatch(strings.TrimSpace(v)); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 func (d *Daemon) appErrors(w http.ResponseWriter, r *http.Request) {

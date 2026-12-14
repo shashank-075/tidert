@@ -638,3 +638,40 @@ var (
 	_ = fmt.Sprintf
 	_ = context.Background
 )
+
+func TestAppsAPI_StatusSaysWhetherTheAppCanAnswer(t *testing.T) {
+	h := newAppMgrHarness(t)
+	h.mux.With(authMiddleware).Get("/api/apps/{app_id}/status", h.daemon.appStatus)
+
+	if code, _ := h.do(t, "GET", "/api/apps/no-such-app/status", "alice", nil); code != http.StatusNotFound {
+		t.Fatalf("an unknown app has no status, got %d", code)
+	}
+	if code, _ := h.do(t, "POST", "/api/apps/install", "alice", map[string]any{"source": h.srcDir}); code != http.StatusOK {
+		t.Fatalf("install: %d", code)
+	}
+	if _, body := h.do(t, "GET", "/api/apps/chat/status", "alice", nil); body["status"] != "ready" {
+		t.Fatalf("an installed app with its key is ready: %v", body)
+	}
+
+	keyed := filepath.Join(t.TempDir(), "keyed")
+	writeMinimalAppForHarness(t, keyed, "keyed")
+	raw, _ := os.ReadFile(filepath.Join(keyed, "app.yaml"))
+	_ = os.WriteFile(filepath.Join(keyed, "app.yaml"), []byte(strings.Replace(string(raw), `api_key: "sk-test"`, `api_key: "{{secret.MODEL_KEY}}"`, 1)), 0o644)
+	if code, body := h.do(t, "POST", "/api/apps/install", "alice", map[string]any{"source": keyed}); code != http.StatusOK {
+		t.Fatalf("install keyed: %d %v", code, body)
+	}
+	_, body := h.do(t, "GET", "/api/apps/keyed/status", "alice", nil)
+	if body["status"] != "missing model key" {
+		t.Fatalf("an app whose model key is not set says so: %v", body)
+	}
+	if missing, _ := body["missing_secrets"].([]any); len(missing) != 1 || missing[0] != "MODEL_KEY" {
+		t.Fatalf("the missing key is named: %v", body)
+	}
+
+	if code, _ := h.do(t, "POST", "/api/apps/chat/disable", "alice", nil); code != http.StatusOK {
+		t.Fatalf("disable: %d", code)
+	}
+	if _, body := h.do(t, "GET", "/api/apps/chat/status", "alice", nil); body["status"] != "disabled" {
+		t.Fatalf("a disabled app says it is disabled: %v", body)
+	}
+}

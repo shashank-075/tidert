@@ -18,7 +18,7 @@ func runLintCommand(cfgPath string, args []string) {
 }
 
 func runLint(cfgPath string, args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
+	if len(args) != 1 || args[0] == "-h" || args[0] == "--help" || args[0] == "-help" {
 		fmt.Fprintln(stderr, "usage: tided lint <app folder or app.yaml>")
 		return 2
 	}
