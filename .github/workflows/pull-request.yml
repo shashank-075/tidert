@@ -1,7 +1,8 @@
 name: Pull request
 
+# pull_request, not pull_request_target: on this repository pull_request_target runs never start (startup_failure).
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
@@ -42,6 +43,8 @@ jobs:
 
   labels:
     name: Area labels
+    # A fork's pull request gets a read-only token, so it cannot be labelled from here.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
