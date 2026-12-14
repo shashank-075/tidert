@@ -68,6 +68,51 @@ type sessionRunState struct {
 	// memory, bounded by this session's lifecycle. Nil for non-embed sessions.
 	clientContext map[string]any
 	focus         harness.FocusRequest
+	// forgotten: the runner dropped this state; whoever still holds it takes
+	// the session's new one.
+	forgotten bool
+}
+
+// lockState returns the session's run state, created if missing, locked.
+func (r *sessionRunner) lockState(sessionID string) *sessionRunState {
+	for {
+		v, _ := r.states.LoadOrStore(sessionID, &sessionRunState{})
+		st := v.(*sessionRunState)
+		st.mu.Lock()
+		if !st.forgotten {
+			return st
+		}
+		st.mu.Unlock()
+	}
+}
+
+// Forget drops the run state of a session with no turn running, queued or
+// waking, and no one waiting for it to go idle, so the memory of a session
+// that left the store's memory is freed too. It reports whether it did.
+func (r *sessionRunner) Forget(sessionID string) bool {
+	if r == nil || sessionID == "" {
+		return false
+	}
+	r.cancelMu.Lock()
+	_, inflight := r.inflight[sessionID]
+	_, waited := r.idle[sessionID]
+	r.cancelMu.Unlock()
+	if inflight || waited {
+		return false
+	}
+	v, ok := r.states.Load(sessionID)
+	if !ok {
+		return false
+	}
+	st := v.(*sessionRunState)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.running || len(st.queue) > 0 || st.wakePending {
+		return false
+	}
+	st.forgotten = true
+	r.states.CompareAndDelete(sessionID, st)
+	return true
 }
 
 type queuedTurn struct {
@@ -158,9 +203,7 @@ func (r *sessionRunner) TryMarkRehydrated(sessionID string) bool {
 	if r == nil || sessionID == "" {
 		return false
 	}
-	v, _ := r.states.LoadOrStore(sessionID, &sessionRunState{})
-	st := v.(*sessionRunState)
-	st.mu.Lock()
+	st := r.lockState(sessionID)
 	defer st.mu.Unlock()
 	if st.rehydrated {
 		return false
@@ -257,10 +300,7 @@ func (r *sessionRunner) WakeTurn(in harness.TurnInput) {
 	if r == nil || in.SessionID == "" || in.AppID == "" {
 		return
 	}
-	v, _ := r.states.LoadOrStore(in.SessionID, &sessionRunState{})
-	st := v.(*sessionRunState)
-
-	st.mu.Lock()
+	st := r.lockState(in.SessionID)
 	if in.UserJWT != "" {
 		st.lastJWT = in.UserJWT
 	} else if st.lastJWT != "" {
@@ -283,10 +323,7 @@ func (r *sessionRunner) SubmitUserTurn(in harness.TurnInput, persist func() (uin
 	if r == nil || in.SessionID == "" || in.AppID == "" || persist == nil {
 		return false, 0, 0, errors.New("submit: missing runner, ids, or persist")
 	}
-	v, _ := r.states.LoadOrStore(in.SessionID, &sessionRunState{})
-	st := v.(*sessionRunState)
-
-	st.mu.Lock()
+	st := r.lockState(in.SessionID)
 	if in.UserJWT != "" {
 		st.lastJWT = in.UserJWT
 	} else if st.lastJWT != "" {
@@ -324,9 +361,7 @@ func (r *sessionRunner) SetClientContext(sessionID string, cc map[string]any) {
 	if r == nil || sessionID == "" || len(cc) == 0 {
 		return
 	}
-	v, _ := r.states.LoadOrStore(sessionID, &sessionRunState{})
-	st := v.(*sessionRunState)
-	st.mu.Lock()
+	st := r.lockState(sessionID)
 	st.clientContext = cc
 	st.mu.Unlock()
 }
@@ -335,9 +370,7 @@ func (r *sessionRunner) SetFocus(sessionID string, focus *harness.FocusRequest) 
 	if r == nil || sessionID == "" || focus == nil {
 		return
 	}
-	v, _ := r.states.LoadOrStore(sessionID, &sessionRunState{})
-	st := v.(*sessionRunState)
-	st.mu.Lock()
+	st := r.lockState(sessionID)
 	st.focus = *focus
 	st.mu.Unlock()
 }
@@ -347,10 +380,7 @@ func (r *sessionRunner) WakeSession(appID, sessionID, userID string) {
 	if r == nil || in.SessionID == "" || in.AppID == "" {
 		return
 	}
-	v, _ := r.states.LoadOrStore(in.SessionID, &sessionRunState{})
-	st := v.(*sessionRunState)
-
-	st.mu.Lock()
+	st := r.lockState(in.SessionID)
 	if in.UserJWT != "" {
 		st.lastJWT = in.UserJWT
 	} else if st.lastJWT != "" {
@@ -377,10 +407,15 @@ func (r *sessionRunner) DrainInjects(appID, sessionID, userID string) {
 	if r == nil || r.midTurnRefire == nil || sessionID == "" || appID == "" {
 		return
 	}
-	v, _ := r.states.LoadOrStore(sessionID, &sessionRunState{})
-	st := v.(*sessionRunState)
-	for {
-		st.mu.Lock()
+	st := r.lockState(sessionID)
+	for first := true; ; first = false {
+		if !first {
+			st.mu.Lock()
+			if st.forgotten {
+				st.mu.Unlock()
+				st = r.lockState(sessionID)
+			}
+		}
 		if st.running {
 			st.mu.Unlock()
 			return
@@ -399,23 +434,6 @@ func (r *sessionRunner) DrainInjects(appID, sessionID, userID string) {
 		if !r.midTurnRefire(sessionID) {
 			return
 		}
-	}
-}
-
-func (r *sessionRunner) Forget(sessionID string) {
-	if r == nil {
-		return
-	}
-	v, ok := r.states.Load(sessionID)
-	if !ok {
-		return
-	}
-	st := v.(*sessionRunState)
-	st.mu.Lock()
-	running := st.running
-	st.mu.Unlock()
-	if !running {
-		r.states.Delete(sessionID)
 	}
 }
 

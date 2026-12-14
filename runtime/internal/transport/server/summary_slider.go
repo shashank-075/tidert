@@ -107,6 +107,19 @@ func (m *summarySlider) state(sid string) *slideState {
 	return st
 }
 
+// Forget drops the session's state and token unless a pass runs for it.
+func (m *summarySlider) Forget(sid string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	if st := m.sessions[sid]; st == nil || st.inflight == 0 {
+		delete(m.sessions, sid)
+		delete(m.jwts, sid)
+	}
+	m.mu.Unlock()
+}
+
 func (m *summarySlider) Touch(sid, jwt string) {
 	if m == nil || sid == "" || m.base.Err() != nil {
 		return

@@ -422,3 +422,113 @@ func TestDrainInjects_AMessageQueuedAfterTheTurnEndedIsRead(t *testing.T) {
 		t.Fatalf("once read, no further turn: got %d", got)
 	}
 }
+
+func TestSessionRunner_ForgetFreesAnIdleSessionOnly(t *testing.T) {
+	release := make(chan struct{})
+	var started atomic.Int32
+	exec := func(_ context.Context, _ harness.TurnInput) error {
+		started.Add(1)
+		<-release
+		return nil
+	}
+	r := newSessionRunner(exec, time.Minute, testLogger())
+	r.WakeSession("app", "sess", "u")
+	waitUntil(t, func() bool { return started.Load() == 1 }, "turn started")
+
+	if r.Forget("sess") {
+		t.Fatal("Forget dropped a session whose turn is running")
+	}
+	close(release)
+	waitUntil(t, func() bool { return runnerIdle(r, "sess") }, "runner idle")
+	if !r.Forget("sess") {
+		t.Fatal("Forget kept an idle session")
+	}
+	if _, ok := r.states.Load("sess"); ok {
+		t.Fatal("the idle session's state is still held")
+	}
+}
+
+func TestSessionRunner_ForgetNeverLetsTwoTurnsRunTogether(t *testing.T) {
+	var concurrent, maxConcurrent, turns atomic.Int32
+	exec := func(_ context.Context, _ harness.TurnInput) error {
+		n := concurrent.Add(1)
+		for {
+			m := maxConcurrent.Load()
+			if n <= m || maxConcurrent.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		turns.Add(1)
+		time.Sleep(50 * time.Microsecond)
+		concurrent.Add(-1)
+		return nil
+	}
+	r := newSessionRunner(exec, time.Minute, testLogger())
+	stop := make(chan struct{})
+	var forgets sync.WaitGroup
+	forgets.Add(1)
+	go func() {
+		defer forgets.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				r.Forget("sess")
+			}
+		}
+	}()
+	for i := 0; i < 2000; i++ {
+		r.WakeSession("app", "sess", "u")
+	}
+	waitUntil(t, func() bool { return runnerIdle(r, "sess") }, "runner idle")
+	close(stop)
+	forgets.Wait()
+	if got := maxConcurrent.Load(); got != 1 {
+		t.Fatalf("%d turns of one session ran at once while it was being forgotten, want 1", got)
+	}
+	if turns.Load() == 0 {
+		t.Fatal("no turn ran")
+	}
+}
+
+func TestEvictedSessionLeavesNothingBehind(t *testing.T) {
+	d := &Daemon{
+		sessionRunner:     newSessionRunner(func(context.Context, harness.TurnInput) error { return nil }, time.Minute, testLogger()),
+		summaryMaintainer: &summaryMaintainer{pending: map[string]struct{}{}, jwts: map[string]string{}},
+		summarySlider:     &summarySlider{sessions: map[string]*slideState{}, jwts: map[string]string{}},
+		treeBuilder:       &treeBuilder{running: map[string]bool{}, again: map[string]bool{}, jwts: map[string]string{}},
+	}
+	const sid = "sess-evicted"
+	d.sessionRunner.states.Store(sid, &sessionRunState{lastJWT: "jwt"})
+	guardCache.Store(sid, cachedGuard{at: time.Now()})
+	d.summaryMaintainer.jwts[sid] = "jwt"
+	d.summarySlider.sessions[sid] = &slideState{}
+	d.summarySlider.jwts[sid] = "jwt"
+	d.treeBuilder.jwts[sid] = "jwt"
+
+	d.forgetSessionCaches(sid)
+
+	var left []string
+	if _, ok := d.sessionRunner.states.Load(sid); ok {
+		left = append(left, "run state")
+	}
+	if _, ok := guardCache.Load(sid); ok {
+		left = append(left, "guard")
+	}
+	if _, ok := d.summaryMaintainer.jwts[sid]; ok {
+		left = append(left, "summary token")
+	}
+	if _, ok := d.summarySlider.sessions[sid]; ok {
+		left = append(left, "slider state")
+	}
+	if _, ok := d.summarySlider.jwts[sid]; ok {
+		left = append(left, "slider token")
+	}
+	if _, ok := d.treeBuilder.jwts[sid]; ok {
+		left = append(left, "tree token")
+	}
+	if len(left) > 0 {
+		t.Fatalf("an evicted session still holds: %v", left)
+	}
+}

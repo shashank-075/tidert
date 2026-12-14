@@ -1018,10 +1018,17 @@ func resolveWorkerBinary(explicit, defaultName string) (string, error) {
 	return "", errors.New("worker binary not found in config, alongside daemon, or in PATH")
 }
 
+// forgetSessionCaches frees what the daemon keeps for a session the store
+// dropped from memory. Work still running for it keeps its part.
 func (d *Daemon) forgetSessionCaches(sid string) {
 	d.ctxParts.Delete(sid)
 	d.compactionAttempt.Delete(sid)
 	d.identityVars.Delete(sid)
+	guardCache.Delete(sid)
+	d.sessionRunner.Forget(sid)
+	d.summaryMaintainer.Forget(sid)
+	d.summarySlider.Forget(sid)
+	d.treeBuilder.Forget(sid)
 }
 
 func cacheLastMessage() bool {

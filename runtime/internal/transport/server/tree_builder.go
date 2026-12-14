@@ -96,6 +96,19 @@ func (b *treeBuilder) Stop() {
 	b.wg.Wait()
 }
 
+// Forget drops the session's token unless a build runs for it.
+func (b *treeBuilder) Forget(sid string) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	if !b.running[sid] {
+		delete(b.jwts, sid)
+		delete(b.again, sid)
+	}
+	b.mu.Unlock()
+}
+
 func (b *treeBuilder) Touch(sid, jwt string) {
 	if b == nil || sid == "" || b.base.Err() != nil {
 		return

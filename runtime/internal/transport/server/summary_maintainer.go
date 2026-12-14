@@ -124,6 +124,18 @@ func (m *summaryMaintainer) Stop() {
 	m.wg.Wait()
 }
 
+// Forget drops the session's token unless a pass waits for it.
+func (m *summaryMaintainer) Forget(sessionID string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	if _, waiting := m.pending[sessionID]; !waiting {
+		delete(m.jwts, sessionID)
+	}
+	m.mu.Unlock()
+}
+
 func (m *summaryMaintainer) Touch(sessionID, jwt string) {
 	if m == nil || sessionID == "" {
 		return
