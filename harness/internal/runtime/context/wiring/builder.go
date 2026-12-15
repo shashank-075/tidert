@@ -13,6 +13,7 @@ import (
 	"github.com/tidert/tidert/harness/internal/runtime/context/index"
 	"github.com/tidert/tidert/harness/internal/runtime/context/injection"
 	"github.com/tidert/tidert/harness/internal/runtime/context/prompt"
+	"github.com/tidert/tidert/runtime/pkg/harness"
 	"github.com/tidert/tidert/runtime/pkg/harness/llm"
 	domainmodule "github.com/tidert/tidert/runtime/pkg/harness/module"
 	"github.com/tidert/tidert/runtime/pkg/harness/policy"
@@ -34,6 +35,9 @@ type Builder struct {
 	Connectors ConnectorResolver
 
 	Knowledge KnowledgeGrants
+
+	// UserSkills lists the skills each user wrote; nil = none.
+	UserSkills harness.UserSkills
 
 	IndexBuilder *index.Builder
 
@@ -80,6 +84,24 @@ func (b *Builder) WithKnowledge(k KnowledgeGrants) *Builder {
 func (b *Builder) WithConnectors(c ConnectorResolver) *Builder {
 	b.Connectors = c
 	return b
+}
+
+// WithUserSkills makes the agents aware of the skills their user wrote.
+func (b *Builder) WithUserSkills(s harness.UserSkills) *Builder {
+	b.UserSkills = s
+	return b
+}
+
+func (b *Builder) userSkills(in runtime.ContextRequest) []prompt.SkillEntry {
+	if b.UserSkills == nil || !in.UseSkillEnabled || in.UserID == "" || in.App == nil || in.App.Meta == nil {
+		return nil
+	}
+	list := b.UserSkills.UserSkills(in.App.Meta.AppID, in.UserID)
+	out := make([]prompt.SkillEntry, 0, len(list))
+	for _, sk := range list {
+		out = append(out, prompt.SkillEntry{Name: strings.TrimPrefix(sk.Command, "/"), Description: sk.Description, Updated: sk.Updated})
+	}
+	return out
 }
 
 func (b *Builder) WithCloud(cloud bool) *Builder {
@@ -246,6 +268,7 @@ func (b *Builder) assemblePrompt(in runtime.ContextRequest, e *cacheEntry, modul
 	}
 	var siblings []schema.Agent
 	var skills []prompt.SkillEntry
+	own := b.userSkills(in)
 	var caps []prompt.CapabilityBody
 	if in.App != nil && in.App.Definition != nil {
 		siblings = in.App.Definition.Agents
@@ -254,7 +277,8 @@ func (b *Builder) assemblePrompt(in runtime.ContextRequest, e *cacheEntry, modul
 			catalog = dev.Skills
 			for _, sk := range catalog {
 				name := strings.TrimPrefix(sk.Command, "/")
-				if name == "" {
+				// A user's skill takes the place of the app's skill of the same name.
+				if name == "" || slices.ContainsFunc(own, func(s prompt.SkillEntry) bool { return strings.EqualFold(s.Name, name) }) {
 					continue
 				}
 				skills = append(skills, prompt.SkillEntry{
@@ -284,6 +308,7 @@ func (b *Builder) assemblePrompt(in runtime.ContextRequest, e *cacheEntry, modul
 	}
 	return asm.Assemble(prompt.PromptContext{
 		Skills:             skills,
+		UserSkills:         own,
 		CapabilityBodies:   caps,
 		Agent:              in.Agent,
 		AppName:            in.AppName,

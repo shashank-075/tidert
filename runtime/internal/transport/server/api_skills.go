@@ -118,6 +118,8 @@ func writeSkillError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "skill_name_conflict", err.Error())
 	case errors.Is(err, userskills.ErrInvalidName):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_skill_name", err.Error())
+	case errors.Is(err, userskills.ErrDescription), errors.Is(err, userskills.ErrInstructions):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_skill", err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "skill_failed", err.Error())
 	}

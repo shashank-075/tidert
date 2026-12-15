@@ -16,7 +16,7 @@ and never the `Runtime-User` header.
 | `GET /v1/users/{id}` | One user: e-mail, name, plan, when created and last seen. |
 | `GET /v1/users` | All your users, oldest first (`limit` up to 100, `cursor` = `next_cursor`). |
 | `POST /v1/users/{id}/sign-out` | Ends at once every access the user holds, on every device. |
-| `DELETE /v1/users/{id}` | Deletes the user with their sign-ins, plan, counters and every conversation they had with your agents (messages, the conversations of sub-agents, their memory); every access ends at once. Files sent with `POST /v1/files` are kept. If some conversations cannot be erased yet, the answer is `503 delete_incomplete` and the user stays disabled: send the same delete again. The same id used again later is a new user, with nothing of the old one. |
+| `DELETE /v1/users/{id}` | Deletes the user with their sign-ins, plan, counters, [skills](../reference/runtime/user-skills.md) and every conversation they had with your agents (messages, the conversations of sub-agents, their memory); every access ends at once. Files sent with `POST /v1/files` are kept. If some conversations cannot be erased yet, the answer is `503 delete_incomplete` and the user stays disabled: send the same delete again. The same id used again later is a new user, with nothing of the old one. |
 
 ```bash
 curl -X PUT https://agents.example.com/v1/users/user_482 \

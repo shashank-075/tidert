@@ -134,6 +134,9 @@ func (d *Daemon) uninstallApp(w http.ResponseWriter, r *http.Request) {
 	if d.functions != nil {
 		d.functions.drop(appID)
 	}
+	if d.userSkills != nil {
+		d.userSkills.ForgetApp(appID)
+	}
 	d.purgeTriggersFromBackground(r.Context(), appID)
 	d.forgetApp(appID)
 	writeJSON(w, http.StatusOK, map[string]any{

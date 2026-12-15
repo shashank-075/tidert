@@ -690,6 +690,8 @@ func TestTurnTrace_DiscoveryCallsNameTheirTargetAndQuery(t *testing.T) {
 		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "context_builder.search_tools"}},
 		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(3), Tool: &sessionstore.ToolPayload{CallID: "c2", Name: "context_builder.execute_tool", Arguments: map[string]any{"name": "shop.refund_order", "args": map[string]any{}}}},
 		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(4), Tool: &sessionstore.ToolPayload{CallID: "c2", Name: "context_builder.execute_tool"}},
+		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(4), Tool: &sessionstore.ToolPayload{CallID: "c3", Name: "context_builder.use_skill", Arguments: map[string]any{"command": "/refund-tone"}}},
+		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(5), Tool: &sessionstore.ToolPayload{CallID: "c3", Name: "context_builder.use_skill"}},
 		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(5), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
 	} {
 		rec.Observe(ev)
@@ -703,6 +705,9 @@ func TestTurnTrace_DiscoveryCallsNameTheirTargetAndQuery(t *testing.T) {
 	}
 	if target := attr(got["tool context_builder.execute_tool"], "tide.tool.target").AsString(); target != "shop.refund_order" {
 		t.Fatalf("execute target = %q", target)
+	}
+	if skill := attr(got["tool context_builder.use_skill"], "tide.skill.name").AsString(); skill != "refund-tone" {
+		t.Fatalf("skill loaded = %q", skill)
 	}
 	if v := attr(got["tool context_builder.search_tools"], "tide.tool.target"); v.Type() != attribute.INVALID {
 		t.Fatalf("a search has no target: %v", v)

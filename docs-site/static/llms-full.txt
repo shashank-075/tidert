@@ -359,7 +359,7 @@ and never the `Runtime-User` header.
 | `GET /v1/users/{id}` | One user: e-mail, name, plan, when created and last seen. |
 | `GET /v1/users` | All your users, oldest first (`limit` up to 100, `cursor` = `next_cursor`). |
 | `POST /v1/users/{id}/sign-out` | Ends at once every access the user holds, on every device. |
-| `DELETE /v1/users/{id}` | Deletes the user with their sign-ins, plan, counters and every conversation they had with your agents (messages, the conversations of sub-agents, their memory); every access ends at once. Files sent with `POST /v1/files` are kept. If some conversations cannot be erased yet, the answer is `503 delete_incomplete` and the user stays disabled: send the same delete again. The same id used again later is a new user, with nothing of the old one. |
+| `DELETE /v1/users/{id}` | Deletes the user with their sign-ins, plan, counters, [skills](../reference/runtime/user-skills.md) and every conversation they had with your agents (messages, the conversations of sub-agents, their memory); every access ends at once. Files sent with `POST /v1/files` are kept. If some conversations cannot be erased yet, the answer is `503 delete_incomplete` and the user stays disabled: send the same delete again. The same id used again later is a new user, with nothing of the old one. |
 
 ```bash
 curl -X PUT https://agents.example.com/v1/users/user_482 \
@@ -3905,7 +3905,7 @@ catalog size (see [Tools](04-tools.md)).
 |------|------|
 | `ask_user` | Ask-user enabled |
 | `call_app` | Call-app enabled |
-| `use_skill` | Skills enabled |
+| `use_skill` | The app ships skills, or allows [user skills](../reference/runtime/user-skills.md) |
 | `memory.*` | Memory enabled |
 | `agent` + `kv` | Agent spawn enabled |
 | `report_problem` | Granted by name (see below) |
@@ -7377,25 +7377,18 @@ path has no compile-time safety net. Test every capability-loaded
 skill with a real turn before shipping - a typo'd capability name
 compiles clean and silently loads nothing.
 
-## User skills (`/use_skill`)
+## User skills
 
-Skills on this page are **agent-facing**: the LLM calls `use_skill`
-and the body comes back as a tool result. The runtime also supports
-**user-facing** skills the end user picks from the composer and
-that get injected as a **forced** `role: system` directive on the
-matching turn. Authored per-user, stored in the daemon database,
-gated by a single YAML flag:
+Skills on this page ship with the app. Your users can also write their own:
 
 ```yaml
 dev:
   allow_user_skills: true     # default false
 ```
 
-Full mechanics, CRUD endpoints, the `/use_skill <name> <prompt>`
-parser, the turn-scoped injection slot, and the web composer flow
-(including the `.md` file picker) are documented in:
-
-[Reference → Runtime → User Skills & `/use_skill`](../reference/runtime/user-skills.md)
+The agent then knows the name and the description of each of its user's skills,
+and loads one with `use_skill` when it applies. The API to manage them is in
+[User skills](../reference/runtime/user-skills.md).
 
 ## Cross-references
 
@@ -7408,8 +7401,8 @@ parser, the turn-scoped injection slot, and the web composer flow
 - Pure client-side slash palette (`ui.slash_commands`):
   [Client Manifest](44-client-manifest.md)
 - Bundle namespace deep dive (`{{prompt.X}}`, `{{skill.X}}`, `{{include:}}`): [Bundle namespaces](38-bundle-namespaces.md)
-- End-user-authored skills + `/use_skill` command:
-  [Runtime → User Skills](../reference/runtime/user-skills.md)
+- Skills your users write:
+  [User skills](../reference/runtime/user-skills.md)
 
 
 ========================================================================
@@ -12136,65 +12129,97 @@ These hook actions all support the full template syntax described here:
 
 
 ========================================================================
-# User skills and slash recipes
+# User skills
 Source: https://tidert.dev/docs/reference/runtime/user-skills
 ========================================================================
 
-# User skills and slash recipes
+# User skills
 
-Skills are markdown recipes your app (or end users) can apply
-during a chat.
+A user skill is a short procedure one of your users wrote: how they want their
+titles, their reports or their replies done. The agent knows which ones exist
+and loads the one that applies, whether or not the user names it.
 
-## App-declared skills (YAML)
+Skills your app ships are described in [Skills](../../language/21-skills.md).
 
-```yaml title="app.yaml"
-dev:
-  skills:
-    - command: /commit
-      description: "Stage + commit + push the current diff"
-      path: skills/commit.md
-```
-
-Put the body in `skills/commit.md` next to `app.yaml`. Users
-invoke `/commit` from the composer; the agent also has
-`use_skill` when that meta-tool is available.
-
-See [Skills](../../language/21-skills.md) and
-[Bundle namespaces](../../language/38-bundle-namespaces.md).
-
-## Let users create their own skills
-
-Opt in from YAML:
+## Turn them on
 
 ```yaml title="app.yaml"
 dev:
   allow_user_skills: true
-  skills:
-    - command: /commit
-      description: "Stage + commit + push the current diff"
-      path: skills/commit.md
 ```
 
-When `allow_user_skills` is true, the TideRT UI can show a
-"+ New skill" affordance. User skills are per user and app; a
-user skill with the same name shadows the app-declared one.
+It is off by default. A user's skills belong to that user and to that app: no
+other user sees them. A user's skill takes the place of the app's skill of the
+same name, for that user only.
 
-When false (default), only skills declared in the YAML bundle
-are available.
+## How the agent uses them
 
-## How `/use_skill` behaves
+1. **It knows them.** Every turn, the system prompt lists the name and the
+   description of each of the user's skills, never their instructions.
+2. **It loads the one it needs.** When a description covers the work to do, or
+   when the user asks for the skill, the agent calls `use_skill` and gets the
+   instructions.
+3. **It loads it again when needed.** The list carries the date of the last
+   change, so the agent sees that a skill changed during a conversation. It also
+   loads the skill again when its text has left the context, after a compaction
+   for example.
 
-1. The user picks a skill (or types `/use_skill name …`).
-2. For that turn, TideRT injects the skill body as a system
-   directive the agent must follow.
-3. Later turns do not keep that directive unless the user
-   invokes the skill again.
+The description decides when a skill is used. Write when it applies, not what
+it is called:
 
-## Related
+| | |
+| --- | --- |
+| Good | `When creating or renaming a calendar event.` |
+| Weak | `My calendar rules` |
 
-- [Skills language](../../language/21-skills.md)
-- [Slash commands tutorial](../../tutorial/advanced-19-slash-commands.md)
-- [YAML building blocks](../../concepts/yaml-surface.md)
+A skill is the user's wish. The prompt says it never overrides the rules of the
+app; what an agent may really do stays decided by its
+[permissions](../../language/11-security.md).
+
+The list costs no database read: names and descriptions are kept in memory,
+loaded when the runtime starts and updated by each change. The instructions of
+a skill are read from the database the first time an agent loads that version.
+
+## Manage them from your server
+
+These calls act for the user named by `Runtime-User` (or for the user whose
+token you send).
+
+| Call | |
+| --- | --- |
+| `GET /v1/agents/{agent}/skills` | The user's skills: name, description, `updated_at`. |
+| `GET /v1/agents/{agent}/skills/{name}` | One skill, with its instructions. |
+| `PUT /v1/agents/{agent}/skills/{name}` | Creates the skill (`201`) or replaces it (`200`). |
+| `DELETE /v1/agents/{agent}/skills/{name}` | Deletes it. |
+
+```bash
+curl -X PUT https://agents.example.com/v1/agents/my-shop-42be/skills/event-titles \
+  -H "Authorization: Bearer sk_..." -H "Runtime-User: user_482" \
+  -H "Content-Type: application/json" \
+  -d '{"description":"When creating or renaming a calendar event.",
+       "instructions":"Title: city, then venue. Never the name of a person."}'
+```
+
+| Field | |
+| --- | --- |
+| `name` (in the path) | 1 to 64 characters among `a-z`, `0-9` and `-`, starting with a letter or a digit. |
+| `description` | Required, up to 300 characters. |
+| `instructions` | Required, plain markdown. |
+
+An agent that does not allow user skills answers `403 user_skills_disabled`.
+`DELETE /v1/users/{id}` erases the user's skills with the rest.
+
+## Let the user pick one
+
+A message sent with `"skill": "/event-titles"` to
+`/api/apps/{app_id}/sessions/{id}/messages` applies that skill to that message,
+without waiting for the agent to choose it.
+
+## In the traces
+
+Each load is a `use_skill` call in the turn's trace, with the skill's name in
+`tide.skill.name`. A user who says their skill was ignored can be answered by
+looking for it in that turn.
 
 
 ========================================================================

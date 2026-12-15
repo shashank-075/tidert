@@ -116,7 +116,7 @@ func appGrantsAgentMsg(app *appmgr.RuntimeApp) bool {
 }
 
 func appHasSkills(app *appmgr.RuntimeApp, agent *schema.Agent) bool {
-	if app != nil && app.Definition != nil && app.Definition.Dev != nil && len(app.Definition.Dev.Skills) > 0 {
+	if app != nil && app.Definition != nil && app.Definition.Dev != nil && (len(app.Definition.Dev.Skills) > 0 || app.Definition.Dev.AllowUserSkills) {
 		return true
 	}
 	if agent != nil && len(agent.Capabilities.Skills) > 0 {

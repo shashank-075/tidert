@@ -305,11 +305,11 @@
   },
   {
     "name": "context_builder__use_skill",
-    "description": "Invoke a /command skill declared in dev.skills. Returns the skill markdown to follow as instructions.",
+    "description": "Load a skill: the instructions for one kind of work, written by this app or by the user. Call it with a name from the skills listed in your prompt before doing that work, then follow what it returns.",
     "parameters": {
       "properties": {
         "command": {
-          "description": "Slash command id (e.g. /commit). The leading / is optional.",
+          "description": "Name of the skill as listed, e.g. /commit. The leading / is optional.",
           "type": "string"
         }
       },

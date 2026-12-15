@@ -25,6 +25,9 @@ type PromptContext struct {
 
 	Skills []SkillEntry
 
+	// UserSkills are the skills this user wrote for the app.
+	UserSkills []SkillEntry
+
 	// CapabilityBodies: agents[].capabilities auto-loaded skill markdown.
 	CapabilityBodies []CapabilityBody
 
@@ -49,6 +52,8 @@ type PromptContext struct {
 type SkillEntry struct {
 	Name        string
 	Description string
+	// Updated is when the user last changed it; empty for an app's skill.
+	Updated string
 }
 
 // CapabilityBody is a skill fully inlined into the agent prompt via agents[].capabilities.

@@ -1034,6 +1034,9 @@ func (m *MetaDispatcher) handleUseSkill(ctx context.Context, call runtime.ToolIn
 		"content":     content,
 		"note":        "Follow these instructions to complete the task.",
 	}
+	if entry.Updated != "" {
+		data["updated"] = entry.Updated
+	}
 	if entry.Dir != "" {
 		data["dir"] = entry.Dir
 		data["note"] = "Follow these instructions to complete the task. " +

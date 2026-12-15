@@ -69,6 +69,9 @@ func Build(h harness.Host) (harness.Harness, error) {
 	contextBuilder = contextBuilder.WithCloud(h.Config.Server.Cloud)
 	contextBuilder = contextBuilder.WithKnowledge(h.Knowledge)
 	contextBuilder = contextBuilder.WithContributors(h.Contributors)
+	if h.UserSkills != nil {
+		contextBuilder = contextBuilder.WithUserSkills(h.UserSkills)
+	}
 	// Single runtime source of connector tools: the Connector Hub, resolved live
 	// per (user, app). When wired, the context builder merges connector tools and
 	// emits the connectors prompt section from it.

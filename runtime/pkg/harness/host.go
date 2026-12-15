@@ -96,6 +96,7 @@ type Host struct {
 	KnowledgeSearch  KnowledgeSearcher
 	IdentityResolver func(ctx context.Context, userID, handle string) (appID, agentID string, err error)
 	SkillLoader      SkillLoader
+	UserSkills       UserSkills
 	Progress         func(ctx context.Context, ev sessionstore.Event)
 	Replay           ToolReplayer
 }

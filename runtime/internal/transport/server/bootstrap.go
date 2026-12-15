@@ -412,6 +412,11 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 		return nil, fmt.Errorf("bootstrap: auth.enabled with dev_mode off requires a JWT verifier (set auth.issuer and auth.jwks_url, or auth.issuers); refusing to start in header-trust mode")
 	}
 
+	skillStore, err := userskills.Open(context.Background(), gdb)
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: user skills: %w", err)
+	}
+
 	bridge := NewSocketIOBridge(siosrv, store, builder, paths, authVal, logger)
 
 	wmgr := worker.NewManager(logger)
@@ -497,7 +502,7 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 		appCompiler:         appCompiler,
 		appMgr:              am,
 		provisioner:         provision.New(filepath.Join(filepath.Dir(cfg.Apps.Root), "tools"), nil, logger),
-		userSkills:          userskills.NewStore(gdb),
+		userSkills:          skillStore,
 		userSnippets:        usersnippets.NewStore(gdb),
 		mcpOAuth:            mcpOAuth,
 		managedMCP:          mcpSrvStore,
@@ -942,23 +947,9 @@ func (d *Daemon) buildEngine() {
 	host.Tools = busAdapter
 	host.Background = bgMgr
 
-	userSkills := d.userSkills
-	skillLoader := skills.NewLayered(
-		skills.UserLoaderFunc(func(ctx context.Context, appID, userID, command string) (harness.SkillEntry, bool, error) {
-			sk, found, err := userSkills.GetByName(ctx, userID, appID, command)
-			if err != nil || !found {
-				return harness.SkillEntry{}, found, err
-			}
-			return harness.SkillEntry{
-				Command:     "/" + sk.Name,
-				Description: sk.Description,
-				Content:     sk.Instructions,
-			}, true, nil
-		}),
-		skills.New(d.appMgr),
-	)
-
-	host.SkillLoader = skillLoader
+	ownSkills := userSkillLayer{d: d}
+	host.SkillLoader = skills.NewLayered(ownSkills, skills.New(d.appMgr))
+	host.UserSkills = ownSkills
 	host.Progress = func(ctx context.Context, ev sessionstore.Event) {
 		_, _ = d.sessionStore.AppendDurable(ctx, ev)
 	}

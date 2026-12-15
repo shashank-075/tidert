@@ -51,6 +51,7 @@ func TestAssembler_SectionOrder_MatchesDoc(t *testing.T) {
 		"module_sections",
 		"tool_usage_instructions",
 		"user_prompt",
+		"user_skills",
 	}
 	a := prompt.NewAssembler()
 	got := a.SectionIDs()

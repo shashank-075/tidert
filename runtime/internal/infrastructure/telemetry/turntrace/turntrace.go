@@ -412,6 +412,9 @@ func (r *Recorder) startTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 	if query := discoveryArg(ev.Tool, "search_tools", "query"); query != "" {
 		attrs = append(attrs, attribute.String("tide.tool.query", clip(query)))
 	}
+	if skill := discoveryArg(ev.Tool, "use_skill", "command"); skill != "" {
+		attrs = append(attrs, attribute.String("tide.skill.name", clip(strings.TrimPrefix(strings.TrimSpace(skill), "/"))))
+	}
 	_, span := r.tracer.Start(t.ctx, "tool "+ev.Tool.Name, trace.WithTimestamp(at), trace.WithAttributes(attrs...))
 	t.tools[ev.Tool.CallID] = span
 	if isProblemReport(ev.Tool.Name) {

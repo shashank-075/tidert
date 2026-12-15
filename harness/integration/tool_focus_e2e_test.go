@@ -6,11 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -19,10 +16,6 @@ import (
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/tidert/tidert/harness/hostwire"
-	"github.com/tidert/tidert/runtime/pkg/harness/harnesstest/config"
-	"github.com/tidert/tidert/runtime/pkg/harness/harnesstest/server"
 )
 
 const libraryApp = `schema_version: 1
@@ -136,6 +129,12 @@ func (m *scriptedModel) last(t *testing.T) map[string]any {
 	return m.asked[len(m.asked)-1]
 }
 
+func (m *scriptedModel) count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.asked)
+}
+
 func toolNames(body map[string]any) []string {
 	var out []string
 	for _, x := range body["tools"].([]any) {
@@ -149,118 +148,8 @@ func TestToolFocus_TheHostChoosesWhatTheModelSees(t *testing.T) {
 		t.Skip("starts a daemon")
 	}
 	library, model := startLibrary(t), startScriptedModel(t)
-	home := t.TempDir()
-	t.Setenv("TIDE_EGRESS_GUARD", "0")
-	t.Setenv("TIDE_DATA_DIR", home)
-	source := filepath.Join(home, "src", "library-desk")
-	if err := os.MkdirAll(source, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(source, "app.yaml"), []byte(fmt.Sprintf(libraryApp, model.url, library.url)), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-	cfg := config.Defaults()
-	cfg.Server.Host, cfg.Server.Port = "127.0.0.1", port
-	cfg.Database.DSN = filepath.Join(home, "d.db")
-	cfg.Sessions.Root = filepath.Join(home, "sessions")
-	cfg.Apps.Root, cfg.Apps.Install = filepath.Join(home, "apps"), []string{source}
-	cfg.Background.Manage = false
-	cfg.Logging.Level = "error"
-	cfg.Workers.Embeddings.Count, cfg.Workers.Tokenizer.Count = 0, 0
-	d, err := server.Build(&cfg, hostwire.Build)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan error, 1)
-	go func() { stopped <- d.Start(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-stopped:
-		case <-time.After(20 * time.Second):
-		}
-	})
-	base := fmt.Sprintf("http://127.0.0.1:%d", port)
-	send := func(method, path string, body any) map[string]any {
-		t.Helper()
-		raw, _ := json.Marshal(body)
-		req, _ := http.NewRequest(method, base+path, bytes.NewReader(raw))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-User-ID", "ada")
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		out := map[string]any{}
-		b, _ := io.ReadAll(res.Body)
-		_ = json.Unmarshal(b, &out)
-		if res.StatusCode >= 300 {
-			t.Fatalf("%s: %d %s", path, res.StatusCode, b)
-		}
-		return out
-	}
-	for until := time.Now().Add(60 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if res, err := http.Get(base + "/health"); err == nil {
-			_ = res.Body.Close()
-			if res.StatusCode == http.StatusOK && d.LLM() != nil {
-				break
-			}
-		}
-		if time.Now().After(until) {
-			t.Fatal("daemon not ready")
-		}
-	}
-	send("PUT", "/api/apps/library-desk/byok", map[string]any{"enabled": true})
-	sid, _ := send("POST", "/api/apps/library-desk/sessions", map[string]any{})["session_id"].(string)
-	say := func(body map[string]any) {
-		t.Helper()
-		send("POST", "/api/apps/library-desk/sessions/"+sid+"/messages", body)
-	}
-	idle := func() {
-		t.Helper()
-		for until := time.Now().Add(30 * time.Second); d.IsSessionRunning(sid); time.Sleep(20 * time.Millisecond) {
-			if time.Now().After(until) {
-				model.mu.Lock()
-				n := len(model.asked)
-				model.mu.Unlock()
-				st, _ := d.SessionStore().State(sid)
-				var tail []string
-				for _, m := range st.Snapshot().Messages {
-					tail = append(tail, m.Role+":"+m.Content)
-				}
-				var evs []string
-				for _, a := range st.Snapshot().Approvals {
-					evs = append(evs, a.Kind+"/"+a.Status+"/"+a.ToolName+"/"+a.Reason)
-				}
-				t.Fatalf("the turn did not end; model asked %d times; approvals %q; last %q", n, evs, tail[len(tail)-1][:min(300, len(tail[len(tail)-1]))])
-			}
-		}
-	}
-	asked := func() int {
-		model.mu.Lock()
-		defer model.mu.Unlock()
-		return len(model.asked)
-	}
-	turn := func(body map[string]any) []string {
-		t.Helper()
-		before := asked()
-		say(body)
-		for until := time.Now().Add(30 * time.Second); asked() == before; time.Sleep(20 * time.Millisecond) {
-			if time.Now().After(until) {
-				t.Fatal("the model was not asked")
-			}
-		}
-		idle()
-		return toolNames(model.last(t))
-	}
+	x := startDesk(t, t.TempDir(), model, map[string]string{"app.yaml": fmt.Sprintf(libraryApp, model.url, library.url)})
+	turn := x.turn
 	has := slices.Contains[[]string]
 
 	core := turn(map[string]any{"content": "hello"})
@@ -302,10 +191,10 @@ func TestToolFocus_TheHostChoosesWhatTheModelSees(t *testing.T) {
 	}
 
 	model.play("context_builder__execute_tool", map[string]any{"name": "mcp_library.discard_item", "params": map[string]any{"item": "Dune"}})
-	say(map[string]any{"content": "throw it away"})
+	x.say(map[string]any{"content": "throw it away"})
 	pending := ""
 	for until := time.Now().Add(20 * time.Second); pending == ""; time.Sleep(20 * time.Millisecond) {
-		st, err := d.SessionStore().State(sid)
+		st, err := x.d.SessionStore().State(x.sid)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -321,8 +210,8 @@ func TestToolFocus_TheHostChoosesWhatTheModelSees(t *testing.T) {
 	if n := library.discarded.Load(); n != 0 {
 		t.Fatalf("it ran before anyone approved it: %d", n)
 	}
-	send("POST", "/api/apps/library-desk/approve", map[string]any{"session_id": sid, "approval_id": pending, "action": "approve"})
-	idle()
+	x.send("POST", "/api/apps/library-desk/approve", map[string]any{"session_id": x.sid, "approval_id": pending, "action": "approve"})
+	x.idle()
 	if n := library.discarded.Load(); n != 1 {
 		t.Fatalf("approved, it runs once: %d", n)
 	}

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/tidert/tidert/runtime/pkg/harness"
 
@@ -15,43 +14,20 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 )
 
+// BundleLoader reads the skills an app ships, from its bundle on each call, so
+// an updated app is followed at once.
 type BundleLoader struct {
 	Apps appmgr.Manager
-
-	mu    sync.RWMutex
-	cache map[string]harness.SkillEntry
 }
 
-func New(apps appmgr.Manager) *BundleLoader {
-	return &BundleLoader{
-		Apps:  apps,
-		cache: map[string]harness.SkillEntry{},
-	}
-}
+func New(apps appmgr.Manager) *BundleLoader { return &BundleLoader{Apps: apps} }
 
 func (l *BundleLoader) Load(ctx context.Context, appID, _ string, command string) (harness.SkillEntry, error) {
 	cmd := normalizeCommand(command)
 	if cmd == "" {
 		return harness.SkillEntry{}, errors.New("skills: command required")
 	}
-
-	key := appID + "|" + cmd
-	l.mu.RLock()
-	if v, ok := l.cache[key]; ok {
-		l.mu.RUnlock()
-		return v, nil
-	}
-	l.mu.RUnlock()
-
-	entry, err := l.resolve(ctx, appID, cmd)
-	if err != nil {
-		return harness.SkillEntry{}, err
-	}
-
-	l.mu.Lock()
-	l.cache[key] = entry
-	l.mu.Unlock()
-	return entry, nil
+	return l.resolve(ctx, appID, cmd)
 }
 
 func (l *BundleLoader) resolve(ctx context.Context, appID, command string) (harness.SkillEntry, error) {
@@ -59,11 +35,15 @@ func (l *BundleLoader) resolve(ctx context.Context, appID, command string) (harn
 		return harness.SkillEntry{}, fmt.Errorf("skills: no app manager")
 	}
 	rt, err := l.Apps.Get(ctx, appID)
-	if err != nil || rt == nil || rt.Definition == nil || rt.Definition.Dev == nil {
-		return harness.SkillEntry{}, fmt.Errorf("skills: app %q has no dev.skills", appID)
+	if err != nil || rt == nil || rt.Definition == nil {
+		return harness.SkillEntry{}, fmt.Errorf("skills: app %q is not available", appID)
 	}
-	known := make([]string, 0, len(rt.Definition.Dev.Skills))
-	for _, entry := range rt.Definition.Dev.Skills {
+	var declared []schema.SkillEntry
+	if rt.Definition.Dev != nil {
+		declared = rt.Definition.Dev.Skills
+	}
+	known := make([]string, 0, len(declared))
+	for _, entry := range declared {
 		if normalizeCommand(entry.Command) != command {
 			known = append(known, prefixSlash(entry.Command))
 			continue

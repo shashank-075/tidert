@@ -159,7 +159,7 @@ func TestBundleLoader_RejectsPathTraversal(t *testing.T) {
 	}
 }
 
-func TestBundleLoader_CachesResolvedEntries(t *testing.T) {
+func TestBundleLoader_FollowsAnUpdatedSkill(t *testing.T) {
 	app := buildApp(t, "app1",
 		[]schema.SkillEntry{{Command: "/commit", Path: "skills/commit.md"}},
 		map[string]string{"skills/commit.md": "v1"},
@@ -170,8 +170,8 @@ func TestBundleLoader_CachesResolvedEntries(t *testing.T) {
 	first, _ := l.Load(context.Background(), "app1", "", "/commit")
 	os.WriteFile(filepath.Join(app.BundleDir, "skills", "commit.md"), []byte("v2"), 0o644)
 	second, _ := l.Load(context.Background(), "app1", "", "/commit")
-	if first.Content != "v1" || second.Content != "v1" {
-		t.Errorf("cache miss : %q / %q", first.Content, second.Content)
+	if first.Content != "v1" || second.Content != "v2" {
+		t.Errorf("got %q then %q, want the text of the bundle each time", first.Content, second.Content)
 	}
 }
 

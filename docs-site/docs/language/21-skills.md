@@ -214,25 +214,18 @@ path has no compile-time safety net. Test every capability-loaded
 skill with a real turn before shipping - a typo'd capability name
 compiles clean and silently loads nothing.
 
-## User skills (`/use_skill`)
+## User skills
 
-Skills on this page are **agent-facing**: the LLM calls `use_skill`
-and the body comes back as a tool result. The runtime also supports
-**user-facing** skills the end user picks from the composer and
-that get injected as a **forced** `role: system` directive on the
-matching turn. Authored per-user, stored in the daemon database,
-gated by a single YAML flag:
+Skills on this page ship with the app. Your users can also write their own:
 
 ```yaml
 dev:
   allow_user_skills: true     # default false
 ```
 
-Full mechanics, CRUD endpoints, the `/use_skill <name> <prompt>`
-parser, the turn-scoped injection slot, and the web composer flow
-(including the `.md` file picker) are documented in:
-
-[Reference → Runtime → User Skills & `/use_skill`](../reference/runtime/user-skills.md)
+The agent then knows the name and the description of each of its user's skills,
+and loads one with `use_skill` when it applies. The API to manage them is in
+[User skills](../reference/runtime/user-skills.md).
 
 ## Cross-references
 
@@ -245,5 +238,5 @@ parser, the turn-scoped injection slot, and the web composer flow
 - Pure client-side slash palette (`ui.slash_commands`):
   [Client Manifest](44-client-manifest.md)
 - Bundle namespace deep dive (`{{prompt.X}}`, `{{skill.X}}`, `{{include:}}`): [Bundle namespaces](38-bundle-namespaces.md)
-- End-user-authored skills + `/use_skill` command:
-  [Runtime → User Skills](../reference/runtime/user-skills.md)
+- Skills your users write:
+  [User skills](../reference/runtime/user-skills.md)
