@@ -21,21 +21,25 @@ type preparedPrompt struct {
 	window  int
 }
 
+// toolsPiece measures the tools a request offers, one piece each: a tool found by a search adds its own size, and the
+// tools already sent keep their known cost.
 type toolsPiece struct {
-	first *llm.ToolSpec
-	n     int
-	piece promptPiece
+	first  *llm.ToolSpec
+	n      int
+	pieces []promptPiece
 }
 
-func (t *toolsPiece) of(tools []llm.ToolSpec) (promptPiece, bool) {
+func (t *toolsPiece) of(tools []llm.ToolSpec) []promptPiece {
 	if len(tools) == 0 {
-		return promptPiece{}, false
+		return nil
 	}
 	if t.first == &tools[0] && t.n == len(tools) {
-		return t.piece, true
+		return t.pieces
 	}
+	pieces := make([]promptPiece, 0, len(tools))
 	var b strings.Builder
 	for i := range tools {
+		b.Reset()
 		b.WriteString(tools[i].Name)
 		b.WriteByte('\n')
 		b.WriteString(tools[i].Description)
@@ -44,9 +48,10 @@ func (t *toolsPiece) of(tools []llm.ToolSpec) (promptPiece, bool) {
 			b.Write(raw)
 		}
 		b.WriteByte('\n')
+		pieces = append(pieces, textPiece(b.String()))
 	}
-	t.first, t.n, t.piece = &tools[0], len(tools), textPiece(b.String())
-	return t.piece, true
+	t.first, t.n, t.pieces = &tools[0], len(tools), pieces
+	return pieces
 }
 
 type promptInput struct {
@@ -68,12 +73,11 @@ func (e *Engine) preparePrompt(ctx context.Context, in TurnInput, agent *schema.
 		fixed = append(fixed, textPiece(pi.systemPrompt))
 	}
 	if pi.toolsMemo != nil {
-		if p, ok := pi.toolsMemo.of(pi.tools); ok {
-			fixed = append(fixed, p)
-		}
+		fixed = append(fixed, pi.toolsMemo.of(pi.tools)...)
 	}
 
 	view := e.storedRecalls(snap, e.viewMessages(*snap, brain, *pi.pressure))
+	l.seed(*snap, view)
 	m := l.measure(fixed, view)
 	if pi.guard && e.guardContextPressure(ctx, in, agent, snap, pi.pol, pi.keep, pi.pressure, m.total()) {
 		view = e.storedRecalls(snap, e.viewMessages(*snap, brain, *pi.pressure))

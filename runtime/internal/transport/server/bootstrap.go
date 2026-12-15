@@ -1032,7 +1032,9 @@ func (d *Daemon) buildEngine() {
 			if prev != nil {
 				prev(sid, jwt)
 			}
-			d.treeBuilder.Touch(sid, jwt)
+			if d.summaryMaintainer == nil || d.summaryMaintainer.near(sid) {
+				d.treeBuilder.Touch(sid, jwt)
+			}
 		}
 	}
 	if envOn("TIDE_CONTEXT_RECALL") {

@@ -55,6 +55,7 @@ type SessionSnapshot struct {
 	ContextToolsTokens      int                       `json:"context_tools_tokens,omitempty"`
 	ContextMessageTokens    int                       `json:"context_message_tokens,omitempty"`
 	ContextProviderTokens   int                       `json:"context_provider_tokens,omitempty"`
+	ContextProviderSeq      uint64                    `json:"context_provider_seq,omitempty"`
 	TokensIn                int64                     `json:"tokens_in,omitempty"`
 	TokensOut               int64                     `json:"tokens_out,omitempty"`
 	UsdTotal                float64                   `json:"usd_total,omitempty"`

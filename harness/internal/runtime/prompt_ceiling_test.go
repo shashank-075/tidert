@@ -184,3 +184,44 @@ func TestPromptCeiling_WithoutAnExactCounterTheBoundStillHolds(t *testing.T) {
 		t.Fatal("the user's request must always be sent")
 	}
 }
+
+// Production 15/12: a DeepSeek request of 68,919 tokens counted by the provider was measured at 256,041 by the runtime,
+// which counted a byte for a token where it had no tokenizer, compacted and cut the running turn. The provider's own
+// count of the last request is the measure now: a conversation that fits is sent whole, without a tokenizer.
+func TestPromptCeiling_TheProvidersCountIsTheMeasure(t *testing.T) {
+	const window = 40_000
+	sid := "sess-real"
+	sess := newProjectingSessions(sid)
+	ask := "and the deposit?"
+	seedLongConversation(t, sess, sid, 30, "earlier question")
+	lc := &ceilingLLM{lastAsk: ask}
+	var real int
+	st, _ := sess.State(sid)
+	for _, m := range st.Snapshot().Messages {
+		for _, part := range m.Parts {
+			real += 6 + fourBytesPerToken(part.Text)
+		}
+	}
+	if bytes := 4 * real; bytes < window || real > window/2 {
+		t.Fatalf("the conversation must fit for real (%d tokens) and not when a byte is a token (%d)", real, bytes)
+	}
+	if _, err := sess.AppendDurable(context.Background(), sessionstore.Event{Type: sessionstore.EventTokenUsage, SessionID: sid, AppID: "rt3-app", UserID: "u",
+		Cost: &sessionstore.CostPayload{TokensIn: int64(real), ContextTokens: int64(real + 50)}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.AppendDurable(context.Background(), sessionstore.Event{Type: sessionstore.EventUserMessage, SessionID: sid, AppID: "rt3-app", UserID: "u",
+		Message: &sessionstore.MessagePayload{Role: "user", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: ask}}}}); err != nil {
+		t.Fatal(err)
+	}
+	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e.ModelWindowLookup = func(string) int { return window }
+	if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if lc.withNote > 0 {
+		t.Fatal("a conversation that fits must be sent whole: nothing out of view")
+	}
+	if len(lc.sizes) == 0 || lc.sizes[0] < real {
+		t.Fatalf("the whole conversation must be sent: %v, real %d", lc.sizes, real)
+	}
+}

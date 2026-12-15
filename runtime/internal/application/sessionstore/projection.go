@@ -497,6 +497,10 @@ func applyLocked(s *SessionState, ev *Event) {
 		if ctxTok > 0 {
 			s.ContextTokens = ctxTok
 			s.ContextProviderTokens = ctxTok
+			s.ContextProviderSeq = 0
+			if ev.Cost.ContextTokens > 0 {
+				s.ContextProviderSeq = ev.Seq
+			}
 		}
 
 	case EventSessionRenamed:
@@ -690,6 +694,7 @@ func applyLocked(s *SessionState, ev *Event) {
 			return
 		}
 		s.ContextProviderTokens = 0
+		s.ContextProviderSeq = 0
 		if s.ContextCompaction == nil || ev.CtxCompact.CutoffSeq >= s.ContextCompaction.CutoffSeq {
 			pins := ev.CtxCompact.PinnedSeqs
 			if !ev.CtxCompact.PinnedSet && s.ContextCompaction != nil {

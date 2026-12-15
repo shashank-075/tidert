@@ -38,7 +38,10 @@ func (m *summaryMaintainer) nearCompaction(snap sessionstore.SessionSnapshot, cf
 	if cfg != nil && cfg.CompressionTrigger > 0 {
 		trigger = cfg.CompressionTrigger
 	}
-	used := max(snap.ContextTokens, snap.ContextProviderTokens)
+	used := snap.ContextProviderTokens
+	if used == 0 {
+		used = snap.ContextTokens
+	}
 	if counted := 0; used == 0 {
 		for i := range snap.Messages {
 			counted += snap.Messages[i].Tokens
@@ -46,6 +49,20 @@ func (m *summaryMaintainer) nearCompaction(snap sessionstore.SessionSnapshot, cf
 		used = counted
 	}
 	return float64(used) >= float64(window)*trigger*envFloat("TIDE_CONTEXT_BG_SUMMARY_START", 0.5)
+}
+
+// near says whether the session's context is close enough to its compaction point to prepare summaries for it.
+func (m *summaryMaintainer) near(sid string) bool {
+	if m == nil {
+		return false
+	}
+	state, err := m.store.State(sid)
+	if err != nil || state == nil {
+		return false
+	}
+	snap := state.Snapshot()
+	cfg, brain, _, _ := m.compactor.resolveContextConfig(context.Background(), snap.AppID, sid)
+	return m.nearCompaction(snap, cfg, brain)
 }
 
 func contextHotPathTruncate() bool {

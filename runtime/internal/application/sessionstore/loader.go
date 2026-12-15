@@ -178,6 +178,7 @@ func hydrateFromSnapshot(s *SessionState, snap *SessionSnapshot) {
 	s.ContextToolsTokens = snap.ContextToolsTokens
 	s.ContextMessageTokens = snap.ContextMessageTokens
 	s.ContextProviderTokens = snap.ContextProviderTokens
+	s.ContextProviderSeq = snap.ContextProviderSeq
 	s.TokensIn = snap.TokensIn
 	s.TokensOut = snap.TokensOut
 	s.EntryModelWindow = snap.EntryModelWindow

@@ -39,6 +39,14 @@ type promptLedger struct {
 	counting map[pieceKey]struct{}
 	memoKeys []pieceKey
 	memoTok  []int32
+	// anchor is what the provider counted for the last request: the exact number of tokens it read, and the pieces
+	// that request was made of. The next request is that count plus what was added since.
+	anchor *promptAnchor
+}
+
+type promptAnchor struct {
+	tokens int
+	keys   map[pieceKey]struct{}
 }
 
 var pieceSeed = maphash.MakeSeed()
@@ -58,19 +66,30 @@ func (p promptPiece) text() string {
 }
 
 type promptMeasure struct {
-	known    int
-	unknown  int
-	messages int
-	images   int
-	missing  []promptPiece
-	frame    int
-	image    int
+	keys []pieceKey
+	// anchored is the provider's count of the last request plus the pieces added since, when there was one.
+	anchored  int
+	hasAnchor bool
+	known     int
+	unknown   int
+	messages  int
+	images    int
+	missing   []promptPiece
+	frame     int
+	image     int
 }
 
 func (m promptMeasure) exact() bool { return len(m.missing) == 0 }
 
+// total is the size of the request in tokens, never below it. Two upper bounds are known: the pieces' own counts,
+// where a piece the runtime cannot count weighs one token a byte, and the provider's count of the last request with
+// what was added since. The smaller one is used.
 func (m promptMeasure) total() int {
-	return m.known + m.unknown + m.frame*m.messages + m.image*m.images
+	best := m.known + m.unknown + m.frame*m.messages + m.image*m.images
+	if m.hasAnchor && m.anchored < best {
+		best = m.anchored
+	}
+	return best
 }
 
 func textPiece(text string) promptPiece {
@@ -182,6 +201,7 @@ func (e *Engine) ledger(sessionID, model string) *promptLedger {
 		l.counting = map[pieceKey]struct{}{}
 		l.frame, l.image, l.learned = 0, 0, false
 		l.memoKeys, l.memoTok = nil, nil
+		l.anchor = nil
 	}
 	l.mu.Unlock()
 	return l
@@ -190,7 +210,20 @@ func (e *Engine) ledger(sessionID, model string) *promptLedger {
 func (l *promptLedger) measure(fixed []promptPiece, msgs []sessionstore.Message) promptMeasure {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := promptMeasure{frame: l.frameNow(), image: l.image, messages: len(msgs)}
+	out := promptMeasure{frame: l.frameNow(), image: l.image, messages: len(msgs), keys: make([]pieceKey, 0, len(fixed)+len(msgs))}
+	if l.anchor != nil {
+		out.anchored, out.hasAnchor = l.anchor.tokens, true
+	}
+	added := func(p promptPiece, n int, message bool) {
+		if out.hasAnchor {
+			if _, sent := l.anchor.keys[p.key]; !sent {
+				out.anchored += n + l.image*p.images
+				if message {
+					out.anchored += out.frame
+				}
+			}
+		}
+	}
 	miss := func(p promptPiece) {
 		text := p.text()
 		p.msg, p.raw = nil, text
@@ -198,11 +231,15 @@ func (l *promptLedger) measure(fixed []promptPiece, msgs []sessionstore.Message)
 		out.missing = append(out.missing, p)
 	}
 	for _, p := range fixed {
+		out.keys = append(out.keys, p.key)
 		if n, ok := l.lookup(p.key); ok {
 			out.known += n
+			added(p, n, false)
 			continue
 		}
+		u := out.unknown
 		miss(p)
+		added(p, out.unknown-u, false)
 	}
 	memoKeys, memoTok := l.memoKeys, l.memoTok
 	keys := l.memoKeys[:0]
@@ -223,15 +260,28 @@ func (l *promptLedger) measure(fixed []promptPiece, msgs []sessionstore.Message)
 			n, ok = l.lookup(p.key)
 		}
 		keys = append(keys, p.key)
+		out.keys = append(out.keys, p.key)
 		if ok {
 			out.known += n
 			toks = append(toks, int32(n))
+			added(p, n, true)
 			continue
 		}
 		toks = append(toks, -1)
+		u := out.unknown
 		miss(p)
+		added(p, out.unknown-u, true)
 	}
 	l.memoKeys, l.memoTok = keys, toks
+	if out.hasAnchor {
+		present := 0
+		for _, k := range out.keys {
+			if _, ok := l.anchor.keys[k]; ok {
+				present++
+			}
+		}
+		out.hasAnchor = present == len(l.anchor.keys)
+	}
 	return out
 }
 
@@ -246,12 +296,42 @@ func (l *promptLedger) record(pieces []promptPiece, counts []int) {
 	}
 }
 
-func (l *promptLedger) learn(sent promptMeasure, real int) {
-	if real <= 0 || !sent.exact() || sent.messages == 0 {
+// seed gives a ledger that has seen no request yet, after a restart, the provider's count of the session's last one,
+// kept with the session: it covers the messages before it.
+func (l *promptLedger) seed(snap sessionstore.SessionSnapshot, view []sessionstore.Message) {
+	if snap.ContextProviderTokens <= 0 || snap.ContextProviderSeq == 0 {
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.anchor != nil {
+		return
+	}
+	keys := make(map[pieceKey]struct{}, len(view))
+	for i := range view {
+		if view[i].Seq > 0 && view[i].Seq < snap.ContextProviderSeq {
+			keys[messagePiece(&view[i]).key] = struct{}{}
+		}
+	}
+	l.anchor = &promptAnchor{tokens: snap.ContextProviderTokens, keys: keys}
+}
+
+// learn takes the provider's count of a request it read. It becomes the anchor of the next measures, and, when every
+// piece of the request was counted, it also teaches the cost of a message's framing.
+func (l *promptLedger) learn(sent promptMeasure, real int) {
+	if real <= 0 {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	keys := make(map[pieceKey]struct{}, len(sent.keys))
+	for _, k := range sent.keys {
+		keys[k] = struct{}{}
+	}
+	l.anchor = &promptAnchor{tokens: real, keys: keys}
+	if !sent.exact() || sent.messages == 0 {
+		return
+	}
 	rest := real - sent.known
 	if sent.images == 0 {
 		f := ceilDiv(rest, sent.messages)
