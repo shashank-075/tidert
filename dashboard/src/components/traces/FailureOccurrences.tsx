@@ -8,6 +8,7 @@ import { useCallContent, useFailureOccurrences, type FailureCause, type FailureO
 import { useUserDirectory } from "@/lib/api/auth";
 import { when } from "@/lib/traces/when";
 import { argsPreview, readInput, readOutput, toolExchange } from "@/lib/traces/content";
+import type { Period } from "@/lib/period";
 
 const PAGE = 10;
 
@@ -88,12 +89,12 @@ function Details({ o, step, kept, reported }: { o: FailureOccurrence; step: stri
 }
 
 /** Every failure of one cause, newest first: who, which conversation, which agent and model, what the agent sent, and a link to the step. */
-export function FailureOccurrences({ cause, hours }: { cause: FailureCause; hours: number }) {
+export function FailureOccurrences({ cause, period }: { cause: FailureCause; period: Period }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const [user, setUser] = useState("");
   const [session, setSession] = useState("");
   const [open, setOpen] = useState<string | null>(null);
-  const q = useFailureOccurrences(cause, hours, { before: cursors.at(-1), user, session, limit: PAGE });
+  const q = useFailureOccurrences(cause, period.span, { before: cursors.at(-1), user, session, limit: PAGE });
   const users = useUserDirectory();
   const step = stepOf(cause);
   const kept = q.data?.content_kept ?? false;

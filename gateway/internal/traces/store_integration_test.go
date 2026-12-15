@@ -170,7 +170,7 @@ func TestStore_AFailureCauseIsResolvedRegressesArchivedAndReopened(t *testing.T)
 	waitWritten(t, s, 2)
 	cause := func() traces.Cause {
 		t.Helper()
-		causes, _, err := s.Failures(ctx, now.Add(-24*time.Hour).UnixNano(), 1000)
+		causes, _, err := s.Failures(ctx, now.Add(-24*time.Hour).UnixNano(), now.Add(time.Hour).UnixNano(), 1000)
 		if err != nil || len(causes) != 1 {
 			t.Fatalf("one cause: %v %+v", err, causes)
 		}
@@ -224,7 +224,7 @@ func TestStore_AFixThatHoldsIsVerifiedWithItsRateBeforeAndAfter(t *testing.T) {
 	}
 	s.Record([]traces.Span{failed(trace(1), now.Add(-20*time.Hour)), failed(trace(2), now.Add(-10*time.Hour)), failed(trace(3), now.Add(-2*time.Hour))})
 	waitWritten(t, s, 3)
-	causes, _, err := s.Failures(ctx, now.Add(-24*time.Hour).UnixNano(), 1000)
+	causes, _, err := s.Failures(ctx, now.Add(-24*time.Hour).UnixNano(), now.Add(time.Hour).UnixNano(), 1000)
 	if err != nil || len(causes) != 1 {
 		t.Fatalf("one cause: %v %+v", err, causes)
 	}
@@ -237,7 +237,7 @@ func TestStore_AFixThatHoldsIsVerifiedWithItsRateBeforeAndAfter(t *testing.T) {
 		t.Helper()
 		later := traces.NewStore(s.Pool(), traces.Options{RetentionDays: 7, VerifyAfter: 3 * 24 * time.Hour, Now: func() time.Time { return at }})
 		defer later.Shutdown()
-		got, _, err := later.Failures(ctx, at.Add(-window).UnixNano(), 1000)
+		got, _, err := later.Failures(ctx, at.Add(-window).UnixNano(), at.UnixNano(), 1000)
 		if err != nil || len(got) != 1 {
 			t.Fatalf("one cause: %v %+v", err, got)
 		}

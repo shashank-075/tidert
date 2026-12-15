@@ -483,11 +483,7 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 		span.SetAttributes(attribute.String("tide.tool.replay", m))
 		t.span.SetAttributes(attribute.Bool("tide.turn.replay", true))
 	}
-	if n := resultChars(ev.Tool); n > 0 {
-		span.SetAttributes(attribute.Int("tide.tool.result_tokens", (n+3)/4))
-	}
 	if decision, ok := ev.Tool.Metadata["approval"].(string); ok && (decision == "declined" || decision == "pending") {
-		// The person declined the action or has not decided yet: their decision, not a failure of the tool.
 		span.SetAttributes(attribute.String("tide.tool.approval", decision))
 	} else if ev.Tool.Error != "" || ev.Tool.Status == "error" {
 		message := clip(firstNonEmpty(ev.Tool.Error, ev.Tool.Detail, "the tool failed"))
@@ -670,15 +666,4 @@ func textOfParts(parts []sessionstore.MessagePart) string {
 		return ""
 	}
 	return parts[0].Text
-}
-
-func resultChars(t *sessionstore.ToolPayload) int {
-	n := 0
-	for _, p := range t.Parts {
-		n += len(p.Text)
-	}
-	if s, ok := t.Output.(string); ok {
-		n += len(s)
-	}
-	return n
 }

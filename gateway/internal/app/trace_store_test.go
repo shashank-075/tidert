@@ -1324,14 +1324,33 @@ func TestTraceStore_ToolInsightsExplainHowAgentsUseTheirTools(t *testing.T) {
 	spans = append(spans, turn(0xa1, "shop"), turn(0xa2, "shop"), turn(0xa3, "desk"))
 	notFound := `tool=shop.lookup_order: {"status":"error","error":{"code":"not_found","message":"No order with this number"}}`
 	tool(0xa1, 1, "context_builder.search_tools", "", sv("tide.tool.query", "refund an order"))
-	tool(0xa1, 2, "context_builder.execute_tool", "", sv("tide.tool.target", "shop.refund_order"), iv("tide.tool.result_tokens", 300))
-	tool(0xa1, 3, "shop.lookup_order", notFound, iv("tide.tool.result_tokens", 40))
-	tool(0xa1, 4, "shop.lookup_order", notFound, iv("tide.tool.result_tokens", 40))
-	tool(0xa1, 5, "shop.lookup_order", "", iv("tide.tool.result_tokens", 9000))
+	tool(0xa1, 2, "context_builder.execute_tool", "", sv("tide.tool.target", "shop.refund_order"))
+	tool(0xa1, 3, "shop.lookup_order", notFound)
+	tool(0xa1, 4, "shop.lookup_order", notFound)
+	tool(0xa1, 5, "shop.lookup_order", "")
 	tool(0xa2, 1, "context_builder.search_tools", "", sv("tide.tool.query", "Refund an order"))
-	tool(0xa2, 2, "shop.lookup_order", "", iv("tide.tool.result_tokens", 200))
-	tool(0xa2, 3, "shop.lookup_order", "", iv("tide.tool.result_tokens", 200))
-	tool(0xa3, 1, "shop_refund_order", "", iv("tide.tool.result_tokens", 100), sv("tide.tool.approval", "declined"))
+	tool(0xa2, 2, "shop.lookup_order", "")
+	tool(0xa2, 3, "shop.lookup_order", "")
+	tool(0xa3, 1, "shop_refund_order", "", sv("tide.tool.approval", "declined"))
+	chat := func(trace, n byte, atHalfSeconds int, input int64) {
+		at := now.Add(-time.Minute + time.Duration(atHalfSeconds)*500*time.Millisecond)
+		spans = append(spans, &tracepb.Span{
+			TraceId: bytes.Repeat([]byte{trace}, 16), SpanId: []byte{trace, n, 9, 0, 0, 0, 0, 3}, ParentSpanId: []byte{trace, 0, 0, 0, 0, 0, 0, 1}, Name: "chat m1",
+			StartTimeUnixNano: uint64(at.UnixNano()), EndTimeUnixNano: uint64(at.Add(100 * time.Millisecond).UnixNano()),
+			Attributes: []*commonpb.KeyValue{iv("gen_ai.usage.input_tokens", input)},
+		})
+	}
+	chat(0xa1, 1, 1, 1000)
+	chat(0xa1, 2, 5, 1400)
+	chat(0xa1, 3, 7, 1460)
+	chat(0xa1, 4, 9, 1520)
+	chat(0xa1, 5, 11, 10600)
+	chat(0xa2, 1, 1, 2000)
+	chat(0xa2, 2, 3, 2150)
+	chat(0xa2, 3, 5, 2350)
+	chat(0xa2, 4, 7, 2400)
+	chat(0xa3, 1, 1, 5000)
+	chat(0xa3, 2, 3, 3000)
 	tool(0xa3, 4, "shop.issue_voucher", "", iv("tide.tool.approval_wait_ms", 200))
 	tool(0xa3, 3, "shop.notify_customer", "", &commonpb.KeyValue{Key: "tide.tool.interrupted", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_BoolValue{BoolValue: true}}})
 	tool(0xa3, 2, "shop.cancel_all", `denied by security policy (gate1a_module): tool "shop.cancel_all" is not one of this agent's tools; do not call it again`)
@@ -1361,11 +1380,13 @@ func TestTraceStore_ToolInsightsExplainHowAgentsUseTheirTools(t *testing.T) {
 			Max          float64 `json:"max"`
 			ApprovalWait float64 `json:"approval_wait"`
 		} `json:"latency"`
-		Tokens struct {
-			Max   float64 `json:"max"`
-			Total int64   `json:"total"`
-			Sizes [5]int  `json:"sizes"`
-		} `json:"tokens"`
+		NextInput struct {
+			Measured int     `json:"measured"`
+			Grouped  int     `json:"grouped"`
+			Max      float64 `json:"max"`
+			Total    int64   `json:"total"`
+			Sizes    [5]int  `json:"sizes"`
+		} `json:"next_input"`
 		ErrorGroups []struct {
 			Message string `json:"message"`
 			Count   int    `json:"count"`
@@ -1375,11 +1396,12 @@ func TestTraceStore_ToolInsightsExplainHowAgentsUseTheirTools(t *testing.T) {
 		} `json:"before"`
 	}
 	var report struct {
-		Turns     int     `json:"turns"`
-		Calls     int     `json:"calls"`
-		Errors    int     `json:"errors"`
-		Tools     []usage `json:"tools"`
-		Discovery struct {
+		Turns           int     `json:"turns"`
+		NextInputTokens int64   `json:"next_input_tokens"`
+		Calls           int     `json:"calls"`
+		Errors          int     `json:"errors"`
+		Tools           []usage `json:"tools"`
+		Discovery       struct {
 			Searches int `json:"searches"`
 			Executes int `json:"executes"`
 			Queries  []struct {
@@ -1423,8 +1445,8 @@ func TestTraceStore_ToolInsightsExplainHowAgentsUseTheirTools(t *testing.T) {
 	if len(lookup.ErrorGroups) != 1 || lookup.ErrorGroups[0].Message != "No order with this number" || lookup.ErrorGroups[0].Count != 2 {
 		t.Fatalf("its failures are grouped by what the tool said: %+v", lookup.ErrorGroups)
 	}
-	if lookup.Tokens.Max != 9000 || lookup.Tokens.Total != 9480 || lookup.Tokens.Sizes != [5]int{4, 0, 0, 1, 0} {
-		t.Fatalf("result sizes: %+v", lookup.Tokens)
+	if lookup.NextInput.Measured != 5 || lookup.NextInput.Grouped != 0 || lookup.NextInput.Max != 9080 || lookup.NextInput.Total != 9450 || lookup.NextInput.Sizes != [5]int{4, 0, 0, 1, 0} {
+		t.Fatalf("measured next input: %+v", lookup.NextInput)
 	}
 	if len(lookup.Before) == 0 || lookup.Before[0].Name != "shop.lookup_order" {
 		t.Fatalf("what comes before: %+v", lookup.Before)
@@ -1432,6 +1454,12 @@ func TestTraceStore_ToolInsightsExplainHowAgentsUseTheirTools(t *testing.T) {
 	refund := all["shop.refund_order"]
 	if refund.Calls != 2 || refund.ViaDiscovery != 1 || refund.Declined != 1 {
 		t.Fatalf("the tool reached through execute_tool and called by its wire name is one tool: %+v", refund)
+	}
+	if refund.NextInput.Grouped != 1 || refund.NextInput.Measured != 0 {
+		t.Fatalf("a call made together with another tool counts only in its group, and a round whose input shrank is not measured: %+v", refund.NextInput)
+	}
+	if report.NextInputTokens != 10000 {
+		t.Fatalf("every measured round once, groups included: %d", report.NextInputTokens)
 	}
 	if v := all["shop.issue_voucher"]; v.Latency.Max != 100 || v.Latency.ApprovalWait != 200 {
 		t.Fatalf("the wait for a person is not the tool's time: %+v", v.Latency)
@@ -1469,5 +1497,15 @@ func TestTraceStore_ToolInsightsExplainHowAgentsUseTheirTools(t *testing.T) {
 	}
 	if code, _ := g.do("GET", "/admin/traces/tools", nil, user...); code != http.StatusForbidden {
 		t.Fatalf("a non-admin read the tool statistics: %d", code)
+	}
+	past := url.Values{"from": {now.Add(-72 * time.Hour).UTC().Format(time.RFC3339)}, "to": {now.Add(-24 * time.Hour).UTC().Format(time.RFC3339)}}
+	_, out := g.do("GET", "/admin/traces/tools?"+past.Encode(), nil, g.adminAuth...)
+	var before struct {
+		Calls  int   `json:"calls"`
+		FromNs int64 `json:"from_ns"`
+		ToNs   int64 `json:"to_ns"`
+	}
+	if json.Unmarshal(out, &before) != nil || before.Calls != 0 || before.ToNs != now.Add(-24*time.Hour).UTC().Truncate(time.Second).UnixNano() {
+		t.Fatalf("a period before the calls counts none of them: %s", out)
 	}
 }

@@ -127,7 +127,7 @@ describe("context work after a turn", () => {
 });
 
 describe("context growth", () => {
-  it("follows each agent's own context, credits a lone tool with what it added, and shows a shrink", async () => {
+  it("follows each agent's own context from the provider's input counts, credits a lone tool with the growth, and shows a shrink", async () => {
     const { contextGrowth, contextAt } = await import("./context");
     const base = { trace_id: "t", status_code: 0, is_error: false, cost_usd: 0 };
     const turn = (id: string, agent: string, a: number, b: number, parent?: string) => ({ ...base, span_id: id, parent_span_id: parent, service: "tide", name: "agent turn", start_ns: a * 1e6, end_ns: b * 1e6, attributes: { "tide.agent_id": agent, "tide.turn_id": id } });
@@ -141,9 +141,9 @@ describe("context growth", () => {
     ]);
     const g = contextGrowth(t);
     expect(g.agents.map((a) => a.label)).toEqual(["assistant", "mail_writer #1", "mail_writer #2"]);
-    expect(g.byTool.get("t1")).toMatchObject({ added: 6000, measured: true, before: 20500, after: 26500, group: 1 });
-    expect(g.byTool.get("w1t")?.added).toBe(3000);
-    expect(g.byModel.get("c3")?.added).toBe(-17800);
+    expect(g.byTool.get("t1")).toMatchObject({ added: 6500, measured: true, before: 20000, after: 26500, group: 1 });
+    expect(g.byTool.get("w1t")?.added).toBe(3100);
+    expect(g.byModel.get("c3")?.added).toBe(-17500);
     expect(contextAt(g.agents[1], 45)?.tokens).toBe(15000);
     expect(contextAt(g.agents[0], 0)).toBeNull();
   });
@@ -182,7 +182,7 @@ describe("why a step failed, the quiet cases", () => {
 });
 
 describe("context added by tools that run together", () => {
-  it("credits each tool with the size of its own result and keeps the group's total", async () => {
+  it("counts tools that ran together only as a group, never with a guessed size of their own", async () => {
     const { contextGrowth } = await import("./context");
     const base = { trace_id: "t", status_code: 0, is_error: false, cost_usd: 0 };
     const t = buildTrace([
@@ -193,8 +193,8 @@ describe("context added by tools that run together", () => {
       { ...base, span_id: "c2", parent_span_id: "a", service: "gateway", name: "chat m", start_ns: 6e6, end_ns: 7e6, attributes: { "gen_ai.request.model": "m", "gen_ai.usage.input_tokens": 13000, "gen_ai.usage.output_tokens": 100 } },
     ]);
     const g = contextGrowth(t);
-    expect(g.byTool.get("s1")).toMatchObject({ added: 1200, measured: true, group: 2, groupAdded: 2500, before: 10500, after: 13000 });
-    expect(g.byTool.get("s2")).toMatchObject({ measured: false, group: 2, groupAdded: 2500 });
+    expect(g.byTool.get("s1")).toMatchObject({ added: 0, measured: false, group: 2, groupAdded: 3000, before: 10000, after: 13000 });
+    expect(g.byTool.get("s2")).toMatchObject({ added: 0, measured: false, group: 2, groupAdded: 3000 });
     expect([g.byTool.get("s1")?.lastOfGroup, g.byTool.get("s2")?.lastOfGroup]).toEqual([false, true]);
   });
 });

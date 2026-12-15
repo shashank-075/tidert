@@ -4,6 +4,7 @@ import { SearchPicker } from "@/components/admin/SearchPicker";
 import { Button } from "@/components/ui/button";
 import { useTraceStats } from "@/lib/api/traces";
 import { cn } from "@/lib/utils";
+import type { Period } from "@/lib/period";
 
 const COSTS = [0.05, 0.1, 0.5, 1, 5];
 const DURATIONS = [10_000, 30_000, 60_000, 300_000];
@@ -29,8 +30,8 @@ export function TraceSearchButton({ params, open, onToggle, onClear }: { params:
   );
 }
 
-export function TraceSearch({ params, onChange, hours, open }: { params: URLSearchParams; onChange: (key: string, value: string) => void; hours: number; open: boolean }) {
-  const stats = useTraceStats(hours);
+export function TraceSearch({ params, onChange, period, open }: { params: URLSearchParams; onChange: (key: string, value: string) => void; period: Period; open: boolean }) {
+  const stats = useTraceStats(period.span);
   const [text, setText] = useState(params.get("error") ?? "");
   useEffect(() => setText(params.get("error") ?? ""), [params]);
   const tool = params.get("tool") ?? "";

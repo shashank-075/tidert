@@ -3,7 +3,6 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import Overview from "./Overview";
-import { change, splitPeriods } from "@/lib/spend";
 
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 
@@ -42,6 +41,10 @@ vi.mock("@/lib/api/usage", () => ({
     data: { total: 1, sessions: [{ session_id: "conv-42", user_id: "acme:fred", app_id: "support-assistant", model: "claude", calls: 7, agents: 3, tokens: 9000, cost_usd: 0.21, errors: 0, first_call_at: new Date().toISOString(), last_call_at: new Date().toISOString() }] },
   }),
   useUsageAnomalies: () => empty,
+  useUsageSummary: (span: unknown) =>
+    span && typeof span === "object" && "from" in span
+      ? { data: { active_users: 2, totals: { requests: 32, tokens_total: 9000, cost_usd: 20, billed_usd: 20, cache_hit_rate: 0.5, cache_read_tokens: 40000 } } }
+      : { data: { active_users: 1, totals: { requests: 40, tokens_total: 12000, tokens_input: 10000, tokens_output: 2000, cost_usd: 30, billed_usd: 30, cache_hit_rate: 0.9, cache_read_tokens: 9000 } } },
   useUsageTimeline: (metric: string) => ({
     data: { series: metric === "cost_usd" ? [{ date: today, value: 30 }, { date: daysAgo(31), value: 20 }] : [{ date: today, value: 40 }] },
   }),
@@ -74,8 +77,15 @@ describe("overview", () => {
       </QueryClientProvider>,
     );
     expect(screen.getAllByText("$30.00").length).toBeGreaterThan(0);
-    expect(screen.getByText("+50% vs previous ↑")).toBeTruthy();
-    expect(screen.getByText("90%")).toBeTruthy();
+    const card = (label: string) => screen.getAllByText(label).find((e) => e.className.includes("uppercase"))!.parentElement!;
+    const spend = card("Spend");
+    expect(spend).toHaveTextContent("$30.00");
+    expect(spend).toHaveTextContent("+50%vs the 30 days before");
+    expect(card("Read from cache")).toHaveTextContent("90%");
+    expect(card("Read from cache")).toHaveTextContent("+40 pts");
+    expect(card("Active users")).toHaveTextContent("−50%");
+    expect(card("Tokens")).toHaveTextContent("12k");
+    expect(card("Tokens")).toHaveTextContent("10k in (9.0k from cache) · 2.0k out");
     expect(screen.getByText("Spend per day")).toBeTruthy();
     const requestsTab = screen.getByRole("tab", { name: /Requests/ });
     expect(screen.getByRole("tab", { name: /Conversations/ }).getAttribute("aria-selected")).toBe("true");
@@ -101,16 +111,6 @@ describe("overview", () => {
     expect(screen.getByText(/^page 2/)).toBeTruthy();
     fireEvent.click(screen.getByText("← previous"));
     expect(requestPages.at(-1)).toBeUndefined();
-  });
-
-  it("splits a timeline into this period and the previous one, day by day", () => {
-    const { rows, current, previous } = splitPeriods([{ date: today, value: 3 }, { date: daysAgo(7), value: 2 }, { date: daysAgo(20), value: 9 }], 7);
-    expect(rows).toHaveLength(7);
-    expect(rows[6]).toEqual({ date: today, current: 3, previous: 2 });
-    expect([current, previous]).toEqual([3, 2]);
-    expect(change(0, 0)).toBe("no change");
-    expect(change(5, 0)).toBe("new this period");
-    expect(change(5, 10)).toBe("-50% vs previous ↓");
   });
 
   it("groups the operations panels in one card, one tab at a time", () => {

@@ -7,6 +7,9 @@ import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableSt
 import { useFeedbackList, useFeedbackSummary, useReviewFeedback, type Feedback, type FeedbackFilter } from "@/lib/api/feedback";
 import { useUserDirectory } from "@/lib/api/auth";
 import { cn } from "@/lib/utils";
+import { previousKept, type Period } from "@/lib/period";
+import { DeltaLine } from "@/components/admin/PeriodControl";
+import { delta, type Better } from "@/lib/delta";
 
 const FILTERS: { value: string; label: string; f: FeedbackFilter }[] = [
   { value: "to_review", label: "To review", f: { rating: "negative", status: "to_review" } },
@@ -43,21 +46,23 @@ function LabelEditor({ f }: { f: Feedback }) {
 }
 
 /** Users' ratings and reviewers' notes, with the queue of bad ratings nobody has looked at yet. */
-export function FeedbackView({ hours }: { hours: number }) {
+export function FeedbackView({ period }: { period: Period }) {
   const [filter, setFilter] = useState("to_review");
   const [cursors, setCursors] = useState<string[]>([]);
   const f = FILTERS.find((x) => x.value === filter)!.f;
-  const sum = useFeedbackSummary(hours);
-  const q = useFeedbackList(hours, { ...f, before: cursors.at(-1) });
+  const sum = useFeedbackSummary(period.span);
+  const sumBefore = useFeedbackSummary(period.previous.span, period.compare);
+  const q = useFeedbackList(period.span, { ...f, before: cursors.at(-1) });
   const review = useReviewFeedback();
   const users = useUserDirectory();
   const who = (id?: string) => (id ? users.data?.get(id)?.email || users.data?.get(id)?.display_name || id : "");
   const s = sum.data?.summary;
-  const tiles = [
-    { label: "Good", value: s?.positive, tone: "text-emerald-400" },
-    { label: "Bad", value: s?.negative, tone: "text-destructive" },
-    { label: "Bad, not reviewed", value: s?.to_review, tone: s?.to_review ? "text-amber-400" : "" },
-    { label: "Reviewers' notes", value: s?.notes, tone: "text-sky-400" },
+  const b = period.compare && previousKept(period, sum.data?.kept_from_ns) ? sumBefore.data?.summary : undefined;
+  const tiles: { label: string; value?: number; before?: number; better: Better; tone: string }[] = [
+    { label: "Good", value: s?.positive, before: b?.positive, better: "up", tone: "text-emerald-400" },
+    { label: "Bad", value: s?.negative, before: b?.negative, better: "down", tone: "text-destructive" },
+    { label: "Bad, not reviewed", value: s?.to_review, before: b?.to_review, better: "down", tone: s?.to_review ? "text-amber-400" : "" },
+    { label: "Reviewers' notes", value: s?.notes, before: b?.notes, better: "neutral", tone: "text-sky-400" },
   ];
   const labels = Object.entries(s?.labels ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const items = q.data?.items ?? [];
@@ -68,6 +73,7 @@ export function FeedbackView({ hours }: { hours: number }) {
           <div key={t.label} className="rounded-xl border border-border bg-card px-4 py-3">
             <div className="text-xs text-muted-foreground">{t.label}</div>
             <div className={cn("mt-0.5 text-xl font-semibold tabular-nums", t.tone)}>{t.value ?? "…"}</div>
+            <DeltaLine period={period} {...delta(t.value, t.before, { better: t.better })} />
           </div>
         ))}
       </div>

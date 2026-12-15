@@ -13,6 +13,9 @@ import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableSt
 import { useTraceFailures, type FailureCause, type FailureSummary } from "@/lib/api/traces";
 import { GatewayApiError } from "@/lib/api/client";
 import { useSort, useSorted } from "@/lib/sort";
+import { periodParams, previousKept, type Period } from "@/lib/period";
+import { DeltaLine } from "@/components/admin/PeriodControl";
+import { delta } from "@/lib/delta";
 
 const KIND = {
   tool: { icon: Wrench, label: "Tool" },
@@ -53,8 +56,8 @@ function ReportDetails({ cause: c }: { cause: FailureCause }) {
   );
 }
 
-function Days({ perDay, hours, reported }: { perDay: Record<string, number>; hours: number; reported?: boolean }) {
-  const days = Math.min(30, Math.max(1, Math.ceil(hours / 24)));
+function Days({ perDay, period, reported }: { perDay: Record<string, number>; period: Period; reported?: boolean }) {
+  const days = Math.min(30, period.days);
   const bars = Array.from({ length: days }, (_, i) => {
     const d = new Date(Date.now() - (days - 1 - i) * 86400000).toISOString().slice(0, 10);
     return { d, n: perDay[d] ?? 0 };
@@ -71,8 +74,8 @@ function Days({ perDay, hours, reported }: { perDay: Record<string, number>; hou
   );
 }
 
-function tracesLink(c: FailureCause, hours: number): string {
-  const p = new URLSearchParams({ hours: String(hours) });
+function tracesLink(c: FailureCause, period: Period): string {
+  const p = new URLSearchParams(periodParams(period));
   if (c.kind === "reported") {
     if (c.reporter) p.set("tool", c.reporter);
     return `/traces?${p.toString()}`;
@@ -117,8 +120,9 @@ function Progress({ summary, onPick }: { summary: FailureSummary; onPick: (s: St
 type Key = "count" | "traces" | "sessions" | "users" | "first" | "last" | "step";
 
 /** What fails, grouped by cause: how often, for how many conversations and users, since when, and the traces to open. */
-export function FailuresView({ hours }: { hours: number }) {
-  const q = useTraceFailures(hours);
+export function FailuresView({ period }: { period: Period }) {
+  const q = useTraceFailures(period.span);
+  const before = useTraceFailures(period.previous.span, period.compare);
   const [sort, onSort] = useSort<Key>({ key: "count", dir: "desc" });
   const [show, setShow] = useState<Show>("all");
   const [state, setState] = useState<State>("open");
@@ -136,6 +140,12 @@ export function FailuresView({ hours }: { hours: number }) {
     [q.data, show, state],
   );
   const causes = useSorted(shown, sort, (c, k) => (k === "last" ? c.last_ns : k === "first" ? c.first_ns : k === "step" ? c.step : c[k]));
+  const totals = (causes?: FailureCause[]) => {
+    const all = causes ?? [];
+    return { failed: all.filter((c) => c.kind !== "reported").reduce((n, c) => n + c.count, 0), reported: all.filter((c) => c.kind === "reported").reduce((n, c) => n + c.count, 0) };
+  };
+  const nowTotals = totals(q.data?.causes);
+  const prevTotals = period.compare && previousKept(period, q.data?.kept_from_ns) && before.data ? totals(before.data.causes) : undefined;
   const failedCount = useMemo(() => all.filter((c) => stateOf(c) === state && c.kind !== "reported").reduce((n, c) => n + c.count, 0), [all, state]);
   const reportedCount = useMemo(() => all.filter((c) => stateOf(c) === state && c.kind === "reported").reduce((n, c) => n + c.count, 0), [all, state]);
   if (q.isLoading) return <TableLoading rows={6} />;
@@ -150,6 +160,13 @@ export function FailuresView({ hours }: { hours: number }) {
           <span className="font-medium text-foreground">{failedCount.toLocaleString()}</span> failed steps · <span className="font-medium text-foreground">{reportedCount.toLocaleString()}</span> problems reported by agents · {causes.length} {causes.length === 1 ? "cause" : "causes"}
           {!q.data?.complete && <span> · the most recent {q.data?.spans.toLocaleString()}</span>}
           {regressed > 0 && <span className="text-destructive"> · {regressed} resolved {regressed === 1 ? "cause fails" : "causes fail"} again</span>}
+          {period.compare && (
+            <span className="ml-1 inline-flex flex-wrap items-center gap-1.5">
+              · all causes: {nowTotals.failed.toLocaleString()} failed <DeltaLine inline period={period} {...delta(nowTotals.failed, prevTotals?.failed, { better: "down" })} />
+              · {nowTotals.reported.toLocaleString()} reported <DeltaLine inline period={period} {...delta(nowTotals.reported, prevTotals?.reported, { better: "down" })} />
+              <span>vs {period.previousLabel}</span>
+            </span>
+          )}
         </span>
         <span className="ml-auto inline-flex gap-2">
         <span role="tablist" aria-label="Status" className="inline-flex rounded-md border border-border p-0.5">
@@ -218,17 +235,17 @@ export function FailuresView({ hours }: { hours: number }) {
                   <td className="px-3 py-1.5 text-right font-medium tabular-nums">{c.count.toLocaleString()}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{c.sessions}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{c.users}</td>
-                  <td className="px-3 py-1.5"><Days perDay={c.per_day} hours={hours} reported={c.kind === "reported"} /></td>
+                  <td className="px-3 py-1.5"><Days perDay={c.per_day} period={period} reported={c.kind === "reported"} /></td>
                   <td className="px-3 py-1.5"><Seen ns={c.first_ns} /></td>
                   <td className="px-3 py-1.5"><Seen ns={c.last_ns} /></td>
                   <td className="px-3 py-1.5"><FailureStatusBadge cause={c} /></td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs">
                     <Link to={`/traces/${c.recent_traces[0]}`} onClick={(e) => e.stopPropagation()} className="text-primary hover:underline">Latest</Link>
                     <span className="mx-1 text-muted-foreground">·</span>
-                    <Link to={tracesLink(c, hours)} onClick={(e) => e.stopPropagation()} title="All its traces" aria-label="All traces" className="text-primary hover:underline">All</Link>
+                    <Link to={tracesLink(c, period)} onClick={(e) => e.stopPropagation()} title="All its traces" aria-label="All traces" className="text-primary hover:underline">All</Link>
                   </td>
                 </tr>
-                {isOpen && <tr><td colSpan={10} className="p-0"><ReportDetails cause={c} /><FailureStateBar cause={c} /><FailureOccurrences cause={c} hours={hours} /></td></tr>}
+                {isOpen && <tr><td colSpan={10} className="p-0"><ReportDetails cause={c} /><FailureStateBar cause={c} /><FailureOccurrences cause={c} period={period} /></td></tr>}
                 </Fragment>
               );
             })}

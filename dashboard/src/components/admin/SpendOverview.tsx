@@ -1,17 +1,19 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, ComposedChart, Bar, BarChart, CartesianGrid, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Paged } from "@/components/admin/Paged";
 import { Pager } from "@/components/admin/Pager";
 import { StatCard } from "@/components/admin/Primitives";
-import { periodLabel, periodPhrase } from "@/components/admin/PeriodPicker";
+import { DeltaLine } from "@/components/admin/PeriodControl";
 import { TabbedCard, TabCount, TabLink } from "@/components/admin/TabbedCard";
 import { UserCell } from "@/components/admin/UserCell";
 import { TableScroll } from "@/components/ui/table-scroll";
 import { cn } from "@/lib/utils";
 import { useUserDirectory } from "@/lib/api/auth";
-import { useUsageByApp, useUsageRequestsAdmin, useUsageSessionsList, useUsageTimeline, useUsageTopUsers } from "@/lib/api/usage";
-import { change, count, splitPeriods, usd } from "@/lib/spend";
+import { useUsageByApp, useUsageRequestsAdmin, useUsageSessionsList, useUsageSummary, useUsageTimeline, useUsageTopUsers } from "@/lib/api/usage";
+import { delta } from "@/lib/delta";
+import { spanKey, withOngoingLast, type Period } from "@/lib/period";
+import { count, tokenParts, usd } from "@/lib/spend";
 
 const REQUESTS_PER_PAGE = 8;
 const CONVERSATIONS_PER_PAGE = 8;
@@ -32,20 +34,27 @@ function when(iso: string): string {
   return sameDay ? time : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
 }
 
-export function SpendOverview({ days, afterStats }: { days: number; afterStats?: ReactNode }) {
+export function SpendOverview({ period, afterStats }: { period: Period; afterStats?: ReactNode }) {
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [appPage, setAppPage] = useState(0);
-  const spend = useUsageTimeline("cost_usd", days * 2);
-  const requests = useUsageTimeline("requests", days * 2);
-  const recent = useUsageRequestsAdmin({ limit: REQUESTS_PER_PAGE, days, cursor: cursors[cursors.length - 1] });
-  const topUsers = useUsageTopUsers("cost_usd", days, 10);
-  const apps = useUsageByApp(days, 20);
-  const conversations = useUsageSessionsList(days, 200);
+  const span = period.span;
+  const now = useUsageSummary(span);
+  const before = useUsageSummary(period.previous.span, period.compare);
+  const spend = useUsageTimeline("cost_usd", span);
+  const spendBefore = useUsageTimeline("cost_usd", period.previous.span);
+  const recent = useUsageRequestsAdmin({ limit: REQUESTS_PER_PAGE, days: span, cursor: cursors[cursors.length - 1] });
+  const topUsers = useUsageTopUsers("cost_usd", span, 10);
+  const apps = useUsageByApp(span, 20);
+  const conversations = useUsageSessionsList(span, 200);
 
-  const spendSplit = useMemo(() => splitPeriods(spend.data?.series ?? [], days), [spend.data, days]);
-  const reqSplit = useMemo(() => splitPeriods(requests.data?.series ?? [], days), [requests.data, days]);
-  const summary = recent.data?.summary;
-  const cachedShare = summary && summary.prompt_tokens > 0 ? (summary.cache_read_tokens / summary.prompt_tokens) * 100 : 0;
+  const rows = useMemo(() => {
+    const prev = spendBefore.data?.series ?? [];
+    return withOngoingLast((spend.data?.series ?? []).map((p, i) => ({ date: p.date, current: p.value, previous: prev[i]?.value ?? 0 })), "current", period.id !== "custom");
+  }, [spend.data, spendBefore.data, period.id]);
+  const t = now.data?.totals;
+  const b = period.compare ? before.data?.totals : undefined;
+  const billed = (x?: typeof t) => (x ? (x.billed_usd ?? x.cost_usd) : undefined);
+  const sample = Math.min(t?.requests ?? 0, b?.requests ?? 0);
   const directory = useUserDirectory();
   const users = (topUsers.data?.users ?? []).map((u) => {
     const known = directory.data?.get(u.user_id);
@@ -55,22 +64,46 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
   const maxApp = appRows[0]?.cost_usd ?? 0;
   const appPages = Math.max(1, Math.ceil(appRows.length / APPS_PER_PAGE));
   const shownApps = appRows.slice(appPage * APPS_PER_PAGE, (appPage + 1) * APPS_PER_PAGE);
+  const key = spanKey(span);
   useEffect(() => {
     setCursors([undefined]);
     setAppPage(0);
-  }, [days]);
+  }, [key]);
 
   return (
     <section className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label={`Spend · ${periodLabel(days)}`} value={usd(spendSplit.current)} hint={change(spendSplit.current, spendSplit.previous)} accent="primary" />
-        <StatCard label="Requests" value={count(reqSplit.current)} hint={change(reqSplit.current, reqSplit.previous)} />
-        <StatCard label="Active users" value={summary ? summary.distinct_users : "—"} hint={`${periodPhrase(days)}`} />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <StatCard
+          label="Spend"
+          value={t ? usd(billed(t)!) : "—"}
+          hint={period.label}
+          accent="primary"
+          delta={<DeltaLine period={period} {...delta(billed(t), billed(b), { better: "neutral", format: usd })} />}
+        />
+        <StatCard
+          label="Requests"
+          value={t ? count(t.requests) : "—"}
+          hint={period.label}
+          delta={<DeltaLine period={period} {...delta(t?.requests, b?.requests, { better: "neutral", format: count })} />}
+        />
+        <StatCard
+          label="Tokens"
+          value={t ? count(t.tokens_total) : "—"}
+          hint={(t && tokenParts(t)) ?? period.label}
+          delta={<DeltaLine period={period} {...delta(t?.tokens_total, b?.tokens_total, { better: "neutral", format: count })} />}
+        />
+        <StatCard
+          label="Active users"
+          value={now.data ? now.data.active_users : "—"}
+          hint={period.label}
+          delta={<DeltaLine period={period} {...delta(now.data?.active_users, period.compare ? before.data?.active_users : undefined, { better: "up" })} />}
+        />
         <StatCard
           label="Read from cache"
-          value={summary ? `${cachedShare.toFixed(0)}%` : "—"}
-          hint={summary ? `${count(summary.cache_read_tokens)} of ${count(summary.prompt_tokens)} input tokens` : undefined}
-          accent={cachedShare >= 50 ? "accent" : cachedShare > 0 ? "warning" : undefined}
+          value={t?.cache_hit_rate !== undefined ? `${Math.round(t.cache_hit_rate * 100)}%` : "—"}
+          hint={t?.cache_read_tokens !== undefined ? `${count(t.cache_read_tokens)} input tokens` : period.label}
+          accent={t?.cache_hit_rate === undefined ? undefined : t.cache_hit_rate >= 0.5 ? "accent" : t.cache_hit_rate > 0 ? "warning" : undefined}
+          delta={<DeltaLine period={period} {...delta(t?.cache_hit_rate, b?.cache_hit_rate, { better: "up", rate: true, sample, minSample: 20, format: (v) => `${Math.round(v * 100)}%` })} />}
         />
       </div>
 
@@ -80,13 +113,13 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <div className="text-sm font-medium">Spend per day</div>
           <div className="flex items-center gap-4 font-mono text-[11px] text-muted-foreground">
-            <span className="flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm bg-primary" />{periodPhrase(days)}</span>
-            <span className="flex items-center gap-1"><span className="inline-block h-0 w-3 border-t border-dashed border-muted-foreground" />previous period</span>
+            <span className="flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm bg-primary" />{period.label}</span>
+            {period.compare && <span className="flex items-center gap-1"><span className="inline-block h-0 w-3 border-t border-dashed border-muted-foreground" />{period.previousLabel}</span>}
           </div>
         </div>
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={spendSplit.rows} margin={{ top: 8, right: 20, bottom: 0, left: 0 }}>
+            <ComposedChart data={rows} margin={{ top: 8, right: 20, bottom: 0, left: 0 }}>
               <defs>
                 <linearGradient id="spendFill" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
@@ -94,15 +127,16 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-              <XAxis dataKey="date" tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`} interval="equidistantPreserveStart" minTickGap={24} tickMargin={6} />
+              <XAxis dataKey="date" tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`} interval={rows.length <= 14 ? 0 : "equidistantPreserveStart"} minTickGap={12} tickMargin={6} />
               <YAxis tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(v: number) => (v === 0 ? "$0" : usd(v))} width={56} />
               <Tooltip
                 contentStyle={tooltipStyle}
-                formatter={(v: number, name: string) => [usd(v), name === "current" ? "this day" : `same day, previous period`]}
+                formatter={(v: number, name: string) => [usd(v), name === "current" ? "this day" : name === "partial" ? "today, so far" : `same day, ${period.previousLabel}`]}
               />
               <Area type="monotone" dataKey="current" stroke="hsl(var(--primary))" strokeWidth={1.75} fill="url(#spendFill)" />
-              <Line type="monotone" dataKey="previous" stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" strokeWidth={1.25} dot={false} />
-            </AreaChart>
+              <Line type="monotone" dataKey="partial" stroke="hsl(var(--primary))" strokeDasharray="2 4" strokeWidth={1.75} dot={false} legendType="none" />
+              {period.compare && <Line type="monotone" dataKey="previous" stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" strokeWidth={1.25} dot={false} />}
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
       </div>
@@ -210,7 +244,7 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
           {
             value: "requests",
             label: "Requests",
-            badge: summary ? <TabCount value={summary.requests.toLocaleString()} /> : undefined,
+            badge: recent.data?.summary ? <TabCount value={recent.data.summary.requests.toLocaleString()} /> : undefined,
             action: <TabLink to="/usage">All requests →</TabLink>,
             content: (
               <>
@@ -252,7 +286,7 @@ export function SpendOverview({ days, afterStats }: { days: number; afterStats?:
         {recent.data && (
           <Pager
             page={cursors.length}
-            label={summary ? `${summary.requests.toLocaleString()} requests, ${periodPhrase(days)}` : undefined}
+            label={recent.data?.summary ? `${recent.data.summary.requests.toLocaleString()} requests, ${period.label}` : undefined}
             hasPrevious={cursors.length > 1}
             hasNext={recent.data.has_more}
             loading={recent.isFetching}

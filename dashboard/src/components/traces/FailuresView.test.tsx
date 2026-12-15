@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { FailuresView } from "./FailuresView";
+import { periodOf } from "@/lib/period";
+
+const PERIOD = periodOf(new URLSearchParams("period=7d"), "7d", new Date());
 
 const now = Date.now() * 1e6;
 const cause = (step: string, kind: string, code: string, message: string, count: number, users: number) => ({
@@ -57,7 +60,7 @@ vi.mock("@/lib/api/traces", () => ({
 
 describe("Failures", () => {
   it("groups failures by cause, sorts them and links to their traces", () => {
-    render(<MemoryRouter><FailuresView hours={168} /></MemoryRouter>);
+    render(<MemoryRouter><FailuresView period={PERIOD} /></MemoryRouter>);
     expect(screen.getByText("30")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Failures" }));
     const rows = screen.getAllByRole("row").slice(1);
@@ -76,7 +79,7 @@ describe("Failures", () => {
 describe("Each failure of a cause", () => {
   it("says who, which conversation and agent, what the agent sent and what came back, and opens the exact step", () => {
     contentKept = true;
-    render(<MemoryRouter><FailuresView hours={168} /></MemoryRouter>);
+    render(<MemoryRouter><FailuresView period={PERIOD} /></MemoryRouter>);
     fireEvent.click(screen.getAllByText("Write this mail in English").find((e) => !e.closest("tr")?.textContent?.includes("Blocked by"))!);
     const list = screen.getByLabelText("Failures of mcp.gmail_create_draft");
     const rows = within(list).getAllByRole("row").slice(1);
@@ -105,7 +108,7 @@ describe("Each failure of a cause", () => {
 
   it("says why the arguments are missing when the gateway keeps no content", () => {
     contentKept = false;
-    render(<MemoryRouter><FailuresView hours={168} /></MemoryRouter>);
+    render(<MemoryRouter><FailuresView period={PERIOD} /></MemoryRouter>);
     fireEvent.click(screen.getAllByText("Write this mail in English").find((e) => !e.closest("tr")?.textContent?.includes("Blocked by"))!);
     const list = screen.getByLabelText("Failures of mcp.gmail_create_draft");
     fireEvent.click(within(list).getAllByRole("button", { name: "Show this failure" })[0]);
@@ -125,7 +128,7 @@ describe("Failures that do not load", () => {
 
 describe("Problems the agents report", () => {
   it("sit with the failures, can be shown alone and say what the agent tried, what blocked it and what it needs", () => {
-    render(<MemoryRouter><FailuresView hours={168} /></MemoryRouter>);
+    render(<MemoryRouter><FailuresView period={PERIOD} /></MemoryRouter>);
     expect(screen.getByText("30", { selector: "span" }).parentElement).toHaveTextContent("30 failed steps · 2 problems reported by agents");
     fireEvent.click(screen.getByRole("tab", { name: "Reported by the agent" }));
     const rows = screen.getAllByRole("row").slice(1);
@@ -146,7 +149,7 @@ describe("Problems the agents report", () => {
 describe("The status of a cause", () => {
   it("shows when each cause first and last failed, keeps resolved and archived causes apart, flags a resolved cause that fails again, and saves a decision", () => {
     stateSaved.mockClear();
-    render(<MemoryRouter><FailuresView hours={168} /></MemoryRouter>);
+    render(<MemoryRouter><FailuresView period={PERIOD} /></MemoryRouter>);
     expect(screen.getByRole("tab", { name: /Open/ })).toHaveTextContent("Open 4");
     expect(screen.queryByText("Contract field rejected")).not.toBeInTheDocument();
     expect(screen.queryByText("Thread gone")).not.toBeInTheDocument();
@@ -181,7 +184,7 @@ describe("The status of a cause", () => {
   });
 
   it("shows where the team stands, and whether a fix holds: its link, the rate before and after, the failures avoided, and its history", () => {
-    render(<MemoryRouter><FailuresView hours={168} /></MemoryRouter>);
+    render(<MemoryRouter><FailuresView period={PERIOD} /></MemoryRouter>);
     expect(screen.getByRole("button", { name: /Verified fixes 1/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Failures avoided 10/ }));
     const row = screen.getByText("Contract field rejected").closest("tr")!;

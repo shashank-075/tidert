@@ -79,6 +79,7 @@ func (s *Store) AddFeedback(ctx context.Context, f Feedback) (Feedback, error) {
 // FeedbackQuery picks feedback, newest first. BeforeID pages.
 type FeedbackQuery struct {
 	SinceNs  int64
+	UntilNs  int64
 	BeforeID int64
 	TraceID  string
 	Kind     string
@@ -113,6 +114,10 @@ func scanFeedback(row pgx.Row) (Feedback, error) {
 func (s *Store) ListFeedback(ctx context.Context, q FeedbackQuery) ([]Feedback, int64, error) {
 	where := []string{"created_ns >= $1"}
 	args := []any{q.SinceNs}
+	if q.UntilNs > 0 {
+		args = append(args, q.UntilNs)
+		where = append(where, "created_ns < $2")
+	}
 	add := func(cond string, v any) {
 		args = append(args, v)
 		where = append(where, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))
@@ -181,10 +186,10 @@ type FeedbackSummary struct {
 	PerDay   map[string]map[string]int `json:"per_day"`
 }
 
-func (s *Store) SummarizeFeedback(ctx context.Context, sinceNs int64) (FeedbackSummary, error) {
+func (s *Store) SummarizeFeedback(ctx context.Context, sinceNs, untilNs int64) (FeedbackSummary, error) {
 	sum := FeedbackSummary{Labels: map[string]int{}, PerDay: map[string]map[string]int{}}
 	rows, err := s.pool.Query(ctx, `SELECT kind, COALESCE(score, 0), label, reviewed_ns IS NULL, created_ns
-		FROM gateway_trace_feedback WHERE created_ns >= $1`, sinceNs)
+		FROM gateway_trace_feedback WHERE created_ns >= $1 AND created_ns < $2`, sinceNs, untilNs)
 	if err != nil {
 		return sum, err
 	}

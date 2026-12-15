@@ -122,6 +122,31 @@ func TestBilling_EachProviderIsBilledExactlyAtItsPublishedPrice(t *testing.T) {
 					got.cacheWrite != tc.want.cacheWrite || math.Abs(got.cost-tc.want.cost) > 1e-12 {
 					t.Fatalf("billed %+v\nwant   %+v", got, tc.want)
 				}
+				// prompt_tokens already holds the cached tokens: the counts the dashboard shows add up to prompt + completion,
+				// never the cache twice.
+				var sum struct {
+					Totals struct {
+						Total  float64 `json:"tokens_total"`
+						Input  float64 `json:"tokens_input"`
+						Output float64 `json:"tokens_output"`
+					} `json:"totals"`
+				}
+				_, out := g.do("GET", "/admin/usage/summary", nil, g.adminAuth...)
+				_ = json.Unmarshal(out, &sum)
+				want := float64(tc.want.prompt + tc.want.completion)
+				if sum.Totals.Total != want || sum.Totals.Input != float64(tc.want.prompt) || sum.Totals.Output != float64(tc.want.completion) {
+					t.Fatalf("summary tokens %+v, want total %v = %d in + %d out", sum.Totals, want, tc.want.prompt, tc.want.completion)
+				}
+				var series struct {
+					Series []struct {
+						Value float64 `json:"value"`
+					} `json:"series"`
+				}
+				_, out = g.do("GET", "/admin/usage/timeline?metric=tokens_total&days=1", nil, g.adminAuth...)
+				_ = json.Unmarshal(out, &series)
+				if len(series.Series) == 0 || series.Series[len(series.Series)-1].Value != want {
+					t.Fatalf("daily tokens: %s, want %v", out, want)
+				}
 			})
 		}
 	}

@@ -474,7 +474,9 @@ func TestTurnTrace_AToolErrorKeepsItsWholeMessage(t *testing.T) {
 	}
 }
 
-func TestTurnTrace_AToolSaysHowMuchItsResultAddsToTheContext(t *testing.T) {
+// A tool span carries no guessed size of its result: what a result adds to the context is measured by the provider,
+// in the input tokens of the next model call.
+func TestTurnTrace_AToolSpanCarriesNoGuessedSize(t *testing.T) {
 	rec, spans := recorder(t)
 	for _, ev := range []sessionstore.Event{
 		{Type: sessionstore.EventTurnStarted, SessionID: "s1", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t1", AgentID: "writer"}},
@@ -485,17 +487,12 @@ func TestTurnTrace_AToolSaysHowMuchItsResultAddsToTheContext(t *testing.T) {
 		rec.Observe(ev)
 	}
 	for _, s := range spans.Ended() {
-		if s.Name() != "tool search" {
-			continue
-		}
 		for _, a := range s.Attributes() {
-			if a.Key == "tide.tool.result_tokens" && a.Value.AsInt64() == 300 {
-				return
+			if strings.Contains(string(a.Key), "result_tokens") || strings.Contains(string(a.Key), "result_chars") {
+				t.Fatalf("%s carries %s", s.Name(), a.Key)
 			}
 		}
-		t.Fatalf("attributes: %v", s.Attributes())
 	}
-	t.Fatal("no tool span")
 }
 
 func TestTurnTrace_AReplayedToolSaysHowItFoundItsAnswer(t *testing.T) {

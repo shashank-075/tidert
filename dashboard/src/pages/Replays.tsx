@@ -274,12 +274,12 @@ function CaseComparison({ run, r, live }: { run: number; r: EvalResult; live: bo
   const tokens = change(c.original.tokens_in, c.replay.tokens_in);
   const time = change(c.original.duration_ms, c.replay.duration_ms);
   const peak = change(c.original.peak_context_tokens, c.replay.peak_context_tokens);
-  const estimated = c.messages.some((m) => m.replay && m.original.estimated);
+  const unmeasured = c.messages.some((m) => m.replay && !m.original.measured && m.original.cost_usd === 0);
   const rows = c.messages.slice(page * PAGE, (page + 1) * PAGE);
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label={`Cost, ${c.compared_messages} messages`} value={usd(c.replay.cost_usd)} hint={`then ${usd(c.original.cost_usd)}${estimated ? " (partly estimated)" : ""}`} />
+        <StatCard label={`Cost, ${c.compared_messages} messages`} value={usd(c.replay.cost_usd)} hint={`then ${usd(c.original.cost_usd)}${unmeasured ? ", some messages not measured" : ""}`} />
         <StatCard label="Cost change" value={cost.text} accent={cost.accent} hint={c.original.cost_usd > 0 ? `${usd(c.original.cost_usd - c.replay.cost_usd)} saved` : undefined} />
         <StatCard label="Input tokens" value={tok(c.replay.tokens_in)} hint={`then ${tok(c.original.tokens_in)} · ${tokens.text}`} accent={tokens.accent} />
         <StatCard label="Largest context" value={tok(c.replay.peak_context_tokens)} hint={`then ${tok(c.original.peak_context_tokens)} · ${peak.text}`} accent={peak.accent} />
@@ -331,7 +331,7 @@ function CaseComparison({ run, r, live }: { run: number; r: EvalResult; live: bo
                     {m.n} <span className="text-xs text-muted-foreground">{new Date(m.at).toLocaleString()}</span>
                   </td>
                   <td className="px-3 py-1.5 text-right tabular-nums">
-                    {usd(m.original.cost_usd)}{m.original.estimated && <span title="Not measured by the gateway: estimated from the tokens" className="text-muted-foreground">*</span>}
+                    {m.original.measured || m.original.cost_usd > 0 ? usd(m.original.cost_usd) : <span title="The gateway did not measure this message of the original" className="text-muted-foreground">not measured</span>}
                     {" / "}{m.replay ? <Delta before={m.original.cost_usd} after={m.replay.cost_usd} /> : <span className="text-muted-foreground">—</span>}
                   </td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{tok(m.original.tokens_in)} / {m.replay ? tok(m.replay.tokens_in) : "—"}</td>
@@ -366,14 +366,14 @@ function CaseComparison({ run, r, live }: { run: number; r: EvalResult; live: bo
           </div>
         )}
       </div>
-      {estimated && <p className="text-xs text-muted-foreground">* The gateway did not measure these messages of the original: their cost is its tokens at the cost per token it measured for the rest of the conversation.</p>}
+      {unmeasured && <p className="text-xs text-muted-foreground">The gateway did not measure some messages of the original: their cost is left out, never guessed.</p>}
     </div>
   );
 }
 
-/** What each tool added to a message's context: its calls and the tokens of their results. */
+/** How often each tool ran in a message. */
 function ToolList({ title, tools }: { title: string; tools?: ToolUse[] }) {
-  const most = Math.max(1, ...(tools ?? []).map((t) => t.tokens));
+  const most = Math.max(1, ...(tools ?? []).map((t) => t.calls));
   return (
     <div aria-label={title}>
       <p className="mb-1.5 text-xs font-medium text-muted-foreground">{title}</p>
@@ -381,9 +381,9 @@ function ToolList({ title, tools }: { title: string; tools?: ToolUse[] }) {
         <ul className="space-y-1 text-xs">
           {tools.map((t) => (
             <li key={t.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
-              <span className="truncate font-mono">{t.name} <span className="text-muted-foreground">×{t.calls}</span></span>
-              <span className="tabular-nums">{tok(t.tokens)}</span>
-              <span className="col-span-2 h-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary/70" style={{ width: `${(t.tokens / most) * 100}%` }} /></span>
+              <span className="truncate font-mono">{t.name}</span>
+              <span className="tabular-nums">×{t.calls}</span>
+              <span className="col-span-2 h-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-primary/70" style={{ width: `${(t.calls / most) * 100}%` }} /></span>
             </li>
           ))}
         </ul>

@@ -21,54 +21,57 @@ import type {
   UsageTopProviders,
   UsageTopUsers,
 } from "./types";
+import { spanKey, spanQuery, type Span } from "@/lib/period";
 
-export function useUsageSummary() {
+/** The totals of a period; without one, of the month so far. */
+export function useUsageSummary(span?: Span, enabled = true) {
   return useQuery({
-    queryKey: ["usage", "summary"],
-    queryFn: () => api<UsageSummary>("/admin/usage/summary"),
+    queryKey: ["usage", "summary", span ? spanKey(span) : "month"],
+    enabled,
+    queryFn: () => api<UsageSummary>(`/admin/usage/summary${span ? `?${spanQuery(span)}` : ""}`),
     refetchInterval: 60_000,
   });
 }
 
-export function useUsageTimeline(metric: UsageMetric, days: number) {
+export function useUsageTimeline(metric: UsageMetric, span: Span) {
   return useQuery({
-    queryKey: ["usage", "timeline", metric, days],
+    queryKey: ["usage", "timeline", metric, spanKey(span)],
     queryFn: () =>
       api<UsageTimeline>(
-        `/admin/usage/timeline?metric=${encodeURIComponent(metric)}&days=${days}`,
+        `/admin/usage/timeline?metric=${encodeURIComponent(metric)}&${spanQuery(span)}`,
       ),
     refetchInterval: 60_000,
   });
 }
 
-export function useUsageTopUsers(metric: UsageMetric, days: number, limit = 10) {
+export function useUsageTopUsers(metric: UsageMetric, span: Span, limit = 10) {
   return useQuery({
-    queryKey: ["usage", "top-users", metric, days, limit],
+    queryKey: ["usage", "top-users", metric, spanKey(span), limit],
     queryFn: () =>
       api<UsageTopUsers>(
-        `/admin/usage/top-users?metric=${encodeURIComponent(metric)}&days=${days}&limit=${limit}`,
+        `/admin/usage/top-users?metric=${encodeURIComponent(metric)}&${spanQuery(span)}&limit=${limit}`,
       ),
     refetchInterval: 60_000,
   });
 }
 
-export function useUsageTopProviders(days: number, limit = 10) {
+export function useUsageTopProviders(span: Span, limit = 10) {
   return useQuery({
-    queryKey: ["usage", "top-providers", days, limit],
+    queryKey: ["usage", "top-providers", spanKey(span), limit],
     queryFn: () =>
       api<UsageTopProviders>(
-        `/admin/usage/top-providers?days=${days}&limit=${limit}`,
+        `/admin/usage/top-providers?${spanQuery(span)}&limit=${limit}`,
       ),
     refetchInterval: 60_000,
   });
 }
 
-export function useUsageTopModels(days: number, limit = 10) {
+export function useUsageTopModels(span: Span, limit = 10) {
   return useQuery({
-    queryKey: ["usage", "top-models", days, limit],
+    queryKey: ["usage", "top-models", spanKey(span), limit],
     queryFn: () =>
       api<UsageTopModels>(
-        `/admin/usage/top-models?days=${days}&limit=${limit}`,
+        `/admin/usage/top-models?${spanQuery(span)}&limit=${limit}`,
       ),
     refetchInterval: 60_000,
   });
@@ -83,20 +86,20 @@ export function useUsageByMonth(months: number = 6) {
   });
 }
 
-export function useUsageLatencyStats(days: number = 7) {
+export function useUsageLatencyStats(span: Span = 7) {
   return useQuery({
-    queryKey: ["usage", "latency-stats", days],
+    queryKey: ["usage", "latency-stats", spanKey(span)],
     queryFn: () =>
-      api<UsageLatencyStats>(`/admin/usage/latency-stats?days=${days}`),
+      api<UsageLatencyStats>(`/admin/usage/latency-stats?${spanQuery(span)}`),
     refetchInterval: 60_000,
   });
 }
 
-export function useUsageErrorBreakdown(days: number = 7) {
+export function useUsageErrorBreakdown(span: Span = 7) {
   return useQuery({
-    queryKey: ["usage", "error-breakdown", days],
+    queryKey: ["usage", "error-breakdown", spanKey(span)],
     queryFn: () =>
-      api<UsageErrorBreakdown>(`/admin/usage/error-breakdown?days=${days}`),
+      api<UsageErrorBreakdown>(`/admin/usage/error-breakdown?${spanQuery(span)}`),
     refetchInterval: 60_000,
   });
 }
@@ -115,24 +118,24 @@ export type StackedMetric =
 export function useUsageTimelineStacked(
   dimension: "provider" | "model",
   metric: StackedMetric,
-  days: number,
+  span: Span,
   top: number = 6,
 ) {
   return useQuery({
-    queryKey: ["usage", "timeline-stacked", dimension, metric, days, top],
+    queryKey: ["usage", "timeline-stacked", dimension, metric, spanKey(span), top],
     queryFn: () =>
       api<UsageTimelineStacked>(
-        `/admin/usage/timeline-stacked?dimension=${dimension}&metric=${encodeURIComponent(metric)}&days=${days}&top=${top}`,
+        `/admin/usage/timeline-stacked?dimension=${dimension}&metric=${encodeURIComponent(metric)}&${spanQuery(span)}&top=${top}`,
       ),
     refetchInterval: 60_000,
   });
 }
 
-export function useUsageHourlyHeatmap(days: number = 30) {
+export function useUsageHourlyHeatmap(span: Span = 30) {
   return useQuery({
-    queryKey: ["usage", "hourly-heatmap", days],
+    queryKey: ["usage", "hourly-heatmap", spanKey(span)],
     queryFn: () =>
-      api<UsageHourlyHeatmap>(`/admin/usage/hourly-heatmap?days=${days}`),
+      api<UsageHourlyHeatmap>(`/admin/usage/hourly-heatmap?${spanQuery(span)}`),
     refetchInterval: 60_000,
   });
 }
@@ -147,10 +150,10 @@ export type UsageCacheStats = {
   timeline: { day: string; total: number; hits: number; hit_rate: number }[];
 };
 
-export function useUsageCacheStats(days: number = 7) {
+export function useUsageCacheStats(span: Span = 7) {
   return useQuery({
-    queryKey: ["usage", "cache-stats", days],
-    queryFn: () => api<UsageCacheStats>(`/admin/usage/cache-stats?days=${days}`),
+    queryKey: ["usage", "cache-stats", spanKey(span)],
+    queryFn: () => api<UsageCacheStats>(`/admin/usage/cache-stats?${spanQuery(span)}`),
     refetchInterval: 60_000,
   });
 }
@@ -164,12 +167,12 @@ export type UsageFailoverStats = {
   saved_by: { provider: string; events: number }[];
 };
 
-export function useUsageFailoverStats(days: number = 7, limit: number = 10) {
+export function useUsageFailoverStats(span: Span = 7, limit: number = 10) {
   return useQuery({
-    queryKey: ["usage", "failover-stats", days, limit],
+    queryKey: ["usage", "failover-stats", spanKey(span), limit],
     queryFn: () =>
       api<UsageFailoverStats>(
-        `/admin/usage/failover-stats?days=${days}&limit=${limit}`,
+        `/admin/usage/failover-stats?${spanQuery(span)}&limit=${limit}`,
       ),
     refetchInterval: 60_000,
   });
@@ -187,11 +190,11 @@ export type UsageServedBy = {
   }[];
 };
 
-export function useUsageServedBy(days: number = 7, limit: number = 20) {
+export function useUsageServedBy(span: Span = 7, limit: number = 20) {
   return useQuery({
-    queryKey: ["usage", "served-by", days, limit],
+    queryKey: ["usage", "served-by", spanKey(span), limit],
     queryFn: () =>
-      api<UsageServedBy>(`/admin/usage/served-by?days=${days}&limit=${limit}`),
+      api<UsageServedBy>(`/admin/usage/served-by?${spanQuery(span)}&limit=${limit}`),
     refetchInterval: 60_000,
   });
 }
@@ -209,11 +212,11 @@ export type UsageTruncationStats = {
   }[];
 };
 
-export function useUsageTruncationStats(days: number = 7) {
+export function useUsageTruncationStats(span: Span = 7) {
   return useQuery({
-    queryKey: ["usage", "truncation-stats", days],
+    queryKey: ["usage", "truncation-stats", spanKey(span)],
     queryFn: () =>
-      api<UsageTruncationStats>(`/admin/usage/truncation-stats?days=${days}`),
+      api<UsageTruncationStats>(`/admin/usage/truncation-stats?${spanQuery(span)}`),
     refetchInterval: 60_000,
   });
 }
@@ -251,14 +254,15 @@ export type UsageByApp = {
  * user (per-user-per-app breakdown); useful on the user detail page.
  */
 export function useUsageByApp(
-  days: number = 30,
+  span: Span = 30,
   limit: number = 50,
   userId?: string,
 ) {
   return useQuery({
-    queryKey: ["usage", "by-app", days, limit, userId ?? null],
+    queryKey: ["usage", "by-app", spanKey(span), limit, userId ?? null],
     queryFn: () => {
-      const qs = new URLSearchParams({ days: String(days), limit: String(limit) });
+      const qs = new URLSearchParams(spanQuery(span));
+      qs.set("limit", String(limit));
       if (userId) qs.set("user_id", userId);
       return api<UsageByApp>(`/admin/usage/by-app?${qs.toString()}`);
     },
@@ -284,14 +288,14 @@ export type UsageAppUsers = {
 /** Top users of one app. "Who is consuming my budget on app X". */
 export function useUsageAppUsers(
   appId: string,
-  days: number = 30,
+  span: Span = 30,
   limit: number = 50,
 ) {
   return useQuery({
-    queryKey: ["usage", "by-app", appId, "users", days, limit],
+    queryKey: ["usage", "by-app", appId, "users", spanKey(span), limit],
     queryFn: () =>
       api<UsageAppUsers>(
-        `/admin/usage/by-app/${encodeURIComponent(appId)}/users?days=${days}&limit=${limit}`,
+        `/admin/usage/by-app/${encodeURIComponent(appId)}/users?${spanQuery(span)}&limit=${limit}`,
       ),
     refetchInterval: 60_000,
     enabled: !!appId,
@@ -319,14 +323,15 @@ export type UsageAppAgents = {
 /** Top agents (incl. sub-agents) for one app. Optional user_id scope. */
 export function useUsageAppAgents(
   appId: string,
-  days: number = 30,
+  span: Span = 30,
   limit: number = 50,
   userId?: string,
 ) {
   return useQuery({
-    queryKey: ["usage", "by-app", appId, "agents", days, limit, userId ?? null],
+    queryKey: ["usage", "by-app", appId, "agents", spanKey(span), limit, userId ?? null],
     queryFn: () => {
-      const qs = new URLSearchParams({ days: String(days), limit: String(limit) });
+      const qs = new URLSearchParams(spanQuery(span));
+      qs.set("limit", String(limit));
       if (userId) qs.set("user_id", userId);
       return api<UsageAppAgents>(
         `/admin/usage/by-app/${encodeURIComponent(appId)}/agents?${qs.toString()}`,
@@ -359,14 +364,14 @@ export type UsageUserApps = {
  */
 export function useUsageUserApps(
   userId: string,
-  days: number = 30,
+  span: Span = 30,
   limit: number = 50,
 ) {
   return useQuery({
-    queryKey: ["usage", "by-user", userId, "apps", days, limit],
+    queryKey: ["usage", "by-user", userId, "apps", spanKey(span), limit],
     queryFn: () =>
       api<UsageUserApps>(
-        `/admin/usage/by-user/${encodeURIComponent(userId)}/apps?days=${days}&limit=${limit}`,
+        `/admin/usage/by-user/${encodeURIComponent(userId)}/apps?${spanQuery(span)}&limit=${limit}`,
       ),
     refetchInterval: 60_000,
     enabled: !!userId,
@@ -613,15 +618,16 @@ export type UsageConversations = {
 };
 
 export function useUsageConversations(
-  days: number = 7,
+  span: Span = 7,
   appId?: string,
   userId?: string,
   limit: number = 50,
 ) {
   return useQuery({
-    queryKey: ["usage", "conversations", days, appId ?? null, userId ?? null, limit],
+    queryKey: ["usage", "conversations", spanKey(span), appId ?? null, userId ?? null, limit],
     queryFn: () => {
-      const qs = new URLSearchParams({ days: String(days), limit: String(limit) });
+      const qs = new URLSearchParams(spanQuery(span));
+      qs.set("limit", String(limit));
       if (appId) qs.set("app_id", appId);
       if (userId) qs.set("user_id", userId);
       return api<UsageConversations>(`/admin/usage/conversations?${qs.toString()}`);
@@ -658,16 +664,17 @@ export type UsageSessionsList = {
 };
 
 export function useUsageSessionsList(
-  days: number = 7,
+  span: Span = 7,
   limit: number = 50,
   userId?: string,
   appId?: string,
   sort?: { key: string; dir: "asc" | "desc" },
 ) {
   return useQuery({
-    queryKey: ["usage", "sessions-list", days, limit, userId ?? null, appId ?? null, sort?.key ?? null, sort?.dir ?? null],
+    queryKey: ["usage", "sessions-list", spanKey(span), limit, userId ?? null, appId ?? null, sort?.key ?? null, sort?.dir ?? null],
     queryFn: () => {
-      const qs = new URLSearchParams({ days: String(days), limit: String(limit) });
+      const qs = new URLSearchParams(spanQuery(span));
+      qs.set("limit", String(limit));
       if (userId) qs.set("user_id", userId);
       if (appId) qs.set("app_id", appId);
       if (sort) {
@@ -821,7 +828,7 @@ export type UsageRequestsPageAdmin = {
  */
 export function useUsageRequestsAdmin(opts: {
   limit?: number;
-  days?: number;
+  days?: Span;
   cursor?: string;
   userId?: string;
   model?: string;
@@ -831,11 +838,12 @@ export function useUsageRequestsAdmin(opts: {
   const { limit = 50, days = 7, cursor, userId, model, appId, sessionId } = opts;
   return useQuery({
     queryKey: [
-      "usage", "requests", limit, days, cursor ?? null,
+      "usage", "requests", limit, spanKey(days), cursor ?? null,
       userId ?? null, model ?? null, appId ?? null, sessionId ?? null,
     ],
     queryFn: () => {
-      const qs = new URLSearchParams({ limit: String(limit), days: String(days) });
+      const qs = new URLSearchParams(spanQuery(days));
+      qs.set("limit", String(limit));
       if (cursor) qs.set("before", cursor);
       if (userId) qs.set("user_id", userId);
       if (model) qs.set("model", model);
@@ -975,7 +983,7 @@ export function useUsagePivot(opts: {
   row: string;
   col: string;
   value: string;
-  days: number;
+  days: Span;
   maxRows?: number;
   maxCols?: number;
   userId?: string;
@@ -983,12 +991,13 @@ export function useUsagePivot(opts: {
 }) {
   const { row, col, value, days, maxRows = 30, maxCols = 30, userId, appId } = opts;
   return useQuery({
-    queryKey: ["usage", "pivot", row, col, value, days, maxRows, maxCols, userId ?? null, appId ?? null],
+    queryKey: ["usage", "pivot", row, col, value, spanKey(days), maxRows, maxCols, userId ?? null, appId ?? null],
     queryFn: () => {
       const qs = new URLSearchParams({
-        row, col, value, days: String(days),
+        row, col, value,
         max_rows: String(maxRows), max_cols: String(maxCols),
       });
+      for (const [key, v] of new URLSearchParams(spanQuery(days))) qs.set(key, v);
       if (userId) qs.set("user_id", userId);
       if (appId) qs.set("app_id", appId);
       return api<UsagePivot>(`/admin/usage/pivot?${qs.toString()}`);
@@ -999,7 +1008,7 @@ export function useUsagePivot(opts: {
 }
 
 export type SessionsQuery = {
-  days: number;
+  days: Span;
   userId?: string;
   appId?: string;
   q?: string;
@@ -1021,7 +1030,9 @@ export function useSessionsPage(f: SessionsQuery) {
   return useQuery({
     queryKey: ["usage", "sessions-page", f],
     queryFn: () => {
-      const qs = new URLSearchParams({ days: String(f.days), limit: String(f.limit ?? 50), offset: String(f.offset ?? 0) });
+      const qs = new URLSearchParams(spanQuery(f.days));
+      qs.set("limit", String(f.limit ?? 50));
+      qs.set("offset", String(f.offset ?? 0));
       if (f.userId) qs.set("user_id", f.userId);
       if (f.appId) qs.set("app_id", f.appId);
       if (f.q) qs.set("q", f.q);

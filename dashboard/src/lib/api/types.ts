@@ -153,6 +153,9 @@ export interface UsageSummary {
   totals: {
     requests: number;
     tokens_total: number;
+    /** Tokens the models read, and wrote. */
+    tokens_input?: number;
+    tokens_output?: number;
     cost_usd: number;
     /** What the users were billed this month, margin included. */
     billed_usd?: number;
@@ -163,6 +166,7 @@ export interface UsageSummary {
     /** Share of input tokens read from the provider's cache, 0 to 1. */
     cache_hit_rate?: number;
     cache_read_tokens?: number;
+    cache_write_tokens?: number;
   };
 }
 

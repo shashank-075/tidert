@@ -1,5 +1,3 @@
-import type { UsageTimelinePoint } from "@/lib/api/types";
-
 export function usd(v: number): string {
   if (v >= 100) return `$${v.toFixed(0)}`;
   if (v >= 1) return `$${v.toFixed(2)}`;
@@ -13,31 +11,12 @@ export function count(v: number): string {
   return String(Math.round(v));
 }
 
-function dayKey(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
-export function splitPeriods(series: UsageTimelinePoint[], days: number, today = new Date()) {
-  const byDay = new Map(series.map((p) => [p.date.slice(0, 10), p.value]));
-  const rows: { date: string; current: number; previous: number }[] = [];
-  let current = 0;
-  let previous = 0;
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setUTCDate(d.getUTCDate() - i);
-    const p = new Date(d);
-    p.setUTCDate(p.getUTCDate() - days);
-    const cur = byDay.get(dayKey(d)) ?? 0;
-    const prev = byDay.get(dayKey(p)) ?? 0;
-    current += cur;
-    previous += prev;
-    rows.push({ date: dayKey(d), current: cur, previous: prev });
-  }
-  return { rows, current, previous };
-}
-
-export function change(current: number, previous: number): string {
-  if (previous === 0) return current === 0 ? "no change" : "new this period";
-  const pct = ((current - previous) / previous) * 100;
-  return `${pct >= 0 ? "+" : ""}${pct.toFixed(0)}% vs previous ${pct >= 0 ? "↑" : "↓"}`;
+/**
+ * A token total split as the gateway counts it: what the models read (the cached part included, read or written) and
+ * what they wrote. Input and output add up to tokens_total.
+ */
+export function tokenParts(t: { tokens_input?: number; tokens_output?: number; cache_read_tokens?: number }): string | undefined {
+  if (t.tokens_input === undefined) return undefined;
+  const cached = t.cache_read_tokens ? ` (${count(t.cache_read_tokens)} from cache)` : "";
+  return `${count(t.tokens_input)} in${cached} · ${count(t.tokens_output ?? 0)} out`;
 }

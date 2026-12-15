@@ -1066,6 +1066,19 @@ request path. To bound how far back a query may reach, set
 `TIDE_GATEWAY_TRACES_RETENTION_DAYS` days (7 by default, `0` keeps them
 forever); the trace list says so, and the dashboard offers windows up to it.
 
+Every statistics endpoint (`/admin/usage/*`, `/admin/traces/stats`,
+`/admin/traces/tools`, `/admin/traces/failures`, `/admin/feedback/summary`,
+`/admin/experiments`) takes a period: `from` and `to` (RFC 3339, a day
+such as `2026-12-01` with the `to` day included, or Unix milliseconds), or
+`days` or `hours` counted back from now. The traces' statistics answer the
+period they covered and `kept_from_ns`, the oldest moment still kept. Each
+dashboard page has one period control: a preset or any interval, and the
+cards compare it with the period of the same length just before. A share,
+such as the failure rate, moves in points. Below a few events, a card says
+it has too few to compare, and a period older than the traces kept says it
+has no earlier data. To compare a week with the week before, keep traces at
+least 14 days.
+
 To compare two versions of an agent, tag its model calls with an
 experiment and a variant: a runtime sets `TIDE_LLM_EXPERIMENT` and
 `TIDE_LLM_EXPERIMENT_VARIANT` (any other client sends the
@@ -1181,8 +1194,12 @@ For administrators:
   through `execute_tool`), turns, sessions and users, calls per turn and
   the turns where one tool ran 5 or more times, failures grouped by
   message, how often the agent called a failed tool again, calls a
-  person declined or that had no result when their turn ended, result
-  sizes in tokens, timings (time spent waiting for approval kept apart),
+  person declined or that had no result when their turn ended, what its
+  calls added to the next model call's input (`next_input`: the next
+  call's input tokens minus the previous call's, as the provider counted
+  them; measured one by one only for a call that ran alone between two
+  model calls, as a group otherwise, and not at all across a compaction),
+  timings (time spent waiting for approval kept apart),
   the tools called right before and after, and a trend. `discovery`
   holds the tool searches, what they looked for, the tools reached
   through a search and the tool names agents invented. `findings` lists

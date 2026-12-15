@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import {
   Area,
   AreaChart,
+  ComposedChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -9,10 +10,13 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  Line,
 } from "recharts";
 import { Activity, AlertTriangle, Boxes, Database, Layers3, Network, Scissors, Server, Timer, Users as UsersIcon, Zap } from "lucide-react";
 import { PageContainer, SectionHeader, StatCard } from "@/components/admin/Primitives";
-import { PeriodPicker, periodPhrase } from "@/components/admin/PeriodPicker";
+import { DeltaLine, PeriodControl } from "@/components/admin/PeriodControl";
+import { delta } from "@/lib/delta";
+import { usePeriod, withOngoingLast } from "@/lib/period";
 import { ExportButton } from "@/components/admin/ExportButton";
 import { SearchPicker } from "@/components/admin/SearchPicker";
 import {
@@ -52,6 +56,7 @@ import type { UsageMetric, UsageTimelineStacked } from "@/lib/api/types";
 import { useUserDirectory } from "@/lib/api/auth";
 import { useUsageTopUsersMonth } from "@/lib/api/dashboard";
 import { Paged } from "@/components/admin/Paged";
+import { tokenParts } from "@/lib/spend";
 
 /**
  * Usage analytics. Six independent queries:
@@ -66,8 +71,10 @@ import { Paged } from "@/components/admin/Paged";
  */
 export default function Usage() {
   const [metric, setMetric] = useState<UsageMetric>("cost_usd");
-  const [days, setDays] = useState<number>(30);
-  const [compareMode, setCompareMode] = useState<boolean>(false);
+  const control = usePeriod("30d");
+  const period = control.period;
+  const span = period.span;
+  const days = period.days;
   // Window-based (last N days, where N varies with the `days` selector)
   // OR calendar-month-based (current calendar month, regardless of the
   // `days` value). The monthly view is useful for billing-aligned views;
@@ -123,18 +130,12 @@ export default function Usage() {
     label: `${m.provider}/${m.model}`,
   }));
 
-  const summary = useUsageSummary();
-  // When compare mode is on we fetch double the window so the
-  // earlier half = "previous period" and the later half = "current
-  // period". One extra HTTP call total, ZERO heavy queries on the
-  // gateway (timeline endpoint is already cheap). On off, behavior
-  // is identical to before.
-  const timelineDays = compareMode ? days * 2 : days;
-  const timeline = useUsageTimeline(metric, timelineDays);
-  const compareStats = compareMode
-    ? splitCompareWindow(timeline.data?.series ?? [], days)
-    : null;
-  const topUsers = useUsageTopUsers(metric, days, 10);
+  const summary = useUsageSummary(span);
+  const summaryBefore = useUsageSummary(period.previous.span, period.compare);
+  const timeline = useUsageTimeline(metric, span);
+  const timelineBefore = useUsageTimeline(metric, period.previous.span);
+  const timelineRows = withOngoingLast((timeline.data?.series ?? []).map((p, i) => ({ date: p.date, value: p.value, previous: timelineBefore.data?.series[i]?.value ?? 0 })), "value", period.id !== "custom");
+  const topUsers = useUsageTopUsers(metric, span, 10);
   const topUsersMonth = useUsageTopUsersMonth();
   // Pick the right value to bar-chart depending on the selected metric.
   // The monthly endpoint exposes 3 metrics directly (event_count,
@@ -152,19 +153,21 @@ export default function Usage() {
     topUsersMode === "monthly"
       ? { isLoading: topUsersMonth.isLoading, users: topUsersMonthMapped }
       : { isLoading: topUsers.isLoading, users: topUsers.data?.users };
-  const topProviders = useUsageTopProviders(days, 10);
-  const topModels = useUsageTopModels(days, 10);
+  const topProviders = useUsageTopProviders(span, 10);
+  const topModels = useUsageTopModels(span, 10);
   const byMonth = useUsageByMonth(6);
-  const latency = useUsageLatencyStats(days);
-  const errors = useUsageErrorBreakdown(days);
-  const stacked = useUsageTimelineStacked("provider", metric, days, 6);
-  const heatmap = useUsageHourlyHeatmap(days);
-  const cacheStats = useUsageCacheStats(days);
-  const failoverStats = useUsageFailoverStats(days, 8);
-  const servedBy = useUsageServedBy(days, 12);
-  const truncationStats = useUsageTruncationStats(days);
+  const latency = useUsageLatencyStats(span);
+  const errors = useUsageErrorBreakdown(span);
+  const stacked = useUsageTimelineStacked("provider", metric, span, 6);
+  const heatmap = useUsageHourlyHeatmap(span);
+  const cacheStats = useUsageCacheStats(span);
+  const failoverStats = useUsageFailoverStats(span, 8);
+  const servedBy = useUsageServedBy(span, 12);
+  const truncationStats = useUsageTruncationStats(span);
 
   const totals = summary.data?.totals;
+  const before = period.compare ? summaryBefore.data?.totals : undefined;
+  const billedOf = (t: NonNullable<typeof totals>) => t.billed_usd ?? t.cost_usd;
   const fmt = (n: number | undefined) => formatMetric(metric, n ?? 0);
 
   return (
@@ -173,14 +176,17 @@ export default function Usage() {
         title="Usage"
         description="Consumption, refreshed every minute."
         action={
-          <ExportButton
-            rows={timeline.data?.series ?? []}
-            filename={`usage-timeline-${metric}-${days}d`}
-            columns={[
-              { key: "date", label: "date" },
-              { key: "value", label: metric },
-            ]}
-          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <PeriodControl control={control} />
+            <ExportButton
+              rows={timeline.data?.series ?? []}
+              filename={`usage-timeline-${metric}-${days}d`}
+              columns={[
+                { key: "date", label: "date" },
+                { key: "value", label: metric },
+              ]}
+            />
+          </div>
         }
       />
 
@@ -188,43 +194,49 @@ export default function Usage() {
         <StatCard
           label="Active users"
           value={summary.data ? summary.data.active_users : "—"}
-          hint="month-to-date"
+          hint={period.label}
           accent="primary"
+          delta={<DeltaLine period={period} {...delta(summary.data?.active_users, period.compare ? summaryBefore.data?.active_users : undefined, { better: "up" })} />}
         />
         <StatCard
           label="Requests"
           value={totals ? totals.requests.toLocaleString() : "—"}
-          hint="month-to-date"
+          hint={period.label}
+          delta={<DeltaLine period={period} {...delta(totals?.requests, before?.requests, { better: "neutral" })} />}
         />
         <StatCard
           label="Tokens"
           value={totals ? formatBigInt(totals.tokens_total) : "—"}
-          hint="month-to-date"
+          hint={(totals && tokenParts(totals)) ?? period.label}
           accent="accent"
+          delta={<DeltaLine period={period} {...delta(totals?.tokens_total, before?.tokens_total, { better: "neutral", format: formatBigInt })} />}
         />
         <StatCard
           label="Read from cache"
           value={totals?.cache_hit_rate !== undefined ? `${(totals.cache_hit_rate * 100).toFixed(0)}%` : "—"}
-          hint={totals?.cache_read_tokens !== undefined ? `${formatBigInt(totals.cache_read_tokens)} input tokens, month-to-date` : "month-to-date"}
+          hint={totals?.cache_read_tokens !== undefined ? `${formatBigInt(totals.cache_read_tokens)} input tokens` : period.label}
           accent={totals?.cache_hit_rate === undefined ? undefined : totals.cache_hit_rate >= 0.5 ? "accent" : "warning"}
+          delta={<DeltaLine period={period} {...delta(totals?.cache_hit_rate, before?.cache_hit_rate, { better: "up", rate: true, sample: Math.min(totals?.requests ?? 0, before?.requests ?? 0), minSample: 20, format: (v) => `${Math.round(v * 100)}%` })} />}
         />
         <StatCard
           label="Billed"
-          value={totals ? `$${formatCostMTD(totals.billed_usd ?? totals.cost_usd)}` : "—"}
-          hint="month-to-date, what your users pay"
-          accent={totals && (totals.billed_usd ?? totals.cost_usd) > 100 ? "warning" : undefined}
+          value={totals ? `$${formatCostMTD(billedOf(totals))}` : "—"}
+          hint={`${period.label}, what your users pay`}
+          accent={totals && billedOf(totals) > 100 ? "warning" : undefined}
+          delta={<DeltaLine period={period} {...delta(totals ? billedOf(totals) : undefined, before ? billedOf(before) : undefined, { better: "neutral", format: (v) => `$${formatCostMTD(v)}` })} />}
         />
         <StatCard
           label="Cost per request"
-          value={totals && totals.requests > 0 ? `$${formatCostMTD((totals.billed_usd ?? totals.cost_usd) / totals.requests)}` : "—"}
-          hint="billed, on average, month-to-date"
+          value={totals && totals.requests > 0 ? `$${formatCostMTD(billedOf(totals) / totals.requests)}` : "—"}
+          hint={`billed, on average, ${period.label}`}
+          delta={<DeltaLine period={period} {...delta(totals && totals.requests > 0 ? billedOf(totals) / totals.requests : undefined, before && before.requests > 0 ? billedOf(before) / before.requests : undefined, { better: "down", sample: Math.min(totals?.requests ?? 0, before?.requests ?? 0), minSample: 20, format: (v) => `$${formatCostMTD(v)}` })} />}
         />
         {totals?.upstream_cost_usd !== undefined && (
           <>
             <StatCard
               label="Provider cost"
               value={`$${formatCostMTD(totals.upstream_cost_usd)}`}
-              hint="month-to-date, what the providers charged"
+              hint={`${period.label}, what the providers charged`}
             />
             <StatCard
               label="Margin"
@@ -232,7 +244,7 @@ export default function Usage() {
               hint={
                 totals.upstream_cost_usd > 0
                   ? `${(((totals.margin_usd ?? 0) / totals.upstream_cost_usd) * 100).toFixed(1)}% on cost`
-                  : "month-to-date"
+                  : period.label
               }
               accent={(totals.margin_usd ?? 0) < 0 ? "destructive" : "primary"}
             />
@@ -240,13 +252,16 @@ export default function Usage() {
         )}
       </div>
 
-      {/* Filters */}
-      <div className="surface mt-6 flex flex-wrap items-center gap-3 rounded-lg p-3">
-        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          metric
-        </span>
-        <Select value={metric} onValueChange={(v) => setMetric(v as UsageMetric)}>
-          <SelectTrigger className="w-44 font-mono text-xs">
+      {/* Charts: timeline + top users */}
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
+        {/* Timeline */}
+        <ChartCard
+          eyebrow={`timeline · ${metric}`}
+          subtitle={period.compare ? `${period.label}, dashed: ${period.previousLabel}` : period.label}
+          icon={Activity}
+          className="lg:col-span-2"
+          action={<Select value={metric} onValueChange={(v) => setMetric(v as UsageMetric)}>
+          <SelectTrigger aria-label="Metric of the charts" className="h-7 w-36 font-mono text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -257,48 +272,11 @@ export default function Usage() {
             <SelectItem value="tokens_output" className="font-mono text-xs">tokens_output</SelectItem>
             <SelectItem value="messages" className="font-mono text-xs">messages</SelectItem>
           </SelectContent>
-        </Select>
-
-        <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          period
-        </span>
-        <PeriodPicker days={days} onChange={setDays} />
-
-        <button
-          type="button"
-          onClick={() => setCompareMode((x) => !x)}
-          title="Compare the current window to the same-length window immediately before it"
-          className={`ml-2 rounded border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition ${
-            compareMode
-              ? "border-primary bg-primary/10 text-primary"
-              : "border-border text-muted-foreground hover:bg-secondary/40"
-          }`}
-        >
-          Δ compare
-        </button>
-      </div>
-
-      {compareMode && compareStats && (
-        <CompareStrip
-          metric={metric}
-          days={days}
-          current={compareStats.current}
-          previous={compareStats.previous}
-        />
-      )}
-
-      {/* Charts: timeline + top users */}
-      <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
-        {/* Timeline */}
-        <ChartCard
-          eyebrow={`timeline · ${metric}`}
-          subtitle={`${days}-day rolling window`}
-          icon={Activity}
-          className="lg:col-span-2"
+        </Select>}
         >
           {timeline.isLoading ? <ChartSkeleton /> : timeline.data?.series ? (
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={timeline.data.series}>
+              <ComposedChart data={timelineRows} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
                 <defs>
                   <linearGradient id="colorVal" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.4} />
@@ -324,7 +302,7 @@ export default function Usage() {
                 />
                 <Tooltip
                   contentStyle={tooltipStyle}
-                  formatter={(v: number) => [fmt(v), metric]}
+                  formatter={(v: number, name: string) => [fmt(v), name === "previous" ? `same day, ${period.previousLabel}` : name === "partial" ? "today, so far" : metric]}
                 />
                 <Area
                   type="monotone"
@@ -333,7 +311,11 @@ export default function Usage() {
                   strokeWidth={1.5}
                   fill="url(#colorVal)"
                 />
-              </AreaChart>
+                <Line type="monotone" dataKey="partial" stroke="hsl(var(--primary))" strokeDasharray="2 4" strokeWidth={1.5} dot={false} legendType="none" />
+                {period.compare && (
+                  <Line type="monotone" dataKey="previous" stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" strokeWidth={1.25} dot={false} />
+                )}
+              </ComposedChart>
             </ResponsiveContainer>
           ) : <EmptyChart />}
         </ChartCard>
@@ -341,7 +323,7 @@ export default function Usage() {
         {/* Top users */}
         <ChartCard
           eyebrow={`top users · ${metric}`}
-          subtitle={topUsersMode === "monthly" ? "calendar month" : `${periodPhrase(days)}`}
+          subtitle={topUsersMode === "monthly" ? "calendar month" : `${period.label}`}
           icon={UsersIcon}
           action={
             <Select
@@ -397,7 +379,7 @@ export default function Usage() {
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <ChartCard
           eyebrow="top providers"
-          subtitle={`tokens · ${periodPhrase(days)}`}
+          subtitle={`tokens · ${period.label}`}
           icon={Server}
           action={
             <ExportButton
@@ -431,7 +413,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="top models"
-          subtitle={`tokens · ${periodPhrase(days)}`}
+          subtitle={`tokens · ${period.label}`}
           icon={Boxes}
           action={
             <ExportButton
@@ -470,7 +452,7 @@ export default function Usage() {
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <ChartCard
           eyebrow="timeline by provider (stacked)"
-          subtitle={`${stacked.data?.metric ?? "tokens"} · ${periodPhrase(days)}`}
+          subtitle={`${stacked.data?.metric ?? "tokens"} · ${period.label}`}
           icon={Layers3}
         >
           {stacked.isLoading ? <ChartSkeleton /> : stacked.data?.series?.length ? (
@@ -509,7 +491,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="latency by provider"
-          subtitle={`p50 / p95 / p99 · ${periodPhrase(days)}`}
+          subtitle={`p50 / p95 / p99 · ${period.label}`}
           icon={Timer}
         >
           {latency.isLoading ? <ChartSkeleton /> : latency.data?.providers?.length ? (
@@ -524,8 +506,8 @@ export default function Usage() {
           eyebrow="errors by provider"
           subtitle={
             errors.data
-              ? `${errors.data.errors.reduce((s, e) => s + e.count, 0)} errors / ${errors.data.total_requests} requests · ${periodPhrase(days)}`
-              : `${periodPhrase(days)}`
+              ? `${errors.data.errors.reduce((s, e) => s + e.count, 0)} errors / ${errors.data.total_requests} requests · ${period.label}`
+              : `${period.label}`
           }
           icon={AlertTriangle}
         >
@@ -540,7 +522,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="hourly heatmap (UTC)"
-          subtitle={`requests by day-of-week × hour · ${periodPhrase(days)}`}
+          subtitle={`requests by day-of-week × hour · ${period.label}`}
           icon={Activity}
         >
           {heatmap.isLoading ? <ChartSkeleton /> : heatmap.data?.cells ? (
@@ -553,7 +535,7 @@ export default function Usage() {
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ChartCard
           eyebrow="response cache"
-          subtitle={`hit rate · ${periodPhrase(days)}`}
+          subtitle={`hit rate · ${period.label}`}
           icon={Database}
         >
           {cacheStats.isLoading ? <ChartSkeleton /> : cacheStats.data ? (
@@ -563,7 +545,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="cross-provider failover"
-          subtitle={`% requests that walked beyond primary · ${periodPhrase(days)}`}
+          subtitle={`% requests that walked beyond primary · ${period.label}`}
           icon={Network}
         >
           {failoverStats.isLoading ? <ChartSkeleton /> : failoverStats.data ? (
@@ -573,7 +555,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="served-by"
-          subtitle={`who actually answered, including via failover · ${periodPhrase(days)}`}
+          subtitle={`who actually answered, including via failover · ${period.label}`}
           icon={Zap}
         >
           {servedBy.isLoading ? <ChartSkeleton /> : servedBy.data?.served_by?.length ? (
@@ -583,7 +565,7 @@ export default function Usage() {
 
         <ChartCard
           eyebrow="auto-truncation"
-          subtitle={`Mode 2 head_drop activations · ${periodPhrase(days)}`}
+          subtitle={`Mode 2 head_drop activations · ${period.label}`}
           icon={Scissors}
         >
           {truncationStats.isLoading ? <ChartSkeleton /> : truncationStats.data ? (
@@ -1178,90 +1160,6 @@ function formatCostMTD(n: number): string {
   if (n >= 100) return n.toFixed(2);
   if (n >= 1) return n.toFixed(4);
   return n.toFixed(6);
-}
-
-// ── Compare-window helpers ─────────────────────────────────────────
-//
-// We fetch days*2 timeline points then split them in half: the OLDER
-// half is "previous period", the NEWER half is "current period". The
-// only assumption is that the timeline endpoint returns one point per
-// day in chronological order, which it does (verified: timeline series
-// is sorted ASC by date).
-
-function splitCompareWindow(
-  series: { date: string; value: number }[],
-  days: number,
-): { current: number; previous: number } {
-  if (series.length === 0) return { current: 0, previous: 0 };
-  // Defensive sort by date so we don't depend on backend ordering.
-  const sorted = [...series].sort((a, b) =>
-    a.date < b.date ? -1 : a.date > b.date ? 1 : 0,
-  );
-  const total = sorted.length;
-  const half = Math.min(days, Math.floor(total / 2));
-  const current = sorted.slice(total - half).reduce((s, p) => s + (p.value || 0), 0);
-  const previous = sorted.slice(total - half * 2, total - half)
-    .reduce((s, p) => s + (p.value || 0), 0);
-  return { current, previous };
-}
-
-function CompareStrip({
-  metric,
-  days,
-  current,
-  previous,
-}: {
-  metric: UsageMetric;
-  days: number;
-  current: number;
-  previous: number;
-}) {
-  const delta = current - previous;
-  // Cost / requests / tokens going UP is usually bad for ops (more
-  // spend) but neutral for product growth, so we don't colour with
-  // semantic meaning. We just show the sign clearly.
-  const pct = previous > 0 ? (delta / previous) * 100 : null;
-  const arrow = delta > 0 ? "▲" : delta < 0 ? "▼" : "▬";
-  const color =
-    delta > 0
-      ? "text-warning"
-      : delta < 0
-        ? "text-success"
-        : "text-muted-foreground";
-
-  return (
-    <div className="surface mt-3 grid grid-cols-1 gap-3 rounded-lg p-3 md:grid-cols-3">
-      <div>
-        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          current · last {days}d
-        </div>
-        <div className="mt-1 font-mono text-lg font-semibold tabular-nums">
-          {formatMetric(metric, current)}
-        </div>
-      </div>
-      <div>
-        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          previous · {days}d before that
-        </div>
-        <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-muted-foreground">
-          {formatMetric(metric, previous)}
-        </div>
-      </div>
-      <div>
-        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          delta
-        </div>
-        <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${color}`}>
-          {arrow} {pct === null
-            ? "n/a"
-            : `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`}
-          <span className="ml-2 text-xs text-muted-foreground">
-            ({delta >= 0 ? "+" : ""}{formatMetric(metric, delta)})
-          </span>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 // ── Observability widget panels ─────────────────────────────────────

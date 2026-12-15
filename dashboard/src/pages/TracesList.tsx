@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
@@ -17,6 +17,8 @@ import { TableScroll } from "@/components/ui/table-scroll";
 import { tracesDisabled, useTraceFailures, useTraceStats, useTraces } from "@/lib/api/traces";
 import { cn } from "@/lib/utils";
 import { dur, usd } from "@/lib/traces/format";
+import { PeriodControl } from "@/components/admin/PeriodControl";
+import { PRESETS, periodParams, usePeriod, type PresetId } from "@/lib/period";
 
 const VIEWS = [
   { value: "messages", label: "Messages" },
@@ -26,16 +28,10 @@ const VIEWS = [
   { value: "feedback", label: "Feedback" },
 ] as const;
 
-function windowsUpTo(retentionDays: number | undefined): { label: string; hours: number }[] {
-  const forever = retentionDays === 0;
-  const kept = forever ? Infinity : retentionDays && retentionDays > 0 ? retentionDays : 7;
-  const out = [
-    { label: "Last hour", hours: 1 },
-    { label: "Last 24 hours", hours: 24 },
-    ...[7, 30, 90, 365].filter((d) => d < kept).map((d) => ({ label: d === 365 ? "Last year" : `Last ${d} days`, hours: d * 24 })),
-  ];
-  out.push(forever ? { label: "All time (kept forever)", hours: 100 * 365 * 24 } : { label: `Everything kept (${kept} days)`, hours: (kept as number) * 24 });
-  return out;
+/** The presets that fit in what the gateway keeps: a comparison needs the period before as well. */
+function presetsKept(retentionDays: number | undefined): PresetId[] {
+  const keptHours = retentionDays === 0 ? Infinity : (retentionDays && retentionDays > 0 ? retentionDays : 7) * 24;
+  return PRESETS.filter((p) => (p.id === "all" ? keptHours === Infinity : p.hours <= keptHours)).map((p) => p.id);
 }
 
 /**
@@ -48,8 +44,11 @@ export default function TracesList() {
   const sessionId = params.get("session_id") ?? "";
   const userId = params.get("user_id") ?? "";
   const errorsOnly = params.get("errors") === "true";
-  const hours = Number(params.get("hours") ?? 24);
+  const control = usePeriod("24h");
+  const period = control.period;
   const [cursors, setCursors] = useState<string[]>([""]);
+  const periodKey = periodParams(period);
+  useEffect(() => setCursors([""]), [periodKey]);
   const search = {
     tool: params.get("tool") ?? undefined,
     toolFailed: params.get("tool_failed") === "true",
@@ -58,10 +57,9 @@ export default function TracesList() {
     minCostUsd: Number(params.get("min_cost")) || undefined,
     minDurationMs: Number(params.get("min_duration_ms")) || undefined,
   };
-  const q = useTraces({ appId, sessionId, userId, errorsOnly, hours, ...search }, cursors[cursors.length - 1] || undefined);
-  const days = Math.max(1, Math.ceil(hours / 24));
-  const apps = useUsageByApp(days, 200);
-  const sessions = useUsageSessionsList(days, 200, userId || undefined, appId || undefined);
+  const q = useTraces({ appId, sessionId, userId, errorsOnly, span: period.span, ...search }, cursors[cursors.length - 1] || undefined);
+  const apps = useUsageByApp(period.span, 200);
+  const sessions = useUsageSessionsList(period.span, 200, userId || undefined, appId || undefined);
   const users = useUserDirectory();
   const appOptions = (apps.data?.apps ?? []).map((a) => ({ value: a.app_id, label: a.app_id }));
   const userOptions = Array.from(users.data?.entries() ?? [])
@@ -69,13 +67,13 @@ export default function TracesList() {
     .sort((a, b) => a.label.localeCompare(b.label));
   const [searchOpen, setSearchOpen] = useState(() => ["tool", "model", "error", "min_cost", "min_duration_ms"].some((k) => params.get(k)));
   const view = (params.get("view") ?? "messages") as "messages" | "tools" | "models" | "failures" | "feedback";
-  const toolStats = useTraceStats(hours);
+  const toolStats = useTraceStats(period.span);
   const failingTools = (toolStats.data?.tools ?? []).filter((t) => t.errors > 0).length;
-  const failures = useTraceFailures(hours);
+  const failures = useTraceFailures(period.span);
   const openCauses = (failures.data?.causes ?? []).filter((c) => stateOf(c) === "open");
   const failedSteps = openCauses.filter((c) => c.kind !== "reported").reduce((n, c) => n + c.count, 0);
   const reportedProblems = openCauses.filter((c) => c.kind === "reported").reduce((n, c) => n + c.count, 0);
-  const toReview = useFeedbackSummary(hours).data?.summary.to_review ?? 0;
+  const toReview = useFeedbackSummary(period.span).data?.summary.to_review ?? 0;
   const pick = (k: string, v: string, clears: string[] = []) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
@@ -122,19 +120,14 @@ export default function TracesList() {
           </button>
         ))}
       </div>
-      {view !== "messages" && (
-        <div className="ml-auto flex items-center gap-2 py-1.5">
-          {view === "tools" && <SearchPicker compact width="w-40" label="app" placeholder="Any app" options={appOptions} value={appId} onSelect={(v) => pick("app_id", v, ["tool_name"])} />}
-          <label htmlFor="traces-window" className="sr-only">window</label>
-          <select id="traces-window" value={hours} onChange={(e) => set("hours", e.target.value)} className="h-7 w-40 rounded-md border border-input bg-background px-2 font-mono text-xs">
-            {windowsUpTo(q.data?.retention_days).map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
-          </select>
-        </div>
-      )}
+      <div className="ml-auto flex items-center gap-2 py-1.5">
+        {view === "tools" && <SearchPicker compact width="w-40" label="app" placeholder="Any app" options={appOptions} value={appId} onSelect={(v) => pick("app_id", v, ["tool_name"])} />}
+        <PeriodControl compact control={control} presets={presetsKept(q.data?.retention_days)} />
+      </div>
       </div>
       {view !== "messages" ? (
         <>
-          {view === "failures" ? <FailuresView hours={hours} /> : view === "feedback" ? <FeedbackView hours={hours} /> : <ToolsView kind={view === "tools" ? "tool" : "model"} hours={hours} appId={appId} />}
+          {view === "failures" ? <FailuresView period={period} /> : view === "feedback" ? <FeedbackView period={period} /> : <ToolsView kind={view === "tools" ? "tool" : "model"} period={period} appId={appId} />}
         </>
       ) : (
       <>
@@ -142,17 +135,13 @@ export default function TracesList() {
         <SearchPicker compact width="w-44" label="user" placeholder="Any user" options={userOptions} value={userId} onSelect={(v) => pick("user_id", v, ["session_id"])} />
         <SearchPicker compact width="w-44" label="app" placeholder="Any app" options={appOptions} value={appId} onSelect={(v) => pick("app_id", v, ["session_id"])} />
         <SearchPicker compact width="w-44" label="session" placeholder="Any session" options={sessionOptions} value={sessionId} onSelect={(v) => set("session_id", v)} />
-        <label htmlFor="traces-window" className="sr-only">window</label>
-        <select id="traces-window" value={hours} onChange={(e) => set("hours", e.target.value)} className="h-7 w-40 rounded-md border border-input bg-background px-2 font-mono text-xs">
-          {windowsUpTo(q.data?.retention_days).map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
-        </select>
         <Button type="button" variant={errorsOnly ? "default" : "outline"} aria-pressed={errorsOnly} onClick={() => set("errors", errorsOnly ? "" : "true")} className="h-7 px-3 font-mono text-xs font-normal">
           With errors
         </Button>
         <TraceSearchButton params={params} open={searchOpen} onToggle={() => setSearchOpen((o) => !o)} onClear={() => { const next = new URLSearchParams(params); for (const k of ["tool", "tool_failed", "model", "error", "min_cost", "min_duration_ms"]) next.delete(k); setParams(next, { replace: true }); setCursors([""]); }} />
       </div>
 
-      <TraceSearch params={params} hours={hours} open={searchOpen} onChange={(k, v) => pick(k, v, k === "tool" && !v ? ["tool_failed"] : [])} />
+      <TraceSearch params={params} period={period} open={searchOpen} onChange={(k, v) => pick(k, v, k === "tool" && !v ? ["tool_failed"] : [])} />
 
       {q.isLoading ? (
         <TableLoading rows={8} />

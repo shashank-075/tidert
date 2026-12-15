@@ -7,10 +7,11 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { SearchPicker } from "@/components/admin/SearchPicker";
-import { PERIODS, periodLabel } from "@/components/admin/PeriodPicker";
 import { useUsagePivot, useUsageByApp } from "@/lib/api/usage";
 import { useUserDirectory } from "@/lib/api/auth";
 import { Paged } from "@/components/admin/Paged";
+import { PeriodControl } from "@/components/admin/PeriodControl";
+import { usePeriod } from "@/lib/period";
 
 const DIMS = [
   "user_id", "app_id", "agent_id", "model", "provider", "served_by",
@@ -56,7 +57,8 @@ export default function Pivot() {
   const [row, setRow] = useState<string>("user_id");
   const [col, setCol] = useState<string>("app_id");
   const [value, setValue] = useState<string>("cost_usd");
-  const [days, setDays] = useState<number>(30);
+  const control = usePeriod("30d");
+  const period = control.period;
   const [userId, setUserId] = useState<string>("");
   const [appId, setAppId] = useState<string>("");
 
@@ -77,7 +79,7 @@ export default function Pivot() {
   };
 
   const q = useUsagePivot({
-    row, col, value, days,
+    row, col, value, days: period.span,
     maxRows: 30, maxCols: 30,
     userId: userId || undefined,
     appId: appId || undefined,
@@ -119,6 +121,7 @@ export default function Pivot() {
       <SectionHeader
         title="Pivot table"
         description="Cross any two dimensions."
+        action={<PeriodControl control={control} presets={["24h", "7d", "30d", "90d", "1y", "all"]} />}
       />
 
       {/* Presets */}
@@ -139,17 +142,10 @@ export default function Pivot() {
       </div>
 
       {/* Controls */}
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-6">
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
         <ControlSelect label="row" value={row} onChange={setRow} options={DIMS.filter((d) => d !== col)} renderOption={dimLabel} />
         <ControlSelect label="column" value={col} onChange={setCol} options={DIMS.filter((d) => d !== row)} renderOption={dimLabel} />
         <ControlSelect label="value" value={value} onChange={setValue} options={VALUES} />
-        <ControlSelect
-          label="window"
-          value={String(days)}
-          onChange={(v) => setDays(Number(v))}
-          options={PERIODS.map((p) => String(p.days))}
-          renderOption={(v) => periodLabel(Number(v))}
-        />
         <SearchPicker
           label="user filter"
           placeholder="Any user"
@@ -199,7 +195,7 @@ export default function Pivot() {
         </div>
       ) : !q.data || q.data.row_keys.length === 0 ? (
         <div className="rounded-md border border-border/30 bg-card/20 p-6 text-center font-mono text-sm text-muted-foreground">
-          No data for this dimension combination in the last {days} days.
+          No data for this dimension combination in {period.id === "custom" ? period.label : `the ${period.label}`}.
         </div>
       ) : (
         <TableScroll

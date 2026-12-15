@@ -27,7 +27,7 @@ const state = {
   lastFilters: undefined as unknown,
   content: {} as Record<string, unknown>,
   tools: {} as Record<string, unknown>,
-  toolsAsked: undefined as unknown,
+  toolsAsked: [] as unknown[],
   stats: { isLoading: false, error: null, data: { hours: 168, spans: 40, complete: true, tools: [draftStats, { ...draftStats, name: "mcp.search_directory", errors: 0, top_errors: [] }], models: [{ ...draftStats, name: "anthropic/claude-sonnet-5.5", errors: 0, top_errors: [], cost_usd: 1.2 }] } } as Record<string, unknown>,
 };
 vi.mock("@/lib/api/usage", async (orig) => ({
@@ -67,7 +67,7 @@ vi.mock("@/lib/api/feedback", () => ({
 }));
 vi.mock("@/lib/api/traces", async (orig) => {
   const real = await orig<typeof import("@/lib/api/traces")>();
-  return { ...real, useTraces: (f: unknown) => { state.lastFilters = f; return state.list; }, useTrace: () => state.detail, useTraceStats: () => state.stats, useTraceFailures: () => ({ data: { causes: [] } }), useToolInsights: (h: number, app?: string) => { state.toolsAsked = { h, app }; return state.tools; }, useCallContent: (_t: string, span: string) => (state.contents as Record<string, unknown>)[span] ?? state.content };
+  return { ...real, useTraces: (f: unknown) => { state.lastFilters = f; return state.list; }, useTrace: () => state.detail, useTraceStats: () => state.stats, useTraceFailures: () => ({ data: { causes: [] } }), useToolInsights: (h: unknown, app?: string) => { (state.toolsAsked as unknown[]).push({ h, app }); return state.tools; }, useCallContent: (_t: string, span: string) => (state.contents as Record<string, unknown>)[span] ?? state.content };
 });
 
 beforeEach(() => {
@@ -276,22 +276,23 @@ describe("Tools and models in Traces", () => {
     const usage = (name: string, calls: number, errors: number) => ({
       name, kind: "tool", calls, direct: calls, via_discovery: 0, share: 0.5, turns: 2, turn_share: 0.5, sessions: 1, users: 1, per_turn_avg: 1, per_turn_max: 1,
       loop_turns: 0, errors, error_rate: errors / calls, retried_after_failure: 0, recovered_after_failure: 0, declined: 0, pending: 0, interrupted: 0,
-      tokens: { avg: 100, p50: 100, p95: 100, max: 100, total: 400, share: 0.5, sizes: [4, 0, 0, 0, 0] },
+      next_input: { measured: 4, grouped: 0, avg: 100, p50: 100, p95: 100, max: 100, total: 400, share: 0.5, sizes: [4, 0, 0, 0, 0] },
       latency: { avg: 100, p50: 100, p95: 100, max: 100, total: 400, share: 0.5, approval_wait: 0 },
       error_groups: errors ? [{ message: "Write this mail in English", count: errors, trace_id: "t-1" }] : [], before: [], after: [], trend: [], first_ns: 1, last_ns: 2, recent_traces: [],
     });
-    state.tools = { isLoading: false, error: null, data: { hours: 24, spans: 8, complete: true, bucket: "day", turns: 4, turns_with_tools: 4, calls: 8, errors: 1, result_tokens: 800, tool_ms: 800, calls_per_turn: 2, trend: [],
+    state.tools = { isLoading: false, error: null, data: { hours: 24, spans: 8, complete: true, bucket: "day", turns: 4, turns_with_tools: 4, calls: 8, errors: 1, next_input_tokens: 800, tool_ms: 800, calls_per_turn: 2, trend: [],
       tools: [usage("mcp.gmail_create_draft", 4, 1), usage("mcp.search_directory", 4, 0)],
       discovery: { searches: 0, search_turns: 0, searches_per_turn: 0, executes: 0, execute_errors: 0, reached: [], queries: [], unknown_tools: [] }, findings: [] } };
     state.list = { isLoading: false, error: null, isFetching: false, refetch: vi.fn(), data: { has_more: false, items: [] } };
     render(<MemoryRouter initialEntries={["/traces?view=tools&app_id=shop"]}><TracesList /></MemoryRouter>);
     expect(screen.getByRole("tab", { name: /Tools/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("1 failing")).toBeInTheDocument();
-    expect(state.toolsAsked).toEqual({ h: 24, app: "shop" });
+    expect(state.toolsAsked).toContainEqual({ h: { hours: 24 }, app: "shop" });
+    expect(state.toolsAsked).toContainEqual({ h: { from: expect.any(String), to: expect.any(String) }, app: "shop" });
     const row = screen.getByText("mcp.gmail_create_draft").closest("tr")!;
     expect(within(row).getByText("25%")).toBeInTheDocument();
     fireEvent.click(row);
-    expect(within(screen.getByRole("dialog")).getByRole("link", { name: "Traces where it failed" })).toHaveAttribute("href", "/traces?hours=24&tool=mcp.gmail_create_draft&tool_failed=true");
+    expect(within(screen.getByRole("dialog")).getByRole("link", { name: "Traces where it failed" })).toHaveAttribute("href", "/traces?period=24h&tool=mcp.gmail_create_draft&tool_failed=true");
   });
 });
 
@@ -334,8 +335,8 @@ describe("Traces window", () => {
   it("offers windows up to how long the gateway keeps traces", () => {
     state.list = { isLoading: false, error: null, isFetching: false, refetch: vi.fn(), data: { has_more: false, items: [], retention_days: 30 } };
     render(<MemoryRouter><TracesList /></MemoryRouter>);
-    const options = Array.from((screen.getByLabelText(/window/i) as HTMLSelectElement).options).map((o) => o.textContent);
-    expect(options).toEqual(["Last hour", "Last 24 hours", "Last 7 days", "Everything kept (30 days)"]);
+    const presets = within(screen.getByRole("group", { name: "Period" })).getAllByRole("button").map((b) => b.textContent);
+    expect(presets).toEqual(["1 h", "24 h", "7 days", "30 days", "Custom"]);
   });
 });
 
@@ -343,8 +344,8 @@ describe("Traces kept forever", () => {
   it("offers every window up to all time when the gateway never deletes traces", () => {
     state.list = { isLoading: false, error: null, isFetching: false, refetch: vi.fn(), data: { has_more: false, items: [], retention_days: 0 } };
     render(<MemoryRouter><TracesList /></MemoryRouter>);
-    const options = Array.from((screen.getByLabelText(/window/i) as HTMLSelectElement).options).map((o) => o.textContent);
-    expect(options).toEqual(["Last hour", "Last 24 hours", "Last 7 days", "Last 30 days", "Last 90 days", "Last year", "All time (kept forever)"]);
+    const presets = within(screen.getByRole("group", { name: "Period" })).getAllByRole("button").map((b) => b.textContent);
+    expect(presets).toEqual(["1 h", "24 h", "7 days", "30 days", "90 days", "1 year", "All time", "Custom"]);
   });
 });
 

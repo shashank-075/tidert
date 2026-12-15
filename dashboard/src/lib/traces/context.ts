@@ -1,4 +1,4 @@
-import { attr, type Step, type Trace } from "./tree";
+import type { Step, Trace } from "./tree";
 
 export type ContextPoint = { stepId: string; at: number; tokens: number; added: number; tools: string[] };
 export type AgentContext = { agentId: string; label: string; model: string; points: ContextPoint[] };
@@ -9,16 +9,11 @@ export type ContextGrowth = {
   byTool: Map<string, ToolContext>;
 };
 
-function resultTokens(s: Step): number | null {
-  const v = Number(attr(s.attributes, "tool.result_tokens"));
-  return Number.isFinite(v) && v > 0 ? v : null;
-}
-
 /**
- * How each agent's context grew, from the context its model calls received:
- * between two calls of the same agent, the growth minus the previous answer is
- * what the tools in between added. A sub-agent has its own context, so each
- * agent turn is followed on its own.
+ * How each agent's context grew, from the input tokens the provider counted for each of its model calls: between two
+ * calls of the same agent, the second input minus the first is what came in between (the agent's message and the
+ * results of the tools it called). A tool that ran alone in between owns that growth; tools that ran together share
+ * one number, never split. A sub-agent has its own context, so each agent turn is followed on its own.
  */
 export function contextGrowth(t: Trace): ContextGrowth {
   const agents: AgentContext[] = [];
@@ -36,17 +31,16 @@ export function contextGrowth(t: Trace): ContextGrowth {
     let prev: Step | null = null;
     for (const call of calls) {
       const tools = prev ? turn.children.filter((c) => (c.kind === "tool" || c.kind === "handoff") && c.start >= prev!.start && c.start < call.start) : [];
-      const added = prev ? call.tokensIn - prev.tokensIn - prev.tokensOut : 0;
+      const added = prev ? call.tokensIn - prev.tokensIn : 0;
       const point: ContextPoint = { stepId: call.id, at: call.start, tokens: call.tokensIn, added, tools: tools.map((x) => x.id) };
       ctx.points.push(point);
       byModel.set(call.id, point);
       if (prev) {
-        const before = prev.tokensIn + prev.tokensOut;
+        const before = prev.tokensIn;
         const last = tools.reduce((a, b) => (b.end > a.end ? b : a), tools[0]);
+        const measured = tools.length === 1 && added > 0 && prev.tokensIn > 0;
         for (const tool of tools) {
-          const own = resultTokens(tool);
-          const alone = tools.length === 1 ? Math.max(added, 0) : null;
-          byTool.set(tool.id, { added: own ?? alone ?? 0, measured: own != null || alone != null, before, after: call.tokensIn, group: tools.length, groupAdded: added, call: call.id, lastOfGroup: tool === last });
+          byTool.set(tool.id, { added: measured ? added : 0, measured, before, after: call.tokensIn, group: tools.length, groupAdded: added, call: call.id, lastOfGroup: tool === last });
         }
       }
       prev = call;

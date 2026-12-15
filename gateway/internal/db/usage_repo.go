@@ -70,8 +70,9 @@ type UsageRepo struct {
 
 func NewUsageRepo(pool *Pool) *UsageRepo { return &UsageRepo{pool: pool} }
 
-// total_tokens is a GENERATED column in gateway_usage_events (computed from
-// prompt_tokens + completion_tokens); we cannot INSERT a value into it.
+// total_tokens is a GENERATED column in gateway_usage_events: prompt + completion + cache read + cache write. Since
+// prompt_tokens already holds the cached tokens, it counts them twice: a token count reads prompt_tokens +
+// completion_tokens instead. We cannot INSERT a value into it.
 const insertUsageEventSQL = `
 INSERT INTO gateway_usage_events (
     user_id, run_id, agent_id, agent_role, app_id, external_sid, api_key_id,

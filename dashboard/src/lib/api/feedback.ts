@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import { tracesDisabled } from "./traces";
+import { spanKey, spanQuery, traceSpan, type Span } from "@/lib/period";
 
 export type Feedback = {
   id: number;
@@ -24,8 +25,9 @@ export type FeedbackFilter = { rating?: "negative" | "positive"; status?: "to_re
 export type FeedbackSummary = { positive: number; negative: number; notes: number; to_review: number; labels: Record<string, number>; per_day: Record<string, Record<string, number>> };
 
 /** One page of users' ratings and reviewers' notes, newest first. */
-export function useFeedbackList(hours: number, f: FeedbackFilter) {
-  const p = new URLSearchParams({ hours: String(hours), limit: String(f.limit ?? 20) });
+export function useFeedbackList(when: number | Span, f: FeedbackFilter) {
+  const p = new URLSearchParams(spanQuery(traceSpan(when)));
+  p.set("limit", String(f.limit ?? 20));
   for (const k of ["rating", "status", "kind", "label", "before"] as const) if (f[k]) p.set(k, String(f[k]));
   return useQuery({
     queryKey: ["feedback", "list", p.toString()],
@@ -35,10 +37,12 @@ export function useFeedbackList(hours: number, f: FeedbackFilter) {
   });
 }
 
-export function useFeedbackSummary(hours: number) {
+export function useFeedbackSummary(when: number | Span, enabled = true) {
+  const span = traceSpan(when);
   return useQuery({
-    queryKey: ["feedback", "summary", hours],
-    queryFn: () => api<{ hours: number; summary: FeedbackSummary }>(`/admin/feedback/summary?hours=${hours}`),
+    queryKey: ["feedback", "summary", spanKey(span)],
+    enabled,
+    queryFn: () => api<{ hours: number; from_ns?: number; kept_from_ns?: number; summary: FeedbackSummary }>(`/admin/feedback/summary?${spanQuery(span)}`),
     refetchInterval: 60_000,
     retry: (n, e) => !tracesDisabled(e) && n < 2,
   });

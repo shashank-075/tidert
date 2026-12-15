@@ -25,13 +25,13 @@ const result = {
   case_id: 9, position: 1, title: "A long booking week", source_session_id: "s-orig", estimate_usd: 11.2, status: "running", replay_session_id: "s-rep",
   spent_usd: 4.5, verdicts: {}, matches: { exact: 12 },
 };
-const usage = (cost: number, tokens: number, compaction = 0, tools: { name: string; calls: number; tokens: number }[] = []) => ({
+const usage = (cost: number, tokens: number, compaction = 0, tools: { name: string; calls: number }[] = []) => ({
   measured: true, calls: 3, tokens_in: tokens, tokens_out: 100, cache_read_tokens: 0, peak_context_tokens: tokens / 3, cost_usd: cost, compaction_usd: compaction, duration_ms: 20_000, tools,
 });
 const comparison = {
   result,
   messages: [
-    { n: 1, at: "2026-12-02T08:04:00Z", original: usage(2, 1_200_000, 0.3, [{ name: "gmail_get_thread", calls: 2, tokens: 48_000 }]), replay: usage(0.5, 300_000, 0, [{ name: "gmail_get_thread", calls: 2, tokens: 9_000 }]) },
+    { n: 1, at: "2026-12-02T08:04:00Z", original: usage(2, 1_200_000, 0.3, [{ name: "gmail_get_thread", calls: 2 }]), replay: usage(0.5, 300_000, 0, [{ name: "gmail_get_thread", calls: 1 }]) },
     { n: 2, at: "2026-12-02T08:34:00Z", original: usage(3, 1_800_000, 0.3), replay: usage(1, 500_000, 0.1) },
     { n: 3, at: "2026-12-02T08:47:00Z", original: usage(2.9, 1_700_000) },
   ],
@@ -108,8 +108,8 @@ describe("Replays", () => {
     const third = within(table).getAllByRole("row")[3];
     expect(within(third).getAllByText(/—/).length).toBeGreaterThan(0);
     fireEvent.click(within(table).getAllByRole("row")[1]);
-    expect(within(screen.getByLabelText("Tools then")).getByText("48k")).toBeInTheDocument();
-    expect(within(screen.getByLabelText("Tools now")).getByText("9.0k")).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Tools then")).getByText("×2")).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Tools now")).getByText("×1")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Stop/ }));
     expect(calls).toEqual([{ kind: "stop", arg: 3 }]);
     expect(screen.getByRole("link", { name: "Open as an experiment" })).toHaveAttribute("href", "/experiments/eval-3");

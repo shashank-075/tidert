@@ -320,9 +320,9 @@ export function TraceWaterfall({ trace, replay = false, focus, errorsSignal = 0,
                 · ctx {tok(point.tokens)}{point.added !== 0 && ` (${point.added > 0 ? "+" : "−"}${tok(Math.abs(point.added))}${point.added < 0 ? " shrank" : ""})`}
               </span>
             ) : toolCtx && toolCtx.measured && toolCtx.added > 0 ? (
-              <span className="ml-1.5 text-sky-400/90">· +{tok(toolCtx.added)} ctx</span>
+              <span className="ml-1.5 text-sky-400/90" title="How many more input tokens the next model call read, as the provider counted them">· +{tok(toolCtx.added)} ctx</span>
             ) : toolCtx && toolCtx.group > 1 && toolCtx.groupAdded > 0 && toolCtx.lastOfGroup ? (
-              <span className="ml-1.5 text-sky-400/80" title="The results of the tools that ran together, added to the agent's context before its next model call">· these {toolCtx.group} tools +{tok(toolCtx.groupAdded)} ctx</span>
+              <span className="ml-1.5 text-sky-400/80" title="How many more input tokens the next model call read, as the provider counted them, for the tools that ran together">· these {toolCtx.group} tools +{tok(toolCtx.groupAdded)} ctx</span>
             ) : null;
             return (
               <div
