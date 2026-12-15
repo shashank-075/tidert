@@ -108,3 +108,16 @@ func TestMarkUpstreamFailure_SoleRouteDoesNotQuarantineTransient(t *testing.T) {
 		}
 	})
 }
+
+func TestMarkUpstreamFailure_ARefusedRequestIsNotABrokenRoute(t *testing.T) {
+	policy := categories.Policy{FailsBeforeBlock: 3, DefaultCooldownS: 30}
+	for _, status := range []int{400, 413, 422} {
+		h := &ChatHandler{Health: routehealth.New()}
+		for range 10 {
+			h.markUpstreamFailure("cred", "bad_request", "prompt is too long", status, policy, true)
+		}
+		if h.Health.IsBlocked("cred") {
+			t.Errorf("%d: conversations too long for the model must not block the route", status)
+		}
+	}
+}

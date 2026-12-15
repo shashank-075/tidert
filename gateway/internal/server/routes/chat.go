@@ -460,29 +460,6 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		req.MaxTokens = &capped
 	}
 
-	if resolvedModel != nil && resolvedModel.MaxContextTokens > 0 && len(req.Messages) > 1 {
-		ttMsgs := openAIToTruncationMsgs(req.Messages)
-		if !truncation.CanSkipTokenization(ttMsgs, resolvedModel.MaxContextTokens) {
-			maxOut := 1024
-			if req.MaxTokens != nil {
-				maxOut = *req.MaxTokens
-			}
-			if tokenCount, ok := truncation.CountTokens(model, ttMsgs); ok {
-				if overflow, budget := truncation.CheckOverflow(tokenCount, resolvedModel.MaxContextTokens, maxOut); overflow {
-					kept, dropped := truncation.HeadDrop(ttMsgs, budget, model)
-					if dropped > 0 {
-						req.Messages = truncationMsgsToOpenAI(kept)
-						log.Info().
-							Int("original", len(ttMsgs)).
-							Int("kept", len(kept)).
-							Int("budget", budget).
-							Msg("chat: head-drop truncation")
-					}
-				}
-			}
-		}
-	}
-
 	// Wire-format normalisation. Runs BEFORE convertMessages so
 	// provider quirks are handled while we still own the raw OpenAI
 	// shape (easier to mutate maps + nil content than the typed
@@ -548,78 +525,6 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.handleUnary(w, r, bfCtx, bfReq, started, resolvedModel, attr, body, req.Models)
-}
-
-func openAIToTruncationMsgs(msgs []openAIChatMessage) []truncation.Message {
-	out := make([]truncation.Message, 0, len(msgs))
-	for _, m := range msgs {
-		tm := truncation.Message{Role: m.Role}
-		switch v := m.Content.(type) {
-		case string:
-			tm.Content = v
-		case []any:
-			for _, p := range v {
-				if obj, ok := p.(map[string]any); ok {
-					t, _ := obj["type"].(string)
-					txt, _ := obj["text"].(string)
-					part := truncation.ContentPart{Type: t, Text: txt}
-					if t != "text" {
-						part.Raw = obj
-					}
-					tm.Parts = append(tm.Parts, part)
-				}
-			}
-		}
-		// Stash tool-use plumbing on the side so head-drop can give it
-		// back unchanged. Truncation only operates on content tokens.
-		if len(m.ToolCalls) > 0 || m.ToolCallID != "" || m.Name != "" {
-			tm.Extra = map[string]any{}
-			if len(m.ToolCalls) > 0 {
-				tm.Extra["tool_calls"] = m.ToolCalls
-			}
-			if m.ToolCallID != "" {
-				tm.Extra["tool_call_id"] = m.ToolCallID
-			}
-			if m.Name != "" {
-				tm.Extra["name"] = m.Name
-			}
-		}
-		out = append(out, tm)
-	}
-	return out
-}
-
-func truncationMsgsToOpenAI(msgs []truncation.Message) []openAIChatMessage {
-	out := make([]openAIChatMessage, 0, len(msgs))
-	for _, m := range msgs {
-		om := openAIChatMessage{Role: m.Role}
-		if m.Content != "" {
-			om.Content = m.Content
-		} else if len(m.Parts) > 0 {
-			parts := []any{}
-			for _, p := range m.Parts {
-				if p.Raw != nil {
-					parts = append(parts, p.Raw)
-					continue
-				}
-				parts = append(parts, map[string]any{"type": p.Type, "text": p.Text})
-			}
-			om.Content = parts
-		}
-		if m.Extra != nil {
-			if tcs, ok := m.Extra["tool_calls"].([]map[string]any); ok {
-				om.ToolCalls = tcs
-			}
-			if tcid, ok := m.Extra["tool_call_id"].(string); ok {
-				om.ToolCallID = tcid
-			}
-			if name, ok := m.Extra["name"].(string); ok {
-				om.Name = name
-			}
-		}
-		out = append(out, om)
-	}
-	return out
 }
 
 type chatAttr struct {
@@ -1114,6 +1019,9 @@ func (h *ChatHandler) markUpstreamFailure(credID, errClass, errMsg string, statu
 		cooldownS = 30
 	}
 	switch {
+	case status == 400 || status == 413 || status == 422:
+		// The request was refused, not the provider: a conversation too long
+		// for the model says nothing about the route.
 	case status == 401 || status == 403:
 		// Auth invalid — credential is broken until rotated. Block
 		// for 5 minutes so the dashboard can show the operator without
@@ -1385,12 +1293,11 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 				continue
 			}
 			if chunk.BifrostError != nil {
-				_ = writeSSEEvent(w, map[string]any{
-					"error": map[string]any{
-						"message": errMessage(chunk.BifrostError),
-						"type":    "upstream_error",
-					},
-				})
+				streamErr := map[string]any{"message": errMessage(chunk.BifrostError), "type": "upstream_error"}
+				if msg := errMessage(chunk.BifrostError); isContextLengthRefusal(chunk.BifrostError, msg) {
+					streamErr = contextLengthError(msg)
+				}
+				_ = writeSSEEvent(w, map[string]any{"error": streamErr})
 				_ = writeSSELiteral(w, "[DONE]")
 				flusher.Flush()
 				fillMissingUsage(&acc, req, &generated)
@@ -2734,6 +2641,10 @@ func writeError(w http.ResponseWriter, code int, errType, msg string) {
 }
 
 func writeBifrostError(w http.ResponseWriter, bfErr *schemas.BifrostError) {
+	if msg := errMessage(bfErr); isContextLengthRefusal(bfErr, msg) {
+		writeContextLengthExceeded(w, msg)
+		return
+	}
 	code := http.StatusInternalServerError
 	if bfErr.StatusCode != nil {
 		code = *bfErr.StatusCode

@@ -160,31 +160,3 @@ func contains(haystack, needle string) bool {
 	}
 	return false
 }
-
-// TestConvertMessages_TruncationRoundTripPreservesToolFields locks in the
-// other half of the fix: even when head-drop runs, tool_calls/tool_call_id
-// must survive the openAI <-> truncation.Message round-trip.
-func TestConvertMessages_TruncationRoundTripPreservesToolFields(t *testing.T) {
-	msgs := []openAIChatMessage{
-		{Role: "user", Content: "hi"},
-		{
-			Role: "assistant",
-			ToolCalls: []map[string]any{
-				{"id": "call_x", "type": "function", "function": map[string]any{"name": "f", "arguments": "{}"}},
-			},
-		},
-		{Role: "tool", ToolCallID: "call_x", Content: "ok"},
-	}
-	tt := openAIToTruncationMsgs(msgs)
-	back := truncationMsgsToOpenAI(tt)
-
-	if len(back) != 3 {
-		t.Fatalf("round-trip dropped messages: %d", len(back))
-	}
-	if len(back[1].ToolCalls) != 1 {
-		t.Fatalf("round-trip lost tool_calls: %+v", back[1])
-	}
-	if back[2].ToolCallID != "call_x" {
-		t.Fatalf("round-trip lost tool_call_id: %q", back[2].ToolCallID)
-	}
-}
