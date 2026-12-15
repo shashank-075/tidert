@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>The self-hosted Go agent backend for products, internal company ops, and autonomous workflows.</b></p>
+<p align="center"><b>The self-hosted agent backend for products, internal company ops, and autonomous workflows.</b></p>
 
 <p align="center">
   <a href="LICENSING.md"><img alt="License: FSL-1.1-ALv2" src="https://img.shields.io/badge/license-FSL--1.1--ALv2-4F46E5"></a>

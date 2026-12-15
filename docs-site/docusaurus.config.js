@@ -6,7 +6,7 @@ const site = new URL(process.env.DOCS_URL || "https://tidert.dev/");
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "TideRT",
-  tagline: "The self-hosted Go agent backend for products, internal ops, and autonomous workflows.",
+  tagline: "The self-hosted agent backend for products, internal ops, and autonomous workflows.",
   favicon: "img/favicon.ico",
 
   url: site.origin,
