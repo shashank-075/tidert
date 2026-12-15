@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/glebarez/sqlite"
@@ -190,5 +191,37 @@ func TestDeleteProjectCascades(t *testing.T) {
 	s.db.Model(&models.PublicEndUser{}).Where("project_id = ?", p.ID).Count(&n)
 	if n != 0 {
 		t.Errorf("%d end users left after delete", n)
+	}
+}
+
+// e2e 15/12: twelve first requests of the same new user at once; the ones that lost the race to create it answered
+// 500 (UNIQUE constraint failed). Each of them now gets the user the winner created.
+func TestEnsureEndUser_FirstRequestsAtOnceGetTheSameUser(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/race.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&models.PublicProject{}, &models.PublicProjectKey{}, &models.PublicEndUser{}, &models.PublicEndUserSession{}, &models.PublicUsage{}, &models.PublicPlan{}); err != nil {
+		t.Fatal(err)
+	}
+	s := New(db)
+	p := enabledProject(t, s, "o1")
+	ids := make([]string, 12)
+	errs := make([]error, 12)
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() {
+			u, err := s.EnsureEndUser(context.Background(), p.ID, "u-race", UserToken, "")
+			errs[i] = err
+			if u != nil {
+				ids[i] = u.ID
+			}
+		})
+	}
+	wg.Wait()
+	for i := range ids {
+		if errs[i] != nil || ids[i] != ids[0] {
+			t.Fatalf("request %d: %v, user %q, want %q", i, errs[i], ids[i], ids[0])
+		}
 	}
 }
