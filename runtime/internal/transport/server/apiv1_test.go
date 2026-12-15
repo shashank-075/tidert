@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/tidert/tidert/runtime/internal/application/idempotency"
 	"github.com/tidert/tidert/runtime/internal/application/publicapi"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
 )
@@ -27,9 +28,15 @@ type v1Harness struct {
 func newV1Harness(t *testing.T) *v1Harness {
 	t.Helper()
 	x := newDeskHarness(t)
-	if err := x.d.gdb.AutoMigrate(&models.PublicPlan{}, &models.PublicUsage{}, &models.APIIdempotency{}, &models.PublicSignInCode{}); err != nil {
+	if err := x.d.gdb.AutoMigrate(&models.PublicPlan{}, &models.PublicUsage{}, &models.PublicSignInCode{}); err != nil {
 		t.Fatal(err)
 	}
+	keys, err := idempotency.Open(t.TempDir(), idempotency.Options{Keep: v1IdemTTL, Stale: v1IdemStale, Rotate: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = keys.Close() })
+	x.d.idempotency = keys
 	r := chi.NewRouter()
 	x.d.mountAPIv1(r)
 	v1RateLimiter = &v1Limiter{buckets: map[string]*v1Bucket{}}
@@ -287,6 +294,37 @@ func TestV1_IdempotencyReplaysAndRefusesAnotherRequest(t *testing.T) {
 	if rec, _ := x.do(t, "PUT", "/v1/users/u9", bad, `{}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("an oversized key was accepted: %d", rec.Code)
 	}
+}
+
+func TestOpenIdempotency_TakesOverTheKeysOfTheFormerTable(t *testing.T) {
+	x := newV1Harness(t)
+	x.d.cfg.Sessions.Root = t.TempDir()
+	if err := x.d.gdb.Exec("CREATE TABLE api_idempotency (scope text, key text, request_hash text, status integer, body blob, created_at datetime, PRIMARY KEY (scope, key))").Error; err != nil {
+		t.Fatal(err)
+	}
+	add := func(key string, age time.Duration) {
+		if err := x.d.gdb.Exec("INSERT INTO api_idempotency VALUES (?, ?, ?, ?, ?, ?)", "s", key, "h", 201, []byte("first"), time.Now().UTC().Add(-age)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("recent", time.Hour)
+	add("old", 25*time.Hour)
+	if err := x.d.openIdempotency(); err != nil {
+		t.Fatal(err)
+	}
+	if st, a, err := x.d.idempotency.Begin("s", "recent", "h"); err != nil || st != idempotency.Replay || a.Status != 201 || string(a.Body) != "first" {
+		t.Fatalf("a key given before the update: %v %+v %v", st, a, err)
+	}
+	if st, _, err := x.d.idempotency.Begin("s", "old", "h"); err != nil || st != idempotency.Started {
+		t.Fatalf("a key older than a day: %v %v", st, err)
+	}
+	if err := x.d.idempotency.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.d.openIdempotency(); err != nil {
+		t.Fatalf("the next start, without the table: %v", err)
+	}
+	_ = x.d.idempotency.Close()
 }
 
 func TestV1_IdempotencyLetsOneOfTwoConcurrentRequestsRun(t *testing.T) {

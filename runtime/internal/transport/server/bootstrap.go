@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/tidert/tidert/runtime/internal/application/idempotency"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/telemetry/turntrace"
 	"io"
 	"log/slog"
@@ -194,7 +195,9 @@ type Daemon struct {
 	once sync.Once
 	// messages stops taking people's messages once the daemon stops (turn_drain.go).
 	messages messageGate
-	cfgPath  string
+	// idempotency remembers the answers given under an Idempotency-Key; nil when the public API is off.
+	idempotency *idempotency.Log
+	cfgPath     string
 }
 
 func (d *Daemon) SetConfigPath(path string) { d.cfgPath = path }
@@ -1147,6 +1150,11 @@ func (d *Daemon) Start(ctx context.Context) error {
 			return fmt.Errorf("daemon: usage: %w", err)
 		}
 	}
+	if d.cfg.PublicAPI.Enabled {
+		if err := d.openIdempotency(); err != nil {
+			return fmt.Errorf("daemon: %w", err)
+		}
+	}
 	d.mirrorAttachments()
 	d.followRecall()
 	for _, keys := range d.keySets {
@@ -1301,6 +1309,11 @@ func (d *Daemon) Shutdown() error {
 		}
 		if err := d.sessionFlusher.Stop(flushCtx); err != nil {
 			d.logger.Warn("daemon: session flusher stop error", slog.String("err", err.Error()))
+		}
+		if d.idempotency != nil {
+			if err := d.idempotency.Close(); err != nil {
+				d.logger.Warn("daemon: idempotency keys stop error", slog.String("err", err.Error()))
+			}
 		}
 		step("sessions")
 		if d.stopTurnTraces != nil {

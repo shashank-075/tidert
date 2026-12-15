@@ -766,20 +766,6 @@ type PublicUsage struct {
 
 func (PublicUsage) TableName() string { return "public_usage" }
 
-// APIIdempotency remembers a write of the public API under the caller's
-// Idempotency-Key, so a retried request gets the first answer instead of acting
-// twice. Status 0 marks a request still running.
-type APIIdempotency struct {
-	Scope       string `gorm:"size:96;primaryKey"`
-	Key         string `gorm:"size:255;primaryKey"`
-	RequestHash string `gorm:"size:64;not null"`
-	Status      int    `gorm:"not null;default:0"`
-	Body        []byte
-	CreatedAt   time.Time `gorm:"index"`
-}
-
-func (APIIdempotency) TableName() string { return "api_idempotency" }
-
 // PublicSignInCode is a one-time secret of a project's sign-in: a code sent by
 // e-mail (Target "email:<address>") or a redirect ticket (Target "ticket").
 // Only its HMAC is stored.

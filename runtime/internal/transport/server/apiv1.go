@@ -18,16 +18,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"gorm.io/gorm/clause"
 
+	"github.com/tidert/tidert/runtime/internal/application/idempotency"
 	"github.com/tidert/tidert/runtime/internal/application/publicapi"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
 	"github.com/tidert/tidert/runtime/internal/platform/brand"
-	"github.com/tidert/tidert/runtime/internal/platform/safego"
 )
 
 // The public API (/v1) is a facade: each call is checked, then run by the same
@@ -452,7 +450,7 @@ func (d *Daemon) v1Idempotency(next http.Handler) http.Handler {
 			v1Invalid(w, r, "Idempotency-Key", "1 to 255 visible ASCII characters")
 			return
 		}
-		if d.gdb == nil {
+		if d.idempotency == nil {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -469,53 +467,42 @@ func (d *Daemon) v1Idempotency(next http.Handler) http.Handler {
 		hash := hex.EncodeToString(sum.Sum(nil))
 		scope := v1PrincipalOf(r.Context()).Scope
 
-		row := models.APIIdempotency{Scope: scope, Key: key, RequestHash: hash, CreatedAt: time.Now()}
-		res := d.gdb.WithContext(r.Context()).Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
-		if res.Error != nil {
-			slog.Error("api v1: idempotency", "err", res.Error)
+		state, first, err := d.idempotency.Begin(scope, key, hash)
+		if err != nil {
+			slog.Error("api v1: idempotency", "err", err)
 			v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "try again in a moment", RetryAfter: 2})
 			return
 		}
-		if res.RowsAffected == 0 {
-			var prev models.APIIdempotency
-			if err := d.gdb.WithContext(r.Context()).Where("scope = ? AND key = ?", scope, key).First(&prev).Error; err != nil {
-				v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "idempotency_key_in_use", Message: "a request with this key is still running", RetryAfter: 1})
-				return
-			}
-			switch {
-			case prev.RequestHash != hash:
-				v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "idempotency_key_reused", Message: "this Idempotency-Key was used with a different request"})
-				return
-			case prev.Status == 0 && time.Since(prev.CreatedAt) < v1IdemStale:
-				v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "idempotency_key_in_use", Message: "a request with this key is still running", RetryAfter: 1})
-				return
-			case prev.Status != 0:
-				w.Header().Set("Idempotent-Replayed", "true")
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(prev.Status)
-				_, _ = w.Write(prev.Body)
-				return
-			}
-			d.gdb.Model(&models.APIIdempotency{}).Where("scope = ? AND key = ?", scope, key).Updates(map[string]any{"request_hash": hash, "created_at": time.Now()})
-		}
-		if v1IdemWrites.Add(1)%500 == 0 {
-			safego.Go("server.Where", func() { d.gdb.Where("created_at < ?", time.Now().Add(-v1IdemTTL)).Delete(&models.APIIdempotency{}) })
+		switch state {
+		case idempotency.Reused:
+			v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "idempotency_key_reused", Message: "this Idempotency-Key was used with a different request"})
+			return
+		case idempotency.Running:
+			v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "idempotency_key_in_use", Message: "a request with this key is still running", RetryAfter: 1})
+			return
+		case idempotency.Replay:
+			w.Header().Set("Idempotent-Replayed", "true")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(first.Status)
+			_, _ = w.Write(first.Body)
+			return
 		}
 
 		c := &v1Capture{ResponseWriter: w}
 		defer func() {
+			var err error
 			if c.status == 0 || c.status >= 500 || c.status == http.StatusTooManyRequests || c.status == http.StatusConflict {
-				d.gdb.Where("scope = ? AND key = ?", scope, key).Delete(&models.APIIdempotency{})
-				return
+				err = d.idempotency.Release(scope, key)
+			} else {
+				err = d.idempotency.Finish(scope, key, idempotency.Answer{Status: c.status, Body: c.body.Bytes()})
 			}
-			d.gdb.Model(&models.APIIdempotency{}).Where("scope = ? AND key = ?", scope, key).
-				Updates(map[string]any{"status": c.status, "body": c.body.Bytes()})
+			if err != nil {
+				slog.Error("api v1: idempotency", "err", err)
+			}
 		}()
 		next.ServeHTTP(c, r)
 	})
 }
-
-var v1IdemWrites atomic.Int64
 
 // ---------------------------------------------------------------- internal calls
 

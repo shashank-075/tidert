@@ -71,7 +71,6 @@ func AutoMigrate(gdb *gorm.DB) error {
 		&models.PublicEndUserSession{},
 		&models.PublicPlan{},
 		&models.PublicUsage{},
-		&models.APIIdempotency{},
 	); err != nil {
 		return fmt.Errorf("db: auto-migrate: %w", err)
 	}
