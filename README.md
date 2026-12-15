@@ -5,19 +5,23 @@
   </picture>
 </p>
 
-<p align="center"><b>The complete agent backend, ready to plug into your product.</b></p>
+<p align="center"><b>The self-hosted Go agent backend — for products, internal company ops, and autonomous workflows.</b></p>
 
 <p align="center">
   <a href="LICENSING.md"><img alt="License: FSL-1.1-ALv2" src="https://img.shields.io/badge/license-FSL--1.1--ALv2-4F46E5"></a>
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white">
   <img alt="Platforms: Linux, macOS, Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-0D1117">
+  <a href="https://tidert.com/discord"><img alt="Discord" src="https://img.shields.io/badge/Discord-Join%20community-5865F2?logo=discord&logoColor=white"></a>
 </p>
 
 <p align="center">
+  <a href="https://tidert.com">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="https://tidert.dev/">Documentation</a> ·
+  <a href="https://tidert.dev/docs">Documentation</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
   <a href="runtime/examples">Examples</a> ·
   <a href="runtime/ARCHITECTURE.md">Architecture</a> ·
+  <a href="https://tidert.com/discord">Discord</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -107,13 +111,25 @@ Then open the dashboard at http://127.0.0.1:8080, add a model provider, and talk
 
 **Fast by design.** Runs execute in goroutines, and no turn, message or tool call queries the database on the hot path. Sensitive operations run in a `bubblewrap` sandbox: no network, unprivileged user, only the workdir writable.
 
-**Costs per customer.** The LLM and MCP gateway tracks quotas, tokens and keys per customer, agent and session: what a SaaS vendor has to bill back.
+**Costs per customer or team.** The LLM and MCP gateway tracks quotas, tokens and keys per customer or team, agent and session — with optional plans, caps and Stripe billing when you're building a SaaS.
 
 **See every step.** The gateway's dashboard shows each conversation as a trace: every model call and tool call, its duration and cost, and the tokens each tool's result added to the context. Failures are grouped by cause, and alerts reach Telegram, Slack or a webhook.
 
 **Prove each change on your real conversations.** Freeze past conversations into a dataset, then replay them on a new runtime version, model or prompt. Tools answer from the recording, or run for real on a test environment, where each call is marked fixed, broken or still failing. The dashboard sets every replayed message beside its original: cost, context, time, tools. See [Replay a conversation](docs-site/docs/howtos/replay-a-conversation.md).
 
-**Model-neutral.** Anthropic, OpenAI, Ollama or any OpenAI-compatible provider. Standard protocols: MCP for tools.
+**Model-neutral.** Anthropic, OpenAI, DeepSeek, Ollama or any OpenAI-compatible provider. Standard protocols: MCP for tools.
+
+## Benchmarks
+
+Reproducible benchmark against LangGraph (FastAPI + Postgres/SQLite checkpointer, one worker per core, same agent and mock model, median of 3 runs on a 4-core GitHub-hosted runner, TideRT `v0.2.0-17` vs `langgraph 1.3.3`):
+
+| Scenario (Postgres) | TideRT | LangGraph | Ratio |
+|---|---|---|---|
+| Runtime overhead · 100 concurrent conversations | 512 turns/s (p99 461 ms) | 149 turns/s (p99 1008 ms) | **3.4×** |
+| 1 s mock model · 1,000 concurrent conversations | 399 turns/s (p99 3.4 s) | 132 turns/s (p99 9.5 s) | **3.0×** |
+| Long conversations · 60 turns (10 concurrent) | 367 turns/s (p99 52 ms) | 45 turns/s (p99 638 ms) | **8.2×** |
+
+Server CPU per turn is ~5× lower (`4.1 ms` vs `21.7 ms`). At high concurrency, TideRT holds more memory in RAM than LangGraph — every figure, memory and SQLite included, is in the [full report](runtime/bench/results/2026-12-14-github-runner.md) and the [TideRT vs LangGraph comparison](https://tidert.com/vs/langgraph). Run it yourself with [`runtime/bench/suite.sh`](runtime/bench/README.md).
 
 ## Plug in your product
 
@@ -248,6 +264,8 @@ The software is the same for everyone. The team that writes it offers support wi
 
 ## Community
 
+- [Discord](https://tidert.com/discord): questions, setup help (`#help`), showcase and contributor chat.
+- [Website](https://tidert.com) · [Documentation](https://tidert.dev/docs) · [LinkedIn](https://tidert.com/linkedin).
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to build, test and propose a change.
 - [GOVERNANCE.md](GOVERNANCE.md): areas, roles, how decisions are made. [MAINTAINERS.md](MAINTAINERS.md) lists who holds them.
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies everywhere in the project.

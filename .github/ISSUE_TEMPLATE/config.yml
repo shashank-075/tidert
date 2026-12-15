@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Ask a question on Discord
+    url: https://tidert.com/discord
+    about: Get help with installation, app.yaml, MCP tools, the gateway, or self-hosting in #help.
+  - name: Read the documentation
+    url: https://tidert.dev/docs
+    about: Quickstart, language reference, modules, API reference, and deployment guides.
   - name: Report a vulnerability
     url: https://github.com/tidert/tidert/security/advisories/new
     about: Report security issues privately, never in a public issue.

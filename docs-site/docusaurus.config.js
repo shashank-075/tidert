@@ -6,7 +6,7 @@ const site = new URL(process.env.DOCS_URL || "https://tidert.dev/");
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "TideRT",
-  tagline: "The complete agent backend, ready to plug into your product.",
+  tagline: "The self-hosted Go agent backend for products, internal ops, and autonomous workflows.",
   favicon: "img/favicon.ico",
 
   url: site.origin,
@@ -141,6 +141,16 @@ const config = {
             label: "Concepts",
           },
           {
+            href: "https://tidert.com",
+            position: "right",
+            label: "Website",
+          },
+          {
+            href: "https://tidert.com/discord",
+            position: "right",
+            label: "Discord",
+          },
+          {
             href: "https://github.com/tidert/tidert",
             position: "right",
             className: "header-github-link",
@@ -179,9 +189,13 @@ const config = {
           {
             title: "Project",
             items: [
-              { label: "Versioning", to: "/docs/versioning" },
+              { label: "Website", href: "https://tidert.com" },
+              { label: "TideRT vs LangGraph", href: "https://tidert.com/vs/langgraph" },
+              { label: "Discord", href: "https://tidert.com/discord" },
+              { label: "LinkedIn", href: "https://tidert.com/linkedin" },
               { label: "GitHub", href: "https://github.com/tidert/tidert" },
               { label: "Issues", href: "https://github.com/tidert/tidert/issues" },
+              { label: "Versioning", to: "/docs/versioning" },
             ],
           },
         ],
