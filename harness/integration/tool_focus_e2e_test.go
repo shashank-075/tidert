@@ -268,12 +268,16 @@ func TestToolFocus_TheHostChoosesWhatTheModelSees(t *testing.T) {
 		t.Fatalf("without a focus, only the core and the search: %v", core)
 	}
 
-	desk := turn(map[string]any{"content": "a", "focus": map[string]any{"required": []string{"loans"}}, "client_context": map[string]any{"screen": "The loans of member 42"}})
+	desk := turn(map[string]any{"content": "a", "focus": map[string]any{"required": []string{"loans"}}, "client_context": map[string]any{
+		"screen": "The loans of member 42", "user_rules": []any{map[string]any{"name": "titles", "content": "No member name in a title"}},
+	}})
 	if want := append(slices.Clone(core), "lend_item", "renew_loan"); !slices.Equal(desk, want) {
 		t.Fatalf("got %v, want %v", desk, want)
 	}
 	if raw, _ := json.Marshal(model.last(t)["messages"]); !bytes.Contains(raw, []byte("The loans of member 42")) {
 		t.Fatal("the model does not read what is on the host's screen")
+	} else if !bytes.Contains(raw, []byte("No member name in a title")) {
+		t.Fatal("the model does not read a key the app chose")
 	}
 	if again := turn(map[string]any{"content": "b"}); !slices.Equal(again, desk) {
 		t.Fatalf("the focus lasts until the host changes it: %v", again)
