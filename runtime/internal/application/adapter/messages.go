@@ -36,6 +36,13 @@ func MessagesToLLM(ctx context.Context, msgs []sessionstore.Message, opts Option
 	return repairToolPairing(out, opts)
 }
 
+// UnknownOutcome stands for the result of a call that has none on record: the runtime died, or the turn was cut, after
+// the call was asked for. The call may have run to its end, so the text never says it did not: told that "nothing was
+// applied", a model places the order or sends the mail a second time.
+const UnknownOutcome = "[Outcome unknown: the run was interrupted before this call's result was recorded. The call may or may not have taken effect. " +
+	"If it only reads, call it again when you still need its output. If it sends, creates, pays, changes or deletes something, do not repeat it blindly: " +
+	"first check the current state with a tool that reads; if you cannot check, tell the user it may already be done and ask before doing it again.]"
+
 func repairToolPairing(msgs []llm.ChatMessage, opts Options) []llm.ChatMessage {
 	consumed := make([]bool, len(msgs))
 	out := make([]llm.ChatMessage, 0, len(msgs))
@@ -70,7 +77,7 @@ func repairToolPairing(msgs []llm.ChatMessage, opts Options) []llm.ChatMessage {
 				out = append(out, llm.ChatMessage{
 					Role:       "tool",
 					ToolCallID: tc.ID,
-					Content:    "[Tool interrupted: it was stopped before returning — NO result was produced and nothing was applied. Re-run this tool if its output is still needed.]",
+					Content:    UnknownOutcome,
 				})
 			}
 		}
