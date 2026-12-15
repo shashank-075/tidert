@@ -109,8 +109,12 @@ func TestBundleLoader_CommandNotDeclared(t *testing.T) {
 	)
 	apps := &fakeApps{apps: map[string]*appmgr.RuntimeApp{"app1": app}}
 	l := skills.New(apps)
-	if _, err := l.Load(context.Background(), "app1", "", "/deploy"); err == nil {
-		t.Error("expected not-found")
+	_, err := l.Load(context.Background(), "app1", "", "/deploy")
+	if err == nil {
+		t.Fatal("expected not-found")
+	}
+	if !strings.Contains(err.Error(), "this app's skills: /commit") || !strings.Contains(err.Error(), "already given in your context needs no tool") {
+		t.Errorf("the error must list the app's skills and say a skill in the context needs no tool: %v", err)
 	}
 }
 
