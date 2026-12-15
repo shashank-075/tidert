@@ -78,3 +78,37 @@ func TestBuildChatRequest_NoReasoningNoField(t *testing.T) {
 		t.Fatalf("reasoning should be nil when none was set")
 	}
 }
+
+func TestBuildChatRequest_GroqGetsNoReasoningBack(t *testing.T) {
+	cases := map[string]*llm.ChatRequest{
+		"declared groq": {
+			BYOK: true, Provider: "groq", Model: "openai/gpt-oss-120b",
+			BaseURL: "https://api.groq.com/openai/v1",
+		},
+		"groq endpoint under another name": {
+			BYOK: true, Provider: "openai", Model: "openai/gpt-oss-120b",
+			BaseURL: "https://api.groq.com/openai/v1",
+		},
+	}
+	for name, req := range cases {
+		t.Run(name, func(t *testing.T) {
+			req.Messages = []llm.ChatMessage{
+				{Role: "user", Content: "hi"},
+				{Role: "assistant", Content: "Hello!", ReasoningContent: "greet the user"},
+				{Role: "assistant", ToolCalls: []llm.ChatToolCall{{ID: "c1", Name: "filesystem.glob"}}},
+				{Role: "tool", ToolCallID: "c1", Content: "[]"},
+			}
+			out := (&Service{}).buildChatRequest(req)
+			wire, err := json.Marshal(openai.ConvertBifrostMessagesToOpenAIMessages(out.Input))
+			if err != nil {
+				t.Fatalf("marshal wire: %v", err)
+			}
+			if strings.Contains(string(wire), "reasoning_content") {
+				t.Fatalf("Groq rejects reasoning_content, yet it was sent:\n%s", wire)
+			}
+			if !strings.Contains(string(wire), `"tool_calls"`) {
+				t.Fatalf("the tool call itself must still be sent:\n%s", wire)
+			}
+		})
+	}
+}
