@@ -55,6 +55,39 @@ func (g *messageGate) entering() int {
 	return g.inside
 }
 
+// streamEndGrace is how long an open event stream still lives once the turns are over: the last events of a turn reach
+// its readers just after it ends.
+const streamEndGrace = time.Second
+
+// streamsEnd tells the open event streams that the daemon has no more to say. A reader follows its conversation again
+// on the next process; a stream left open would hold the stop back until it is killed.
+type streamsEnd struct {
+	mu    sync.Mutex
+	ch    chan struct{}
+	ended bool
+}
+
+// soon is closed streamEndGrace after end.
+func (s *streamsEnd) soon() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ch == nil {
+		s.ch = make(chan struct{})
+	}
+	return s.ch
+}
+
+func (s *streamsEnd) end() {
+	s.soon()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.ended {
+		s.ended = true
+		ch := s.ch
+		time.AfterFunc(streamEndGrace, func() { close(ch) })
+	}
+}
+
 func refuseRestarting(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", strconv.Itoa(restartRetrySeconds))
 	writeError(w, http.StatusServiceUnavailable, "restarting", restartingMessage)

@@ -254,11 +254,12 @@ func v1EventSender(w io.Writer, sid, folder string, since uint64, settled bool) 
 	}
 }
 
-func v1Pump(w http.ResponseWriter, r *http.Request, flusher http.Flusher, l *v1Live, send func(sessionstore.Event) bool) {
+func (d *Daemon) v1Pump(w http.ResponseWriter, r *http.Request, flusher http.Flusher, l *v1Live, send func(sessionstore.Event) bool) {
 	heartbeat := time.NewTicker(v1EventsHeartbeat)
 	defer heartbeat.Stop()
 	deadline := time.NewTimer(v1EventsMaxLife)
 	defer deadline.Stop()
+	end := d.streams.soon()
 	for {
 		stop := false
 		for _, ev := range l.take() {
@@ -275,6 +276,8 @@ func v1Pump(w http.ResponseWriter, r *http.Request, flusher http.Flusher, l *v1L
 		case <-r.Context().Done():
 			return
 		case <-deadline.C:
+			return
+		case <-end:
 			return
 		case <-heartbeat.C:
 			fmt.Fprint(w, ": ping\n\n")
@@ -311,7 +314,7 @@ func (d *Daemon) v1StreamEvents(w http.ResponseWriter, r *http.Request, sid stri
 	if r.URL.Query().Get("until") == "now" {
 		return
 	}
-	v1Pump(w, r, flusher, l, send)
+	d.v1Pump(w, r, flusher, l, send)
 }
 
 func (d *Daemon) v1StreamFromStart(w http.ResponseWriter, r *http.Request, sid string, conversation map[string]any, start func() map[string]any) {
@@ -337,7 +340,7 @@ func (d *Daemon) v1StreamFromStart(w http.ResponseWriter, r *http.Request, sid s
 		flusher.Flush()
 		return
 	}
-	v1Pump(w, r, flusher, l, v1EventSender(w, sid, d.sessionFolder(sid), 0, true))
+	d.v1Pump(w, r, flusher, l, v1EventSender(w, sid, d.sessionFolder(sid), 0, true))
 }
 
 func v1Since(r *http.Request) uint64 {

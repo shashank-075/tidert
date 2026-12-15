@@ -197,7 +197,11 @@ type Daemon struct {
 	messages messageGate
 	// idempotency remembers the answers given under an Idempotency-Key; nil when the public API is off.
 	idempotency *idempotency.Log
-	cfgPath     string
+	// streams ends the open event streams once the turns are over (turn_drain.go).
+	streams streamsEnd
+	// stopServices stops what Start started, once the turns are over.
+	stopServices context.CancelFunc
+	cfgPath      string
 }
 
 func (d *Daemon) SetConfigPath(path string) { d.cfgPath = path }
@@ -1126,6 +1130,12 @@ func (d *Daemon) HTTPRouter() interface {
 const appVersionRefreshInterval = 6 * time.Hour
 
 func (d *Daemon) Start(ctx context.Context) error {
+	// What the daemon runs does not stop with ctx: the stop lets the running turns finish first, and they need it all.
+	stop := ctx
+	ctx = context.WithoutCancel(stop)
+	running := ctx
+	ctx, d.stopServices = context.WithCancel(ctx)
+
 	d.logger.Info("daemon: starting",
 		slog.String("addr", d.httpSrv.HTTPServer().Addr),
 		slog.String("db_driver", d.cfg.Database.Driver),
@@ -1135,10 +1145,10 @@ func (d *Daemon) Start(ctx context.Context) error {
 	if err := d.sessionFlusher.Start(); err != nil {
 		return fmt.Errorf("daemon: session flusher: %w", err)
 	}
-	if err := d.sessionStore.Start(ctx); err != nil {
+	if err := d.sessionStore.Start(running); err != nil {
 		return fmt.Errorf("daemon: session bus: %w", err)
 	}
-	if stop, err := turntrace.Start(ctx, d.sessionStore, d.logger, d.cfg.Workers.LLM.AppNamespace); err != nil {
+	if stop, err := turntrace.Start(running, d.sessionStore, d.logger, d.cfg.Workers.LLM.AppNamespace); err != nil {
 		d.logger.Warn("daemon: agent turn traces are off", slog.String("err", err.Error()))
 	} else {
 		d.stopTurnTraces = stop
@@ -1224,7 +1234,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}()
 
 	select {
-	case <-ctx.Done():
+	case <-stop.Done():
 		return d.Shutdown()
 	case err := <-httpErr:
 		if err != nil {
@@ -1240,6 +1250,10 @@ func (d *Daemon) Shutdown() error {
 		d.logger.Info("daemon: shutting down")
 		d.messages.close()
 		d.drainTurns(d.cfg.Server.TurnDrainTimeout)
+		d.streams.end()
+		if d.stopServices != nil {
+			d.stopServices()
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), d.cfg.Server.ShutdownTimeout)
 		defer cancel()
 		step := d.shutdownStep()
