@@ -151,3 +151,69 @@ func TestBilling_EachProviderIsBilledExactlyAtItsPublishedPrice(t *testing.T) {
 		}
 	}
 }
+
+// When a provider sends no usage, the gateway estimates the tokens as a last resort and says so: the call is stored as
+// an estimate, its trace span carries the mark, and the summary tells how many calls were estimated. A provider's own
+// numbers are never marked.
+func TestBilling_ACallWithoutTheProvidersUsageIsMarkedAsAnEstimate(t *testing.T) {
+	id := newIssuer(t)
+	up := newUpstream(t)
+	g := newGateway(t, func(c *config.Config) { id.trust(c) })
+	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	g.routePriced(up, "m1", "gpt-4o", "openai_compat", gpt4o)
+	stream := chatOf("hello")
+	stream["stream"] = true
+	up.reply = sse(textChunk("chatcmpl-1", "hello there"), finishChunk("chatcmpl-1", 0, 0))
+	if code, out := g.do("POST", "/v1/chat/completions", stream, bearer(id.token(t, "streamed"))...); code != 200 {
+		t.Fatalf("%d %s", code, out)
+	}
+	up.reply = jsonReplyUsage("hello there", 0, 0)
+	if code, out := g.do("POST", "/v1/chat/completions", chatOf("hello"), bearer(id.token(t, "whole"))...); code != 200 {
+		t.Fatalf("%d %s", code, out)
+	}
+	up.reply = sse(textChunk("chatcmpl-3", "hello there"), finishChunk("chatcmpl-3", 900, 77))
+	if code, out := g.do("POST", "/v1/chat/completions", stream, bearer(id.token(t, "reported"))...); code != 200 {
+		t.Fatalf("%d %s", code, out)
+	}
+	for user, want := range map[string]string{"streamed": "estimate", "whole": "estimate", "reported": "provider"} {
+		var source string
+		var prompt, completion int
+		eventually(t, "the usage row of "+user, func() bool {
+			return g.pool.QueryRow(context.Background(), `SELECT usage_source, prompt_tokens, completion_tokens FROM gateway_usage_events WHERE user_id = $1`, user).Scan(&source, &prompt, &completion) == nil
+		})
+		if source != want || prompt == 0 || completion == 0 {
+			t.Fatalf("%s: usage_source %q, prompt %d, completion %d; want %s with tokens", user, source, prompt, completion, want)
+		}
+		if user == "reported" && (prompt != 900 || completion != 77) {
+			t.Fatalf("the provider's numbers were replaced: %d/%d", prompt, completion)
+		}
+	}
+	var sum struct {
+		Totals struct {
+			Estimated float64 `json:"estimated_requests"`
+			Requests  float64 `json:"requests"`
+		} `json:"totals"`
+	}
+	eventually(t, "the summary counts the calls", func() bool {
+		_, out := g.do("GET", "/admin/usage/summary", nil, g.adminAuth...)
+		return json.Unmarshal(out, &sum) == nil && sum.Totals.Requests == 3
+	})
+	if sum.Totals.Estimated != 2 {
+		t.Fatalf("summary: %+v, want the two calls without the provider's usage marked as estimates", sum.Totals)
+	}
+	var list struct {
+		Items []struct {
+			User   string `json:"user_id"`
+			Source string `json:"usage_source"`
+		} `json:"items"`
+	}
+	_, out := g.do("GET", "/admin/usage/requests", nil, g.adminAuth...)
+	if err := json.Unmarshal(out, &list); err != nil || len(list.Items) != 3 {
+		t.Fatalf("requests: %s", out)
+	}
+	for _, it := range list.Items {
+		if want := map[string]string{"streamed": "estimate", "whole": "estimate", "reported": "provider"}[it.User]; it.Source != want {
+			t.Fatalf("%s listed as %q, want %q", it.User, it.Source, want)
+		}
+	}
+}

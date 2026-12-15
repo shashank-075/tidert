@@ -59,6 +59,9 @@ type UsageEvent struct {
 	ToolsOffered         int
 	CallID               string
 	At                   time.Time
+	// UsageSource says who counted the tokens: "provider" (or empty) when the provider reported them, "estimate" when
+	// it sent none and the gateway estimated them.
+	UsageSource string
 }
 
 // A project's events are stored under its creator (user_id references an
@@ -88,7 +91,7 @@ INSERT INTO gateway_usage_events (
     end_user, project_account, upstream_cost_usd,
     trace_id, parent_span_id,
     client_version, experiment, variant,
-    created_at
+    created_at, usage_source
 ) VALUES (
     CASE WHEN $30::text IS NULL THEN $1
          ELSE (SELECT owner_user_id FROM gateway_project_accounts WHERE id = $30::text) END,
@@ -105,7 +108,7 @@ INSERT INTO gateway_usage_events (
     $29, $30::text, $31,
     $32, $33,
     $34, $35, $36,
-    $37
+    $37, $38
 )
 `
 
@@ -121,7 +124,7 @@ func (r *UsageRepo) Insert(ctx context.Context, e UsageEvent) error {
 	return err
 }
 
-// usageArgs are the 37 parameters of one usage row, in insertUsageEventSQL order.
+// usageArgs are the 38 parameters of one usage row, in insertUsageEventSQL order.
 func usageArgs(e UsageEvent) []any {
 	if len(e.CostBreakdown) == 0 && e.TotalCostUSD > 0 {
 		provider := e.Provider
@@ -161,7 +164,7 @@ func usageArgs(e UsageEvent) []any {
 		e.EndUser, project, e.UpstreamCostUSD,
 		e.TraceID, e.ParentSpanID,
 		e.ClientVersion, e.Experiment, e.Variant,
-		callTime(e.At),
+		callTime(e.At), usageSource(e.UsageSource),
 	}
 }
 
@@ -174,7 +177,7 @@ func callTime(at time.Time) time.Time {
 	return at.UTC()
 }
 
-const usageArgCount = 37
+const usageArgCount = 38
 
 // MaxUsageBatch is the most rows one InsertBatch writes in a statement.
 const MaxUsageBatch = 256
@@ -184,6 +187,16 @@ var (
 	usageParam          = regexp.MustCompile(`\$(\d+)`)
 	usageBatchSQL       sync.Map // rows -> statement
 )
+
+// UsageEstimated marks a usage row whose tokens the gateway estimated because the provider reported none.
+const UsageEstimated = "estimate"
+
+func usageSource(s string) string {
+	if s == "" {
+		return "provider"
+	}
+	return s
+}
 
 func splitUsageInsert() (string, string) {
 	i := strings.Index(insertUsageEventSQL, ") VALUES (")

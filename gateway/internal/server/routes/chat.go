@@ -135,6 +135,8 @@ type usageAccumulator struct {
 	inlineCacheRead, inlineCacheWrite int
 	// webSearches counts the web searches the provider billed.
 	webSearches int
+	// estimated is true when the provider reported no usage and the gateway estimated the tokens.
+	estimated bool
 }
 
 // Completions is the legacy OpenAI text-only completions endpoint. The
@@ -1375,6 +1377,7 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 				emitXMLToolCallsCorrection(w, flusher, xmlBuffer, streamID, xmlLastModel)
 				_ = writeSSELiteral(w, "[DONE]")
 				flusher.Flush()
+				fillMissingUsage(&acc, req, &generated)
 				h.recordStream(r, req, started, acc, "", resolved, attr, nil)
 				return
 			}
@@ -1607,6 +1610,11 @@ func (h *ChatHandler) recordResponseWithTrail(
 	if len(failoverTrail) > 0 {
 		event.FailoverTrail = failoverTrail
 	}
+	if event.PromptTokens == 0 && event.CompletionTokens == 0 {
+		event.PromptTokens = promptTokens(req)
+		event.CompletionTokens = truncation.TextTokens(req.Model, choicesText(resp.Choices))
+		event.UsageSource = db.UsageEstimated
+	}
 	event.EffectiveTokensTotal = event.PromptTokens + event.CompletionTokens
 	attachCost(&event, m, reportedCost(resp.Usage, resp.ExtraFields))
 	h.offerContent(&event, started, attr, resp.Choices)
@@ -1686,6 +1694,9 @@ func (h *ChatHandler) recordStream(r *http.Request, req *schemas.BifrostChatRequ
 		event.CacheReadTokens = max(event.CacheReadTokens, acc.inlineCacheRead)
 	}
 	event.EffectiveTokensTotal = acc.prompt + acc.completion
+	if acc.estimated {
+		event.UsageSource = db.UsageEstimated
+	}
 	event.FinishReason = acc.finish
 	if !acc.firstAt.IsZero() {
 		event.FirstTokenMS = acc.firstAt.Sub(started).Milliseconds()

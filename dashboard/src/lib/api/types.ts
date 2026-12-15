@@ -156,6 +156,8 @@ export interface UsageSummary {
     /** Tokens the models read, and wrote. */
     tokens_input?: number;
     tokens_output?: number;
+    /** Requests whose provider reported no usage: their tokens are the gateway's estimate, a last resort. */
+    estimated_requests?: number;
     cost_usd: number;
     /** What the users were billed this month, margin included. */
     billed_usd?: number;

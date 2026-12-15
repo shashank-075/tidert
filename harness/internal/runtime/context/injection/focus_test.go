@@ -1,7 +1,9 @@
 package injection
 
 import (
+	"encoding/json"
 	"fmt"
+	"github.com/tidert/tidert/runtime/pkg/harness/tokencount"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,7 +18,7 @@ func library(names ...string) []Candidate {
 		name, tags, _ := strings.Cut(n, " ")
 		out = append(out, NewCandidate(llm.ToolSpec{
 			Name: name, Canonical: "mcp_library." + name, Description: strings.Repeat("d", 400),
-		}, "mcp_library."+name, strings.Fields(tags)))
+		}, "mcp_library."+name, strings.Fields(tags), "gpt-4o"))
 	}
 	return out
 }
@@ -119,7 +121,7 @@ func TestFocus_AThousandToolsCostNoMoreThanTheBudget(t *testing.T) {
 	got, _ := Focus(all, []string{"tool_0500"}, FocusRequest{Preferred: []string{"everything"}}, 8000)
 	size := 0
 	for _, s := range got {
-		size += NewCandidate(s, "", nil).Size
+		size += NewCandidate(s, "", nil, "gpt-4o").Size
 	}
 	if size > 8000 || len(got) < 10 {
 		t.Fatalf("%d tools, about %d tokens", len(got), size)
@@ -135,5 +137,22 @@ func BenchmarkFocus_AThousandTools(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		Focus(all, []string{"tool_0500"}, f, 10000)
+	}
+}
+
+// A tool is sized with the tokenizer of the model that will read it: the exact count, never a share of its characters,
+// unless no tokenizer covers the model.
+func TestFocus_AToolIsSizedWithItsModelsTokenizer(t *testing.T) {
+	spec := llm.ToolSpec{Name: "find_order", Description: "Use when the customer gives an order number. Returns the order, its items and its status."}
+	b, _ := json.Marshal(spec)
+	want, ok := tokencount.OfflineExactCount(string(b), "gpt-4o")
+	if !ok {
+		t.Fatal("gpt-4o has an offline tokenizer")
+	}
+	if c := NewCandidate(spec, "", nil, "gpt-4o"); !c.Exact || c.Size != want {
+		t.Fatalf("gpt-4o: size %d exact %v, want the exact %d", c.Size, c.Exact, want)
+	}
+	if c := NewCandidate(spec, "", nil, "acme/unknown-model"); c.Exact {
+		t.Fatalf("no tokenizer covers this model: the size must say it is not exact: %+v", c)
 	}
 }

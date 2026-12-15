@@ -69,9 +69,10 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
     const secs = (s.end - s.start) / 1000;
     const attempts = Number(s.attributes["gateway.attempts"] ?? 1);
     const upstream = Number(s.attributes["gateway.cost.upstream_usd"] ?? NaN);
+    const est = s.attributes["gateway.usage.estimated"] === true ? " (estimated: the provider sent no usage)" : "";
     cells.push(
-      ["Tokens in", tok(s.tokensIn)],
-      ["Tokens out", tok(s.tokensOut)],
+      ["Tokens in", tok(s.tokensIn) + est],
+      ["Tokens out", tok(s.tokensOut) + est],
       ["Speed", secs > 0 && s.tokensOut > 0 ? `${Math.round(s.tokensOut / secs)} tok/s` : "—"],
       ["Provider", s.provider || "—"],
       ["Attempts", attempts > 1 ? `${attempts} (failover)` : "1"],

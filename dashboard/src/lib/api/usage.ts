@@ -406,6 +406,8 @@ export type UsageEvent = {
   cache_write_tokens?: number;
   agent_role?: string | null;
   trace_id?: string | null;
+  /** "provider" when the provider reported the tokens, "estimate" when it sent none and the gateway estimated them. */
+  usage_source?: string;
 };
 
 export type SessionRoleCost = {

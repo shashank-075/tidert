@@ -82,7 +82,7 @@ func (h *AdminHandler) UsageSummaryV2(w http.ResponseWriter, r *http.Request) {
 	}
 
 	totals := map[string]any{}
-	var requests, tokens, activeUsers, cacheRead, cacheWrite, promptTotal, completionTotal, transcriptions int64
+	var requests, tokens, activeUsers, cacheRead, cacheWrite, promptTotal, completionTotal, transcriptions, estimated int64
 	var audioSecs, audioCost, billed, upstream float64
 	if err := h.DB.QueryRow(r.Context(), `
 		SELECT
@@ -97,10 +97,11 @@ func (h *AdminHandler) UsageSummaryV2(w http.ResponseWriter, r *http.Request) {
 			COUNT(*) FILTER (WHERE kind='transcription'),
 			COALESCE(SUM(total_cost_usd) FILTER (WHERE kind='transcription'), 0)::float8,
 			COALESCE(SUM(total_cost_usd), 0)::float8,
-			COALESCE(SUM(upstream_cost_usd), 0)::float8
+			COALESCE(SUM(upstream_cost_usd), 0)::float8,
+			COUNT(*) FILTER (WHERE usage_source = 'estimate')
 		FROM gateway_usage_events
 		WHERE created_at >= $1 AND created_at < $2
-	`, win.From, win.To).Scan(&requests, &tokens, &activeUsers, &cacheRead, &cacheWrite, &promptTotal, &completionTotal, &audioSecs, &transcriptions, &audioCost, &billed, &upstream); err != nil {
+	`, win.From, win.To).Scan(&requests, &tokens, &activeUsers, &cacheRead, &cacheWrite, &promptTotal, &completionTotal, &audioSecs, &transcriptions, &audioCost, &billed, &upstream, &estimated); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
 	}
@@ -108,6 +109,7 @@ func (h *AdminHandler) UsageSummaryV2(w http.ResponseWriter, r *http.Request) {
 	totals["tokens_total"] = float64(tokens)
 	totals["tokens_input"] = float64(promptTotal)
 	totals["tokens_output"] = float64(completionTotal)
+	totals["estimated_requests"] = float64(estimated)
 	totals["cost_usd"] = billed
 	// What the users were billed, what the providers charged, and the
 	// developer's margin between the two, this month.
@@ -1110,6 +1112,7 @@ type usageDetailEvent struct {
 	upstreamStatus                                     *int
 	cacheRead, cacheWrite                              int64
 	agentRole, traceID                                 *string
+	usageSource                                        string
 }
 
 func scanUsageDetailEvents(rows pgx.Rows) []usageDetailEvent {
@@ -1122,7 +1125,7 @@ func scanUsageDetailEvents(rows pgx.Rows) []usageDetailEvent {
 			&e.promptTok, &e.complTok, &e.latency, &e.cost, &e.errCls,
 			&e.attempts, &e.failoverTrail, &e.truncatedDropped, &e.cacheHit,
 			&e.errCode, &e.upstreamStatus, &e.errDetail,
-			&e.cacheRead, &e.cacheWrite, &e.agentRole, &e.traceID,
+			&e.cacheRead, &e.cacheWrite, &e.agentRole, &e.traceID, &e.usageSource,
 		); err == nil {
 			out = append(out, e)
 		}
@@ -1163,6 +1166,7 @@ func usageDetailEventJSON(e usageDetailEvent) map[string]any {
 		"cache_write_tokens": e.cacheWrite,
 		"agent_role":         ptrStr(e.agentRole),
 		"trace_id":           ptrStr(e.traceID),
+		"usage_source":       e.usageSource,
 	}
 }
 
@@ -1228,7 +1232,7 @@ const usageDetailEventColumns = `
 	COALESCE(total_cost_usd, 0)::float8, error_class,
 	attempts, failover_trail, truncated_dropped, cache_hit,
 	error_code, upstream_status, error_detail,
-	cache_read_tokens, cache_write_tokens, agent_role, trace_id
+	cache_read_tokens, cache_write_tokens, agent_role, trace_id, usage_source
 `
 
 func (h *AdminHandler) UsageSessionByID(w http.ResponseWriter, r *http.Request) {
@@ -2861,7 +2865,7 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 		       COALESCE(latency_ms, 0), total_cost_usd, COALESCE(served_by, ''),
 		       COALESCE(error_class, ''), kind, attempts,
 		       COALESCE(error_code, ''), upstream_status, COALESCE(error_detail, ''),
-		       trace_id, parent_span_id
+		       trace_id, parent_span_id, usage_source
 		FROM gateway_usage_events
 		WHERE `+where+`
 		ORDER BY created_at DESC, id DESC
@@ -2883,6 +2887,7 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 		errCode, errDetail                                       string
 		upstreamStatus                                           *int
 		traceID, parentSpanID                                    *string
+		usageSource                                              string
 	}
 	raw := make([]rawAdminEvent, 0, limit+1)
 	for rows.Next() {
@@ -2892,7 +2897,7 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 			&e.promptTok, &e.complTok, &e.cacheRead, &e.cacheWrite,
 			&e.latency, &e.cost, &e.servedBy, &e.errClass, &e.kind, &e.att,
 			&e.errCode, &e.upstreamStatus, &e.errDetail,
-			&e.traceID, &e.parentSpanID,
+			&e.traceID, &e.parentSpanID, &e.usageSource,
 		); err != nil {
 			continue
 		}
@@ -2931,6 +2936,7 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 			"attempts":           e.att,
 			"trace_id":           e.traceID,
 			"parent_span_id":     e.parentSpanID,
+			"usage_source":       e.usageSource,
 		})
 	}
 

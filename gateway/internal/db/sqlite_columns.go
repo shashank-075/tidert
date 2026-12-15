@@ -25,6 +25,7 @@ var sqliteColumns = []struct{ table, column, decl string }{
 	{"gateway_eval_runs", "from_message", "INTEGER NOT NULL DEFAULT 1"},
 	{"gateway_eval_results", "message_durations", "TEXT NOT NULL DEFAULT '[]'"},
 	{"gateway_failure_states", "fix_ref", "TEXT NOT NULL DEFAULT ''"},
+	{"gateway_usage_events", "usage_source", "TEXT NOT NULL DEFAULT 'provider'"},
 }
 
 func ensureSQLiteColumns(ctx context.Context, p *Pool) error {

@@ -58,7 +58,7 @@ const METHOD: Record<string, string> = {
   unpriced: "no price known",
 };
 
-/** Starts a replay of a dataset's cases; the estimate is shown before anything is sent. */
+/** Starts a replay of a dataset's cases; the cost forecast is shown before anything is sent. */
 export function StartReplayDialog({ dataset, name, open, onClose }: { dataset: number; name: string; open: boolean; onClose: () => void }) {
   const models = useModels();
   const [title, setTitle] = useState("");
@@ -145,7 +145,7 @@ export function StartReplayDialog({ dataset, name, open, onClose }: { dataset: n
           </div>
           <div className="rounded-lg border border-border">
             <div className="flex items-baseline justify-between border-b border-border px-3 py-2 text-sm">
-              <span className="font-medium">Estimate</span>
+              <span className="font-medium">Cost forecast</span>
               <span className="font-mono text-lg tabular-nums">{est.isLoading ? "…" : `~${usd(total)}`}</span>
             </div>
             {est.error ? <p className="px-3 py-2 text-sm text-destructive">{(est.error as Error).message}</p> : (
@@ -162,7 +162,7 @@ export function StartReplayDialog({ dataset, name, open, onClose }: { dataset: n
             )}
           </div>
           {budgetUSD > 0 && total > budgetUSD && (
-            <p className="flex items-center gap-1.5 text-sm text-amber-400"><AlertTriangle className="h-4 w-4" /> The estimate is over the budget: the run will stop when it reaches it.</p>
+            <p className="flex items-center gap-1.5 text-sm text-amber-400"><AlertTriangle className="h-4 w-4" /> The forecast is over the budget: the run will stop when it reaches it.</p>
           )}
           {start.isError && <p className="text-sm text-destructive">{(start.error as Error).message}</p>}
         </form>
@@ -427,7 +427,7 @@ export function ReplayDetail() {
             <StatusBadge s={run.status} />
             <span className="tabular-nums">{progress(run)} cases</span>
             <SpendBar spent={run.spent_usd} budget={run.budget_usd} />
-            <span className="text-xs text-muted-foreground">estimated {usd(run.estimate_usd)}</span>
+            <span className="text-xs text-muted-foreground">forecast {usd(run.estimate_usd)}</span>
             {run.runner && <span className="text-xs text-muted-foreground">runner {run.runner}</span>}
             <Link to={`/experiments/${encodeURIComponent(run.experiment)}`} className="ml-auto text-xs text-primary hover:underline">Open as an experiment</Link>
             {run.error && <span className={cn("w-full text-xs", run.status === "failed" ? "text-destructive" : "text-amber-400")}>{run.error}</span>}

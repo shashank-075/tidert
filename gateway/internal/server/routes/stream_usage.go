@@ -133,18 +133,19 @@ func (g *generatedText) choicesOf() []map[string]any {
 	return out
 }
 
-// fillMissingUsage counts what the provider did not report: the prompt that
-// was sent and the text that was generated. A provider's own numbers always
-// win.
+// fillMissingUsage estimates what the provider did not report from the prompt that was sent and the text that was
+// generated. A provider's own numbers always win; an estimate is marked as one, never shown as the provider's count.
 func fillMissingUsage(acc *usageAccumulator, req *schemas.BifrostChatRequest, out *generatedText) {
 	if req == nil {
 		return
 	}
 	if acc.prompt == 0 {
 		acc.prompt = promptTokens(req)
+		acc.estimated = true
 	}
-	if acc.completion == 0 && out != nil {
+	if acc.completion == 0 && out != nil && out.b.Len() > 0 {
 		acc.completion = truncation.TextTokens(req.Model, out.b.String())
+		acc.estimated = true
 	}
 }
 
@@ -172,4 +173,34 @@ func promptTokens(req *schemas.BifrostChatRequest) int {
 		}
 	}
 	return truncation.TextTokens(req.Model, b.String()) + 4*len(req.Input)
+}
+
+// choicesText is the text of a non-streamed answer: its content and the calls it made.
+func choicesText(choices []schemas.BifrostResponseChoice) string {
+	var b strings.Builder
+	for _, c := range choices {
+		if c.ChatNonStreamResponseChoice == nil || c.Message == nil {
+			continue
+		}
+		m := c.Message
+		if m.Content != nil {
+			if m.Content.ContentStr != nil {
+				b.WriteString(*m.Content.ContentStr)
+			}
+			for _, blk := range m.Content.ContentBlocks {
+				if blk.Text != nil {
+					b.WriteString(*blk.Text)
+				}
+			}
+		}
+		if m.ChatAssistantMessage != nil {
+			for _, tc := range m.ChatAssistantMessage.ToolCalls {
+				if tc.Function.Name != nil {
+					b.WriteString(*tc.Function.Name)
+				}
+				b.WriteString(tc.Function.Arguments)
+			}
+		}
+	}
+	return b.String()
 }

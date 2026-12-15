@@ -113,6 +113,9 @@ func FromUsage(e db.UsageEvent) Span {
 	if e.UserID != "" {
 		s.Attributes["gateway.user_id"] = e.UserID
 	}
+	if e.UsageSource == db.UsageEstimated {
+		s.Attributes["gateway.usage.estimated"] = true
+	}
 	if e.FinishReason != "" {
 		s.Attributes["gen_ai.response.finish_reasons"] = e.FinishReason
 	}

@@ -1509,3 +1509,65 @@ func TestTraceStore_ToolInsightsExplainHowAgentsUseTheirTools(t *testing.T) {
 		t.Fatalf("a period before the calls counts none of them: %s", out)
 	}
 }
+
+// A tool's weight is measured only from the provider's own counts: when the call after it was estimated by the gateway
+// because the provider sent no usage, the tool is not measured at all.
+func TestTraceStore_AToolIsNeverMeasuredFromAnEstimate(t *testing.T) {
+	id := newIssuer(t)
+	g := newGateway(t, func(c *config.Config) { id.trust(c); c.Traces.Enabled = true })
+	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
+	now := time.Now()
+	at := func(halfSeconds int) uint64 {
+		return uint64(now.Add(-time.Minute + time.Duration(halfSeconds)*500*time.Millisecond).UnixNano())
+	}
+	iv := func(k string, v int64) *commonpb.KeyValue {
+		return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: v}}}
+	}
+	estimated := &commonpb.KeyValue{Key: "gateway.usage.estimated", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_BoolValue{BoolValue: true}}}
+	var spans []*tracepb.Span
+	for i, tr := range []struct {
+		id       byte
+		estimate bool
+	}{{0xb1, false}, {0xb2, true}} {
+		traceID := bytes.Repeat([]byte{tr.id}, 16)
+		root := []byte{tr.id, 0, 0, 0, 0, 0, 0, 1}
+		spans = append(spans,
+			&tracepb.Span{TraceId: traceID, SpanId: root, Name: "agent turn", StartTimeUnixNano: at(0), EndTimeUnixNano: at(20)},
+			&tracepb.Span{TraceId: traceID, SpanId: []byte{tr.id, 1, 0, 0, 0, 0, 0, 3}, ParentSpanId: root, Name: "chat m1", StartTimeUnixNano: at(1), EndTimeUnixNano: at(2),
+				Attributes: []*commonpb.KeyValue{iv("gen_ai.usage.input_tokens", 1000)}},
+			&tracepb.Span{TraceId: traceID, SpanId: []byte{tr.id, 2, 0, 0, 0, 0, 0, 2}, ParentSpanId: root, Name: "tool shop.lookup_order", StartTimeUnixNano: at(3), EndTimeUnixNano: at(4)},
+		)
+		next := &tracepb.Span{TraceId: traceID, SpanId: []byte{tr.id, 3, 0, 0, 0, 0, 0, 3}, ParentSpanId: root, Name: "chat m1", StartTimeUnixNano: at(5), EndTimeUnixNano: at(6),
+			Attributes: []*commonpb.KeyValue{iv("gen_ai.usage.input_tokens", int64(1400+i*100))}}
+		if tr.estimate {
+			next.Attributes = append(next.Attributes, estimated)
+		}
+		spans = append(spans, next)
+	}
+	body, err := proto.Marshal(&coltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{
+		Resource:   &resourcepb.Resource{Attributes: []*commonpb.KeyValue{{Key: "service.name", Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: "tide"}}}}},
+		ScopeSpans: []*tracepb.ScopeSpans{{Spans: spans}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := g.export(body, bearer(id.token(t, "c1"))...); code != 200 {
+		t.Fatalf("export: %d", code)
+	}
+	var report struct {
+		Calls int `json:"calls"`
+		Tools []struct {
+			NextInput struct {
+				Measured int   `json:"measured"`
+				Total    int64 `json:"total"`
+			} `json:"next_input"`
+		} `json:"tools"`
+	}
+	eventually(t, "the two tool calls", func() bool {
+		_, out := g.do("GET", "/admin/traces/tools?hours=24", nil, g.adminAuth...)
+		return json.Unmarshal(out, &report) == nil && report.Calls == 2
+	})
+	if len(report.Tools) != 1 || report.Tools[0].NextInput.Measured != 1 || report.Tools[0].NextInput.Total != 400 {
+		t.Fatalf("only the call followed by the provider's own count is measured: %+v", report.Tools)
+	}
+}
