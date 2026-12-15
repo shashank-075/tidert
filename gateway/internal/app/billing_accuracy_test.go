@@ -126,13 +126,18 @@ func TestBilling_EachProviderIsBilledExactlyAtItsPublishedPrice(t *testing.T) {
 				// never the cache twice.
 				var sum struct {
 					Totals struct {
-						Total  float64 `json:"tokens_total"`
-						Input  float64 `json:"tokens_input"`
-						Output float64 `json:"tokens_output"`
+						Total    float64 `json:"tokens_total"`
+						Input    float64 `json:"tokens_input"`
+						Output   float64 `json:"tokens_output"`
+						Requests float64 `json:"requests"`
 					} `json:"totals"`
 				}
-				_, out := g.do("GET", "/admin/usage/summary", nil, g.adminAuth...)
-				_ = json.Unmarshal(out, &sum)
+				// The summary stops just before the moment it is read, to the millisecond on SQLite: a call recorded in that
+				// same millisecond shows in the next read.
+				eventually(t, "the summary counts the call", func() bool {
+					_, out := g.do("GET", "/admin/usage/summary", nil, g.adminAuth...)
+					return json.Unmarshal(out, &sum) == nil && sum.Totals.Requests == 1
+				})
 				want := float64(tc.want.prompt + tc.want.completion)
 				if sum.Totals.Total != want || sum.Totals.Input != float64(tc.want.prompt) || sum.Totals.Output != float64(tc.want.completion) {
 					t.Fatalf("summary tokens %+v, want total %v = %d in + %d out", sum.Totals, want, tc.want.prompt, tc.want.completion)
@@ -142,7 +147,7 @@ func TestBilling_EachProviderIsBilledExactlyAtItsPublishedPrice(t *testing.T) {
 						Value float64 `json:"value"`
 					} `json:"series"`
 				}
-				_, out = g.do("GET", "/admin/usage/timeline?metric=tokens_total&days=1", nil, g.adminAuth...)
+				_, out := g.do("GET", "/admin/usage/timeline?metric=tokens_total&days=1", nil, g.adminAuth...)
 				_ = json.Unmarshal(out, &series)
 				if len(series.Series) == 0 || series.Series[len(series.Series)-1].Value != want {
 					t.Fatalf("daily tokens: %s, want %v", out, want)
