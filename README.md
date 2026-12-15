@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>The self-hosted Go agent backend — for products, internal company ops, and autonomous workflows.</b></p>
+<p align="center"><b>The self-hosted Go agent backend for products, internal company ops, and autonomous workflows.</b></p>
 
 <p align="center">
   <a href="LICENSING.md"><img alt="License: FSL-1.1-ALv2" src="https://img.shields.io/badge/license-FSL--1.1--ALv2-4F46E5"></a>
@@ -111,7 +111,7 @@ Then open the dashboard at http://127.0.0.1:8080, add a model provider, and talk
 
 **Fast by design.** Runs execute in goroutines, and no turn, message or tool call queries the database on the hot path. Sensitive operations run in a `bubblewrap` sandbox: no network, unprivileged user, only the workdir writable.
 
-**Costs per customer or team.** The LLM and MCP gateway tracks quotas, tokens and keys per customer or team, agent and session — with optional plans, caps and Stripe billing when you're building a SaaS.
+**Costs per customer or team.** The LLM and MCP gateway tracks quotas, tokens and keys per customer or team, agent and session, with optional plans, caps and Stripe billing when you're building a SaaS.
 
 **See every step.** The gateway's dashboard shows each conversation as a trace: every model call and tool call, its duration and cost, and the tokens each tool's result added to the context. Failures are grouped by cause, and alerts reach Telegram, Slack or a webhook.
 
@@ -129,7 +129,7 @@ Reproducible benchmark against LangGraph (FastAPI + Postgres/SQLite checkpointer
 | 1 s mock model · 1,000 concurrent conversations | 399 turns/s (p99 3.4 s) | 132 turns/s (p99 9.5 s) | **3.0×** |
 | Long conversations · 60 turns (10 concurrent) | 367 turns/s (p99 52 ms) | 45 turns/s (p99 638 ms) | **8.2×** |
 
-Server CPU per turn is ~5× lower (`4.1 ms` vs `21.7 ms`). At high concurrency, TideRT holds more memory in RAM than LangGraph — every figure, memory and SQLite included, is in the [full report](runtime/bench/results/2026-12-14-github-runner.md) and the [TideRT vs LangGraph comparison](https://tidert.com/vs/langgraph). Run it yourself with [`runtime/bench/suite.sh`](runtime/bench/README.md).
+Server CPU per turn is ~5× lower (`4.1 ms` vs `21.7 ms`). At high concurrency, TideRT holds more memory in RAM than LangGraph: every figure, memory and SQLite included, is in the [full report](runtime/bench/results/2026-12-14-github-runner.md) and the [TideRT vs LangGraph comparison](https://tidert.com/vs/langgraph). Run it yourself with [`runtime/bench/suite.sh`](runtime/bench/README.md).
 
 ## Plug in your product
 
