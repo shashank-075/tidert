@@ -232,8 +232,13 @@ that user's own rights, and your MCP tools receive their token.
 ```
 
 The key is printed once; only its hash is kept. It can talk to the agents you
-name (`--agent` again for more), and nothing else. `public_api.enabled` must
-be on in the config.
+name (`--agent` again for more), and nothing else. The API is off by default:
+set `public_api.enabled: true` in the config (`key create` refuses to run
+until then), and restart `tided` for the API to answer.
+
+`Runtime-User` names a user of your product, not you. Their conversations use
+the model keys the app's owner set with `tide secret set`, unless that user
+set their own.
 
 ### Your users' own tokens
 
