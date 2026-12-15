@@ -258,6 +258,31 @@ func (r *sessionRunner) runningSessions() []string {
 	return out
 }
 
+// busySessions returns the sessions that still have work: a turn in flight, one accepted that has not started yet, or a
+// message queued behind another. runningSessions misses the last two, for the instant between a message being accepted
+// and its turn starting. It walks every session's state, so it is for the daemon's stop, not for a request.
+func (r *sessionRunner) busySessions() []string {
+	if r == nil {
+		return nil
+	}
+	out := r.runningSessions()
+	seen := make(map[string]bool, len(out))
+	for _, sid := range out {
+		seen[sid] = true
+	}
+	r.states.Range(func(k, v any) bool {
+		sid, st := k.(string), v.(*sessionRunState)
+		st.mu.Lock()
+		busy := st.running
+		st.mu.Unlock()
+		if busy && !seen[sid] {
+			out = append(out, sid)
+		}
+		return true
+	})
+	return out
+}
+
 func (r *sessionRunner) clearCancel(sessionID string) {
 	r.cancelMu.Lock()
 	delete(r.inflight, sessionID)

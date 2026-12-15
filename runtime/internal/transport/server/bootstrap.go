@@ -191,8 +191,10 @@ type Daemon struct {
 	kbJobs        map[string]context.CancelFunc
 	thumbInflight sync.Map
 
-	once    sync.Once
-	cfgPath string
+	once sync.Once
+	// messages stops taking people's messages once the daemon stops (turn_drain.go).
+	messages messageGate
+	cfgPath  string
 }
 
 func (d *Daemon) SetConfigPath(path string) { d.cfgPath = path }
@@ -1228,6 +1230,7 @@ func (d *Daemon) Shutdown() error {
 	var shutdownErr error
 	d.once.Do(func() {
 		d.logger.Info("daemon: shutting down")
+		d.messages.close()
 		d.drainTurns(d.cfg.Server.TurnDrainTimeout)
 		ctx, cancel := context.WithTimeout(context.Background(), d.cfg.Server.ShutdownTimeout)
 		defer cancel()

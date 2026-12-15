@@ -121,7 +121,7 @@ Every error has the same shape and says whether to retry:
 | 409 | Conflict (`user_conflict`, `agent_ambiguous`, `idempotency_key_in_use`) |
 | 422 | Invalid request; `fields` lists what is wrong. Unknown fields are refused. |
 | 429 | Too many requests, or the user's plan / the project's ceiling is reached (`quota`). `Retry-After` is set. |
-| 503 | Unavailable for a moment; retry. |
+| 503 | Unavailable for a moment; retry. `restarting`: the runtime is being updated and your message was not recorded; send it again after `Retry-After`. |
 
 ## Tracing, retries and limits
 

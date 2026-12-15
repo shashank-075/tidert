@@ -1008,6 +1008,14 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "content, text or message required")
 		return
 	}
+	if req.Role == "" || req.Role == "user" {
+		leave, ok := d.messages.enter()
+		if !ok {
+			refuseRestarting(w)
+			return
+		}
+		defer leave()
+	}
 	if !d.visitorMayWrite(r) {
 		writeError(w, http.StatusTooManyRequests, "too_many_messages", "too many messages, wait a moment before writing again")
 		return

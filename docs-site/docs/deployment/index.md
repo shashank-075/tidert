@@ -61,6 +61,36 @@ Whichever way:
   (`production`, `staging`) prefixes each app id the gateway sees, on
   model calls and on agent-turn traces alike (`production/assistant`).
 
+## Updating without cutting a turn
+
+When the runtime is asked to stop (`SIGTERM` or `SIGINT`), it lets the running
+turns finish, for `server.turn_drain_timeout` at most (60 seconds), then closes.
+Turns that wait for a person do not hold it back: their approval is still there
+after the restart. From the first moment of the stop, a new message is refused
+before it is recorded, with a `503`, the code `restarting` and `Retry-After`:
+send it again, and the next process answers it.
+
+Two things are yours to set:
+
+- **Give it the time.** A platform that kills the process sooner cuts the
+  turns. Allow the drain, `server.shutdown_timeout` (30 seconds) and a margin:
+
+  | Platform | Setting | Its default |
+  | --- | --- | --- |
+  | systemd | `TimeoutStopSec=120s` (set in `deploy/systemd/tided.service`) | 90 s |
+  | Docker Compose | `stop_grace_period: 2m` (set in the quickstart) | 10 s |
+  | Kubernetes | `terminationGracePeriodSeconds: 120` | 30 s |
+
+- **Retry.** Clients of the API send the message again on `503` and while the
+  runtime does not answer, with the same
+  [`Idempotency-Key`](../api/api-index.md#tracing-retries-and-limits), so a
+  message is never taken twice.
+
+A process killed outright loses no recorded message. The turn it cut is closed
+with an error, and when a tool call had started without its result being
+recorded, the agent is told that its outcome is unknown, so it checks before
+it acts again.
+
 ## Production tips for app authors
 
 - `tools.capabilities.default_policy: block` with explicit grants

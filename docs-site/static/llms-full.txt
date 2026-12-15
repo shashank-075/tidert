@@ -316,7 +316,7 @@ Every error has the same shape and says whether to retry:
 | 409 | Conflict (`user_conflict`, `agent_ambiguous`, `idempotency_key_in_use`) |
 | 422 | Invalid request; `fields` lists what is wrong. Unknown fields are refused. |
 | 429 | Too many requests, or the user's plan / the project's ceiling is reached (`quota`). `Retry-After` is set. |
-| 503 | Unavailable for a moment; retry. |
+| 503 | Unavailable for a moment; retry. `restarting`: the runtime is being updated and your message was not recorded; send it again after `Retry-After`. |
 
 ## Tracing, retries and limits
 
@@ -909,6 +909,36 @@ Whichever way:
   environments share one gateway, `TIDE_WORKERS__LLM__APP_NAMESPACE`
   (`production`, `staging`) prefixes each app id the gateway sees, on
   model calls and on agent-turn traces alike (`production/assistant`).
+
+## Updating without cutting a turn
+
+When the runtime is asked to stop (`SIGTERM` or `SIGINT`), it lets the running
+turns finish, for `server.turn_drain_timeout` at most (60 seconds), then closes.
+Turns that wait for a person do not hold it back: their approval is still there
+after the restart. From the first moment of the stop, a new message is refused
+before it is recorded, with a `503`, the code `restarting` and `Retry-After`:
+send it again, and the next process answers it.
+
+Two things are yours to set:
+
+- **Give it the time.** A platform that kills the process sooner cuts the
+  turns. Allow the drain, `server.shutdown_timeout` (30 seconds) and a margin:
+
+  | Platform | Setting | Its default |
+  | --- | --- | --- |
+  | systemd | `TimeoutStopSec=120s` (set in `deploy/systemd/tided.service`) | 90 s |
+  | Docker Compose | `stop_grace_period: 2m` (set in the quickstart) | 10 s |
+  | Kubernetes | `terminationGracePeriodSeconds: 120` | 30 s |
+
+- **Retry.** Clients of the API send the message again on `503` and while the
+  runtime does not answer, with the same
+  [`Idempotency-Key`](../api/api-index.md#tracing-retries-and-limits), so a
+  message is never taken twice.
+
+A process killed outright loses no recorded message. The turn it cut is closed
+with an error, and when a tool call had started without its result being
+recorded, the agent is told that its outcome is unknown, so it checks before
+it acts again.
 
 ## Production tips for app authors
 
@@ -8047,6 +8077,7 @@ See [Daemon configuration](/docs/install) and
 - [ ] Secrets only via the vault / env, never in app YAML
 - [ ] Database DSN and session root on durable disks
 - [ ] OS service installed (`tided install`) with restart-on-failure
+- [ ] The platform waits 120 seconds before it kills the runtime ([Updating without cutting a turn](../deployment/index.md#updating-without-cutting-a-turn))
 - [ ] OAuth redirect URLs match the public origin
 - [ ] Backup plan for `database` + `sessions` roots
 
