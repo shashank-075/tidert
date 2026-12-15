@@ -92,9 +92,9 @@ func TestCrash_ATurnCutByACrashEndsAndTheConversationGoesOn(t *testing.T) {
 	lastSeq := lastEventSeq(t, rt, c, id)
 
 	rt.llm.setDelay(30 * time.Second)
-	before := rt.llm.callCount()
 	go rt.do(c, "POST", "/v1/conversations/"+id+"/messages", map[string]any{"content": "cut me"})
-	waitFor(t, "the turn to reach the model", func() bool { return rt.llm.callCount() > before })
+	// The title of the conversation also asks the model, after the first turn: only this message says that its own turn runs.
+	waitFor(t, "the turn to reach the model", func() bool { return rt.llm.saw("cut me") })
 	rt.crash()
 	rt.llm.setDelay(0)
 	rt.launch()
