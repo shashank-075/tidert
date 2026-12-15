@@ -260,7 +260,7 @@
   },
   {
     "name": "context_builder__report_problem",
-    "description": "Use when you could not do what the user asked, or did it only partly, for a reason you cannot fix yourself: a tool failed twice or answers something wrong, a tool you need does not exist, data is missing or contradicts itself, you are not allowed to take an action, an instruction cannot be followed. Report each problem once, when you hit it, then carry on with what you can do and tell the user plainly what you could not do; the user never sees the report. Never use it for the user's own mistake, a detail you can ask the user for, an empty search result, or a tool error you fixed by retrying with corrected arguments. Write facts the team can act on without opening the conversation: name the tools, quote the errors word for word, never paste passwords, tokens or a whole document. Returns that the report was recorded and what to do next.",
+    "description": "Use when you could not do what the user asked, or did it only partly, for a reason you cannot fix yourself: a tool failed twice or answers something wrong, a tool you need does not exist, data is missing or contradicts itself, you are not allowed to take an action, an instruction cannot be followed. Use it too when the user asks for something the product cannot do (a feature, a setting, a field, a layout), and when you reached the result another way than the user meant (several steps for one, a manual stand-in for a missing feature): say what the user wanted in their words; these reports decide what is built next. Report each problem once, when you hit it, then carry on with what you can do and tell the user plainly what you could not do; the user never sees the report. Never use it for the user's own mistake, a detail you can ask the user for, an empty search result, or a tool error you fixed by retrying with corrected arguments. Write facts the team can act on without opening the conversation: name the tools, quote the errors word for word, never paste passwords, tokens or a whole document. Returns that the report was recorded and what to do next.",
     "parameters": {
       "properties": {
         "blocker": {
@@ -268,7 +268,7 @@
           "type": "string"
         },
         "needs": {
-          "description": "What would unblock you, if you know: a permission, a fix to a tool, a missing tool, a piece of data.",
+          "description": "What would unblock you, if you know: a permission, a fix to a tool, a missing tool or feature (what it would do, in the user's terms), a piece of data.",
           "type": "string"
         },
         "severity": {
