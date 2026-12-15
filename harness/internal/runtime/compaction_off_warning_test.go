@@ -28,7 +28,7 @@ func TestAutoCompactionThatCannotRunSaysSoOncePerAppAndModel(t *testing.T) {
 	keep := 8
 
 	for range 3 {
-		if e.guardContextPressure(context.Background(), TurnInput{AppID: "warning-test-app", SessionID: "s1"}, agent, &snap, pol, &keep, new(int), 900_000) {
+		if e.guardContextPressure(context.Background(), TurnInput{AppID: "warning-test-app", SessionID: "s1"}, agent, &snap, pol, &keep, new(int), 900_000, 0) {
 			t.Fatal("nothing can be compacted without a known window")
 		}
 	}

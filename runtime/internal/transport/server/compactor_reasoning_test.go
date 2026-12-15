@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -109,5 +110,35 @@ func TestSummarize_ATranscriptTooLongForTheModelIsSummarizedInPieces(t *testing.
 	m = &sizeRecordingModel{}
 	if _, err := (&llmSummarizer{client: m, brain: schema.Brain{Provider: "openai", Model: "unknown"}, sessionID: "s1"}).Summarize(context.Background(), dropped, 1024); err != nil || len(m.sizes) != 1 {
 		t.Fatalf("with no known window the transcript goes in one call, got %d %v", len(m.sizes), err)
+	}
+}
+
+type strictSummaryModel struct {
+	limit int
+	sizes []int
+}
+
+func (m *strictSummaryModel) Chat(_ context.Context, req *llm.ChatRequest) (*llm.ChatResponse, error) {
+	n := 0
+	for _, msg := range req.Messages {
+		n += len(msg.Content)
+	}
+	m.sizes = append(m.sizes, n)
+	if n > m.limit {
+		return nil, errors.New("prompt is too long")
+	}
+	return &llm.ChatResponse{Content: "recap of the part"}, nil
+}
+
+func TestSummarize_ASummaryTheModelRefusesIsWrittenInSmallerPieces(t *testing.T) {
+	var dropped []sessionstore.Message
+	for range 12 {
+		dropped = append(dropped, sessionstore.Message{Role: "user", Content: strings.Repeat("lorem ipsum ", 3000)})
+	}
+	m := &strictSummaryModel{limit: 150_000}
+	s := &llmSummarizer{client: m, brain: schema.Brain{Provider: "openai", Model: "m"}, sessionID: "s1"}
+	out, err := s.Summarize(context.Background(), dropped, 2048)
+	if err != nil || out != "recap of the part" {
+		t.Fatalf("the summary must be written in pieces the model takes: %q %v, calls of %v characters", out, err, m.sizes)
 	}
 }

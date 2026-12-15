@@ -24,6 +24,7 @@ func TestClassify(t *testing.T) {
 		{"you exceeded your current quota", "insufficient_balance", "billing", false},
 		{"429 Too Many Requests", "rate_limited", "rate_limit", true},
 		{"this exceeds the model's context window", "context_overflow", "provider", false},
+		{"rpc error: code = InvalidArgument desc = This model's maximum context length is 131072 tokens. However, your messages resulted in 140200 tokens.", "context_overflow", "provider", false},
 		{"connection refused dialing gateway", "network_error", "network", true},
 		{"upstream 503 server error", "provider_error", "provider", true},
 		{"permission denied: workdir policy", "permission_denied", "security", false},

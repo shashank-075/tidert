@@ -32,3 +32,20 @@ func TestPromptLedger_TheProvidersCountIsUsedOnlyWhileItsPiecesAreAllThere(t *te
 		t.Fatalf("6 of the 40 messages are measured from their own pieces, never below their size: %d", left.total())
 	}
 }
+
+func TestPromptLedger_ACountFarBelowTheTextIsNotTheSizeOfTheRequest(t *testing.T) {
+	l := &promptLedger{prior: DefaultMessageFramePrior}
+	var msgs []sessionstore.Message
+	for i := 1; i <= 40; i++ {
+		msgs = append(msgs, sessionstore.Message{Seq: uint64(i), Role: "user", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: strings.Repeat("word ", 400)}}})
+	}
+	sent := l.measure(nil, msgs)
+	l.learn(sent, 20)
+	if got := l.measure(nil, msgs).total(); got < sent.total() {
+		t.Fatalf("a provider that reports 20 tokens for 80 KB hides the size of the conversation: %d, want %d", got, sent.total())
+	}
+	l.seed(sessionstore.SessionSnapshot{ContextProviderTokens: 20, ContextProviderSeq: 41}, msgs)
+	if got := l.measure(nil, msgs).total(); got < sent.total() {
+		t.Fatalf("the same after a restart: %d, want %d", got, sent.total())
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"hash/maphash"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,10 @@ type promptLedger struct {
 	image    int
 	learned  bool
 	prior    int
+	refused  bool
+	stated   int
+	room     int
+	density  float64
 	counting map[pieceKey]struct{}
 	memoKeys []pieceKey
 	memoTok  []int32
@@ -72,24 +77,30 @@ type promptMeasure struct {
 	hasAnchor bool
 	known     int
 	unknown   int
-	messages  int
-	images    int
-	missing   []promptPiece
-	frame     int
-	image     int
+	// unknownBytes is the size of the text nobody has counted.
+	unknownBytes int
+	messages     int
+	images       int
+	missing      []promptPiece
+	frame        int
+	image        int
 }
 
 func (m promptMeasure) exact() bool { return len(m.missing) == 0 }
 
-// total is the size of the request in tokens, never below it. Two upper bounds are known: the pieces' own counts,
-// where a piece the runtime cannot count weighs one token a byte, and the provider's count of the last request with
-// what was added since. The smaller one is used.
+// total is the size of the request in tokens. The provider's count of the last request, with what was added since, wins
+// over pieces that are not all counted; once they all are, the smaller of the two is used.
 func (m promptMeasure) total() int {
-	best := m.known + m.unknown + m.frame*m.messages + m.image*m.images
-	if m.hasAnchor && m.anchored < best {
+	best := m.pieces()
+	if m.hasAnchor && (!m.exact() || m.anchored < best) {
 		best = m.anchored
 	}
 	return best
+}
+
+// pieces is the size made of the pieces' own counts alone, the one that still holds once a piece is put out of view.
+func (m promptMeasure) pieces() int {
+	return m.known + m.unknown + m.frame*m.messages + m.image*m.images
 }
 
 func textPiece(text string) promptPiece {
@@ -202,6 +213,7 @@ func (e *Engine) ledger(sessionID, model string) *promptLedger {
 		l.frame, l.image, l.learned = 0, 0, false
 		l.memoKeys, l.memoTok = nil, nil
 		l.anchor = nil
+		l.refused, l.stated, l.room, l.density = false, 0, 0, 0
 	}
 	l.mu.Unlock()
 	return l
@@ -227,7 +239,8 @@ func (l *promptLedger) measure(fixed []promptPiece, msgs []sessionstore.Message)
 	miss := func(p promptPiece) {
 		text := p.text()
 		p.msg, p.raw = nil, text
-		out.unknown += len(text)
+		out.unknown += l.uncounted(len(text))
+		out.unknownBytes += len(text)
 		out.missing = append(out.missing, p)
 	}
 	for _, p := range fixed {
@@ -308,10 +321,16 @@ func (l *promptLedger) seed(snap sessionstore.SessionSnapshot, view []sessionsto
 		return
 	}
 	keys := make(map[pieceKey]struct{}, len(view))
+	bytes := 0
 	for i := range view {
 		if view[i].Seq > 0 && view[i].Seq < snap.ContextProviderSeq {
-			keys[messagePiece(&view[i]).key] = struct{}{}
+			p := messagePiece(&view[i])
+			keys[p.key] = struct{}{}
+			bytes += p.key.size
 		}
+	}
+	if !plausibleCount(snap.ContextProviderTokens, ceilDiv(bytes, uncountedBytesPerToken)) {
+		return
 	}
 	l.anchor = &promptAnchor{tokens: snap.ContextProviderTokens, keys: keys}
 }
@@ -324,11 +343,18 @@ func (l *promptLedger) learn(sent promptMeasure, real int) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.refused, l.room = false, 0
+	if !plausibleCount(real, sent.known+ceilDiv(sent.unknownBytes, uncountedBytesPerToken)) {
+		return
+	}
 	keys := make(map[pieceKey]struct{}, len(sent.keys))
 	for _, k := range sent.keys {
 		keys[k] = struct{}{}
 	}
 	l.anchor = &promptAnchor{tokens: real, keys: keys}
+	if sent.unknownBytes >= minDensityBytes && real > sent.known {
+		l.density = math.Min(math.Max(float64(sent.unknownBytes)/float64(real-sent.known), 1), uncountedBytesPerToken)
+	}
 	if !sent.exact() || sent.messages == 0 {
 		return
 	}
@@ -378,6 +404,64 @@ func (l *promptLedger) frameNow() int {
 	return l.prior
 }
 
+// plausibleCount tells whether a provider's count can be the size of the request. Some report a fixed number, or leave out
+// what they read from their cache: such a count would hide a conversation that no longer fits.
+func plausibleCount(count, estimate int) bool {
+	return estimate < minDensityBytes || count >= estimate/4
+}
+
+const (
+	uncountedBytesPerToken = 4
+	minDensityBytes        = 4096
+)
+
+// uncounted is the weight of a text nobody has counted yet: one token for four bytes, or fewer bytes when the provider's
+// last count showed a denser conversation. It is an estimate, and the provider has the last word: once it has refused a
+// request as too long, the weight is the most a text can hold, one token a byte, until it accepts one.
+func (l *promptLedger) uncounted(bytes int) int {
+	if l.refused {
+		return bytes
+	}
+	if l.density > 0 {
+		return int(math.Ceil(float64(bytes) / l.density))
+	}
+	return ceilDiv(bytes, uncountedBytesPerToken)
+}
+
+// refuse records that the provider found a request too long. stated is the model's window when the provider gave it, and
+// it holds from then on. room bounds the requests sent until one is accepted.
+func (l *promptLedger) refuse(stated, room int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refused = true
+	l.anchor = nil
+	if stated > 0 {
+		l.stated = stated
+	}
+	if room > 0 {
+		l.room = room
+	}
+}
+
+func (l *promptLedger) window(known int) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return smallestKnown(known, l.stated)
+}
+
+func (l *promptLedger) ceiling(known int) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return smallestKnown(known, l.room)
+}
+
+func smallestKnown(a, b int) int {
+	if a <= 0 || (b > 0 && b < a) {
+		return b
+	}
+	return a
+}
+
 func ceilDiv(a, b int) int {
 	if a <= 0 || b <= 0 {
 		return 0
@@ -402,18 +486,29 @@ func (e *Engine) countPieces(ctx context.Context, sessionID, provider, model str
 	return nil
 }
 
+// countLater counts pieces in the background. The fixed pieces go first, then the messages from the newest, in batches
+// that double in size: each batch is usable as soon as it is done.
 func (e *Engine) countLater(sessionID, provider, model string, l *promptLedger, pieces []promptPiece) {
 	if e.PromptCounter == nil || len(pieces) == 0 {
 		return
 	}
 	l.mu.Lock()
-	todo := pieces[:0:0]
-	for _, p := range pieces {
-		if _, busy := l.counting[p.key]; busy {
-			continue
+	todo := make([]promptPiece, 0, len(pieces))
+	claim := func(p promptPiece) {
+		if _, busy := l.counting[p.key]; !busy {
+			l.counting[p.key] = struct{}{}
+			todo = append(todo, p)
 		}
-		l.counting[p.key] = struct{}{}
-		todo = append(todo, p)
+	}
+	for _, p := range pieces {
+		if p.key.seq == 0 {
+			claim(p)
+		}
+	}
+	for i := len(pieces) - 1; i >= 0; i-- {
+		if pieces[i].key.seq > 0 {
+			claim(pieces[i])
+		}
 	}
 	l.mu.Unlock()
 	if len(todo) == 0 {
@@ -422,9 +517,22 @@ func (e *Engine) countLater(sessionID, provider, model string, l *promptLedger, 
 	safego.Go("runtime.promptCount", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), promptCountTimeout)
 		defer cancel()
-		_ = e.countPieces(ctx, sessionID, provider, model, l, todo)
+		for room := firstCountBatch; len(todo) > 0; room *= 2 {
+			n, size := 0, 0
+			for n < len(todo) && (n == 0 || size+todo[n].key.size <= room) {
+				size += todo[n].key.size
+				n++
+			}
+			if err := e.countPieces(ctx, sessionID, provider, model, l, todo[:n]); err != nil {
+				l.record(todo[n:], nil)
+				return
+			}
+			todo = todo[n:]
+		}
 	})
 }
+
+const firstCountBatch = 16 << 10
 
 const promptCountTimeout = 30 * time.Second
 

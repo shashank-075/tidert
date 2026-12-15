@@ -1135,7 +1135,6 @@ func (e *Engine) runPhases(
 		stopVetoes    int
 		emptyNudged   bool
 	)
-	emergencyCompacted := false
 
 	conv := adapter.NewConverter(adapter.Options{
 		LoadBlob:   e.loadBlob,
@@ -1254,39 +1253,41 @@ func (e *Engine) runPhases(
 			isMediaAgent := agent.Brain.Kind == "image" || agent.Brain.Kind == "video"
 			baseStepID := tr.StepID
 			usingFallback := false
+			refusals := 0
 			for retries := 0; ; {
 				if isMediaAgent {
 					r, err = e.generateMedia(ctx, in, agent, req)
 				} else {
 					r, err = e.chatOrStream(ctx, tr, in, req)
 				}
-				if err != nil && e.Compactor != nil && !emergencyCompacted && contextcompact.IsContextOverflow(err) {
-					emergencyCompacted = true
-					if w := contextcompact.WindowFromOverflow(err); w > 0 && e.resolvedModelWindow(snap, agent.Brain) <= 0 {
-						e.learnModelWindow(ctx, in, agent, req.Model, w)
+				if err != nil && !isMediaAgent && refusals < maxRefusals && (r == nil || strings.TrimSpace(r.Content) == "") && contextcompact.IsContextOverflow(err) {
+					refusals++
+					e.refused(ctx, in, agent, &snap, pp, req, err, refusals, usingFallback, compactPol)
+					if pressure < maxContextPressure {
+						pressure++
 					}
-					keep := 0
-					if agent.Brain.Context != nil {
-						keep = agent.Brain.Context.KeepRecent
+					npp, nerr := e.preparePrompt(ctx, in, agent, &snap, promptInput{conv: conv, systemPrompt: systemPrompt, tools: req.Tools,
+						toolsMemo: &toolsMemo, keep: &guardKeep, pressure: &pressure})
+					if nerr != nil {
+						return nil, hooks.Payload{}, nerr
 					}
-					if cerr := e.Compactor.CompactSession(ctx, in.SessionID, contextcompact.StrategyTruncate, contextcompact.EmergencyKeepRecent(keep)); cerr == nil {
-						if st, serr := e.Sessions.State(in.SessionID); serr == nil && st != nil {
-							snap = st.Snapshot()
-							if pressure < maxContextPressure {
-								pressure++
-							}
-							epp, eerr := e.preparePrompt(ctx, in, agent, &snap, promptInput{conv: conv, systemPrompt: systemPrompt, tools: req.Tools,
-								toolsMemo: &toolsMemo, keep: &guardKeep, pressure: &pressure})
-							if eerr != nil {
-								return nil, hooks.Payload{}, eerr
-							}
-							pp = epp
-							req.Messages = epp.msgs
-							epp.clampOutput(req)
-							tr.StepID = baseStepID + ":c"
-							r, err = e.chatOrStream(ctx, tr, in, req)
+					pp = npp
+					req.Messages = npp.msgs
+					npp.clampOutput(req)
+					if mwPipe != nil {
+						mctx = buildMiddlewareContext(agent, in, iter, systemPrompt, req.Messages)
+						scResp, sc, mwErr := mwPipe.Before(ctx, mctx)
+						if mwErr != nil {
+							return nil, hooks.Payload{}, fmt.Errorf("runtime: middleware before (iter %d): %w", iter, mwErr)
+						}
+						applyMiddlewareContext(req.Messages, mctx, systemPrompt)
+						if sc {
+							r, err = &llm.ChatResponse{Content: scResp, Model: "middleware"}, nil
+							break
 						}
 					}
+					tr.StepID = fmt.Sprintf("%s:c%d", baseStepID, refusals)
+					continue
 				}
 				if err != nil && !usingFallback && agent.Brain.Fallback != nil && fallbackWorthy(errclass.Classify(err).Category, retries) {
 					usingFallback = true
@@ -1837,7 +1838,7 @@ func (e *Engine) warnCompactionOff(appID, model, reason string) {
 
 func (e *Engine) guardContextPressure(
 	ctx context.Context, in TurnInput, agent *schema.Agent,
-	snap *sessionstore.SessionSnapshot, pol autoCompactPolicy, keep *int, pressure *int, measured int,
+	snap *sessionstore.SessionSnapshot, pol autoCompactPolicy, keep *int, pressure *int, measured, stated int,
 ) bool {
 	if !pol.on || pol.threshold <= 0 {
 		return false
@@ -1847,6 +1848,9 @@ func (e *Engine) guardContextPressure(
 		return false
 	}
 	cv := e.freshContextView(in.SessionID, *snap, agent.Brain)
+	if stated > 0 && (!cv.WindowKnown || cv.Limit <= 0 || promptCeiling(stated, agent.Brain) < cv.Limit) {
+		cv.Limit, cv.WindowKnown = promptCeiling(stated, agent.Brain), true
+	}
 	if cv.Limit <= 0 || !cv.WindowKnown {
 		e.warnCompactionOff(in.AppID, agent.Brain.Model, "the model's context window is unknown: the gateway's catalog does not list it and the agent declares no brain.context.max_tokens")
 		return false

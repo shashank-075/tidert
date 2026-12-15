@@ -674,7 +674,23 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 		return "", err
 	}
 	limit := s.transcriptLimit(maxTokens)
-	if limit <= 0 || len(transcript) <= limit {
+	if limit <= 0 || limit > len(transcript) {
+		limit = len(transcript)
+	}
+	for halved := 0; ; halved++ {
+		out, err := s.summarizeWithin(ctx, dropped, transcript, limit, maxTokens)
+		if err == nil || halved == maxSummaryHalvings || !contextcompact.IsContextOverflow(err) {
+			return out, err
+		}
+		limit = max(limit/2, 1)
+	}
+}
+
+const maxSummaryHalvings = 3
+
+// summarizeWithin summarizes the transcript in pieces of at most limit characters, each with the recap of those before.
+func (s *llmSummarizer) summarizeWithin(ctx context.Context, dropped []sessionstore.Message, transcript string, limit, maxTokens int) (string, error) {
+	if len(transcript) <= limit {
 		return s.complete(ctx, s.prompt(maxTokens), summarizeInstruction+transcript, maxTokens)
 	}
 	recap := ""

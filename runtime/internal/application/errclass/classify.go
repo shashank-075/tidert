@@ -1,6 +1,10 @@
 package errclass
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
+)
 
 type Info struct {
 	Error    string
@@ -52,6 +56,9 @@ func Classify(err error) Info {
 	low := strings.ToLower(msg)
 
 	switch {
+	// First, because such a refusal states token counts, and 140200 reads as a 402 to the cases below.
+	case contextcompact.IsContextOverflow(err):
+		return Info{Error: "Message too long for the model's context window.", Code: "context_overflow", Category: "provider", Retry: false, Detail: detail}
 	case strings.Contains(low, "model_not_provided_by_tide") || strings.Contains(low, "is not provided by tide"):
 		return Info{
 			Error: "This model is not provided by the gateway. Configure your own credentials for this provider, or use a supported model.",

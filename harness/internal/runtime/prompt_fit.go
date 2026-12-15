@@ -18,7 +18,7 @@ func (l *promptLedger) costs(msgs []sessionstore.Message) []int {
 		p := messagePiece(&msgs[i])
 		n, ok := l.lookup(p.key)
 		if !ok {
-			n = len(p.text())
+			n = l.uncounted(len(p.text()))
 		}
 		out[i] = n + l.frameNow() + l.image*p.images
 	}
