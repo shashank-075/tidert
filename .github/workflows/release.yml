@@ -118,6 +118,10 @@ jobs:
             fi
             echo "::endgroup::"
           done
+          if [[ "${GOOS}" == "linux" || "${GOOS}" == "darwin" ]]; then
+            runtime/scripts/fetch-tokenizers.sh "${GOOS}" "${GOARCH}" "${RUNNER_TEMP}/tokenizers"
+            CGO_ENABLED=1 CGO_LDFLAGS="-L${RUNNER_TEMP}/tokenizers" go build -C runtime -trimpath -tags "treesitter localtok" -ldflags "${ldflags}" -o "${out}/tide-worker-tokenizer${EXT}" ./cmd/tide-worker-tokenizer
+          fi
           if [[ "${GOOS}" == "linux" ]]; then
             CGO_ENABLED=1 go build -C runtime -trimpath -tags "treesitter onnx" -ldflags "${ldflags}" -o "${out}/tide-worker-embeddings" ./cmd/tide-worker-embeddings
           fi

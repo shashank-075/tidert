@@ -50,6 +50,11 @@ jobs:
         run: |
           go test -C ../harness -run 'TestHotPath_' -count=1 ./integration/
           TIDE_HOT_PATH_PG_DSN="$TIDE_TEST_PG_DSN" go test -C ../harness -run 'TestHotPath_' -count=1 ./integration/
+      - name: Exact tokenizers embedded in the tokenizer worker
+        run: |
+          scripts/fetch-tokenizers.sh linux amd64 "$RUNNER_TEMP/tokenizers"
+          CGO_ENABLED=1 CGO_LDFLAGS="-L$RUNNER_TEMP/tokenizers" go test -tags "treesitter localtok" -count=1 ./internal/application/tokencount/
+          CGO_ENABLED=1 CGO_LDFLAGS="-L$RUNNER_TEMP/tokenizers" go build -tags "treesitter localtok" -o /dev/null ./cmd/tide-worker-tokenizer
 
   gateway:
     runs-on: ubuntu-latest

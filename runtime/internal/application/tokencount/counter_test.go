@@ -46,6 +46,12 @@ func TestCount_ErrorsForNonOpenAIWithoutLocalTokenizer(t *testing.T) {
 	text := "some text body for an open or closed non-openai model"
 	for _, model := range []string{"claude-3-5-sonnet", "gemini-1.5-pro", "deepseek-chat", "mistral-large", "llama-3.1-70b"} {
 		got, err := c.Count(text, "anthropic", model)
+		if model == "deepseek-chat" && countEmbeddedHF != nil {
+			if err != nil || got <= 0 {
+				t.Errorf("%s: its tokenizer is embedded in this build, got %d, %v", model, got, err)
+			}
+			continue
+		}
 		if err == nil {
 			t.Errorf("%s: expected an error (no fabricated count) without a local tokenizer, got %d", model, got)
 		}

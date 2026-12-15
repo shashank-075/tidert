@@ -120,6 +120,28 @@ setting, its environment variable and its default are listed in
 An app's own `runtime.context`, in its `app.yaml`, sets its budget,
 strategy and whether its memory is shared across a user's conversations.
 
+### Exact token counts
+
+The daemon measures each request against the model's window. Messages
+are counted in the background by the tokenizer worker; a turn waits for
+a count only when its request looks larger than the window and a piece
+of it has not been counted yet. The worker counts on the machine, for
+OpenAI and Kimi models in every build, and for DeepSeek, Qwen, GLM and
+MiMo when it is built with the `localtok` tag, as the Docker image and
+the Linux and macOS release binaries are. Anthropic and Gemini models
+are counted by their provider's count endpoint. Text that has no count
+is measured at one token per byte, so a compaction may run earlier than
+needed.
+
+To build the worker with `localtok` yourself, fetch the pinned native
+library and link it:
+
+```bash
+cd runtime
+scripts/fetch-tokenizers.sh linux amd64 "$HOME/.tide/tools/lib"
+make build-workers
+```
+
 ## Knowledge bases
 
 Agents search documents through the `rag` module and the knowledge-base

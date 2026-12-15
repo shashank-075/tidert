@@ -8,10 +8,12 @@ COPY runtime/ ./
 COPY harness/ ../harness/
 ENV CGO_ENABLED=1
 ARG BUILD_JOBS=4
-RUN set -e; for c in tided tide-worker tide-worker-llm tide-worker-embeddings tide-worker-tokenizer tide-background; do \
+RUN scripts/fetch-tokenizers.sh linux "$(go env GOARCH)" /opt/tokenizers
+RUN set -e; for c in tided tide-worker tide-worker-llm tide-worker-embeddings tide-background; do \
       if [ -f cmd/$c/go.mod ]; then go build -C cmd/$c -p "$BUILD_JOBS" -trimpath -tags treesitter -ldflags "-s -w" -o /out/$c .; \
       else go build -p "$BUILD_JOBS" -trimpath -tags treesitter -ldflags "-s -w" -o /out/$c ./cmd/$c; fi; \
-    done
+    done; \
+    CGO_LDFLAGS="-L/opt/tokenizers" go build -p "$BUILD_JOBS" -trimpath -tags "treesitter localtok" -ldflags "-s -w" -o /out/tide-worker-tokenizer ./cmd/tide-worker-tokenizer
 
 FROM debian:bookworm-slim
 RUN apt-get update \
