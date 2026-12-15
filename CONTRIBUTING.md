@@ -86,9 +86,9 @@ Open a [GitHub issue](https://github.com/tidert/tidert/issues) with steps to rep
 
 ## License and sign-off
 
-Each directory is under the licence of its nearest `LICENSE` file: the runtime and the gateway under FSL-1.1-ALv2, the SDK (`runtime/pkg/`), the clients, the dashboard and the examples under Apache-2.0. Enterprise features (`ee/` directories) are under the TideRT Enterprise License and are written by the maintainers only. [LICENSING.md](LICENSING.md) explains what each allows.
+Each directory is under the licence of its nearest `LICENSE` file: the runtime, the harness, the gateway and the dashboard under PolyForm Shield 1.0.0, the SDK (`runtime/pkg/`), the clients and the examples under Apache-2.0. Enterprise features (`ee/` directories) are under the TideRT Enterprise License and are written by the maintainers only. [LICENSING.md](LICENSING.md) explains what each allows.
 
-By contributing you agree that your contribution is licensed under the licence of the directory it changes.
+Every contributor accepts the [Contributor License Agreement](CLA.md): you keep your copyright, and the owner of TideRT may license your contribution under any terms, now and later. Accept it once, by ticking its box in your first pull request.
 
 Every commit carries a [Developer Certificate of Origin](https://developercertificate.org/) sign-off: you certify that you wrote the change or have the right to submit it. Add it with `git commit -s`, which appends:
 

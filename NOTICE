@@ -1,10 +1,10 @@
 TideRT
 Copyright 2026 Paul Mbathé
 
-The runtime and the gateway are licensed under the Functional Source License,
-Version 1.1, ALv2 Future License (FSL-1.1-ALv2; see LICENSE and gateway/LICENSE).
-The module SDK (runtime/pkg/), the clients (clients/), the dashboard (dashboard/)
-and the examples (runtime/examples/) are licensed under the Apache License, Version 2.0 (see the
+The runtime, the harness, the gateway and the dashboard are licensed under the
+PolyForm Shield License 1.0.0 (see LICENSE).
+The module SDK (runtime/pkg/), the clients (clients/) and the examples
+(runtime/examples/) are licensed under the Apache License, Version 2.0 (see the
 LICENSE file in each). LICENSING.md says which licence covers which directory.
 Enterprise features (ee/ directories) are under the TideRT Enterprise License
 (LICENSE_EE.md). "TideRT" and its logo are trademarks of Paul Mbathé (see

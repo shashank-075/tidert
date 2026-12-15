@@ -8,7 +8,7 @@
 <p align="center"><b>The complete agent backend, ready to plug into your product.</b></p>
 
 <p align="center">
-  <a href="LICENSING.md"><img alt="License: FSL-1.1-ALv2" src="https://img.shields.io/badge/license-FSL--1.1--ALv2-4F46E5"></a>
+  <a href="LICENSING.md"><img alt="License: PolyForm Shield 1.0.0" src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-4F46E5"></a>
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white">
   <img alt="Platforms: Linux, macOS, Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-0D1117">
 </p>
@@ -259,8 +259,8 @@ Free to use, embed and modify in your own products, commercial ones included.
 
 | Part | Licence |
 |---|---|
-| Runtime (`runtime/`) and gateway (`gateway/`) | [FSL-1.1-ALv2](LICENSE): everything is allowed except offering TideRT as a competing agent runtime or hosted service. Each version becomes Apache-2.0 two years after its release. |
-| Module and middleware SDK (`runtime/pkg/`), CLI and clients (`clients/`), dashboard (`dashboard/`), examples (`runtime/examples/`) | [Apache-2.0](runtime/pkg/LICENSE) |
+| Runtime (`runtime/`), harness (`harness/`), gateway (`gateway/`) and dashboard (`dashboard/`) | [PolyForm Shield 1.0.0](LICENSE): everything is allowed except providing a product that competes with TideRT, even free of charge. |
+| Module and middleware SDK (`runtime/pkg/`), CLI and clients (`clients/`), examples (`runtime/examples/`) | [Apache-2.0](runtime/pkg/LICENSE) |
 | Enterprise features (`ee/` directories) | [TideRT Enterprise License](LICENSE_EE.md): free in development, a subscription in production |
 
 [LICENSING.md](LICENSING.md) answers the usual questions, [TRADEMARKS.md](TRADEMARKS.md) says how the name may be used, and [NOTICE](NOTICE) lists third-party components.

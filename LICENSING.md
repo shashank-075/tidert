@@ -1,23 +1,25 @@
 # Licensing
 
-TideRT is free to use, embed and modify in your own products. One thing is reserved: offering it, or something built from it, as a competing agent runtime or hosted service.
+TideRT is free to use, embed and modify in your own products. One thing is reserved: offering it, or something built from it, as a product that competes with TideRT.
 
 ## What each part is under
 
 | Part | Directory | Licence |
 |---|---|---|
-| Runtime (daemon, engines, built-in modules) | `runtime/` (except the two folders below) | [FSL-1.1-ALv2](LICENSE) |
-| Agent harness | `harness/` | [FSL-1.1-ALv2](LICENSE) |
-| Gateway | `gateway/` | [FSL-1.1-ALv2](gateway/LICENSE) |
+| Runtime (daemon, engines, built-in modules) | `runtime/` (except the two folders below) | [PolyForm Shield 1.0.0](LICENSE) |
+| Agent harness | `harness/` | [PolyForm Shield 1.0.0](LICENSE) |
+| Gateway | `gateway/` | [PolyForm Shield 1.0.0](gateway/LICENSE) |
 | Module and middleware SDK | `runtime/pkg/` | [Apache-2.0](runtime/pkg/LICENSE) |
 | CLI and clients | `clients/` | [Apache-2.0](clients/LICENSE) |
-| Dashboard | `dashboard/` | [Apache-2.0](dashboard/LICENSE) |
+| Dashboard | `dashboard/` | [PolyForm Shield 1.0.0](dashboard/LICENSE) |
 | Examples | `runtime/examples/` | [Apache-2.0](runtime/examples/LICENSE) |
 | Enterprise features | any `ee/` directory, any file named `*.ee.*` | [TideRT Enterprise License](LICENSE_EE.md) |
 
 A file is under the licence of the nearest `LICENSE` file above it, except enterprise files, which are always under the TideRT Enterprise License. Third-party components bundled with TideRT keep their own licences: see [NOTICE](NOTICE).
 
-The Functional Source License (FSL) is the licence Sentry wrote, used by several companies whose product is also a hosted service. Each version of the FSL-licensed parts **becomes Apache-2.0 two years after it is released**, automatically and irrevocably.
+The [PolyForm Shield License](https://polyformproject.org/licenses/shield/1.0.0) is a standard licence. It allows every use, production and commercial use included, except providing a product that competes with TideRT, even free of charge.
+
+**Earlier versions.** v0.2.0 and earlier were published with the runtime, the harness and the gateway under FSL-1.1-ALv2 and the dashboard under Apache-2.0. A copy of those versions is under the licence it came with; every later version is under the licences above.
 
 ## Questions people ask
 
@@ -29,11 +31,9 @@ The Functional Source License (FSL) is the licence Sentry wrote, used by several
 
 **Can I offer it to my own customers as part of my SaaS?** Yes, as long as what your customers buy is your product, not hosted agent runtime capacity.
 
-**What is not allowed?** Making TideRT available to others in a commercial product or service that substitutes for TideRT, for TideRT Cloud, or offers the same or substantially similar functionality. For example: selling hosted TideRT, an "agents as a service" platform built on it, or a managed agent runtime. The exact text is the "Competing Use" definition in [LICENSE](LICENSE).
+**What is not allowed?** Offering others a product or service that competes with TideRT: hosted TideRT, an "agents as a service" platform built on it, a managed agent runtime, or a model gateway or agent dashboard built from ours. The exact text is "Noncompete" and "Competition" in [LICENSE](LICENSE).
 
 **Can I write and sell my own modules, connectors or tools?** Yes. The SDK in `runtime/pkg/` and the clients are Apache-2.0, with no restriction.
-
-**What about versions older than two years?** They are Apache-2.0: you may use them for anything, competing use included. Enterprise features are not part of this: they stay under the TideRT Enterprise License.
 
 **What are the enterprise features?** Features for large deployments, in `ee/` directories, under the [TideRT Enterprise License](LICENSE_EE.md): you may read them and try them in development, and need a subscription to use them in production.
 
@@ -41,10 +41,10 @@ The Functional Source License (FSL) is the licence Sentry wrote, used by several
 
 ## Our commitments
 
-- The licence of a released version never changes, except the move to Apache-2.0 the FSL itself makes two years later.
-- The parts that are Apache-2.0 today stay Apache-2.0.
+- A version stays under the licence it was published with.
+- The SDK, the clients and the examples stay Apache-2.0.
 - The name "TideRT" and its logo are trademarks: the code is open, the name is not. A fork must use another name. See [TRADEMARKS.md](TRADEMARKS.md).
 
 ## Contributing
 
-Contributions are accepted under the licence of the directory they change, with a Developer Certificate of Origin sign-off. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are accepted under the [Contributor License Agreement](CLA.md), with a Developer Certificate of Origin sign-off. See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -10,5 +10,6 @@
 
 <!-- The tests added or changed. A behaviour change comes with a test that fails without it. -->
 
+- [ ] First contribution only: I have read [CLA.md](https://github.com/tidert/tidert/blob/main/CLA.md) and I accept it for all my contributions to TideRT.
 - [ ] Every commit is signed off (`git commit -s`, see CONTRIBUTING.md).
 - [ ] Docs are updated where the behaviour or a setting changed.
