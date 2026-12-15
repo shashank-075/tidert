@@ -429,6 +429,32 @@ func TestExecuteTool_MissingName_Errored(t *testing.T) {
 	}
 }
 
+// A model that has nothing to call called execute_tool("noop") to finish, 24 times in one morning; the policy gates
+// refused it for having no spec ("cannot assess risk_level"), which told the model nothing.
+func TestExecuteTool_AnUnknownToolIsNamedWithTheClosestOnes(t *testing.T) {
+	inner := &fakeInner{}
+	d := &meta.MetaDispatcher{IndexLookup: lookupOf(buildTestIndex(t)), Inner: inner}
+	for _, name := range []string{"noop", "filesystem.reed"} {
+		out := d.Dispatch(context.Background(), runtime.ToolInvocation{
+			Name: "context_builder.execute_tool",
+			Args: map[string]any{"name": name, "params": map[string]any{}},
+		})
+		if out.Status != "errored" || !strings.Contains(out.Error, "there is no tool named") || !strings.Contains(out.Error, "No tool is needed to finish") {
+			t.Fatalf("%s: %q %q", name, out.Status, out.Error)
+		}
+	}
+	out := d.Dispatch(context.Background(), runtime.ToolInvocation{
+		Name: "context_builder.execute_tool",
+		Args: map[string]any{"name": "filesystem.reed", "params": map[string]any{}},
+	})
+	if !strings.Contains(out.Error, "Closest tools: filesystem.read") {
+		t.Errorf("the closest tool must be named: %q", out.Error)
+	}
+	if inner.count != 0 {
+		t.Errorf("an unknown tool must never reach the inner dispatcher: %d calls", inner.count)
+	}
+}
+
 func TestExecuteTool_FlattenedArgs(t *testing.T) {
 	inner := &fakeInner{}
 	d := &meta.MetaDispatcher{IndexLookup: lookupOf(buildTestIndex(t)), Inner: inner}

@@ -1,3 +1,4 @@
+import { ago, when } from "@/lib/traces/when";
 import { Link } from "react-router-dom";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
 import { Paged } from "@/components/admin/Paged";
@@ -7,6 +8,8 @@ import { TableScroll } from "@/components/ui/table-scroll";
 import { tracesDisabled, useTraceStats, type StepStats } from "@/lib/api/traces";
 import { dur, usd } from "@/lib/traces/format";
 import { cn } from "@/lib/utils";
+import { ToolInsightsView } from "./ToolInsightsView";
+import { periodParams, type Period } from "@/lib/period";
 
 
 function Rate({ errors, calls }: { errors: number; calls: number }) {
@@ -35,11 +38,11 @@ function statValue(r: StepStats, k: StatKey): number | string {
   }
 }
 
-function StatsTable({ rows: input, kind, hours }: { rows: StepStats[]; kind: "tool" | "model"; hours: number }) {
+function StatsTable({ rows: input, kind, period }: { rows: StepStats[]; kind: "tool" | "model"; period: Period }) {
   const [sort, onSort] = useSort<StatKey>({ key: "calls", dir: "desc" });
   const rows = useSorted(input, sort, statValue);
   if (!rows.length) return <TableEmpty title={`No ${kind} call in this window`} description="Calls appear here once traces are stored." />;
-  const link = (r: StepStats, failed = false) => `/traces?hours=${hours}&${kind}=${encodeURIComponent(r.name)}${failed && kind === "tool" ? "&tool_failed=true" : ""}`;
+  const link = (r: StepStats, failed = false) => `/traces?${periodParams(period)}&${kind}=${encodeURIComponent(r.name)}${failed && kind === "tool" ? "&tool_failed=true" : ""}`;
   return (
     <Paged rows={rows}>{(page) => (
       <TableScroll surface={false}>
@@ -73,6 +76,7 @@ function StatsTable({ rows: input, kind, hours }: { rows: StepStats[]; kind: "to
                       <span className="mr-1.5 rounded-full bg-destructive/15 px-1.5 font-mono text-[11px] text-destructive">{r.top_errors[0].count}×</span>
                       <span className="text-[13px] group-hover:underline">{r.top_errors[0].message}</span>
                       {r.top_errors.length > 1 && <span className="ml-1.5 text-xs text-muted-foreground">+{r.top_errors.length - 1} other</span>}
+                      {!!r.top_errors[0].last_ns && <span className="mt-0.5 block text-[11px] text-muted-foreground">last {when(r.top_errors[0].last_ns)} · {ago(r.top_errors[0].last_ns)}</span>}
                     </Link>
                   ) : (
                     <span className="text-muted-foreground">—</span>
@@ -92,15 +96,21 @@ function StatsTable({ rows: input, kind, hours }: { rows: StepStats[]; kind: "to
 }
 
 /** Every tool or every model the agents called in the window, from the stored traces: how often, how often it failed, how long it took, and its most frequent error. */
-export function ToolsView({ kind, hours }: { kind: "tool" | "model"; hours: number }) {
-  const q = useTraceStats(hours);
+export function ToolsView({ kind, period, appId }: { kind: "tool" | "model"; period: Period; appId?: string }) {
+  if (kind === "tool") return <ToolInsightsView period={period} appId={appId} />;
+  return <ModelsView period={period} />;
+}
+
+function ModelsView({ period }: { period: Period }) {
+  const kind = "model" as const;
+  const q = useTraceStats(period.span);
   if (q.isLoading) return <TableLoading rows={8} />;
   if (tracesDisabled(q.error)) return <TableEmpty title="Traces are not stored on this gateway" description="Tool statistics come from the stored traces (TIDE_GATEWAY_TRACES)." />;
   if (q.error) return <TableError title="Could not load the tool statistics" onRetry={() => q.refetch()} />;
   return (
     <>
       <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <StatsTable rows={(kind === "tool" ? q.data?.tools : q.data?.models) ?? []} kind={kind} hours={q.data?.hours ?? hours} />
+        <StatsTable rows={q.data?.models ?? []} kind={kind} period={period} />
       </div>
       {q.data && !q.data.complete && <p className="mt-2 text-xs text-muted-foreground">Computed on the latest {q.data.spans.toLocaleString()} calls of the window.</p>}
     </>

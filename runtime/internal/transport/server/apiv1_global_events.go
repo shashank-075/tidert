@@ -68,6 +68,7 @@ func (d *Daemon) v1StreamAll(w http.ResponseWriter, r *http.Request, owner strin
 	defer heartbeat.Stop()
 	deadline := time.NewTimer(v1EventsMaxLife)
 	defer deadline.Stop()
+	end := d.streams.soon()
 	for {
 		for _, ev := range l.take() {
 			send(ev)
@@ -77,6 +78,8 @@ func (d *Daemon) v1StreamAll(w http.ResponseWriter, r *http.Request, owner strin
 		case <-r.Context().Done():
 			return
 		case <-deadline.C:
+			return
+		case <-end:
 			return
 		case <-heartbeat.C:
 			fmt.Fprint(w, ": ping\n\n")

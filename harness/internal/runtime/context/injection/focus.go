@@ -15,12 +15,26 @@ type Candidate struct {
 	Spec llm.ToolSpec
 	FQN  string
 	Tags []string
-	Size int
+	// Size is the schema's tokens. Exact when the model's tokenizer is known (counted offline, no network); only for
+	// a model no tokenizer covers is it the schema's characters divided by 4, the last resort.
+	Size  int
+	Exact bool
+	model string
 }
 
-func NewCandidate(spec llm.ToolSpec, fqn string, tags []string) Candidate {
+// NewCandidate sizes a tool for the focus budget with the tokenizer of the model that will read it.
+func NewCandidate(spec llm.ToolSpec, fqn string, tags []string, model string) Candidate {
+	c := Candidate{Spec: spec, FQN: fqn, Tags: tags, model: model}
+	c.Size, c.Exact = schemaSize(spec, model)
+	return c
+}
+
+func schemaSize(spec llm.ToolSpec, model string) (int, bool) {
 	b, _ := json.Marshal(spec)
-	return Candidate{Spec: spec, FQN: fqn, Tags: tags, Size: len(b)/4 + 1}
+	if n, ok := schemaTokenCount(string(b), model); ok {
+		return n, true
+	}
+	return len(b)/4 + 1, false
 }
 
 func (c *Candidate) named(name string) bool {
@@ -108,6 +122,6 @@ func SpecsOf(all []Candidate) []llm.ToolSpec {
 func AddIntentTo(all []Candidate) {
 	AddIntentParam(SpecsOf(all))
 	for i := range all {
-		all[i].Size = NewCandidate(all[i].Spec, "", nil).Size
+		all[i].Size, all[i].Exact = schemaSize(all[i].Spec, all[i].model)
 	}
 }

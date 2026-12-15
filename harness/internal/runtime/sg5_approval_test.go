@@ -196,6 +196,9 @@ func TestSG5_Denied_NoDispatcher_OutcomeErrored(t *testing.T) {
 	if tr.Tool.Status != "errored" {
 		t.Errorf("status = %q, want errored", tr.Tool.Status)
 	}
+	if tr.Tool.Metadata["approval"] != "declined" {
+		t.Errorf("a declined action is the person's decision, not a tool failure: metadata = %v", tr.Tool.Metadata)
+	}
 	if !strings.Contains(tr.Tool.Error, "too risky") {
 		t.Errorf("error should include reason : %q", tr.Tool.Error)
 	}
@@ -381,5 +384,44 @@ func TestSG5_Denied_TellsTheModelThePersonDeclined(t *testing.T) {
 		if reason != "" && !strings.Contains(tr.Tool.Error, reason) {
 			t.Errorf("error %q lacks the person's reason", tr.Tool.Error)
 		}
+	}
+}
+
+// Production 14/12: the model asked for five tasks and a skill in one response; the skill waited for approval and the
+// person sent another message instead. The five tasks had been created, but their results were only to be written
+// with the skill's, so the session never had them. A call that has finished is written as soon as another call of its
+// batch waits for a person, and written once.
+func TestSG5_AFinishedCallIsWrittenWhileAnotherWaitsForApproval(t *testing.T) {
+	s := buildApprovalScenario(t, []string{"bash"}, 60)
+	s.lc.responses[0] = &llm.ChatResponse{ToolCalls: []llm.ChatToolCall{
+		{ID: "tc-task", Name: "shell.pwd", Arguments: map[string]any{}},
+		{ID: "tc-skill", Name: "shell.bash", Arguments: map[string]any{"command": "echo hello world"}},
+	}}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.e.Run(context.Background(), runtime.TurnInput{AppID: "app-1", SessionID: "sess-1", UserID: "u"})
+		done <- err
+	}()
+	requestID := waitForRequestID(t, s.sess, time.Second)
+
+	var written []sessionstore.Event
+	deadline := time.Now().Add(time.Second)
+	for len(written) == 0 && time.Now().Before(deadline) {
+		written = s.sess.collectAppend(sessionstore.EventToolResult)
+		time.Sleep(2 * time.Millisecond)
+	}
+	if len(written) != 1 || written[0].Tool == nil || written[0].Tool.CallID != "tc-task" {
+		t.Fatalf("while the approval waits, the finished call's result must already be in the session: %+v", written)
+	}
+
+	s.registry.Resolve(requestID, approval.Resolution{Result: approval.ResultApproved})
+	<-done
+	byCall := map[string]int{}
+	for _, ev := range s.sess.collectAppend(sessionstore.EventToolResult) {
+		byCall[ev.Tool.CallID]++
+	}
+	if byCall["tc-task"] != 1 || byCall["tc-skill"] != 1 {
+		t.Fatalf("each call has exactly one result: %v", byCall)
 	}
 }

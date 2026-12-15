@@ -72,6 +72,7 @@ See [Daemon configuration](/docs/install) and
 - [ ] Secrets only via the vault / env, never in app YAML
 - [ ] Database DSN and session root on durable disks
 - [ ] OS service installed (`tided install`) with restart-on-failure
+- [ ] The platform waits 120 seconds before it kills the runtime ([Updating without cutting a turn](../deployment/index.md#updating-without-cutting-a-turn))
 - [ ] OAuth redirect URLs match the public origin
 - [ ] Backup plan for `database` + `sessions` roots
 

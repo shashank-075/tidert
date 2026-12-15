@@ -215,6 +215,7 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 				MaxSpansPerTrace: cfg.Traces.MaxSpansPerTrace,
 				ContentQueue:     contentQueue(cfg.Traces),
 				ContentMaxBytes:  cfg.Traces.ContentMaxBytes,
+				VerifyAfter:      time.Duration(cfg.Traces.FailureVerifyDays) * 24 * time.Hour,
 			})
 			traceStore.Keep(ctx)
 			recorder.Observe(func(e db.UsageEvent) { traceStore.Record([]traces.Span{traces.FromUsage(e)}) })

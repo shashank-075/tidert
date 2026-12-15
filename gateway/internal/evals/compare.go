@@ -2,7 +2,6 @@ package evals
 
 import (
 	"context"
-	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -11,7 +10,6 @@ import (
 // Usage is what one message consumed.
 type Usage struct {
 	Measured      bool    `json:"measured"`
-	Estimated     bool    `json:"estimated,omitempty"`
 	Calls         int     `json:"calls"`
 	TokensIn      int64   `json:"tokens_in"`
 	TokensOut     int64   `json:"tokens_out"`
@@ -23,17 +21,14 @@ type Usage struct {
 	Tools         []Tool  `json:"tools,omitempty"`
 }
 
-// Tool is what one tool added to a message's context: its calls and the
-// tokens of their results.
+// Tool is how often one tool was called in a message.
 type Tool struct {
-	Name   string `json:"name"`
-	Calls  int    `json:"calls"`
-	Tokens int64  `json:"tokens"`
+	Name  string `json:"name"`
+	Calls int    `json:"calls"`
 }
 
 func (u *Usage) add(o Usage) {
 	u.Measured = u.Measured || o.Measured
-	u.Estimated = u.Estimated || o.Estimated
 	u.Calls += o.Calls
 	u.TokensIn += o.TokensIn
 	u.TokensOut += o.TokensOut
@@ -57,13 +52,12 @@ func mergeTools(a, b []Tool) []Tool {
 	for _, t := range b {
 		if i, ok := at[t.Name]; ok {
 			out[i].Calls += t.Calls
-			out[i].Tokens += t.Tokens
 			continue
 		}
 		at[t.Name] = len(out)
 		out = append(out, t)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Tokens > out[j].Tokens })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Calls > out[j].Calls })
 	return out
 }
 
@@ -120,10 +114,9 @@ func (s *Store) usageOf(ctx context.Context, session string) ([]usageEvent, erro
 	return out, rows.Err()
 }
 
-// toolsOf reads the tool calls the runtime traced for a conversation, with
-// the tokens of their results.
+// toolsOf reads the tool calls the runtime traced for a conversation.
 func (s *Store) toolsOf(ctx context.Context, session string) ([]usageEvent, error) {
-	rows, err := s.pool.Query(ctx, `SELECT name, start_ns, attributes FROM gateway_trace_spans
+	rows, err := s.pool.Query(ctx, `SELECT name, start_ns FROM gateway_trace_spans
 		WHERE (session_id = $1 OR session_id LIKE $2 ESCAPE '\') AND name LIKE 'tool %' ORDER BY start_ns`, session, subSessions(session))
 	if err != nil {
 		return nil, err
@@ -133,30 +126,12 @@ func (s *Store) toolsOf(ctx context.Context, session string) ([]usageEvent, erro
 	for rows.Next() {
 		var name string
 		var at int64
-		var attrs []byte
-		if err := rows.Scan(&name, &at, &attrs); err != nil {
+		if err := rows.Scan(&name, &at); err != nil {
 			return nil, err
 		}
-		out = append(out, usageEvent{at: at, u: Usage{Tools: []Tool{{Name: strings.TrimPrefix(name, "tool "), Calls: 1, Tokens: resultTokens(attrs)}}}})
+		out = append(out, usageEvent{at: at, u: Usage{Tools: []Tool{{Name: strings.TrimPrefix(name, "tool "), Calls: 1}}}})
 	}
 	return out, rows.Err()
-}
-
-// resultTokens reads the tokens of a tool's result from its span, whatever
-// prefix the runtime gives its attributes.
-func resultTokens(attrs []byte) int64 {
-	var m map[string]any
-	if json.Unmarshal(attrs, &m) != nil {
-		return 0
-	}
-	for k, v := range m {
-		if k == "tool.result_tokens" || strings.HasSuffix(k, ".tool.result_tokens") {
-			if n, ok := v.(float64); ok {
-				return int64(n)
-			}
-		}
-	}
-	return 0
 }
 
 // bucket sums the events of each message: from its start to the next one's,
@@ -238,10 +213,6 @@ func (s *Store) Compare(ctx context.Context, run, caseID int64) (Comparison, err
 	if err != nil {
 		return Comparison{}, err
 	}
-	rate, err := s.originalRate(ctx, res.SourceSessionID)
-	if err != nil {
-		return Comparison{}, err
-	}
 	var replayUsage []Usage
 	if res.ReplaySessionID != "" && len(res.MessageStarts) > 0 {
 		if replayUsage, err = s.measured(ctx, res.ReplaySessionID, res.MessageStarts, 0); err != nil {
@@ -259,9 +230,6 @@ func (s *Store) Compare(ctx context.Context, run, caseID int64) (Comparison, err
 		if !o.Measured {
 			o.TokensIn, o.TokensOut = m.TokensIn, m.TokensOut
 			o.CostUSD = m.CostUSD
-			if o.CostUSD == 0 && rate > 0 {
-				o.CostUSD, o.Estimated = float64(m.TokensIn+m.TokensOut)*rate, true
-			}
 		}
 		mc := MessageComparison{N: from + i, At: time.Unix(0, m.AtNs).UTC(), Original: o}
 		if i < len(replayUsage) {

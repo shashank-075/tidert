@@ -1,9 +1,12 @@
 package routes
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/maximhq/bifrost/core/schemas"
+
+	"github.com/tidert/tidert/gateway/internal/wire"
 )
 
 // hasWireCacheMarkers reports whether the client put a cache_control marker
@@ -94,4 +97,9 @@ func markMessage(m *openAIChatMessage, marker map[string]any) {
 			}
 		}
 	}
+}
+
+// promptCacheOff reports whether the caller asked for no cache marker on this request (Prompt-Cache: off).
+func promptCacheOff(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(wire.Header(r.Header, "Prompt-Cache")), "off")
 }

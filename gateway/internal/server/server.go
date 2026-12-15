@@ -408,8 +408,10 @@ func New(cfg config.Config, deps Deps) *Server {
 			if deps.Traces != nil {
 				pr.Get("/admin/traces", tracesHandler.List)
 				pr.Get("/admin/traces/stats", tracesHandler.Stats)
+				pr.Get("/admin/traces/tools", tracesHandler.Tools)
 				pr.Get("/admin/traces/failures", tracesHandler.Failures)
 				pr.Get("/admin/traces/failures/occurrences", tracesHandler.FailureOccurrences)
+				pr.Put("/admin/traces/failures/state", tracesHandler.SetFailureState)
 				pr.Get("/admin/traces/{trace_id}", tracesHandler.Get)
 				pr.Get("/admin/traces/{trace_id}/content/{span_id}", tracesHandler.Content)
 				pr.Get("/admin/traces/{trace_id}/feedback", tracesHandler.ListFeedback)

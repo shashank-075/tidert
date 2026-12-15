@@ -4,6 +4,7 @@ import { SearchPicker } from "@/components/admin/SearchPicker";
 import { Button } from "@/components/ui/button";
 import { useTraceStats } from "@/lib/api/traces";
 import { cn } from "@/lib/utils";
+import type { Period } from "@/lib/period";
 
 const COSTS = [0.05, 0.1, 0.5, 1, 5];
 const DURATIONS = [10_000, 30_000, 60_000, 300_000];
@@ -14,10 +15,9 @@ const SEARCH_KEYS = ["tool", "tool_failed", "model", "error", "min_cost", "min_d
 export function TraceSearchButton({ params, open, onToggle, onClear }: { params: URLSearchParams; open: boolean; onToggle: () => void; onClear: () => void }) {
   const active = SEARCH_KEYS.filter((k) => params.get(k)).length;
   return (
-    <div className="flex flex-col gap-1">
-      <span aria-hidden className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">inside</span>
+    <div className="flex">
       <div className="flex items-center gap-2">
-        <Button type="button" variant={open ? "secondary" : "outline"} onClick={onToggle} className="h-8 shrink-0 whitespace-nowrap px-3 font-mono text-xs font-normal" aria-expanded={open}>
+        <Button type="button" variant={open ? "secondary" : "outline"} onClick={onToggle} className="h-7 shrink-0 whitespace-nowrap px-3 font-mono text-xs font-normal" aria-expanded={open}>
           <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" /> Search inside traces{active > 0 && <span className="ml-1.5 rounded-full bg-primary/20 px-1.5 text-primary">{active}</span>}
         </Button>
         {active > 0 && (
@@ -30,8 +30,8 @@ export function TraceSearchButton({ params, open, onToggle, onClear }: { params:
   );
 }
 
-export function TraceSearch({ params, onChange, hours, open }: { params: URLSearchParams; onChange: (key: string, value: string) => void; hours: number; open: boolean }) {
-  const stats = useTraceStats(hours);
+export function TraceSearch({ params, onChange, period, open }: { params: URLSearchParams; onChange: (key: string, value: string) => void; period: Period; open: boolean }) {
+  const stats = useTraceStats(period.span);
   const [text, setText] = useState(params.get("error") ?? "");
   useEffect(() => setText(params.get("error") ?? ""), [params]);
   const tool = params.get("tool") ?? "";

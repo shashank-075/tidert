@@ -47,11 +47,14 @@ export function StatCard({
   value,
   hint,
   accent,
+  delta,
 }: {
   label: string;
   value: string | number;
   hint?: string;
   accent?: 'primary' | 'accent' | 'warning' | 'destructive';
+  /** How the number moved since the previous period (a DeltaLine). */
+  delta?: ReactNode;
 }) {
   const accentClass =
     accent === 'primary'
@@ -68,6 +71,7 @@ export function StatCard({
     <div className="surface relative overflow-hidden rounded-lg p-4">
       <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{label}</div>
       <div className={cn('mt-2 font-mono text-2xl font-semibold tabular-nums', accentClass)}>{value}</div>
+      {delta}
       {hint && <div className="mt-1 text-xs text-muted-foreground">{hint}</div>}
       <div className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-current opacity-[0.04]" />
     </div>

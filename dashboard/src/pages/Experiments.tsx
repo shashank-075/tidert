@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
-import { PeriodPicker } from "@/components/admin/PeriodPicker";
 import { Paged } from "@/components/admin/Paged";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
 import { Button } from "@/components/ui/button";
 import { useExperiment, useExperiments, useVersionTrend, type VariantStats } from "@/lib/api/experiments";
 import { agentColor, dur, tok, usd } from "@/lib/traces/format";
 import { cn } from "@/lib/utils";
+import { PeriodControl } from "@/components/admin/PeriodControl";
+import { usePeriod, type Span } from "@/lib/period";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
@@ -139,8 +140,8 @@ export function ExperimentDetail() {
   );
 }
 
-function VersionTrend({ days }: { days: number }) {
-  const q = useVersionTrend(days);
+function VersionTrend({ span }: { span: Span }) {
+  const q = useVersionTrend(span);
   const { rows, versions } = useMemo(() => {
     const byDay = new Map<string, Record<string, number | string>>();
     const vs = new Set<string>();
@@ -174,14 +175,13 @@ function VersionTrend({ days }: { days: number }) {
 
 /** Experiments compare variants of the same conversations; versions show how each release changed the cost of a message. */
 export default function Experiments() {
-  const [params, setParams] = useSearchParams();
-  const days = Number(params.get("days") ?? 30);
-  const q = useExperiments(days);
+  const control = usePeriod("30d");
+  const q = useExperiments(control.period.span);
   return (
     <PageContainer>
-      <SectionHeader title="Experiments" description="Replays compared variant by variant, and every release's cost per message." action={<PeriodPicker days={days} onChange={(d) => setParams({ days: String(d) }, { replace: true })} from={7} />} />
+      <SectionHeader title="Experiments" description="Replays compared variant by variant, and every release's cost per message." action={<PeriodControl control={control} presets={["7d", "30d", "90d", "1y", "all"]} />} />
       <h3 className="mb-2 text-sm font-semibold">Cost per message, by version</h3>
-      <VersionTrend days={days} />
+      <VersionTrend span={control.period.span} />
       <h3 className="mb-2 mt-6 text-sm font-semibold">Experiments</h3>
       {q.isLoading ? <TableLoading rows={4} /> : q.error ? <TableError title="Could not load the experiments" onRetry={() => q.refetch()} /> : !(q.data?.experiments ?? []).length ? (
         <TableEmpty title="No experiment yet" description="Replay conversations with runtimed replay, or run a runtime with TIDE_LLM_EXPERIMENT and TIDE_LLM_EXPERIMENT_VARIANT set." />

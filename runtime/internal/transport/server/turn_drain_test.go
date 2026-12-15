@@ -93,3 +93,40 @@ func TestDrainTurns_DoesNotWaitForATurnThatWaitsForAPerson(t *testing.T) {
 		t.Fatal("a turn that is really working is still waited for")
 	}
 }
+
+func TestDrainTurns_WaitsForAMessageAcceptedButNotStarted(t *testing.T) {
+	d := drainDaemon(t)
+	st := d.sessionRunner.lockState("s-accepted")
+	st.running = true
+	st.mu.Unlock()
+	if d.drainTurns(40 * time.Millisecond) {
+		t.Fatal("a message accepted whose turn has not started yet is work to wait for")
+	}
+	st.mu.Lock()
+	st.running = false
+	st.mu.Unlock()
+	leave, ok := d.messages.enter()
+	if !ok || d.drainTurns(40*time.Millisecond) {
+		t.Fatal("a message being accepted is work to wait for")
+	}
+	leave()
+	if !d.drainTurns(time.Second) {
+		t.Fatal("nothing left: the daemon may stop")
+	}
+}
+
+func TestMessageGate_RefusesOnceTheDaemonStops(t *testing.T) {
+	g := &messageGate{}
+	leave, ok := g.enter()
+	if !ok || g.entering() != 1 {
+		t.Fatal("open: a message enters")
+	}
+	g.close()
+	if _, ok := g.enter(); ok || !g.isClosed() {
+		t.Fatal("closed: no message enters")
+	}
+	leave()
+	if g.entering() != 0 {
+		t.Fatal("the message that had entered was handed over")
+	}
+}

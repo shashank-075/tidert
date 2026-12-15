@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { spanKey, spanQuery, type Span } from "@/lib/period";
 
 export type ExperimentSummary = { experiment: string; variants: number; calls: number; sessions: number; cost_usd: number; first_at: string; last_at: string };
 
@@ -28,16 +29,16 @@ export type Experiment = { experiment: string; variants: VariantStats[]; session
 
 export type VersionPoint = { version: string; day: string; calls: number; messages: number; cost_usd: number; cost_per_message_usd: number; cache_read_share: number; errors: number; latency_avg_ms: number };
 
-export function useExperiments(days: number) {
-  return useQuery({ queryKey: ["experiments", days], queryFn: () => api<{ experiments: ExperimentSummary[] }>(`/admin/experiments?days=${days}`), refetchInterval: 30_000 });
+export function useExperiments(span: Span) {
+  return useQuery({ queryKey: ["experiments", spanKey(span)], queryFn: () => api<{ experiments: ExperimentSummary[] }>(`/admin/experiments?${spanQuery(span)}`), refetchInterval: 30_000 });
 }
 
 export function useExperiment(name: string) {
   return useQuery({ queryKey: ["experiment", name], queryFn: () => api<Experiment>(`/admin/experiments/${encodeURIComponent(name)}`), enabled: !!name, refetchInterval: 15_000 });
 }
 
-export function useVersionTrend(days: number) {
-  return useQuery({ queryKey: ["usage", "versions", days], queryFn: () => api<{ points: VersionPoint[] }>(`/admin/usage/versions?days=${days}`), refetchInterval: 60_000 });
+export function useVersionTrend(span: Span) {
+  return useQuery({ queryKey: ["usage", "versions", spanKey(span)], queryFn: () => api<{ points: VersionPoint[] }>(`/admin/usage/versions?${spanQuery(span)}`), refetchInterval: 60_000 });
 }
 
 export function useAddToExperiment() {

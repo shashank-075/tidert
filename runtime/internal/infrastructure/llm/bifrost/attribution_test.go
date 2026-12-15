@@ -147,3 +147,25 @@ func TestRunHeaders_VersionAndExperimentRideEveryCallWithoutAllocating(t *testin
 		t.Fatal("a daemon outside an experiment tags its calls with one")
 	}
 }
+
+// A one-shot request (a summary, a title) is never read back: the runtime asks the gateway to add no cache marker,
+// so the call does not pay to write the cache. A turn of the conversation keeps its cache.
+func TestAOneShotRequestAsksTheGatewayForNoCache(t *testing.T) {
+	svc := &Service{}
+	headers := func(oneShot bool) map[string][]string {
+		bc, cancel, route := svc.buildContext(context.Background(), &llm.ChatRequest{AppID: "assistant", UserJWT: "t", OneShot: oneShot}, time.Second)
+		defer cancel()
+		defer releaseRouteInfo(route)
+		hdrs, _ := bc.Value(schemas.BifrostContextKeyExtraHeaders).(map[string][]string)
+		return hdrs
+	}
+	if got := headers(true)["X-Runtime-Prompt-Cache"]; len(got) != 1 || got[0] != "off" {
+		t.Fatalf("one-shot: Prompt-Cache = %v, want off", got)
+	}
+	if got := headers(false)["X-Runtime-Prompt-Cache"]; got != nil {
+		t.Fatalf("a conversation turn must keep its cache: Prompt-Cache = %v", got)
+	}
+	if got := headers(true)["X-Runtime-App-Id"]; len(got) != 1 {
+		t.Fatal("the attribution headers stay")
+	}
+}

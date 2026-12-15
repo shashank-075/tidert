@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/tidert/tidert/gateway/internal/traces"
@@ -160,17 +159,17 @@ func (h *TracesHandler) ListFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	hours, ok := h.hoursParam(w, r)
+	win, ok := h.traceWindow(w, r)
 	if !ok {
 		return
 	}
 	fq := traces.FeedbackQuery{
-		SinceNs: time.Now().Add(-time.Duration(hours) * time.Hour).UnixNano(),
+		SinceNs: win.From.UnixNano(), UntilNs: win.To.UnixNano(),
 		TraceID: strings.ToLower(pathParam(r, "trace_id")), Kind: q.Get("kind"), Rating: q.Get("rating"), Status: q.Get("status"),
 		Label: q.Get("label"), AppID: q.Get("app_id"), UserID: q.Get("user_id"), Limit: limit,
 	}
 	if fq.TraceID != "" {
-		fq.SinceNs = 0
+		fq.SinceNs, fq.UntilNs = 0, 0
 	}
 	if v := q.Get("before"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
@@ -197,16 +196,16 @@ func (h *TracesHandler) FeedbackSummary(w http.ResponseWriter, r *http.Request) 
 	if !h.RequireAdmin(w, r) {
 		return
 	}
-	hours, ok := h.hoursParam(w, r)
+	win, ok := h.traceWindow(w, r)
 	if !ok {
 		return
 	}
-	sum, err := h.Store.SummarizeFeedback(r.Context(), time.Now().Add(-time.Duration(hours)*time.Hour).UnixNano())
+	sum, err := h.Store.SummarizeFeedback(r.Context(), win.From.UnixNano(), win.To.UnixNano())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not count the feedback"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "summary": sum})
+	writeJSON(w, http.StatusOK, h.windowFields(win, map[string]any{"summary": sum}))
 }
 
 // ReviewFeedback marks a feedback reviewed (or not) and may change its label.
@@ -262,17 +261,4 @@ func (h *TracesHandler) DeleteFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (h *TracesHandler) hoursParam(w http.ResponseWriter, r *http.Request) (int, bool) {
-	hours := h.windowHours()
-	if v := r.URL.Query().Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 {
-			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "hours must be a positive number"))
-			return 0, false
-		}
-		hours = min(n, hours)
-	}
-	return hours, true
 }

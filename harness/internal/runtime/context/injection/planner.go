@@ -126,7 +126,7 @@ func (p *Planner) Plan(
 	canSwitchMode := runtime != nil && runtime.AgentCanSwitchMode && len(runtime.Modes) > 0
 	var candidates []Candidate
 	if mode == ModeFocused {
-		candidates = focusCandidates(idx)
+		candidates = focusCandidates(idx, model)
 	}
 	return Decision{
 		Mode:           mode,
@@ -214,7 +214,7 @@ func buildDirectSchemas(idx *index.ToolIndex) []llm.ToolSpec {
 	return out
 }
 
-func focusCandidates(idx *index.ToolIndex) []Candidate {
+func focusCandidates(idx *index.ToolIndex, model string) []Candidate {
 	specs := buildDirectSchemas(idx)
 	fqns := make([]string, 0, len(specs))
 	for _, fqn := range idx.FQNList() {
@@ -230,7 +230,7 @@ func focusCandidates(idx *index.ToolIndex) []Candidate {
 	disambiguateMCPAliases(named)
 	out := make([]Candidate, 0, len(specs))
 	for i, spec := range named[len(reserved):] {
-		out = append(out, NewCandidate(spec, fqns[i], idx.Get(fqns[i]).Tags))
+		out = append(out, NewCandidate(spec, fqns[i], idx.Get(fqns[i]).Tags, model))
 	}
 	return out
 }

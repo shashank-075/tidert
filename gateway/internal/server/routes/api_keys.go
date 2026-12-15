@@ -451,7 +451,7 @@ func (h *APIKeysHandler) Stats(w http.ResponseWriter, r *http.Request) {
 		SELECT provider,
 		       COUNT(*)::bigint,
 		       COALESCE(SUM(prompt_tokens), 0)::bigint,
-		       COALESCE(SUM(total_tokens), 0)::bigint,
+		       COALESCE(SUM(prompt_tokens + completion_tokens), 0)::bigint,
 		       COALESCE(SUM(total_cost_usd), 0)::float8
 		FROM gateway_usage_events
 		WHERE user_id = $1
@@ -476,7 +476,7 @@ func (h *APIKeysHandler) Stats(w http.ResponseWriter, r *http.Request) {
 	var totalCost float64
 	_ = h.DB.QueryRow(r.Context(), `
 		SELECT COUNT(*)::bigint,
-		       COALESCE(SUM(total_tokens), 0)::bigint,
+		       COALESCE(SUM(prompt_tokens + completion_tokens), 0)::bigint,
 		       COALESCE(SUM(total_cost_usd), 0)::float8
 		FROM gateway_usage_events
 		WHERE user_id = $1
@@ -605,7 +605,7 @@ func (h *APIKeysHandler) AdminList(w http.ResponseWriter, r *http.Request) {
 		SELECT
 			api_key_id::text,
 			COUNT(*)::bigint,
-			COALESCE(SUM(total_tokens), 0)::bigint,
+			COALESCE(SUM(prompt_tokens + completion_tokens), 0)::bigint,
 			COALESCE(SUM(total_cost_usd), 0)::float8
 		FROM gateway_usage_events
 		WHERE created_at >= NOW() - INTERVAL '30 days'

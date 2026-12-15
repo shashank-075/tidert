@@ -342,7 +342,19 @@ func (s *Store) EnsureEndUser(ctx context.Context, projectID, externalID, kind, 
 		// so the copy kept here is never served stale.
 		l, version, mem := remember(s.db, tableEndUsers)
 		if err := s.db.WithContext(ctx).Create(&u).Error; err != nil {
-			return nil, err
+			// Two first requests of the same user at once: the other one created it, and it is this user too.
+			var made models.PublicEndUser
+			if s.db.WithContext(ctx).First(&made, "project_id = ? AND external_id = ?", projectID, externalID).Error != nil {
+				return nil, err
+			}
+			u = made
+			if u.Kind != kind {
+				return nil, ErrBadInput
+			}
+			if u.Disabled {
+				return &u, ErrDisabled
+			}
+			return &u, nil
 		}
 		if mem {
 			l.endUsers.put(u.ID, version, u)

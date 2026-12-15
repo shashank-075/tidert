@@ -64,11 +64,10 @@ export type CaseEstimate = {
 
 export type Estimation = { cases: CaseEstimate[]; total_usd: number; unpriced: number };
 
-export type ToolUse = { name: string; calls: number; tokens: number };
+export type ToolUse = { name: string; calls: number };
 
 export type Usage = {
   measured: boolean;
-  estimated?: boolean;
   calls: number;
   tokens_in: number;
   tokens_out: number;

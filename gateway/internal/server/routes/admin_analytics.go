@@ -72,31 +72,44 @@ func (h *AdminHandler) UsageSummaryV2(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	win, label := window{From: monthStart, To: now}, "month_to_date"
+	if q := r.URL.Query(); q.Get("from") != "" || q.Get("to") != "" || q.Get("days") != "" || q.Get("hours") != "" {
+		var ok bool
+		if win, ok = mustWindow(w, r, 30, h.MaxDays); !ok {
+			return
+		}
+		label = "period"
+	}
 
 	totals := map[string]any{}
-	var requests, tokens, activeUsers, cacheRead, cacheWrite, promptTotal, transcriptions int64
+	var requests, tokens, activeUsers, cacheRead, cacheWrite, promptTotal, completionTotal, transcriptions, estimated int64
 	var audioSecs, audioCost, billed, upstream float64
 	if err := h.DB.QueryRow(r.Context(), `
 		SELECT
 			COUNT(*),
-			COALESCE(SUM(total_tokens), 0),
+			COALESCE(SUM(prompt_tokens + completion_tokens), 0),
 			COUNT(DISTINCT user_id),
 			COALESCE(SUM(cache_read_tokens), 0),
 			COALESCE(SUM(cache_write_tokens), 0),
 			COALESCE(SUM(prompt_tokens), 0),
+			COALESCE(SUM(completion_tokens), 0),
 			COALESCE(SUM(audio_seconds), 0)::float8,
 			COUNT(*) FILTER (WHERE kind='transcription'),
 			COALESCE(SUM(total_cost_usd) FILTER (WHERE kind='transcription'), 0)::float8,
 			COALESCE(SUM(total_cost_usd), 0)::float8,
-			COALESCE(SUM(upstream_cost_usd), 0)::float8
+			COALESCE(SUM(upstream_cost_usd), 0)::float8,
+			COUNT(*) FILTER (WHERE usage_source = 'estimate')
 		FROM gateway_usage_events
-		WHERE created_at >= $1
-	`, monthStart).Scan(&requests, &tokens, &activeUsers, &cacheRead, &cacheWrite, &promptTotal, &audioSecs, &transcriptions, &audioCost, &billed, &upstream); err != nil {
+		WHERE created_at >= $1 AND created_at < $2
+	`, win.From, win.To).Scan(&requests, &tokens, &activeUsers, &cacheRead, &cacheWrite, &promptTotal, &completionTotal, &audioSecs, &transcriptions, &audioCost, &billed, &upstream, &estimated); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
 	}
 	totals["requests"] = float64(requests)
 	totals["tokens_total"] = float64(tokens)
+	totals["tokens_input"] = float64(promptTotal)
+	totals["tokens_output"] = float64(completionTotal)
+	totals["estimated_requests"] = float64(estimated)
 	totals["cost_usd"] = billed
 	// What the users were billed, what the providers charged, and the
 	// developer's margin between the two, this month.
@@ -118,9 +131,9 @@ func (h *AdminHandler) UsageSummaryV2(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"window": map[string]any{
-			"from":  monthStart.Format(time.RFC3339),
-			"to":    now.Format(time.RFC3339),
-			"label": "month_to_date",
+			"from":  win.From.Format(time.RFC3339),
+			"to":    win.To.Format(time.RFC3339),
+			"label": label,
 		},
 		"active_users": activeUsers,
 		"totals":       totals,
@@ -135,7 +148,7 @@ func (h *AdminHandler) UsageTimelineV2(w http.ResponseWriter, r *http.Request) {
 	if metric == "" {
 		metric = "cost_usd"
 	}
-	days, ok := mustDays(w, r, 30, h.MaxDays)
+	win, ok := mustWindow(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
@@ -146,8 +159,11 @@ func (h *AdminHandler) UsageTimelineV2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	now := time.Now().UTC().Truncate(24 * time.Hour)
-	start := now.AddDate(0, 0, -(days - 1))
+	start := win.From.Truncate(24 * time.Hour)
+	if !win.Custom {
+		start = win.To.Truncate(24*time.Hour).AddDate(0, 0, -(win.Days() - 1))
+	}
+	days := max(1, int(win.To.Sub(start).Hours()/24+0.999))
 
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT date_trunc('day', created_at AT TIME ZONE 'UTC')::date AS day, `+colExpr+` AS value
@@ -155,7 +171,7 @@ func (h *AdminHandler) UsageTimelineV2(w http.ResponseWriter, r *http.Request) {
 		WHERE created_at >= $1 AND created_at < $2
 		GROUP BY 1
 		ORDER BY 1
-	`, start, now.AddDate(0, 0, 1))
+	`, start, win.To)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -186,7 +202,7 @@ func metricColumn(m string) string {
 	case "tokens_output":
 		return "COALESCE(SUM(completion_tokens), 0)"
 	case "tokens_total":
-		return "COALESCE(SUM(total_tokens), 0)"
+		return "COALESCE(SUM(prompt_tokens + completion_tokens), 0)"
 	case "cost_usd":
 		return "COALESCE(SUM(total_cost_usd), 0)::float8"
 	case "cache_read_tokens":
@@ -211,24 +227,25 @@ func (h *AdminHandler) UsageTopUsersV2(w http.ResponseWriter, r *http.Request) {
 	if metric == "" {
 		metric = "cost_usd"
 	}
-	days, ok := mustDays(w, r, 30, h.MaxDays)
+	win, ok := mustWindow(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 20, 100)
 	if !okL {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT user_id, COALESCE(SUM(value),0)::float8 AS total
 		FROM gateway_quota_counters
-		WHERE metric=$1 AND reset_at >= $2 AND window_key LIKE $3
+		WHERE metric=$1 AND reset_at >= $2 AND reset_at < $5 AND window_key LIKE $3
 		GROUP BY user_id
 		ORDER BY total DESC
 		LIMIT $4
-	`, metric, start, metric+"|per_day|%", limit)
+	`, metric, start, metric+"|per_day|%", limit, end.Add(24*time.Hour))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -253,15 +270,16 @@ func (h *AdminHandler) UsageTopProviders(w http.ResponseWriter, r *http.Request)
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 30, h.MaxDays)
+	win, ok := mustWindow(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 20, 100)
 	if !okL {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT
 			provider,
@@ -276,11 +294,11 @@ func (h *AdminHandler) UsageTopProviders(w http.ResponseWriter, r *http.Request)
 			COALESCE(SUM(total_cost_usd), 0)::float8 AS cost_usd,
 			COUNT(DISTINCT user_id) AS users
 		FROM gateway_usage_events
-		WHERE created_at >= $1
+		WHERE created_at >= $1 AND created_at < $3
 		GROUP BY provider
 		ORDER BY tokens_total DESC, audio_seconds DESC
 		LIMIT $2
-	`, start, limit)
+	`, start, limit, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -326,15 +344,16 @@ func (h *AdminHandler) UsageTopModels(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 30, h.MaxDays)
+	win, ok := mustWindow(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 20, 100)
 	if !okL {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT
 			model,
@@ -350,11 +369,11 @@ func (h *AdminHandler) UsageTopModels(w http.ResponseWriter, r *http.Request) {
 			COALESCE(SUM(total_cost_usd), 0)::float8 AS cost_usd,
 			COUNT(DISTINCT user_id) AS users
 		FROM gateway_usage_events
-		WHERE created_at >= $1
+		WHERE created_at >= $1 AND created_at < $3
 		GROUP BY model
 		ORDER BY tokens_total DESC, audio_seconds DESC
 		LIMIT $2
-	`, start, limit)
+	`, start, limit, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -461,11 +480,12 @@ func (h *AdminHandler) UsageLatencyStats(w http.ResponseWriter, r *http.Request)
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	days := win.Days()
+	start, end := win.From, win.To
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT
 			provider,
@@ -475,11 +495,11 @@ func (h *AdminHandler) UsageLatencyStats(w http.ResponseWriter, r *http.Request)
 			COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY latency_ms), 0)::int8 AS p99,
 			COALESCE(MAX(latency_ms), 0) AS max_ms
 		FROM gateway_usage_events
-		WHERE created_at >= $1 AND latency_ms IS NOT NULL
+		WHERE created_at >= $1 AND created_at < $2 AND latency_ms IS NOT NULL
 		GROUP BY provider
 		ORDER BY samples DESC
 		LIMIT 50
-	`, start)
+	`, start, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -512,21 +532,22 @@ func (h *AdminHandler) UsageErrorBreakdown(w http.ResponseWriter, r *http.Reques
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	days := win.Days()
+	start, end := win.From, win.To
 	var total int64
-	_ = h.DB.QueryRow(r.Context(), `SELECT COUNT(*) FROM gateway_usage_events WHERE created_at >= $1`, start).Scan(&total)
+	_ = h.DB.QueryRow(r.Context(), `SELECT COUNT(*) FROM gateway_usage_events WHERE created_at >= $1 AND created_at < $2`, start, end).Scan(&total)
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT provider, error_class, COUNT(*) AS errors
 		FROM gateway_usage_events
-		WHERE created_at >= $1 AND error_class IS NOT NULL AND error_class <> ''
+		WHERE created_at >= $1 AND created_at < $2 AND error_class IS NOT NULL AND error_class <> ''
 		GROUP BY provider, error_class
 		ORDER BY errors DESC
 		LIMIT 100
-	`, start)
+	`, start, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -560,16 +581,17 @@ func (h *AdminHandler) UsageCacheStats(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	days := win.Days()
+	start, end := win.From, win.To
 	var total, hits int64
 	_ = h.DB.QueryRow(r.Context(), `
 		SELECT COUNT(*), COUNT(*) FILTER (WHERE cache_hit)
-		FROM gateway_usage_events WHERE created_at >= $1
-	`, start).Scan(&total, &hits)
+		FROM gateway_usage_events WHERE created_at >= $1 AND created_at < $2
+	`, start, end).Scan(&total, &hits)
 	rate := 0.0
 	if total > 0 {
 		rate = float64(hits) / float64(total)
@@ -579,10 +601,10 @@ func (h *AdminHandler) UsageCacheStats(w http.ResponseWriter, r *http.Request) {
 		       COUNT(*) AS total,
 		       COUNT(*) FILTER (WHERE cache_hit) AS hits
 		FROM gateway_usage_events
-		WHERE created_at >= $1
+		WHERE created_at >= $1 AND created_at < $2
 		GROUP BY day
 		ORDER BY day
-	`, start)
+	`, start, end)
 	type cell map[string]any
 	timeline := []cell{}
 	if rows != nil {
@@ -617,20 +639,21 @@ func (h *AdminHandler) UsageFailoverStats(w http.ResponseWriter, r *http.Request
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 10, 50)
 	if !okL {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 	var total, failovered int64
 	_ = h.DB.QueryRow(r.Context(), `
 		SELECT COUNT(*), COUNT(*) FILTER (WHERE attempts > 1)
-		FROM gateway_usage_events WHERE created_at >= $1
-	`, start).Scan(&total, &failovered)
+		FROM gateway_usage_events WHERE created_at >= $1 AND created_at < $2
+	`, start, end).Scan(&total, &failovered)
 	rate := 0.0
 	if total > 0 {
 		rate = float64(failovered) / float64(total)
@@ -639,12 +662,12 @@ func (h *AdminHandler) UsageFailoverStats(w http.ResponseWriter, r *http.Request
 		SELECT t.value AS failing_provider, COUNT(*) AS hits
 		FROM gateway_usage_events e
 		CROSS JOIN LATERAL jsonb_array_elements_text(e.failover_trail) AS t(value)
-		WHERE e.created_at >= $1 AND e.attempts > 1 AND e.failover_trail IS NOT NULL
+		WHERE e.created_at >= $1 AND e.created_at < $3 AND e.attempts > 1 AND e.failover_trail IS NOT NULL
 		  AND t.value IS DISTINCT FROM e.served_by
 		GROUP BY t.value
 		ORDER BY hits DESC
 		LIMIT $2
-	`, start, limit)
+	`, start, limit, end)
 	type row map[string]any
 	failing := []row{}
 	if rows != nil {
@@ -660,11 +683,11 @@ func (h *AdminHandler) UsageFailoverStats(w http.ResponseWriter, r *http.Request
 	savedRows, _ := h.DB.Query(r.Context(), `
 		SELECT served_by, COUNT(*) AS events
 		FROM gateway_usage_events
-		WHERE created_at >= $1 AND attempts > 1 AND served_by IS NOT NULL
+		WHERE created_at >= $1 AND created_at < $3 AND attempts > 1 AND served_by IS NOT NULL
 		GROUP BY served_by
 		ORDER BY events DESC
 		LIMIT $2
-	`, start, limit)
+	`, start, limit, end)
 	saved := []row{}
 	if savedRows != nil {
 		defer savedRows.Close()
@@ -690,15 +713,16 @@ func (h *AdminHandler) UsageServedBy(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 20, 50)
 	if !okL {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT served_by, COUNT(*) AS requests,
 		       COALESCE(SUM(prompt_tokens+completion_tokens), 0) AS tokens,
@@ -706,11 +730,11 @@ func (h *AdminHandler) UsageServedBy(w http.ResponseWriter, r *http.Request) {
 		       AVG(latency_ms)::float8 AS avg_lat,
 		       COUNT(*) FILTER (WHERE attempts > 1) AS via_failover
 		FROM gateway_usage_events
-		WHERE created_at >= $1 AND served_by IS NOT NULL
+		WHERE created_at >= $1 AND created_at < $3 AND served_by IS NOT NULL
 		GROUP BY served_by
 		ORDER BY requests DESC
 		LIMIT $2
-	`, start, limit)
+	`, start, limit, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -747,19 +771,20 @@ func (h *AdminHandler) UsageTruncationStats(w http.ResponseWriter, r *http.Reque
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	days := win.Days()
+	start, end := win.From, win.To
 	var total, truncated, droppedTotal int64
 	_ = h.DB.QueryRow(r.Context(), `
 		SELECT COUNT(*),
 		       COUNT(*) FILTER (WHERE truncated_dropped > 0),
 		       COALESCE(SUM(truncated_dropped), 0)
 		FROM gateway_usage_events
-		WHERE created_at >= $1
-	`, start).Scan(&total, &truncated, &droppedTotal)
+		WHERE created_at >= $1 AND created_at < $2
+	`, start, end).Scan(&total, &truncated, &droppedTotal)
 	rate := 0.0
 	if total > 0 {
 		rate = float64(truncated) / float64(total)
@@ -767,9 +792,9 @@ func (h *AdminHandler) UsageTruncationStats(w http.ResponseWriter, r *http.Reque
 	bySrvRows, _ := h.DB.Query(r.Context(), `
 		SELECT served_by, COUNT(*) AS truncated, COALESCE(SUM(truncated_dropped), 0) AS dropped
 		FROM gateway_usage_events
-		WHERE created_at >= $1 AND truncated_dropped > 0 AND served_by IS NOT NULL
+		WHERE created_at >= $1 AND created_at < $2 AND truncated_dropped > 0 AND served_by IS NOT NULL
 		GROUP BY served_by ORDER BY truncated DESC LIMIT 20
-	`, start)
+	`, start, end)
 	type sb map[string]any
 	bySrv := []sb{}
 	if bySrvRows != nil {
@@ -795,16 +820,17 @@ func (h *AdminHandler) UsageByApp(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 30, h.MaxDays)
+	win, ok := mustWindow(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 50, 200)
 	if !okL {
 		return
 	}
 	userIDFilter := r.URL.Query().Get("user_id")
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 	var rows interface {
 		Next() bool
 		Scan(...any) error
@@ -826,9 +852,9 @@ func (h *AdminHandler) UsageByApp(w http.ResponseWriter, r *http.Request) {
 			       MIN(created_at) AS first_seen,
 			       MAX(created_at) AS last_seen
 			FROM gateway_usage_events
-			WHERE created_at >= $1 AND app_id IS NOT NULL AND user_id = $3
+			WHERE created_at >= $1 AND created_at < $4 AND app_id IS NOT NULL AND user_id = $3
 			GROUP BY app_id ORDER BY tokens_total DESC LIMIT $2
-		`, start, limit, userIDFilter)
+		`, start, limit, userIDFilter, end)
 	} else {
 		rows, err = h.DB.Query(r.Context(), `
 			SELECT app_id, COUNT(*) AS requests,
@@ -843,9 +869,9 @@ func (h *AdminHandler) UsageByApp(w http.ResponseWriter, r *http.Request) {
 			       MIN(created_at) AS first_seen,
 			       MAX(created_at) AS last_seen
 			FROM gateway_usage_events
-			WHERE created_at >= $1 AND app_id IS NOT NULL
+			WHERE created_at >= $1 AND created_at < $3 AND app_id IS NOT NULL
 			GROUP BY app_id ORDER BY tokens_total DESC LIMIT $2
-		`, start, limit)
+		`, start, limit, end)
 	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
@@ -907,15 +933,16 @@ func (h *AdminHandler) UsageByAppUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	appID := pathParam(r, "app_id")
-	days, ok := mustDays(w, r, 30, h.MaxDays)
+	win, ok := mustWindow(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 50, 200)
 	if !okL {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT user_id, COUNT(*) AS requests,
 		       COALESCE(SUM(prompt_tokens+completion_tokens), 0) AS tokens,
@@ -923,9 +950,9 @@ func (h *AdminHandler) UsageByAppUsers(w http.ResponseWriter, r *http.Request) {
 		       COUNT(DISTINCT external_sid) FILTER (WHERE external_sid IS NOT NULL) AS sessions,
 		       MAX(created_at) AS last_seen_at
 		FROM gateway_usage_events
-		WHERE created_at >= $1 AND app_id = $2
+		WHERE created_at >= $1 AND created_at < $4 AND app_id = $2
 		GROUP BY user_id ORDER BY requests DESC LIMIT $3
-	`, start, appID, limit)
+	`, start, appID, limit, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -953,15 +980,16 @@ func (h *AdminHandler) UsageByAppAgents(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	appID := pathParam(r, "app_id")
-	days, ok := mustDays(w, r, 30, h.MaxDays)
+	win, ok := mustWindow(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 50, 200)
 	if !okL {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT agent_id, COUNT(*) AS requests,
 		       COALESCE(SUM(prompt_tokens+completion_tokens), 0) AS tokens,
@@ -971,9 +999,9 @@ func (h *AdminHandler) UsageByAppAgents(w http.ResponseWriter, r *http.Request) 
 		       COALESCE(AVG(latency_ms), 0)::float8 AS avg_latency_ms,
 		       MAX(created_at) AS last_seen_at
 		FROM gateway_usage_events
-		WHERE created_at >= $1 AND app_id = $2 AND agent_id IS NOT NULL
+		WHERE created_at >= $1 AND created_at < $4 AND app_id = $2 AND agent_id IS NOT NULL
 		GROUP BY agent_id ORDER BY requests DESC LIMIT $3
-	`, start, appID, limit)
+	`, start, appID, limit, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -1010,15 +1038,16 @@ func (h *AdminHandler) UsageByUserApps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := pathParam(r, "user_id")
-	days, ok := mustDays(w, r, 30, h.MaxDays)
+	win, ok := mustWindow(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 50, 200)
 	if !okL {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT app_id, COUNT(*) AS requests,
 		       COALESCE(SUM(prompt_tokens+completion_tokens), 0) AS tokens,
@@ -1027,9 +1056,9 @@ func (h *AdminHandler) UsageByUserApps(w http.ResponseWriter, r *http.Request) {
 		       COUNT(DISTINCT agent_id) FILTER (WHERE agent_id IS NOT NULL) AS agents,
 		       MAX(created_at) AS last_seen
 		FROM gateway_usage_events
-		WHERE created_at >= $1 AND user_id = $2 AND app_id IS NOT NULL
+		WHERE created_at >= $1 AND created_at < $4 AND user_id = $2 AND app_id IS NOT NULL
 		GROUP BY app_id ORDER BY requests DESC LIMIT $3
-	`, start, userID, limit)
+	`, start, userID, limit, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -1083,6 +1112,7 @@ type usageDetailEvent struct {
 	upstreamStatus                                     *int
 	cacheRead, cacheWrite                              int64
 	agentRole, traceID                                 *string
+	usageSource                                        string
 }
 
 func scanUsageDetailEvents(rows pgx.Rows) []usageDetailEvent {
@@ -1095,7 +1125,7 @@ func scanUsageDetailEvents(rows pgx.Rows) []usageDetailEvent {
 			&e.promptTok, &e.complTok, &e.latency, &e.cost, &e.errCls,
 			&e.attempts, &e.failoverTrail, &e.truncatedDropped, &e.cacheHit,
 			&e.errCode, &e.upstreamStatus, &e.errDetail,
-			&e.cacheRead, &e.cacheWrite, &e.agentRole, &e.traceID,
+			&e.cacheRead, &e.cacheWrite, &e.agentRole, &e.traceID, &e.usageSource,
 		); err == nil {
 			out = append(out, e)
 		}
@@ -1136,6 +1166,7 @@ func usageDetailEventJSON(e usageDetailEvent) map[string]any {
 		"cache_write_tokens": e.cacheWrite,
 		"agent_role":         ptrStr(e.agentRole),
 		"trace_id":           ptrStr(e.traceID),
+		"usage_source":       e.usageSource,
 	}
 }
 
@@ -1201,7 +1232,7 @@ const usageDetailEventColumns = `
 	COALESCE(total_cost_usd, 0)::float8, error_class,
 	attempts, failover_trail, truncated_dropped, cache_hit,
 	error_code, upstream_status, error_detail,
-	cache_read_tokens, cache_write_tokens, agent_role, trace_id
+	cache_read_tokens, cache_write_tokens, agent_role, trace_id, usage_source
 `
 
 func (h *AdminHandler) UsageSessionByID(w http.ResponseWriter, r *http.Request) {
@@ -1466,15 +1497,16 @@ func (h *AdminHandler) UsageConversations(w http.ResponseWriter, r *http.Request
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	appID := r.URL.Query().Get("app_id")
 	userID := r.URL.Query().Get("user_id")
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 
-	args := []any{start}
+	args := []any{start, end}
 	whereExtra := ""
 	if appID != "" {
 		args = append(args, appID)
@@ -1490,7 +1522,7 @@ func (h *AdminHandler) UsageConversations(w http.ResponseWriter, r *http.Request
 	_ = h.DB.QueryRow(r.Context(), `
 		WITH per_sess AS (
 			SELECT external_sid, COUNT(*) AS events FROM gateway_usage_events
-			WHERE created_at >= $1 AND external_sid IS NOT NULL`+whereExtra+`
+			WHERE created_at >= $1 AND created_at < $2 AND external_sid IS NOT NULL`+whereExtra+`
 			GROUP BY external_sid
 		)
 		SELECT COUNT(*),
@@ -1507,7 +1539,7 @@ func (h *AdminHandler) UsageConversations(w http.ResponseWriter, r *http.Request
 		rows, _ := h.DB.Query(r.Context(), `
 			WITH per_sess AS (
 				SELECT app_id, external_sid, COUNT(*) AS events FROM gateway_usage_events
-				WHERE created_at >= $1 AND external_sid IS NOT NULL AND app_id IS NOT NULL`+whereExtra+`
+				WHERE created_at >= $1 AND created_at < $2 AND external_sid IS NOT NULL AND app_id IS NOT NULL`+whereExtra+`
 				GROUP BY app_id, external_sid
 			)
 			SELECT app_id,
@@ -1577,10 +1609,11 @@ func (h *AdminHandler) UsageSessionsList(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	q := r.URL.Query()
-	days := parseDays(r, 7, h.MaxDays)
-	if days < 1 {
-		days = 7
+	win, okW := mustWindow(w, r, 7, h.MaxDays)
+	if !okW {
+		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 50, 200)
 	if !okL {
 		return
@@ -1601,8 +1634,8 @@ func (h *AdminHandler) UsageSessionsList(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	root := `CASE WHEN position('::' IN external_sid) > 0 THEN substring(external_sid FROM 1 FOR position('::' IN external_sid) - 1) ELSE external_sid END`
-	conditions := []string{"created_at >= $1", "external_sid IS NOT NULL"}
-	args := []any{time.Now().UTC().AddDate(0, 0, -days)}
+	conditions := []string{"created_at >= $1", "created_at < $2", "external_sid IS NOT NULL"}
+	args := []any{win.From, win.To}
 	add := func(cond string, v any) {
 		args = append(args, v)
 		conditions = append(conditions, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))
@@ -1877,16 +1910,17 @@ func (h *AdminHandler) UsagePivot(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errPayload("invalid_value", "value not valid"))
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	maxRows := parseCap(r, "max_rows", 30, 200)
 	maxCols := parseCap(r, "max_cols", 30, 200)
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start, end := win.From, win.To
 
-	where := []string{"created_at >= $1"}
-	args := []any{start}
+	where := []string{"created_at >= $1", "created_at < $2"}
+	args := []any{start, end}
 	if uid := strings.TrimSpace(r.URL.Query().Get("user_id")); uid != "" {
 		args = append(args, uid)
 		where = append(where, fmt.Sprintf("user_id = $%d", len(args)))
@@ -2052,11 +2086,12 @@ func (h *AdminHandler) UsageCompareAliases(w http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	days := win.Days()
+	start, end := win.From, win.To
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT model,
 		       COUNT(*) AS requests,
@@ -2066,9 +2101,9 @@ func (h *AdminHandler) UsageCompareAliases(w http.ResponseWriter, r *http.Reques
 		       COALESCE(AVG(completion_tokens), 0)::float8 AS avg_out,
 		       COUNT(*) FILTER (WHERE error_class IS NOT NULL) AS errors
 		FROM gateway_usage_events
-		WHERE created_at >= $1
+		WHERE created_at >= $1 AND created_at < $2
 		GROUP BY model ORDER BY requests DESC LIMIT 100
-	`, start)
+	`, start, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -2102,10 +2137,11 @@ func (h *AdminHandler) AuditTimeline(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 30, h.MaxDays)
+	win, ok := mustWindow(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	limit, okL := mustLimit(w, r, 200, 1000)
 	if !okL {
 		return
@@ -2122,7 +2158,7 @@ func (h *AdminHandler) AuditTimeline(w http.ResponseWriter, r *http.Request) {
 	for _, k := range kinds {
 		allowed[k] = true
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	start := win.From
 
 	events := []map[string]any{}
 	if len(allowed) == 0 || allowed["plan_change"] {
@@ -2465,7 +2501,7 @@ func (h *AdminHandler) UsageTopUsersMonth(w http.ResponseWriter, r *http.Request
 		return
 	}
 	rows, err := h.DB.Query(r.Context(), `
-		SELECT user_id, count(*), sum(total_tokens)::bigint, sum(total_cost_usd),
+		SELECT user_id, count(*), sum(prompt_tokens + completion_tokens)::bigint, sum(total_cost_usd),
 		       avg(latency_ms)::bigint, max(created_at)
 		FROM gateway_usage_events
 		WHERE created_at >= date_trunc('month', NOW())
@@ -2519,20 +2555,21 @@ func (h *AdminHandler) UsageHourlyHeatmap(w http.ResponseWriter, r *http.Request
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	days := win.Days()
+	start, end := win.From, win.To
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT EXTRACT(DOW FROM created_at AT TIME ZONE 'UTC')::int AS dow,
 		       EXTRACT(HOUR FROM created_at AT TIME ZONE 'UTC')::int AS hour,
 		       COUNT(*) AS n,
 		       COALESCE(SUM(prompt_tokens+completion_tokens), 0)::int8 AS tokens
 		FROM gateway_usage_events
-		WHERE created_at >= $1
+		WHERE created_at >= $1 AND created_at < $2
 		GROUP BY 1, 2 ORDER BY 1, 2
-	`, start)
+	`, start, end)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -2554,10 +2591,11 @@ func (h *AdminHandler) UsageTimelineStacked(w http.ResponseWriter, r *http.Reque
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 14, h.MaxDays)
+	win, ok := mustWindow(w, r, 14, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	dim := r.URL.Query().Get("dimension")
 	if dim == "" {
 		dim = r.URL.Query().Get("dim")
@@ -2578,15 +2616,18 @@ func (h *AdminHandler) UsageTimelineStacked(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusBadRequest, errPayload("invalid_metric", "unknown_metric: "+metric))
 		return
 	}
-	start := time.Now().UTC().AddDate(0, 0, -(days - 1)).Truncate(24 * time.Hour)
+	start := win.From.Truncate(24 * time.Hour)
+	if !win.Custom {
+		start = win.To.Truncate(24*time.Hour).AddDate(0, 0, -(days - 1))
+	}
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT date_trunc('day', created_at AT TIME ZONE 'UTC')::date AS day,
 		       COALESCE(`+dim+`, 'unknown') AS dim,
 		       `+colExpr+` AS value
 		FROM gateway_usage_events
-		WHERE created_at >= $1
+		WHERE created_at >= $1 AND created_at < $2
 		GROUP BY 1, 2 ORDER BY 1, 2
-	`, start)
+	`, start, win.To)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
@@ -2727,11 +2768,12 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	days, ok := mustDays(w, r, 7, h.MaxDays)
+	win, ok := mustWindow(w, r, 7, h.MaxDays)
 	if !ok {
 		return
 	}
-	start := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	days := win.Days()
+	start, end := win.From, win.To
 
 	q := r.URL.Query()
 	userID := strings.TrimSpace(q.Get("user_id"))
@@ -2742,8 +2784,8 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 
 	// Shared by both queries below - built once, cursor appended only to
 	// the list query's own copy.
-	filterArgs := []any{start}
-	filterWhere := "created_at >= $1"
+	filterArgs := []any{start, end}
+	filterWhere := "created_at >= $1 AND created_at < $2"
 	if userID != "" {
 		filterArgs = append(filterArgs, userID)
 		filterWhere += fmt.Sprintf(" AND user_id = $%d", len(filterArgs))
@@ -2823,7 +2865,7 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 		       COALESCE(latency_ms, 0), total_cost_usd, COALESCE(served_by, ''),
 		       COALESCE(error_class, ''), kind, attempts,
 		       COALESCE(error_code, ''), upstream_status, COALESCE(error_detail, ''),
-		       trace_id, parent_span_id
+		       trace_id, parent_span_id, usage_source
 		FROM gateway_usage_events
 		WHERE `+where+`
 		ORDER BY created_at DESC, id DESC
@@ -2845,6 +2887,7 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 		errCode, errDetail                                       string
 		upstreamStatus                                           *int
 		traceID, parentSpanID                                    *string
+		usageSource                                              string
 	}
 	raw := make([]rawAdminEvent, 0, limit+1)
 	for rows.Next() {
@@ -2854,7 +2897,7 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 			&e.promptTok, &e.complTok, &e.cacheRead, &e.cacheWrite,
 			&e.latency, &e.cost, &e.servedBy, &e.errClass, &e.kind, &e.att,
 			&e.errCode, &e.upstreamStatus, &e.errDetail,
-			&e.traceID, &e.parentSpanID,
+			&e.traceID, &e.parentSpanID, &e.usageSource,
 		); err != nil {
 			continue
 		}
@@ -2893,6 +2936,7 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 			"attempts":           e.att,
 			"trace_id":           e.traceID,
 			"parent_span_id":     e.parentSpanID,
+			"usage_source":       e.usageSource,
 		})
 	}
 

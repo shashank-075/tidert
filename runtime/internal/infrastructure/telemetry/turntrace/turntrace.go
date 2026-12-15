@@ -98,7 +98,9 @@ func textLimit() int {
 	return 4096
 }
 
-func Start(ctx context.Context, sessions Subscriber, logger *slog.Logger) (func(context.Context) error, error) {
+// Start exports agent turns as traces. appNamespace, when set (workers.llm.app_namespace), prefixes each app id
+// as the model calls name it at the gateway ("production/assistant"), so a turn and its calls sit under one app.
+func Start(ctx context.Context, sessions Subscriber, logger *slog.Logger, appNamespace string) (func(context.Context) error, error) {
 	if !Enabled() {
 		return func(context.Context) error { return nil }, nil
 	}
@@ -120,6 +122,7 @@ func Start(ctx context.Context, sessions Subscriber, logger *slog.Logger) (func(
 	}
 	provider := sdktrace.NewTracerProvider(options...)
 	rec := NewRecorder(provider.Tracer("tide/turns"))
+	rec.appNamespace = appNamespace
 	sub, err := sessions.SubscribeAll(rec.Observe)
 	if err != nil {
 		_ = provider.Shutdown(ctx)
@@ -146,6 +149,8 @@ type openTurn struct {
 	span      trace.Span
 	tools     map[string]trace.Span
 	approvals map[string]time.Time
+	asking    map[string]time.Time
+	waited    map[string]time.Duration
 	lastSeen  time.Time
 	reports   int
 }
@@ -156,14 +161,22 @@ type endedTurn struct {
 }
 
 type Recorder struct {
-	tracer trace.Tracer
-	turns  map[string]*openTurn
-	ended  map[string]endedTurn
-	now    func() time.Time
+	tracer       trace.Tracer
+	appNamespace string
+	turns        map[string]*openTurn
+	ended        map[string]endedTurn
+	now          func() time.Time
 }
 
 func NewRecorder(tracer trace.Tracer) *Recorder {
 	return &Recorder{tracer: tracer, turns: map[string]*openTurn{}, ended: map[string]endedTurn{}, now: time.Now}
+}
+
+func (r *Recorder) appID(id string) string {
+	if id == "" || r.appNamespace == "" {
+		return id
+	}
+	return r.appNamespace + "/" + id
 }
 
 func (r *Recorder) Observe(ev sessionstore.Event) {
@@ -216,6 +229,12 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 				t.approvals = map[string]time.Time{}
 			}
 			t.approvals[p.ID] = at
+			if p.CallID != "" {
+				if t.asking == nil {
+					t.asking, t.waited = map[string]time.Time{}, map[string]time.Duration{}
+				}
+				t.asking[p.CallID] = at
+			}
 			t.span.AddEvent("approval requested", trace.WithTimestamp(at), trace.WithAttributes(
 				attribute.String("tide.approval.kind", p.Kind),
 				attribute.String("tide.approval.tool", p.ToolName),
@@ -229,6 +248,7 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 				name = "approval denied"
 			}
 			attrs := []attribute.KeyValue{attribute.String("tide.approval.tool", p.ToolName), attribute.String("tide.approval.reason", clip(p.Reason))}
+			t.stopWaiting(p.CallID, at)
 			if asked, ok := t.approvals[p.ID]; ok {
 				attrs = append(attrs, attribute.Int64("tide.approval.wait_ms", at.Sub(asked).Milliseconds()))
 				delete(t.approvals, p.ID)
@@ -265,7 +285,7 @@ func (r *Recorder) startTurn(ev sessionstore.Event, at time.Time) {
 	}
 	attrs := []attribute.KeyValue{
 		attribute.String("tide.session_id", ev.SessionID),
-		attribute.String("tide.app_id", ev.AppID),
+		attribute.String("tide.app_id", r.appID(ev.AppID)),
 		attribute.String("tide.user_id", ev.UserID),
 	}
 	if ev.Turn != nil {
@@ -382,14 +402,36 @@ func (r *Recorder) startTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 	if ev.Tool == nil || ev.Tool.CallID == "" {
 		return
 	}
-	_, span := r.tracer.Start(t.ctx, "tool "+ev.Tool.Name, trace.WithTimestamp(at), trace.WithAttributes(
+	attrs := []attribute.KeyValue{
 		attribute.String("tide.tool.name", ev.Tool.Name),
 		attribute.String("tide.tool.call_id", ev.Tool.CallID),
-	))
+	}
+	if target := discoveryArg(ev.Tool, "execute_tool", "name"); target != "" {
+		attrs = append(attrs, attribute.String("tide.tool.target", target))
+	}
+	if query := discoveryArg(ev.Tool, "search_tools", "query"); query != "" {
+		attrs = append(attrs, attribute.String("tide.tool.query", clip(query)))
+	}
+	_, span := r.tracer.Start(t.ctx, "tool "+ev.Tool.Name, trace.WithTimestamp(at), trace.WithAttributes(attrs...))
 	t.tools[ev.Tool.CallID] = span
 	if isProblemReport(ev.Tool.Name) {
 		recordProblemReport(t, span, ev.Tool.Arguments, at)
 	}
+}
+
+// discoveryArg is an argument of a tool-discovery call: the tool execute_tool ran, or what search_tools looked for.
+// It lets a trace say which tool an agent reached through discovery and which ones it searched for.
+func discoveryArg(p *sessionstore.ToolPayload, tool, arg string) string {
+	if !isBuiltin(p.Name, tool) {
+		return ""
+	}
+	v, _ := p.Arguments[arg].(string)
+	return strings.TrimSpace(v)
+}
+
+func isBuiltin(name, tool string) bool {
+	n := strings.ToLower(name)
+	return n == tool || strings.HasSuffix(n, "."+tool) || strings.HasSuffix(n, "__"+tool)
 }
 
 func isProblemReport(name string) bool {
@@ -429,6 +471,11 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 		return
 	}
 	delete(t.tools, ev.Tool.CallID)
+	t.stopWaiting(ev.Tool.CallID, at)
+	if w := t.waited[ev.Tool.CallID]; w > 0 {
+		span.SetAttributes(attribute.Int64("tide.tool.approval_wait_ms", w.Milliseconds()))
+		delete(t.waited, ev.Tool.CallID)
+	}
 	if ev.Tool.DurationMs > 0 {
 		span.SetAttributes(attribute.Int64("tide.tool.duration_ms", ev.Tool.DurationMs))
 	}
@@ -436,10 +483,9 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 		span.SetAttributes(attribute.String("tide.tool.replay", m))
 		t.span.SetAttributes(attribute.Bool("tide.turn.replay", true))
 	}
-	if n := resultChars(ev.Tool); n > 0 {
-		span.SetAttributes(attribute.Int("tide.tool.result_tokens", (n+3)/4))
-	}
-	if ev.Tool.Error != "" || ev.Tool.Status == "error" {
+	if decision, ok := ev.Tool.Metadata["approval"].(string); ok && (decision == "declined" || decision == "pending") {
+		span.SetAttributes(attribute.String("tide.tool.approval", decision))
+	} else if ev.Tool.Error != "" || ev.Tool.Status == "error" {
 		message := clip(firstNonEmpty(ev.Tool.Error, ev.Tool.Detail, "the tool failed"))
 		span.SetAttributes(attribute.String("tide.tool.error", message))
 		span.SetStatus(codes.Error, message)
@@ -453,9 +499,17 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 	span.End(trace.WithTimestamp(at))
 }
 
+// stopWaiting ends the wait for a person's decision on a tool call: the time it waited is not the tool's own.
+func (t *openTurn) stopWaiting(callID string, at time.Time) {
+	if asked, ok := t.asking[callID]; ok && callID != "" {
+		t.waited[callID] += at.Sub(asked)
+		delete(t.asking, callID)
+	}
+}
+
 func (r *Recorder) close(t *openTurn, at time.Time, code codes.Code, message string) {
 	for id, span := range t.tools {
-		span.SetStatus(codes.Error, "no result before the turn ended")
+		span.SetAttributes(attribute.Bool("tide.tool.interrupted", true))
 		span.End(trace.WithTimestamp(at))
 		delete(t.tools, id)
 	}
@@ -612,15 +666,4 @@ func textOfParts(parts []sessionstore.MessagePart) string {
 		return ""
 	}
 	return parts[0].Text
-}
-
-func resultChars(t *sessionstore.ToolPayload) int {
-	n := 0
-	for _, p := range t.Parts {
-		n += len(p.Text)
-	}
-	if s, ok := t.Output.(string); ok {
-		n += len(s)
-	}
-	return n
 }

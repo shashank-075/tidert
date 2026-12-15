@@ -25,7 +25,9 @@ type Options struct {
 	MaxSpansPerTrace int
 	ContentQueue     int
 	ContentMaxBytes  int
-	Now              func() time.Time
+	// VerifyAfter is how long a resolved failure cause must not fail again before Failures reads it as verified.
+	VerifyAfter time.Duration
+	Now         func() time.Time
 }
 
 type Store struct {
@@ -225,9 +227,11 @@ type Filter struct {
 	MinDurNs   int64
 	ErrorsOnly bool
 	SinceNs    int64
-	BeforeNs   int64
-	BeforeID   string
-	Limit      int
+	// UntilNs ends the period: only traces started before it (0: no end).
+	UntilNs  int64
+	BeforeNs int64
+	BeforeID string
+	Limit    int
 }
 
 type Summary struct {
@@ -253,6 +257,9 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Summary, bool, error) {
 	add := func(cond string, v any) {
 		args = append(args, v)
 		where = append(where, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))
+	}
+	if f.UntilNs > 0 {
+		add("r.start_ns < ?", f.UntilNs)
 	}
 	if f.AppID != "" {
 		add("r.app_id = ?", f.AppID)
@@ -388,6 +395,8 @@ type ErrorCount struct {
 	Message string `json:"message"`
 	Count   int    `json:"count"`
 	TraceID string `json:"trace_id"`
+	// LastNs is when this error last happened; TraceID is that trace.
+	LastNs int64 `json:"last_ns"`
 }
 
 type StepStats struct {
@@ -404,13 +413,13 @@ type StepStats struct {
 	errs      map[string]*ErrorCount
 }
 
-// Stats sums up the tool and model calls started since sinceNs, reading at
+// Stats sums up the tool and model calls started in [sinceNs, untilNs), reading at
 // most limit spans, the most recent first.
-func (s *Store) Stats(ctx context.Context, sinceNs int64, limit int) (tools, models []StepStats, sampled int, err error) {
+func (s *Store) Stats(ctx context.Context, sinceNs, untilNs int64, limit int) (tools, models []StepStats, sampled int, err error) {
 	rows, err := s.pool.Query(ctx, `SELECT trace_id, name, start_ns, end_ns, is_error, COALESCE(status_message, ''), cost_usd
 		FROM gateway_trace_spans
-		WHERE start_ns >= $1 AND (name LIKE 'tool %' OR name LIKE 'chat %')
-		ORDER BY start_ns DESC LIMIT $2`, sinceNs, limit)
+		WHERE start_ns >= $1 AND start_ns < $3 AND (name LIKE 'tool %' OR name LIKE 'chat %')
+		ORDER BY start_ns DESC LIMIT $2`, sinceNs, limit, untilNs)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -440,7 +449,7 @@ func (s *Store) Stats(ctx context.Context, sinceNs int64, limit int) (tools, mod
 			key := errorKey(msg)
 			ec := st.errs[key]
 			if ec == nil {
-				ec = &ErrorCount{Message: key, TraceID: traceID}
+				ec = &ErrorCount{Message: key, TraceID: traceID, LastNs: start}
 				st.errs[key] = ec
 			}
 			ec.Count++

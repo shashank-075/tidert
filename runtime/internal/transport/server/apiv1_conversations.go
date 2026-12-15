@@ -407,6 +407,9 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "wait", "not with stream: the stream ends when the turn does")
 		return
 	}
+	if req.Message != "" && d.v1RefuseRestarting(w, r) {
+		return
+	}
 	if !req.Stream {
 		v1HoldOpen(w, req.Wait)
 	}
@@ -657,7 +660,7 @@ func v1HoldOpen(w http.ResponseWriter, wait int) {
 
 func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 	sid, agent, ok := d.v1Conversation(w, r)
-	if !ok || v1RefuseRun(w, r, sid, "write to") {
+	if !ok || v1RefuseRun(w, r, sid, "write to") || d.v1RefuseRestarting(w, r) {
 		return
 	}
 	var req v1SendReq

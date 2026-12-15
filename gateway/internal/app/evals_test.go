@@ -206,7 +206,7 @@ func TestEvals_AnAdministratorRunsADatasetAgainAndReadsEachMessageBesideItsOrigi
 				Tools      []struct {
 					Name   string `json:"name"`
 					Calls  int    `json:"calls"`
-					Tokens int64  `json:"tokens"`
+					Tokens *int64 `json:"tokens"`
 				} `json:"tools"`
 			} `json:"replay"`
 		} `json:"messages"`
@@ -219,8 +219,8 @@ func TestEvals_AnAdministratorRunsADatasetAgainAndReadsEachMessageBesideItsOrigi
 	if !m.Original.Measured || m.Original.TokensIn != 1000 || m.Replay == nil || m.Replay.TokensIn != 400 || m.Replay.CostUSD >= m.Original.CostUSD {
 		t.Fatalf("the first message beside its original: %s", out)
 	}
-	if m.Original.DurationMs != 3000 || m.Original.Peak != 1000 || m.Replay.DurationMs != 1800 || len(m.Replay.Tools) != 1 || m.Replay.Tools[0].Name != "find_deal" || m.Replay.Tools[0].Tokens != 1200 {
-		t.Fatalf("each message says how long it took, its largest context and what each tool added to it: %s", out)
+	if m.Original.DurationMs != 3000 || m.Original.Peak != 1000 || m.Replay.DurationMs != 1800 || len(m.Replay.Tools) != 1 || m.Replay.Tools[0].Name != "find_deal" || m.Replay.Tools[0].Calls != 1 || m.Replay.Tools[0].Tokens != nil {
+		t.Fatalf("each message says how long it took, its largest context and how often each tool ran, with no guessed size: %s", out)
 	}
 	if cmp.Messages[1].Replay != nil {
 		t.Fatalf("a message the replay did not reach has no replay: %s", out)

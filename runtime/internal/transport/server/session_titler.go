@@ -373,6 +373,7 @@ func (d *Daemon) askSessionTitle(ctx context.Context, sessionID, agentID string,
 		UserID:        in.userID,
 		AgentID:       agentID,
 		AgentRole:     sessionTitleRole,
+		OneShot:       true,
 		CorrelationID: "title:" + sessionID,
 	})
 	if err != nil || resp == nil {

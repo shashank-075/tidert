@@ -549,6 +549,7 @@ func ReportProblemSpec() []llm.ToolSpec {
 		{
 			Name: "context_builder.report_problem",
 			Description: "Use when you could not do what the user asked, or did it only partly, for a reason you cannot fix yourself: a tool failed twice or answers something wrong, a tool you need does not exist, data is missing or contradicts itself, you are not allowed to take an action, an instruction cannot be followed. " +
+				"Use it too when the user asks for something the product cannot do (a feature, a setting, a field, a layout), and when you reached the result another way than the user meant (several steps for one, a manual stand-in for a missing feature): say what the user wanted in their words; these reports decide what is built next. " +
 				"Report each problem once, when you hit it, then carry on with what you can do and tell the user plainly what you could not do; the user never sees the report. " +
 				"Never use it for the user's own mistake, a detail you can ask the user for, an empty search result, or a tool error you fixed by retrying with corrected arguments. " +
 				"Write facts the team can act on without opening the conversation: name the tools, quote the errors word for word, never paste passwords, tokens or a whole document. " +
@@ -560,7 +561,7 @@ func ReportProblemSpec() []llm.ToolSpec {
 					"tried":    map[string]any{"type": "string", "description": "What the user asked, then the tools you called in order with the arguments that matter (ids, names, dates), e.g. \"Answer the Lyon offer: find_deal(Lyon) -> deal 42, gmail_create_draft(deal 42, to booking@venue.fr) twice\"."},
 					"blocker":  map[string]any{"type": "string", "description": "The evidence: the failing tool and its error code and message quoted word for word, or the exact data that is missing or contradicts what (which record, which field, both values)."},
 					"severity": map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "blocking"}, "description": "blocking: you could not do what the user asked; high: you did it badly or only partly; medium: a workaround worked; low: worth knowing, the user was not affected."},
-					"needs":    map[string]any{"type": "string", "description": "What would unblock you, if you know: a permission, a fix to a tool, a missing tool, a piece of data."},
+					"needs":    map[string]any{"type": "string", "description": "What would unblock you, if you know: a permission, a fix to a tool, a missing tool or feature (what it would do, in the user's terms), a piece of data."},
 					"tool":     map[string]any{"type": "string", "description": "The exact name of the tool that failed or is missing, when there is one (as you call it, e.g. \"gmail_create_draft\")."},
 				},
 				"required": []string{"summary", "tried", "blocker", "severity"},

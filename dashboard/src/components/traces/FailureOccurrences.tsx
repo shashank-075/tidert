@@ -6,13 +6,11 @@ import { AddToDataset } from "@/components/admin/AddToDataset";
 import { TableEmpty, TableError, TableLoading } from "@/components/admin/TableStates";
 import { useCallContent, useFailureOccurrences, type FailureCause, type FailureOccurrence } from "@/lib/api/traces";
 import { useUserDirectory } from "@/lib/api/auth";
+import { when } from "@/lib/traces/when";
 import { argsPreview, readInput, readOutput, toolExchange } from "@/lib/traces/content";
+import type { Period } from "@/lib/period";
 
 const PAGE = 10;
-
-function when(ns: number): string {
-  return new Date(ns / 1e6).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
 
 function pretty(raw: string): string {
   try {
@@ -91,12 +89,12 @@ function Details({ o, step, kept, reported }: { o: FailureOccurrence; step: stri
 }
 
 /** Every failure of one cause, newest first: who, which conversation, which agent and model, what the agent sent, and a link to the step. */
-export function FailureOccurrences({ cause, hours }: { cause: FailureCause; hours: number }) {
+export function FailureOccurrences({ cause, period }: { cause: FailureCause; period: Period }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const [user, setUser] = useState("");
   const [session, setSession] = useState("");
   const [open, setOpen] = useState<string | null>(null);
-  const q = useFailureOccurrences(cause, hours, { before: cursors.at(-1), user, session, limit: PAGE });
+  const q = useFailureOccurrences(cause, period.span, { before: cursors.at(-1), user, session, limit: PAGE });
   const users = useUserDirectory();
   const step = stepOf(cause);
   const kept = q.data?.content_kept ?? false;

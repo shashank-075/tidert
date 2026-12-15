@@ -233,7 +233,8 @@ The recap takes at most a share of the context compaction aims for
 
 Tree summaries and compaction summaries use the agent's `summary_brain`
 when it is set, and they are never written to the prompt cache, since
-each is read only once.
+each is read only once: the runtime sends them, and session titles, with
+`X-Runtime-Prompt-Cache: off`, so the gateway adds no cache marker either.
 
 Each setting below goes in the daemon's config file under
 `runtime.context` (`TIDE_CONTEXT_TREE_SHARE` is `tree_share`), or in the

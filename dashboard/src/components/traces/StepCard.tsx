@@ -69,9 +69,10 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
     const secs = (s.end - s.start) / 1000;
     const attempts = Number(s.attributes["gateway.attempts"] ?? 1);
     const upstream = Number(s.attributes["gateway.cost.upstream_usd"] ?? NaN);
+    const est = s.attributes["gateway.usage.estimated"] === true ? " (estimated: the provider sent no usage)" : "";
     cells.push(
-      ["Tokens in", tok(s.tokensIn)],
-      ["Tokens out", tok(s.tokensOut)],
+      ["Tokens in", tok(s.tokensIn) + est],
+      ["Tokens out", tok(s.tokensOut) + est],
       ["Speed", secs > 0 && s.tokensOut > 0 ? `${Math.round(s.tokensOut / secs)} tok/s` : "—"],
       ["Provider", s.provider || "—"],
       ["Attempts", attempts > 1 ? `${attempts} (failover)` : "1"],
@@ -161,8 +162,8 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
         <Section title="Context">
           <ContextFlow before={toolContext.before} after={toolContext.after} />
           <p className="mt-1.5 text-[12.5px] text-muted-foreground">
-            {toolContext.measured && toolContext.added > 0 ? <>This tool's result added <span className="font-medium text-sky-400">+{tok(toolContext.added)}</span> to the agent's context</> : toolContext.groupAdded < 0 ? <>The agent's context shrank by <span className="font-medium text-sky-400">{tok(-toolContext.groupAdded)}</span> by its next model call: earlier messages were trimmed or compacted</> : <>The agent's context grew by <span className="font-medium text-sky-400">+{tok(toolContext.groupAdded)}</span></>}
-            {toolContext.group > 1 && <>, with {toolContext.group - 1} other {toolContext.group === 2 ? "tool" : "tools"} that ran between the same model calls (+{tok(toolContext.groupAdded)} together)</>}.
+            {toolContext.groupAdded < 0 ? <>The next model call read <span className="font-medium text-sky-400">{tok(-toolContext.groupAdded)}</span> fewer input tokens than the one before: earlier messages were trimmed or compacted</> : <>The next model call read <span className="font-medium text-sky-400">+{tok(toolContext.groupAdded)}</span> more input tokens than the one before, as the provider counted them: the agent's message asking for {toolContext.group > 1 ? "these tools" : "this tool"} and {toolContext.group > 1 ? "their results" : "its result"}</>}
+            {toolContext.group > 1 && <>, for {toolContext.group} tools that ran between the same model calls (counted together, not per tool)</>}.
           </p>
         </Section>
       )}

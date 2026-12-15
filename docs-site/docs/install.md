@@ -15,13 +15,13 @@ macOS or Windows, or run it from the repository with Go 1.27 or Docker.
 Linux and macOS (amd64 and arm64):
 
 ```bash
-curl -fsSL https://github.com/tidert/tidert/releases/latest/download/install.sh | bash
+curl -fsSL https://get.tidert.dev | bash
 ```
 
 Windows (x64; Windows on Arm runs it through its built-in emulation), in PowerShell:
 
 ```powershell
-iex "& { $(irm https://github.com/tidert/tidert/releases/latest/download/install.ps1) }"
+iex "& { $(irm https://get.tidert.dev/install.ps1) }"
 ```
 
 Both check each archive against the release's checksums, install `tide`, `tided`

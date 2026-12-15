@@ -116,6 +116,18 @@ func (m *model) saw(text string) bool {
 	return false
 }
 
+// inputWith returns the last request whose messages hold text.
+func (m *model) inputWith(text string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := len(m.inputs) - 1; i >= 0; i-- {
+		if strings.Contains(m.inputs[i], text) {
+			return m.inputs[i]
+		}
+	}
+	return ""
+}
+
 func (m *model) seenAuth() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()

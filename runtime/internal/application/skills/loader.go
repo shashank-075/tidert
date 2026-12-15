@@ -62,8 +62,10 @@ func (l *BundleLoader) resolve(ctx context.Context, appID, command string) (harn
 	if err != nil || rt == nil || rt.Definition == nil || rt.Definition.Dev == nil {
 		return harness.SkillEntry{}, fmt.Errorf("skills: app %q has no dev.skills", appID)
 	}
+	known := make([]string, 0, len(rt.Definition.Dev.Skills))
 	for _, entry := range rt.Definition.Dev.Skills {
 		if normalizeCommand(entry.Command) != command {
+			known = append(known, prefixSlash(entry.Command))
 			continue
 		}
 		content, absPath, err := readSkillContent(rt.BundleDir, entry.Path)
@@ -77,7 +79,11 @@ func (l *BundleLoader) resolve(ctx context.Context, appID, command string) (harn
 			Dir:         filepath.Dir(absPath),
 		}, nil
 	}
-	return harness.SkillEntry{}, fmt.Errorf("skills: %q not found in dev.skills", command)
+	have := "this app has none"
+	if len(known) > 0 {
+		have = "this app's skills: " + strings.Join(known, ", ")
+	}
+	return harness.SkillEntry{}, fmt.Errorf("skills: %q is not a skill use_skill can load (%s). A skill already given in your context needs no tool: follow it", command, have)
 }
 
 func readSkillContent(bundleDir, path string) (string, string, error) {

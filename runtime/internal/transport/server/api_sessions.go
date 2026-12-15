@@ -701,9 +701,6 @@ func (d *Daemon) eraseSession(ctx context.Context, appID, sid string) error {
 			return errStillSaving
 		}
 		d.sessionStore.DropFD(s)
-		if err := os.RemoveAll(d.sessionPaths.SessionDir(s)); err != nil {
-			return err
-		}
 		d.sessionStore.Drop(s)
 		if d.sessionRunner != nil {
 			d.sessionRunner.Forget(s)
@@ -718,8 +715,25 @@ func (d *Daemon) eraseSession(ctx context.Context, appID, sid string) error {
 		if bc, ok := d.engine.(interface{ CleanupBehaviorSession(appID, sid string) }); ok {
 			bc.CleanupBehaviorSession(appID, s)
 		}
+		if err := removeSessionDir(d.sessionPaths.SessionDir(s)); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// removeSessionDir deletes a conversation's directory once nothing of the conversation is kept in memory. A write that
+// was already under way when the conversation was forgotten can still create a file while the tree is being removed
+// ("unlinkat …: directory not empty"): the removal is tried again until it holds, a few times at most.
+func removeSessionDir(dir string) error {
+	var err error
+	for range 5 {
+		if err = os.RemoveAll(dir); err == nil {
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return err
 }
 
 // eraseUserSessions erases every conversation of a user, in every app.
@@ -993,6 +1007,14 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 	if content == "" && len(req.Attachments) == 0 {
 		writeError(w, http.StatusBadRequest, "bad_request", "content, text or message required")
 		return
+	}
+	if req.Role == "" || req.Role == "user" {
+		leave, ok := d.messages.enter()
+		if !ok {
+			refuseRestarting(w)
+			return
+		}
+		defer leave()
 	}
 	if !d.visitorMayWrite(r) {
 		writeError(w, http.StatusTooManyRequests, "too_many_messages", "too many messages, wait a moment before writing again")

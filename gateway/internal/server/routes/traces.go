@@ -2,6 +2,7 @@ package routes
 
 import (
 	"compress/gzip"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -90,14 +91,9 @@ func (h *TracesHandler) List(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	hours := h.windowHours()
-	if v := q.Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 {
-			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "hours must be a positive number"))
-			return
-		}
-		hours = min(n, hours)
+	win, ok := h.traceWindow(w, r)
+	if !ok {
+		return
 	}
 	f := traces.Filter{
 		AppID:      strings.TrimSpace(q.Get("app_id")),
@@ -108,8 +104,11 @@ func (h *TracesHandler) List(w http.ResponseWriter, r *http.Request) {
 		ToolFailed: q.Get("tool_failed") == "true",
 		Model:      strings.TrimSpace(q.Get("model")),
 		ErrorText:  strings.TrimSpace(q.Get("error")),
-		SinceNs:    time.Now().Add(-time.Duration(hours) * time.Hour).UnixNano(),
+		SinceNs:    win.From.UnixNano(),
 		Limit:      limit,
+	}
+	if win.Custom {
+		f.UntilNs = win.To.UnixNano()
 	}
 	if v := q.Get("min_cost"); v != "" {
 		c, err := strconv.ParseFloat(v, 64)
@@ -206,21 +205,40 @@ func (h *TracesHandler) Stats(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	hours := h.windowHours()
-	if v := r.URL.Query().Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 {
-			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "hours must be a positive number"))
-			return
-		}
-		hours = min(n, hours)
+	win, ok := h.traceWindow(w, r)
+	if !ok {
+		return
 	}
-	tools, models, sampled, err := h.Store.Stats(r.Context(), time.Now().Add(-time.Duration(hours)*time.Hour).UnixNano(), limit)
+	tools, models, sampled, err := h.Store.Stats(r.Context(), win.From.UnixNano(), win.To.UnixNano(), limit)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not sum up the traces"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "tools": tools, "models": models, "spans": sampled, "complete": sampled < limit})
+	writeJSON(w, http.StatusOK, h.windowFields(win, map[string]any{"tools": tools, "models": models, "spans": sampled, "complete": sampled < limit}))
+}
+
+// Tools sums up how agents use their tools in the window, for one app (app_id) or all of them: usage, failures,
+// retries and loops, result sizes, latency, neighbours, tool discovery, and findings.
+func (h *TracesHandler) Tools(w http.ResponseWriter, r *http.Request) {
+	if !h.RequireAdmin(w, r) {
+		return
+	}
+	limit, ok := mustLimit(w, r, 50000, 500000)
+	if !ok {
+		return
+	}
+	win, ok := h.traceWindow(w, r)
+	if !ok {
+		return
+	}
+	report, err := h.Store.ToolInsights(r.Context(), win.From.UnixNano(), win.To.UnixNano(), strings.TrimSpace(r.URL.Query().Get("app_id")), limit, traces.DefaultToolFindings())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not sum up the tool calls"))
+		return
+	}
+	report.Hours = win.Hours()
+	report.FromNs, report.ToNs, report.KeptFromNs = win.From.UnixNano(), win.To.UnixNano(), h.keptFromNs()
+	writeJSON(w, http.StatusOK, report)
 }
 
 func (h *TracesHandler) Failures(w http.ResponseWriter, r *http.Request) {
@@ -231,21 +249,46 @@ func (h *TracesHandler) Failures(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	hours := h.windowHours()
-	if v := r.URL.Query().Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 {
-			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "hours must be a positive number"))
-			return
-		}
-		hours = min(n, hours)
+	win, ok := h.traceWindow(w, r)
+	if !ok {
+		return
 	}
-	causes, sampled, err := h.Store.Failures(r.Context(), time.Now().Add(-time.Duration(hours)*time.Hour).UnixNano(), limit)
+	causes, sampled, err := h.Store.Failures(r.Context(), win.From.UnixNano(), win.To.UnixNano(), limit)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not group the failures"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"hours": hours, "causes": causes, "spans": sampled, "complete": sampled < limit})
+	writeJSON(w, http.StatusOK, h.windowFields(win, map[string]any{"causes": causes, "summary": traces.SummarizeFailures(causes), "spans": sampled, "complete": sampled < limit}))
+}
+
+// traceWindow reads the period of a traces request: from and to, or hours back from now. Without them, and at most
+// when counted back from now, it covers what the gateway keeps.
+func (h *TracesHandler) traceWindow(w http.ResponseWriter, r *http.Request) (window, bool) {
+	keep := h.windowHours()
+	win, err := parseWindow(r, max(1, keep/24), 0, time.Now())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", err.Error()))
+		return window{}, false
+	}
+	if !win.Custom && win.To.Sub(win.From) > time.Duration(keep)*time.Hour {
+		win.From = win.To.Add(-time.Duration(keep) * time.Hour)
+	}
+	return win, true
+}
+
+// keptFromNs is the oldest moment the gateway still keeps traces for, 0 when it keeps them forever.
+func (h *TracesHandler) keptFromNs() int64 {
+	if h.RetentionDays <= 0 {
+		return 0
+	}
+	return time.Now().AddDate(0, 0, -h.RetentionDays).UnixNano()
+}
+
+// windowFields adds the period a statistics answer covers: hours, from_ns, to_ns, and kept_from_ns, so a client
+// knows when a comparison reaches before the history the gateway keeps.
+func (h *TracesHandler) windowFields(win window, out map[string]any) map[string]any {
+	out["hours"], out["from_ns"], out["to_ns"], out["kept_from_ns"] = win.Hours(), win.From.UnixNano(), win.To.UnixNano(), h.keptFromNs()
+	return out
 }
 
 func (h *TracesHandler) windowHours() int {
@@ -253,6 +296,50 @@ func (h *TracesHandler) windowHours() int {
 		return h.RetentionDays * 24
 	}
 	return 100 * 365 * 24
+}
+
+// SetFailureState records what the team decided about one cause of Failures:
+// resolved (with a note, such as the fix), archived, or open again. A resolved
+// cause that fails again reads as regressed in Failures.
+func (h *TracesHandler) SetFailureState(w http.ResponseWriter, r *http.Request) {
+	if !h.RequireAdmin(w, r) {
+		return
+	}
+	var b struct {
+		Kind    string `json:"kind"`
+		Step    string `json:"step"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Status  string `json:"status"`
+		Note    string `json:"note"`
+		Fix     string `json:"fix"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&b); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "send kind, step, code, message as /admin/traces/failures returns them, and status"))
+		return
+	}
+	if len([]rune(b.Note)) > 500 {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "note: 500 characters at most"))
+		return
+	}
+	if len([]rune(b.Fix)) > 300 {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "fix: 300 characters at most (a link to the pull request or commit)"))
+		return
+	}
+	by := userIDFromCtx(r)
+	if by == "" {
+		by = "admin"
+	}
+	st, err := h.Store.SetFailureState(r.Context(), b.Kind, b.Step, b.Code, b.Message, b.Status, b.Note, b.Fix, by)
+	if errors.Is(err, traces.ErrBadFailureState) {
+		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "status: open, resolved or archived; kind and step name the cause"))
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not record the status"))
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
 }
 
 // FailureOccurrences lists the failed steps of one cause of Failures, newest
@@ -267,16 +354,11 @@ func (h *TracesHandler) FailureOccurrences(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	q := r.URL.Query()
-	hours := h.windowHours()
-	if v := q.Get("hours"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 {
-			writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "hours must be a positive number"))
-			return
-		}
-		hours = min(n, hours)
+	win, ok := h.traceWindow(w, r)
+	if !ok {
+		return
 	}
-	before := time.Now().UnixNano() + 1
+	before := win.To.UnixNano()
 	if v := q.Get("before"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n <= 0 {
@@ -290,7 +372,7 @@ func (h *TracesHandler) FailureOccurrences(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	items, next, err := h.Store.Occurrences(r.Context(), traces.OccurrenceQuery{
-		SinceNs: time.Now().Add(-time.Duration(hours) * time.Hour).UnixNano(), BeforeNs: before,
+		SinceNs: win.From.UnixNano(), BeforeNs: before,
 		Kind: q.Get("kind"), Step: q.Get("step"), Code: q.Get("code"), Message: q.Get("message"),
 		UserID: q.Get("user_id"), Session: q.Get("session"), Limit: limit,
 	})

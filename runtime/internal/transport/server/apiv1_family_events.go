@@ -101,7 +101,7 @@ func (d *Daemon) v1StreamFamily(w http.ResponseWriter, r *http.Request, root str
 	if r.URL.Query().Get("until") == "now" {
 		return
 	}
-	v1Pump(w, r, flusher, l, send)
+	d.v1Pump(w, r, flusher, l, send)
 }
 
 func (d *Daemon) v1ReplayFamily(r *http.Request, root string, since uint64, send func(sessionstore.Event) bool) bool {

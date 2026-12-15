@@ -103,8 +103,8 @@ func TestTurnTrace_AFailedTurnIsAnErrorAndAToolWithoutResultIsClosed(t *testing.
 	if root == nil || root.Status().Code != codes.Error || root.Status().Description != "provider refused the context: too many tokens" {
 		t.Fatalf("turn = %+v", root)
 	}
-	if tool == nil || tool.Status().Code != codes.Error {
-		t.Fatal("the tool left without a result is not closed as failed")
+	if tool == nil || tool.Status().Code == codes.Error || !attr(tool, "tide.tool.interrupted").AsBool() {
+		t.Fatal("the tool left without a result is closed as interrupted: the turn carries the error, not the tool")
 	}
 }
 
@@ -128,7 +128,7 @@ func TestTurnTrace_OffWithoutAnEndpoint(t *testing.T) {
 	if Enabled() {
 		t.Fatal("export on without an endpoint")
 	}
-	stop, err := Start(t.Context(), nil, nil)
+	stop, err := Start(t.Context(), nil, nil, "")
 	if err != nil || stop(t.Context()) != nil {
 		t.Fatalf("start without an endpoint: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestTurnTrace_TheTurnsReachTheCollectorNamedByTheStandardVariables(t *testi
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
 
 	sessions := &capture{}
-	stop, err := Start(t.Context(), sessions, nil)
+	stop, err := Start(t.Context(), sessions, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestTurnTrace_TheTurnsAlsoReachASecondDestinationWithItsOwnHeaders(t *testi
 	t.Setenv("TIDE_TRACE_EXTRA_HEADERS", "Authorization=Bearer%20second-key")
 
 	sessions := &capture{}
-	stop, err := Start(t.Context(), sessions, nil)
+	stop, err := Start(t.Context(), sessions, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestTurnTrace_TheSecondDestinationAloneTurnsTheExportOn(t *testing.T) {
 		t.Fatal("export off with a second destination set")
 	}
 	sessions := &capture{}
-	stop, err := Start(t.Context(), sessions, nil)
+	stop, err := Start(t.Context(), sessions, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +474,9 @@ func TestTurnTrace_AToolErrorKeepsItsWholeMessage(t *testing.T) {
 	}
 }
 
-func TestTurnTrace_AToolSaysHowMuchItsResultAddsToTheContext(t *testing.T) {
+// A tool span carries no guessed size of its result: what a result adds to the context is measured by the provider,
+// in the input tokens of the next model call.
+func TestTurnTrace_AToolSpanCarriesNoGuessedSize(t *testing.T) {
 	rec, spans := recorder(t)
 	for _, ev := range []sessionstore.Event{
 		{Type: sessionstore.EventTurnStarted, SessionID: "s1", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t1", AgentID: "writer"}},
@@ -485,17 +487,12 @@ func TestTurnTrace_AToolSaysHowMuchItsResultAddsToTheContext(t *testing.T) {
 		rec.Observe(ev)
 	}
 	for _, s := range spans.Ended() {
-		if s.Name() != "tool search" {
-			continue
-		}
 		for _, a := range s.Attributes() {
-			if a.Key == "tide.tool.result_tokens" && a.Value.AsInt64() == 300 {
-				return
+			if strings.Contains(string(a.Key), "result_tokens") || strings.Contains(string(a.Key), "result_chars") {
+				t.Fatalf("%s carries %s", s.Name(), a.Key)
 			}
 		}
-		t.Fatalf("attributes: %v", s.Attributes())
 	}
-	t.Fatal("no tool span")
 }
 
 func TestTurnTrace_AReplayedToolSaysHowItFoundItsAnswer(t *testing.T) {
@@ -615,4 +612,124 @@ func TestTurnTrace_AProblemTheAgentReportsShowsInTheTrace(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A declined action or one still waiting for a decision is the person's choice: the trace keeps it on the tool's span
+// without marking the tool or the turn as failed. A real tool error still is one.
+func TestTurnTrace_ADeclinedOrPendingApprovalIsNotAFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		metadata map[string]any
+		failed   bool
+	}{
+		{"declined", map[string]any{"approval": "declined"}, false},
+		{"pending", map[string]any{"approval": "pending"}, false},
+		{"a real error", nil, true},
+	} {
+		rec, spans := recorder(t)
+		turn := &sessionstore.TurnPayload{TurnID: "turn-1", AgentID: "assistant"}
+		for _, ev := range []sessionstore.Event{
+			{Type: sessionstore.EventTurnStarted, SessionID: "s1", AppID: "support", TsUnixNano: at(0), Turn: turn},
+			{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "refund_order"}},
+			{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "refund_order", Status: "errored", Error: "The person declined this action, so it was not run.", Metadata: tc.metadata}},
+			{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(3), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
+		} {
+			rec.Observe(ev)
+		}
+		var tool, root sdktrace.ReadOnlySpan
+		for _, s := range spans.Ended() {
+			switch s.Name() {
+			case "tool refund_order":
+				tool = s
+			case "agent turn":
+				root = s
+			}
+		}
+		if tool == nil || root == nil {
+			t.Fatalf("%s: spans missing", tc.name)
+		}
+		if failed := tool.Status().Code == codes.Error; failed != tc.failed {
+			t.Fatalf("%s: tool marked failed = %v, want %v", tc.name, failed, tc.failed)
+		}
+		if failed := attr(root, "tide.turn.tool_failed").AsBool(); failed != tc.failed {
+			t.Fatalf("%s: turn marked tool_failed = %v, want %v", tc.name, failed, tc.failed)
+		}
+		if !tc.failed && attr(tool, "tide.tool.approval").AsString() != tc.metadata["approval"] {
+			t.Fatalf("%s: the decision is kept on the span: %v", tc.name, attr(tool, "tide.tool.approval"))
+		}
+	}
+}
+
+// A turn names its app the way its model calls name it at the gateway: with the environment's namespace, so the
+// turns of production and staging do not mix in one list.
+func TestTurnTrace_TheAppIdCarriesTheEnvironment(t *testing.T) {
+	for _, tc := range []struct{ namespace, want string }{{"production", "production/support-assistant"}, {"", "support-assistant"}} {
+		rec, spans := recorder(t)
+		rec.appNamespace = tc.namespace
+		turn := &sessionstore.TurnPayload{TurnID: "turn-1", AgentID: "assistant"}
+		rec.Observe(sessionstore.Event{Type: sessionstore.EventTurnStarted, SessionID: "s1", AppID: "support-assistant", TsUnixNano: at(0), Turn: turn})
+		rec.Observe(sessionstore.Event{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(1), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}})
+		ended := spans.Ended()
+		if len(ended) != 1 {
+			t.Fatalf("spans = %d", len(ended))
+		}
+		if got := attr(ended[0], "tide.app_id").AsString(); got != tc.want {
+			t.Fatalf("namespace %q: tide.app_id = %q, want %q", tc.namespace, got, tc.want)
+		}
+	}
+}
+
+// A tool reached through discovery is named on the execute_tool span, and what search_tools looked for is kept, so
+// the tool statistics can count the real tool and show what agents search for.
+func TestTurnTrace_DiscoveryCallsNameTheirTargetAndQuery(t *testing.T) {
+	rec, spans := recorder(t)
+	turn := &sessionstore.TurnPayload{TurnID: "turn-1", AgentID: "assistant"}
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "s1", AppID: "support", TsUnixNano: at(0), Turn: turn},
+		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "context_builder.search_tools", Arguments: map[string]any{"query": "refund an order"}}},
+		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "context_builder.search_tools"}},
+		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(3), Tool: &sessionstore.ToolPayload{CallID: "c2", Name: "context_builder.execute_tool", Arguments: map[string]any{"name": "shop.refund_order", "args": map[string]any{}}}},
+		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(4), Tool: &sessionstore.ToolPayload{CallID: "c2", Name: "context_builder.execute_tool"}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(5), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
+	} {
+		rec.Observe(ev)
+	}
+	got := map[string]sdktrace.ReadOnlySpan{}
+	for _, s := range spans.Ended() {
+		got[s.Name()] = s
+	}
+	if q := attr(got["tool context_builder.search_tools"], "tide.tool.query").AsString(); q != "refund an order" {
+		t.Fatalf("search query = %q", q)
+	}
+	if target := attr(got["tool context_builder.execute_tool"], "tide.tool.target").AsString(); target != "shop.refund_order" {
+		t.Fatalf("execute target = %q", target)
+	}
+	if v := attr(got["tool context_builder.search_tools"], "tide.tool.target"); v.Type() != attribute.INVALID {
+		t.Fatalf("a search has no target: %v", v)
+	}
+}
+
+// The time a call waited for a person's decision is kept apart, so the tool's own duration stays its own.
+func TestTurnTrace_ApprovalWaitIsKeptApartFromTheToolsTime(t *testing.T) {
+	rec, spans := recorder(t)
+	turn := &sessionstore.TurnPayload{TurnID: "turn-1", AgentID: "assistant"}
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "s1", AppID: "support", TsUnixNano: at(0), Turn: turn},
+		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "refund_order"}},
+		{Type: sessionstore.EventApprovalRequest, SessionID: "s1", TsUnixNano: at(2), Approval: &sessionstore.ApprovalPayload{ID: "a1", CallID: "c1", ToolName: "refund_order"}},
+		{Type: sessionstore.EventApprovalGranted, SessionID: "s1", TsUnixNano: at(42), Approval: &sessionstore.ApprovalPayload{ID: "a1", CallID: "c1", ToolName: "refund_order"}},
+		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(43), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "refund_order"}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(44), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
+	} {
+		rec.Observe(ev)
+	}
+	for _, s := range spans.Ended() {
+		if s.Name() == "tool refund_order" {
+			if w := attr(s, "tide.tool.approval_wait_ms").AsInt64(); w != 40000 {
+				t.Fatalf("approval wait = %d ms, want 40000", w)
+			}
+			return
+		}
+	}
+	t.Fatal("no tool span")
 }

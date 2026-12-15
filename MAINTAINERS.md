@@ -15,7 +15,6 @@ to the team.
 | Name | GitHub |
 |---|---|
 | Paul Mbathé | [@mbathe](https://github.com/mbathe) |
-| Edwin Polycarpe | [@3dw1np](https://github.com/3dw1np) |
 
 ## Areas
 

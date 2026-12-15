@@ -5,6 +5,7 @@ import {
 import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { EstimatedBadge } from "@/components/admin/EstimatedBadge";
 import { TableScroll } from "@/components/ui/table-scroll";
 import { useUsageRun, errorLabel, type UsageEvent } from "@/lib/api/usage";
 import { Paged } from "@/components/admin/Paged";
@@ -188,6 +189,7 @@ function FlagsCell({ e }: { e: UsageEvent }) {
         <Network className="mr-1 h-2.5 w-2.5" /> {e.attempts}× failover
       </Badge>,
     );
+  if (e.usage_source === "estimate") items.push(<EstimatedBadge key="est" />);
   if (e.truncated_dropped > 0)
     items.push(
       <Badge key="tr" variant="secondary" className="font-mono text-[10px]">

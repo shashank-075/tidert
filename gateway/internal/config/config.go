@@ -143,6 +143,8 @@ type TracesConfig struct {
 	Content          bool
 	ContentQueue     int
 	ContentMaxBytes  int
+	// FailureVerifyDays is how many days a resolved failure cause must not fail again to read as verified.
+	FailureVerifyDays int
 }
 
 func Load() Config {
@@ -221,19 +223,20 @@ func Load() Config {
 		GatewayServiceSecret:    getString("TIDE_GATEWAY_SERVICE_SECRET", ""),
 		AnalyticsMaxDays:        getInt("TIDE_GATEWAY_ANALYTICS_MAX_DAYS", 0),
 		Traces: TracesConfig{
-			Enabled:          strings.EqualFold(getString("TIDE_GATEWAY_TRACES", ""), "true"),
-			RetentionDays:    getInt("TIDE_GATEWAY_TRACES_RETENTION_DAYS", 7),
-			QueueSize:        getInt("TIDE_GATEWAY_TRACES_QUEUE", 4096),
-			Workers:          getInt("TIDE_GATEWAY_TRACES_WORKERS", 2),
-			BatchSize:        getInt("TIDE_GATEWAY_TRACES_BATCH", 500),
-			MaxBodyBytes:     getInt64("TIDE_GATEWAY_TRACES_MAX_BODY_BYTES", 8*1024*1024),
-			MaxAttributes:    getInt("TIDE_GATEWAY_TRACES_MAX_ATTRIBUTES", 128),
-			MaxValueBytes:    getInt("TIDE_GATEWAY_TRACES_MAX_VALUE_BYTES", 4096),
-			MaxEvents:        getInt("TIDE_GATEWAY_TRACES_MAX_EVENTS", 128),
-			MaxSpansPerTrace: getInt("TIDE_GATEWAY_TRACES_MAX_SPANS_PER_TRACE", 10000),
-			Content:          strings.EqualFold(getString("TIDE_GATEWAY_TRACES_CONTENT", ""), "true"),
-			ContentQueue:     getInt("TIDE_GATEWAY_TRACES_CONTENT_QUEUE", 1024),
-			ContentMaxBytes:  getInt("TIDE_GATEWAY_TRACES_CONTENT_MAX_BYTES", 262144),
+			Enabled:           strings.EqualFold(getString("TIDE_GATEWAY_TRACES", ""), "true"),
+			RetentionDays:     getInt("TIDE_GATEWAY_TRACES_RETENTION_DAYS", 7),
+			QueueSize:         getInt("TIDE_GATEWAY_TRACES_QUEUE", 4096),
+			Workers:           getInt("TIDE_GATEWAY_TRACES_WORKERS", 2),
+			BatchSize:         getInt("TIDE_GATEWAY_TRACES_BATCH", 500),
+			MaxBodyBytes:      getInt64("TIDE_GATEWAY_TRACES_MAX_BODY_BYTES", 8*1024*1024),
+			MaxAttributes:     getInt("TIDE_GATEWAY_TRACES_MAX_ATTRIBUTES", 128),
+			MaxValueBytes:     getInt("TIDE_GATEWAY_TRACES_MAX_VALUE_BYTES", 4096),
+			MaxEvents:         getInt("TIDE_GATEWAY_TRACES_MAX_EVENTS", 128),
+			MaxSpansPerTrace:  getInt("TIDE_GATEWAY_TRACES_MAX_SPANS_PER_TRACE", 10000),
+			Content:           strings.EqualFold(getString("TIDE_GATEWAY_TRACES_CONTENT", ""), "true"),
+			ContentQueue:      getInt("TIDE_GATEWAY_TRACES_CONTENT_QUEUE", 1024),
+			ContentMaxBytes:   getInt("TIDE_GATEWAY_TRACES_CONTENT_MAX_BYTES", 262144),
+			FailureVerifyDays: getInt("TIDE_GATEWAY_FAILURE_VERIFY_DAYS", 3),
 		},
 		Datasets: DatasetsConfig{MaxEventsBytes: getInt("TIDE_GATEWAY_DATASETS_MAX_EVENTS_BYTES", 0)},
 		Alerts: AlertsConfig{

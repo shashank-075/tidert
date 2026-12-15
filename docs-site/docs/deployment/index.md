@@ -56,7 +56,40 @@ Whichever way:
 - SQLite on a durable disk for one node, or `TIDE_DATABASE__DRIVER=postgres`
   with `TIDE_DATABASE__DSN` for several;
 - the gateway deployed as in `gateway/deploy/README.md`, and
-  `TIDE_WORKERS__LLM__GATEWAY_URL` pointing at it.
+  `TIDE_WORKERS__LLM__GATEWAY_URL` pointing at it. When several
+  environments share one gateway, `TIDE_WORKERS__LLM__APP_NAMESPACE`
+  (`production`, `staging`) prefixes each app id the gateway sees, on
+  model calls and on agent-turn traces alike (`production/assistant`).
+
+## Updating without cutting a turn
+
+When the runtime is asked to stop (`SIGTERM` or `SIGINT`), it lets the running
+turns finish, for `server.turn_drain_timeout` at most (60 seconds), then closes.
+Turns that wait for a person do not hold it back: their approval is still there
+after the restart. From the first moment of the stop, a new message is refused
+before it is recorded, with a `503`, the code `restarting` and `Retry-After`:
+send it again, and the next process answers it.
+
+Two things are yours to set:
+
+- **Give it the time.** A platform that kills the process sooner cuts the
+  turns. Allow the drain, `server.shutdown_timeout` (30 seconds) and a margin:
+
+  | Platform | Setting | Its default |
+  | --- | --- | --- |
+  | systemd | `TimeoutStopSec=120s` (set in `deploy/systemd/tided.service`) | 90 s |
+  | Docker Compose | `stop_grace_period: 2m` (set in the quickstart) | 10 s |
+  | Kubernetes | `terminationGracePeriodSeconds: 120` | 30 s |
+
+- **Retry.** Clients of the API send the message again on `503` and while the
+  runtime does not answer, with the same
+  [`Idempotency-Key`](../api/api-index.md#tracing-retries-and-limits), so a
+  message is never taken twice.
+
+A process killed outright loses no recorded message. The turn it cut is closed
+with an error, and when a tool call had started without its result being
+recorded, the agent is told that its outcome is unknown, so it checks before
+it acts again.
 
 ## Production tips for app authors
 
@@ -144,6 +177,17 @@ and errors. The header is computed in memory, so a call never waits
 for it. A gateway that receives no `traceparent`, or an invalid one,
 records the call as before, and the runtime works with any gateway.
 
+Token counts are the provider's own. The gateway asks every provider
+to report usage, including on streams. When a provider still sends
+none (an answer cut short, a client gone, a provider that never
+reports it), the gateway estimates the tokens from the prompt it sent
+and the text it received, with the model's tokenizer when it knows it.
+Such a call is stored with `usage_source = "estimate"` (otherwise
+`"provider"`), its span carries `gateway.usage.estimated`, the
+dashboard marks it "estimated", and `/admin/usage/summary` returns
+`estimated_requests`. An estimated call never feeds the measured
+weight of a tool.
+
 A sub-agent's turn joins the trace of the turn that started it: its
 span hangs under that turn, and its own model calls and sub-agents
 carry the same trace id. One user message is one trace, with every
@@ -214,6 +258,19 @@ request path. To bound how far back a query may reach, set
 `TIDE_GATEWAY_TRACES_RETENTION_DAYS` days (7 by default, `0` keeps them
 forever); the trace list says so, and the dashboard offers windows up to it.
 
+Every statistics endpoint (`/admin/usage/*`, `/admin/traces/stats`,
+`/admin/traces/tools`, `/admin/traces/failures`, `/admin/feedback/summary`,
+`/admin/experiments`) takes a period: `from` and `to` (RFC 3339, a day
+such as `2026-12-01` with the `to` day included, or Unix milliseconds), or
+`days` or `hours` counted back from now. The traces' statistics answer the
+period they covered and `kept_from_ns`, the oldest moment still kept. Each
+dashboard page has one period control: a preset or any interval, and the
+cards compare it with the period of the same length just before. A share,
+such as the failure rate, moves in points. Below a few events, a card says
+it has too few to compare, and a period older than the traces kept says it
+has no earlier data. To compare a week with the week before, keep traces at
+least 14 days.
+
 To compare two versions of an agent, tag its model calls with an
 experiment and a variant: a runtime sets `TIDE_LLM_EXPERIMENT` and
 `TIDE_LLM_EXPERIMENT_VARIANT` (any other client sends the
@@ -266,12 +323,13 @@ per line), which a replay prefers.
 The dashboard's Replays page plays a dataset again on another version of an
 agent and sets each message beside its original: cost, input tokens, the
 largest context of its model calls, time, model calls, compaction, cache
-reads, and the tokens each tool's results added (from the runtime's traces). Press Replay on a dataset, pick the model,
+reads, and how often each tool ran (from the runtime's traces). Press Replay on a dataset, pick the model,
 how tools answer (from the recording, or for real on a runtime that allows
 it), which messages (from message N, the conversation then starting with the
-original's history before it), and a budget. The estimate is
+original's history before it), and a budget. A cost forecast is
 shown before anything starts: the original's tokens at the model's prices,
-or at the cost per token the gateway measured for the original.
+or at the cost per token the gateway measured for the original. It is a
+forecast, labelled so; what the replay really cost is measured as it runs.
 
 The gateway never calls a runtime. A run waits until a runner next to the
 runtime under test takes it (`tided eval-runner`, see
@@ -314,11 +372,52 @@ kinds need `TIDE_GATEWAY_TRACES=true`.
 
 For administrators:
 
+- `X-Runtime-Prompt-Cache: off` on a chat request asks the gateway to add
+  no prompt-cache marker. Without it, a call to a model that only caches
+  marked prompts (Claude) gets its stable prefix and last message marked.
+  The runtime sends it on one-shot calls (summaries, session titles),
+  which nothing reads back.
 - `GET /admin/traces` lists traces newest first, 50 a page
   (`limit`, `before` = the previous page's `next_cursor`), filtered by
   `app_id`, `session_id`, `errors=true` or `hours`, with each trace's
   span count, errors and cost.
 - `GET /admin/traces/{trace_id}` returns every span of one trace.
+- `GET /admin/traces/tools` (`hours`, `app_id`) sums up how agents use
+  each tool, from the agent-turn traces: calls (direct, or reached
+  through `execute_tool`), turns, sessions and users, calls per turn and
+  the turns where one tool ran 5 or more times, failures grouped by
+  message, how often the agent called a failed tool again, calls a
+  person declined or that had no result when their turn ended, what its
+  calls added to the next model call's input (`next_input`: the next
+  call's input tokens minus the previous call's, as the provider counted
+  them; measured one by one only for a call that ran alone between two
+  model calls, as a group otherwise, and not at all across a compaction),
+  timings (time spent waiting for approval kept apart),
+  the tools called right before and after, and a trend. `discovery`
+  holds the tool searches, what they looked for, the tools reached
+  through a search and the tool names agents invented. `findings` lists
+  what to look at first. The dashboard's Tools view shows it.
+- `GET /admin/traces/failures` (`hours`) groups the failed steps and the
+  problems agents reported by cause (what failed, its code and message),
+  with counts, conversations, users, `first_ns` and `last_ns`, and the
+  cause's `status`: `open`, `resolved`, `archived`, or `regressed` when a
+  resolved cause failed again (`since_status` counts the failures since).
+  A resolved cause carries the fix it links (`status_fix`), its failures a
+  day before and after the fix (`rate_before`, `rate_after`), the failures
+  the fix avoided at the rate before (`avoided`), and `verified` once it
+  has not failed for `TIDE_GATEWAY_FAILURE_VERIFY_DAYS` (3 by default).
+  Resolved and archived causes stay listed when their failures leave the
+  window. `history` lists every decision on a cause, and `summary` counts
+  the open, regressed, watched, verified and archived causes and the
+  failures avoided.
+  `GET /admin/traces/failures/occurrences` (`kind`, `step`, `code`,
+  `message`, `before`, `user`, `session`) lists each failure of one cause
+  with its time. `PUT /admin/traces/failures/state` (`kind`, `step`,
+  `code`, `message` as the list returns them, `status`: `resolved`,
+  `archived` or `open`, optional `note` up to 500 characters and `fix`, a
+  link to the pull request or commit, up to 300) records the
+  team's decision and who made it. The dashboard's Failures view shows
+  open, resolved and archived causes in separate tabs.
 - `GET /admin/alerts` returns the rules with their state and last value,
   and the channels. `POST /admin/alerts/rules` (`name`, `kind`:
   `failures`, `reports`, `bad_feedback` or `cost`, `threshold`,

@@ -13,13 +13,14 @@ import {
 } from "@/components/ui/select";
 import { useSessionsPage, useUsageByApp } from "@/lib/api/usage";
 import { SearchPicker } from "@/components/admin/SearchPicker";
-import { PERIODS } from "@/components/admin/PeriodPicker";
 import { Pager } from "@/components/admin/Pager";
 import { SortHeader } from "@/components/admin/SortHeader";
 import { useSort } from "@/lib/sort";
 import { usd } from "@/lib/traces/format";
 import { cn } from "@/lib/utils";
 import { useUserDirectory } from "@/lib/api/auth";
+import { PeriodControl } from "@/components/admin/PeriodControl";
+import { periodParams, usePeriod } from "@/lib/period";
 
 /**
  * Recent sessions index. Click a session -> SessionDetail timeline.
@@ -28,7 +29,10 @@ import { useUserDirectory } from "@/lib/api/auth";
 const PAGE = 50;
 
 export default function SessionsList() {
-  const [days, setDays] = useState<number>(7);
+  const control = usePeriod("7d");
+  const period = control.period;
+  const days = period.days;
+  const periodKey = periodParams(period);
   const [search] = useSearchParams();
   const initialUserId = search.get("user_id") || "";
   const initialAppId = search.get("app_id") || "";
@@ -45,9 +49,9 @@ export default function SessionsList() {
     const t = setTimeout(() => setText(textFilter.trim()), 300);
     return () => clearTimeout(t);
   }, [textFilter]);
-  useEffect(() => setOffset(0), [days, userIdFilter, appIdFilter, text, errorsOnly, groupBy, sessionSort, userSort]);
+  useEffect(() => setOffset(0), [periodKey, userIdFilter, appIdFilter, text, errorsOnly, groupBy, sessionSort, userSort]);
   const q = useSessionsPage({
-    days,
+    days: period.span,
     userId: userIdFilter || undefined,
     appId: appIdFilter || undefined,
     q: text || undefined,
@@ -58,7 +62,7 @@ export default function SessionsList() {
     limit: PAGE,
   });
   const userDir = useUserDirectory();
-  const apps = useUsageByApp(days, 200);
+  const apps = useUsageByApp(period.span, 200);
   const appOptions = (apps.data?.apps ?? []).map((a) => ({ value: a.app_id, label: a.app_id }));
   const userOptions = Array.from(userDir.data?.entries() ?? [])
     .map(([id, u]) => ({ value: id, label: u.email || u.display_name || id }))
@@ -140,14 +144,7 @@ export default function SessionsList() {
                     ]}
               />
             )}
-            <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
-              <SelectTrigger className="h-8 w-32 font-mono text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PERIODS.map((p) => <SelectItem key={p.days} value={String(p.days)}>{p.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <PeriodControl control={control} />
           </div>
         }
       />
@@ -195,7 +192,7 @@ export default function SessionsList() {
         </div>
       ) : (groupBy === "user" ? byUserSorted.length : sessions.length) === 0 ? (
         <div className="mt-4 rounded-md border border-border/30 bg-card/20 p-6 text-center font-mono text-xs text-muted-foreground">
-          No sessions in the last {days} day{days !== 1 ? "s" : ""}.
+          No sessions in {period.id === "custom" ? period.label : `the ${period.label}`}.
         </div>
       ) : groupBy === "user" ? (
         <div className="overflow-hidden rounded-xl border border-border bg-card">

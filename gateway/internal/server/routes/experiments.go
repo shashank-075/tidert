@@ -49,27 +49,28 @@ func (h *AdminHandler) ListExperiments(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 90, h.MaxDays)
+	win, ok := mustWindow(w, r, 90, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT experiment, COUNT(DISTINCT variant), COUNT(*), COUNT(DISTINCT session),
 		       COALESCE(SUM(cost), 0)::float8, MIN(created_at), MAX(created_at)
 		FROM (
 			SELECT experiment, COALESCE(variant, '') AS variant, `+rootSessionSQL+` AS session, total_cost_usd AS cost, created_at
 			FROM gateway_usage_events
-			WHERE experiment IS NOT NULL AND created_at >= $1
+			WHERE experiment IS NOT NULL AND created_at >= $1 AND created_at < $2
 			UNION ALL
 			SELECT m.experiment, m.variant, m.session_id, u.total_cost_usd, u.created_at
 			FROM gateway_experiment_sessions m
 			JOIN gateway_usage_events u ON u.external_sid = m.session_id
 			  OR (u.external_sid >= m.session_id || '::' AND u.external_sid < m.session_id || ':;')
-			WHERE u.created_at >= $1 AND (u.experiment IS NULL OR u.experiment <> m.experiment)
+			WHERE u.created_at >= $1 AND u.created_at < $2 AND (u.experiment IS NULL OR u.experiment <> m.experiment)
 		) x
 		GROUP BY experiment
 		ORDER BY MAX(created_at) DESC
-	`, time.Now().UTC().AddDate(0, 0, -days))
+	`, win.From, win.To)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not read the experiments"))
 		return
@@ -214,10 +215,11 @@ func (h *AdminHandler) UsageByVersion(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAdmin(w, r) {
 		return
 	}
-	days, ok := mustDays(w, r, 30, h.MaxDays)
+	win, ok := mustWindow(w, r, 30, h.MaxDays)
 	if !ok {
 		return
 	}
+	days := win.Days()
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT COALESCE(client_version, ''), date_trunc('day', created_at) AS day,
 		       COUNT(*), COUNT(DISTINCT trace_id), COALESCE(SUM(total_cost_usd), 0)::float8,
@@ -225,10 +227,10 @@ func (h *AdminHandler) UsageByVersion(w http.ResponseWriter, r *http.Request) {
 		       COUNT(*) FILTER (WHERE error_class IS NOT NULL AND error_class <> ''),
 		       COALESCE(AVG(latency_ms), 0)::float8
 		FROM gateway_usage_events
-		WHERE created_at >= $1
+		WHERE created_at >= $1 AND created_at < $2
 		GROUP BY COALESCE(client_version, ''), date_trunc('day', created_at)
 		ORDER BY day ASC
-	`, time.Now().UTC().AddDate(0, 0, -days))
+	`, win.From, win.To)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not read the experiments"))
 		return

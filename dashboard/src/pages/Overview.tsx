@@ -2,7 +2,8 @@ import { Activity, Heart } from 'lucide-react';
 import { PageContainer, SectionHeader } from '@/components/admin/Primitives';
 import { UserCell } from '@/components/admin/UserCell';
 import { SpendOverview } from '@/components/admin/SpendOverview';
-import { PeriodPicker } from '@/components/admin/PeriodPicker';
+import { PeriodControl } from '@/components/admin/PeriodControl';
+import { usePeriod } from '@/lib/period';
 import { useUsageAnomalies } from '@/lib/api/usage';
 import { useHealthz, useReadyz } from '@/lib/api/health';
 import { useCostCap, useUpdateCostCap, useDisableCostCap } from '@/lib/api/costcap';
@@ -20,11 +21,11 @@ import { LiveNow, LiveStatus, ProviderKeys } from "@/components/admin/LiveNow";
 import { useLiveDispatch } from "@/lib/api/live";
 
 export default function Overview() {
-  const [days, setDays] = useState(30);
+  const control = usePeriod("30d");
   return (
     <PageContainer>
-      <SectionHeader title="Overview" description="Spend, users and trend." action={<PeriodPicker days={days} onChange={setDays} from={7} />} />
-      <SpendOverview days={days} afterStats={<OperationsCard />} />
+      <SectionHeader title="Overview" description="Spend, users and trend." action={<PeriodControl control={control} presets={["7d", "30d", "90d", "1y", "all"]} />} />
+      <SpendOverview period={control.period} afterStats={<OperationsCard />} />
     </PageContainer>
   );
 }

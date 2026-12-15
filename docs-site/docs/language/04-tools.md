@@ -81,8 +81,8 @@ Best for apps with MCP servers, plugin ecosystems, or 400+ tools.
 ### Threshold reference
 
 The thresholds are deterministic given a context window and the
-actual tool sizes. With the fallback estimator (200 tokens per
-tool):
+actual tool sizes, counted exactly with the model's own tokenizer
+(offline, no network call). For tools of about 200 tokens each:
 
 | Context window | Direct (≤N tools) | Compact (≤N tools) | Discovery (>N tools) |
 |---------------:|------------------:|-------------------:|---------------------:|
@@ -92,9 +92,12 @@ tool):
 | 128 K | 128 | 853 | 854+ |
 | 200 K | 200 | 1 333 | 1 334+ |
 
-When `direct_tools` is non-empty, the runtime uses the **actual JSON
-size** of every tool schema (4 chars ≈ 1 token), so a small toolset
-with very long descriptions can still tip into compact mode.
+The runtime counts every tool schema with the model's tokenizer, so a
+small toolset with very long descriptions can still tip into compact
+mode. When no tokenizer covers the model, it never guesses: it shows
+the tools directly. A focused agent's `tool_focus` budget uses the same
+exact counts; only for a model no tokenizer covers does it fall back to
+a schema's characters divided by 4.
 
 ## How discovery works
 

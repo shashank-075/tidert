@@ -553,14 +553,77 @@ func (m *MetaDispatcher) handleExecuteTool(ctx context.Context, call runtime.Too
 			}
 		}
 	}
+	unknown := unknownTarget(target.Name, m.resolveIndex(call))
 	if blocked := m.gateTarget(ctx, target); blocked != nil {
+		if unknown != "" && strings.Contains(blocked.Error, "tool spec unavailable") {
+			return errored(unknown)
+		}
 		return *blocked
+	}
+	if unknown != "" {
+		return errored(unknown)
 	}
 	out := m.Dispatch(ctx, target)
 	if out.Status == "errored" {
 		out.Error = appendParamSchema(out.Error, target.Name, m.resolveIndex(call))
 	}
 	return out
+}
+
+// unknownTarget says that execute_tool was asked for a tool the agent does not have, with the closest ones it has, or
+// "" when the tool exists or no index can tell. The policy gates only knew that the tool had no spec ("cannot assess
+// risk_level"): a model that called a made-up tool ("noop" to finish, "none") got a refusal that told it nothing.
+func unknownTarget(name string, idx *index.ToolIndex) string {
+	if idx == nil || strings.HasPrefix(name, "context_builder.") || strings.HasPrefix(name, "memory.") || idx.Get(Canonicalize(name)) != nil {
+		return ""
+	}
+	query := name
+	if i := strings.LastIndex(query, "."); i >= 0 {
+		query = query[i+1:]
+	}
+	var close []string
+	seen := map[string]bool{}
+	for _, fqn := range idx.FQNList() {
+		last := fqn
+		if i := strings.LastIndex(last, "."); i >= 0 {
+			last = last[i+1:]
+		}
+		if editDistance(strings.ToLower(last), strings.ToLower(query)) <= 2 && len(close) < 5 {
+			close = append(close, fqn)
+			seen[fqn] = true
+		}
+	}
+	for _, r := range idx.Search(strings.ReplaceAll(query, "_", " "), 5) {
+		if !seen[r.Tool.FQN] && len(close) < 5 {
+			close = append(close, r.Tool.FQN)
+		}
+	}
+	msg := fmt.Sprintf("execute_tool: there is no tool named %q.", name)
+	if len(close) > 0 {
+		msg += " Closest tools: " + strings.Join(close, ", ") + "."
+	}
+	return msg + " Call search_tools to find the one that does what you need. No tool is needed to finish or to do nothing: answer in text."
+}
+
+// editDistance is the number of single-letter edits from a to b.
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }
 
 func appendParamSchema(errMsg, fqn string, idx *index.ToolIndex) string {

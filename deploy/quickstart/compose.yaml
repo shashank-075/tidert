@@ -8,6 +8,7 @@ services:
   runtime:
     <<: *local
     image: ghcr.io/tidert/runtime:${TIDE_VERSION:-latest}
+    stop_grace_period: 2m
     build:
       context: ../..
       dockerfile: runtime/Dockerfile

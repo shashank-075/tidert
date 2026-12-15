@@ -4,6 +4,7 @@ package traces_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -152,5 +153,110 @@ func TestStore_ARetentionOfZeroKeepsTracesForever(t *testing.T) {
 	years.KeepOnce(ctx)
 	if got, _, _ := s.Get(ctx, trace(5)); len(got) != 1 {
 		t.Fatal("a trace kept forever was deleted three years later")
+	}
+}
+
+// A team marks what it handled: a failure cause is resolved with a note, comes back as regressed when it fails again,
+// can be archived, and reopened.
+func TestStore_AFailureCauseIsResolvedRegressesArchivedAndReopened(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s, ctx := newStore(t, now)
+	failed := func(trace string, at time.Time) traces.Span {
+		sp := span(trace, "t1", "", at, 5, 0, true)
+		sp.Name, sp.StatusMessage = "tool search_entities", "The action could not be completed."
+		return sp
+	}
+	s.Record([]traces.Span{failed(trace(1), now.Add(-time.Hour)), failed(trace(2), now.Add(-30*time.Minute))})
+	waitWritten(t, s, 2)
+	cause := func() traces.Cause {
+		t.Helper()
+		causes, _, err := s.Failures(ctx, now.Add(-24*time.Hour).UnixNano(), now.Add(time.Hour).UnixNano(), 1000)
+		if err != nil || len(causes) != 1 {
+			t.Fatalf("one cause: %v %+v", err, causes)
+		}
+		return causes[0]
+	}
+	c := cause()
+	if c.Status != traces.FailureOpen {
+		t.Fatalf("a cause nobody handled is open: %q", c.Status)
+	}
+
+	st, err := s.SetFailureState(ctx, c.Kind, c.Step, c.Code, c.Message, traces.FailureResolved, "fixed by #2133", "https://github.com/acme/app/pull/2133", "paul")
+	if err != nil || st.ChangedNs != now.UnixNano() {
+		t.Fatalf("resolve: %v %+v", err, st)
+	}
+	if c = cause(); c.Status != traces.FailureResolved || c.StatusNote != "fixed by #2133" || c.StatusBy != "paul" || c.SinceStatus != 0 {
+		t.Fatalf("resolved with its note and author, no failure since: %+v", c)
+	}
+
+	s.Record([]traces.Span{failed(trace(3), now.Add(time.Minute))})
+	waitWritten(t, s, 3)
+	if c = cause(); c.Status != traces.FailureRegressed || c.SinceStatus != 1 {
+		t.Fatalf("a resolved cause that fails again is regressed, with the failures since: %+v", c)
+	}
+
+	if _, err := s.SetFailureState(ctx, c.Kind, c.Step, c.Code, c.Message, traces.FailureArchived, "", "", "paul"); err != nil {
+		t.Fatal(err)
+	}
+	if c = cause(); c.Status != traces.FailureArchived {
+		t.Fatalf("archived: %+v", c)
+	}
+	if _, err := s.SetFailureState(ctx, c.Kind, c.Step, c.Code, c.Message, traces.FailureOpen, "", "", "paul"); err != nil {
+		t.Fatal(err)
+	}
+	if c = cause(); c.Status != traces.FailureOpen || c.StatusNs != 0 {
+		t.Fatalf("reopened: %+v", c)
+	}
+	if _, err := s.SetFailureState(ctx, c.Kind, c.Step, c.Code, c.Message, "done", "", "", "paul"); !errors.Is(err, traces.ErrBadFailureState) {
+		t.Fatalf("an unknown status is refused: %v", err)
+	}
+}
+
+// A fix that holds is verified: the cause keeps its fix link and its history, shows how often it failed a day before
+// and after, the failures the fix avoided, and stays listed once its failures leave the window.
+func TestStore_AFixThatHoldsIsVerifiedWithItsRateBeforeAndAfter(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s, ctx := newStore(t, now)
+	failed := func(trace string, at time.Time) traces.Span {
+		sp := span(trace, "t1", "", at, 5, 0, true)
+		sp.Name, sp.StatusMessage = "tool find_order", "No order with this number."
+		return sp
+	}
+	s.Record([]traces.Span{failed(trace(1), now.Add(-20*time.Hour)), failed(trace(2), now.Add(-10*time.Hour)), failed(trace(3), now.Add(-2*time.Hour))})
+	waitWritten(t, s, 3)
+	causes, _, err := s.Failures(ctx, now.Add(-24*time.Hour).UnixNano(), now.Add(time.Hour).UnixNano(), 1000)
+	if err != nil || len(causes) != 1 {
+		t.Fatalf("one cause: %v %+v", err, causes)
+	}
+	c := causes[0]
+	if _, err := s.SetFailureState(ctx, c.Kind, c.Step, c.Code, c.Message, traces.FailureResolved, "lookup by email too", "https://github.com/acme/app/pull/12", "paul"); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func(at time.Time, window time.Duration) []traces.Cause {
+		t.Helper()
+		later := traces.NewStore(s.Pool(), traces.Options{RetentionDays: 7, VerifyAfter: 3 * 24 * time.Hour, Now: func() time.Time { return at }})
+		defer later.Shutdown()
+		got, _, err := later.Failures(ctx, at.Add(-window).UnixNano(), at.UnixNano(), 1000)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("one cause: %v %+v", err, got)
+		}
+		return got
+	}
+	got := read(now.Add(24*time.Hour), 7*24*time.Hour)
+	if c := got[0]; c.Status != traces.FailureResolved || c.Verified || c.StatusFix != "https://github.com/acme/app/pull/12" {
+		t.Fatalf("one day after the fix it is resolved, not yet verified: %+v", c)
+	}
+	got = read(now.Add(4*24*time.Hour), 7*24*time.Hour)
+	c = got[0]
+	if !c.Verified || c.RateBefore != 3 || c.RateAfter != 0 || c.Avoided != 12 || len(c.History) != 1 || c.History[0].Fix == "" {
+		t.Fatalf("four days without a failure: verified, 3 a day before, none after, 12 avoided: %+v", c)
+	}
+	if sum := traces.SummarizeFailures(got); sum.Verified != 1 || sum.Open != 0 || sum.Avoided != 12 {
+		t.Fatalf("summary: %+v", sum)
+	}
+	got = read(now.Add(4*24*time.Hour), 24*time.Hour)
+	if c := got[0]; c.Count != 0 || !c.Verified || c.Step != "find_order" {
+		t.Fatalf("a fix that holds stays listed when its failures left the window: %+v", c)
 	}
 }

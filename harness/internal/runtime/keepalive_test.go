@@ -8,14 +8,10 @@ import (
 )
 
 func TestKeepaliveTicker_PingsUntilStop(t *testing.T) {
-	old := keepaliveTickInterval
-	keepaliveTickInterval = 2 * time.Millisecond
-	defer func() { keepaliveTickInterval = old }()
-
 	var pings int64
 	ctx := WithTurnKeepalive(context.Background(), func() { atomic.AddInt64(&pings, 1) })
 	stop := make(chan struct{})
-	go keepaliveTicker(ctx, stop)
+	go keepaliveEvery(ctx, stop, 2*time.Millisecond)
 
 	time.Sleep(40 * time.Millisecond)
 	close(stop)

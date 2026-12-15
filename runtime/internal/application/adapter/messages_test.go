@@ -205,8 +205,8 @@ func TestMessagesToLLM_RepairsDanglingToolCallOnResume(t *testing.T) {
 	if got[2].Role != "tool" || got[2].ToolCallID != "call-dangling" {
 		t.Fatalf("synthetic tool result not paired to the dangling call : %+v", got[2])
 	}
-	if !strings.Contains(got[2].Content, "interrupted") {
-		t.Errorf("synthetic result should explain the interruption : %q", got[2].Content)
+	if got[2].Content != adapter.UnknownOutcome || strings.Contains(got[2].Content, "nothing was applied") {
+		t.Errorf("a call without a recorded result may have run: the model must read that its outcome is unknown : %q", got[2].Content)
 	}
 	if got[3].Role != "user" {
 		t.Fatalf("trailing user message lost : %+v", got[3])

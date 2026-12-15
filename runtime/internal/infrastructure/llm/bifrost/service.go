@@ -50,14 +50,13 @@ func logLLMRequest(req *llm.ChatRequest, _ *schemas.BifrostChatRequest) {
 		msgs = append(msgs, msgLine{m.Role, chars, snip})
 	}
 	out := map[string]any{
-		"model":         req.Model,
-		"provider":      req.Provider,
-		"byok":          req.BYOK,
-		"n_tools":       len(req.Tools),
-		"n_messages":    len(req.Messages),
-		"total_chars":   totalChars,
-		"approx_tokens": totalChars / 4,
-		"messages":      msgs,
+		"model":       req.Model,
+		"provider":    req.Provider,
+		"byok":        req.BYOK,
+		"n_tools":     len(req.Tools),
+		"n_messages":  len(req.Messages),
+		"total_chars": totalChars,
+		"messages":    msgs,
 	}
 	if len(req.Tools) > 0 {
 		toolNames := make([]string, 0, len(req.Tools))
@@ -69,7 +68,6 @@ func logLLMRequest(req *llm.ChatRequest, _ *schemas.BifrostChatRequest) {
 		}
 		out["tool_names"] = toolNames
 		out["tools_chars"] = toolChars
-		out["tools_approx_tokens"] = toolChars / 4
 	}
 	b, _ := json.MarshalIndent(out, "", "  ")
 	fmt.Fprintf(os.Stderr, "\n[LLM_REQUEST]\n%s\n", b)
@@ -636,6 +634,9 @@ func (s *Service) buildContext(parent context.Context, req *llm.ChatRequest, def
 		setAttributionHeaders(bc, s.gatewayAppID(req.AppID), req.AppOrigin, req.SessionID, req.AgentID, req.AgentRole, req.CorrelationID)
 		s.setRunHeaders(bc)
 		setTraceParent(bc, req.TraceParent)
+		if req.OneShot {
+			setPromptCacheOff(bc)
+		}
 		if req.Attribution {
 			putEndUserHeader(bc, req.UserID)
 		} else {
@@ -696,6 +697,17 @@ func setAttributionHeaders(bc *schemas.BifrostContext, appID, appOrigin, session
 	if len(hdrs) == 0 {
 		return
 	}
+	bc.SetValue(schemas.BifrostContextKeyExtraHeaders, hdrs)
+}
+
+// setPromptCacheOff tells the gateway not to add cache markers: a one-shot request is never read back, so writing
+// it to the cache would only cost more.
+func setPromptCacheOff(bc *schemas.BifrostContext) {
+	hdrs, _ := bc.Value(schemas.BifrostContextKeyExtraHeaders).(map[string][]string)
+	if hdrs == nil {
+		hdrs = make(map[string][]string, 1)
+	}
+	hdrs["X-Runtime-Prompt-Cache"] = []string{"off"}
 	bc.SetValue(schemas.BifrostContextKeyExtraHeaders, hdrs)
 }
 
