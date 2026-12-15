@@ -288,35 +288,37 @@ func TestPlans_AProjectKeyManagesItsOwnPlans(t *testing.T) {
 	}
 }
 
+// The sentinels are words no log line can hold by chance: "4417" was once found in daemon.log inside a request's
+// duration (1.444177ms), which read as a message left on disk.
 func TestUsers_DeletingAUserErasesTheirConversations(t *testing.T) {
 	rt := startRuntime(t)
 	rt.install("chat", "", "")
 	key := rt.key("chat")
 	ana, bob := call{key: key, user: "ana"}, call{key: key, user: "bob"}
-	for _, m := range []string{"my locker code is 4417", "my locker code is still 4417"} {
+	for _, m := range []string{"my locker code is lockzq4417", "my locker code is still lockzq4417"} {
 		if code, out := rt.do(ana, "POST", "/v1/conversations", map[string]any{"agent": "chat", "message": m, "wait": 20}); code >= 300 {
 			t.Fatalf("ana's conversation: %d %v", code, out)
 		}
 	}
-	rt.do(bob, "POST", "/v1/conversations", map[string]any{"agent": "chat", "message": "bob keeps 9020", "wait": 20})
+	rt.do(bob, "POST", "/v1/conversations", map[string]any{"agent": "chat", "message": "bob keeps lockzq9020", "wait": 20})
 
 	sessions := filepath.Join(rt.home, ".tide")
-	if len(filesHolding(t, sessions, "4417")) == 0 {
+	if len(filesHolding(t, sessions, "lockzq4417")) == 0 {
 		t.Fatal("ana's messages are not on disk before the delete: the check below would prove nothing")
 	}
 	if code, out := rt.do(call{key: key}, "DELETE", "/v1/users/ana", nil); code != 200 {
 		t.Fatalf("delete ana: %d %v", code, out)
 	}
-	if left := filesHolding(t, sessions, "4417"); len(left) > 0 {
+	if left := filesHolding(t, sessions, "lockzq4417"); len(left) > 0 {
 		t.Fatalf("ana is deleted but her messages are still on disk: %v", left)
 	}
-	if len(filesHolding(t, sessions, "9020")) == 0 {
+	if len(filesHolding(t, sessions, "lockzq9020")) == 0 {
 		t.Fatal("deleting ana erased bob's conversation")
 	}
 
 	rt.stop()
 	rt.launch()
-	if left := filesHolding(t, sessions, "4417"); len(left) > 0 {
+	if left := filesHolding(t, sessions, "lockzq4417"); len(left) > 0 {
 		t.Fatalf("ana's messages came back after a restart: %v", left)
 	}
 	if _, out := rt.do(ana, "GET", "/v1/conversations", nil); len(asList(out["data"])) != 0 {
