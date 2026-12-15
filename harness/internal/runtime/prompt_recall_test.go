@@ -232,8 +232,13 @@ func TestPromptRecall_EachRequestStartsWithThePreviousOneByteForByte(t *testing.
 			}
 		}
 	}
-	if n := sess.count(sessionstore.EventContextRecalled); n != 2 {
+	if n := sess.recalledBlocks(); n != 2 {
 		t.Fatalf("%d recalled blocks recorded in the log, want 2 (door, invoice)", n)
+	}
+	for _, ev := range sess.events {
+		if ev.Type == sessionstore.EventContextRecalled && ev.Recall != nil && (ev.Recall.Outcome == "" || (ev.Recall.Text != "") != (ev.Recall.Outcome == "injected")) {
+			t.Fatalf("every memory search is recorded with what became of it: %+v", ev.Recall)
+		}
 	}
 	last := strings.Join(lc.requests[3], "\n")
 	if strings.Count(last, "[seq 1 ") != 1 {
@@ -282,7 +287,7 @@ func TestPromptRecall_APassageFromAnEarlierConversationIsQuotedWithItsDateOnceAn
 	if strings.Count(second, "allergic to chicken") != 1 {
 		t.Fatal("a passage of an earlier conversation already quoted must not be quoted again")
 	}
-	if n := sess.count(sessionstore.EventContextRecalled); n != 1 {
+	if n := sess.recalledBlocks(); n != 1 {
 		t.Fatalf("%d recalled blocks recorded, want 1", n)
 	}
 	for i := range lc.requests[0] {

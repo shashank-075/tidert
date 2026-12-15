@@ -191,6 +191,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	}
 
 	var res contextcompact.Result
+	method := "truncate"
 	recover := false
 	var summarizedSeq uint64
 	switch strategy {
@@ -198,13 +199,13 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 		applied := false
 		if c.tree != nil {
 			if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, treeRecap); ok {
-				res, applied = r, true
+				res, applied, method = r, true, "tree"
 			}
 		}
 		sliding := c.nonBlocking && c.slide && contextcompact.IsHotPath(ctx)
 		if !applied && c.nonBlocking && !sliding {
 			if r, ok := c.tryApplyPrepared(snap); ok {
-				res, applied = r, true
+				res, applied, method = r, true, "prepared"
 			}
 		}
 		if !applied && (sliding || (c.nonBlocking && c.hotPathTruncate && contextcompact.IsHotPath(ctx))) {
@@ -214,6 +215,10 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			}
 			res, applied = truncateKeepingInstruction(snap, keepRecent, budget, c.pin), true
 			recover = true
+			method = "truncate"
+			if sliding {
+				method = "slide"
+			}
 			if prev := snap.ContextCompaction; prev != nil {
 				summarizedSeq = prev.SummarizedUpTo()
 				if summarizedSeq > 0 && strings.TrimSpace(prev.Summary) != "" {
@@ -229,6 +234,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 				prior = snap.ContextCompaction.Summary
 			}
 			res = contextcompact.SummarizeAt(ctx, snap.Messages, cut, s, summaryMax, snap.Goal, prior, c.summaryOptions())
+			method = "model"
 		}
 	default:
 		res = truncateKeepingInstruction(snap, keepRecent, msgBudget, c.pin)
@@ -296,6 +302,9 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			SummarizedSeq:    summarizedSeq,
 			PinnedSeqs:       pins,
 			PinnedSet:        c.pin,
+			Method:           method,
+			ProviderTokens:   snap.ContextProviderTokens,
+			SummaryBytes:     len(res.Summary),
 		},
 	})
 	if err != nil {

@@ -534,3 +534,17 @@ func (m *mixedDispatcher) Dispatch(ctx context.Context, call runtime.ToolInvocat
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(discardWriter{}, &slog.HandlerOptions{Level: slog.LevelError + 1}))
 }
+
+// recalledBlocks counts the passages the memory gave the model; a search that gave nothing is recorded too, without
+// text.
+func (p *projectingSessions) recalledBlocks() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, ev := range p.events {
+		if ev.Type == sessionstore.EventContextRecalled && ev.Recall != nil && ev.Recall.Text != "" {
+			n++
+		}
+	}
+	return n
+}
