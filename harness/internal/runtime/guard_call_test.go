@@ -107,7 +107,7 @@ func guardedEngine(m decision.Asker, cfg schema.GuardConfig) (*Engine, *guardSes
 }
 
 func readRule(then schema.GuardEffect) schema.GuardConfig {
-	return schema.GuardConfig{Rules: []schema.GuardRule{{ID: "reads", Tools: []string{"filesystem.read"}, Then: then, Message: "Reading is watched."}}}
+	return schema.GuardConfig{Rules: []schema.GuardRule{{ID: "reads", Tools: []string{"filesystem.read"}, Then: then, Message: schema.GuardText{"": "Reading is watched."}}}}
 }
 
 func callRead(e *Engine, app *appmgr.RuntimeApp, sid string, args map[string]any) *ToolOutcome {
@@ -247,5 +247,51 @@ func TestGuard_TheRuntimesOwnToolsAreNeverJudged(t *testing.T) {
 	}
 	if out := gate("filesystem.read"); out == nil || m.calls != 1 {
 		t.Fatalf("the app's own tool is judged, once: %+v after %d calls", out, m.calls)
+	}
+}
+
+// The person reads the rule's message, never the model's reasons; a client learns that the guard asks, and for which rule.
+func TestGuard_TheApprovalSaysWhyInWordsAndNamesTheRule(t *testing.T) {
+	for _, c := range []struct {
+		message schema.GuardText
+		want    string
+	}{{nil, GuardAskText}, {schema.GuardText{"en": "This voids an invoice.", "fr": "Ceci annule une facture."}, "This voids an invoice."}} {
+		cfg := readRule(schema.GuardAsk)
+		cfg.Rules[0].Message = c.message
+		e, s, app := guardedEngine(&readingModel{want: "never said"}, cfg)
+		s.answer = func(ev sessionstore.Event) {
+			a := ev.Approval
+			info, _ := a.Payload["guard"].(map[string]any)
+			if a.Reason != c.want || strings.Contains(a.Reason, "0.") || info["rule"] != "reads" {
+				t.Errorf("reason %q, guard %v; want %q and the rule", a.Reason, info, c.want)
+			}
+			if c.message != nil && info["message"].(map[string]string)["fr"] != "Ceci annule une facture." {
+				t.Errorf("every language of the message reaches the client: %v", info)
+			}
+			for !e.ApprovalRegistry.Resolve(a.ID, approval.Resolution{Result: approval.ResultApproved}) {
+				time.Sleep(time.Millisecond)
+			}
+		}
+		if out := callRead(e, app, "s", nil); out != nil {
+			t.Fatalf("approved, it runs: %+v", out)
+		}
+	}
+}
+
+// A tool the permissions already ask for: once the person approved it, the guard asks nothing more.
+func TestGuard_AToolThatAlreadyAskedIsNotAskedTwice(t *testing.T) {
+	m := &readingModel{want: "never said"}
+	e, s, app := guardedEngine(m, readRule(schema.GuardAsk))
+	app.Definition.Tools.Capabilities.Approve = []schema.CapabilityGrant{{Module: "filesystem", Tools: []string{"read"}}}
+	app.Definition.Tools.Capabilities.Grant = nil
+	asked := 0
+	s.answer = func(ev sessionstore.Event) {
+		asked++
+		for !e.ApprovalRegistry.Resolve(ev.Approval.ID, approval.Resolution{Result: approval.ResultApproved}) {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if out := callRead(e, app, "s", nil); out != nil || asked != 1 || m.calls != 0 {
+		t.Fatalf("outcome %+v, asked %d times, %d model calls; want one approval and no judgement", out, asked, m.calls)
 	}
 }

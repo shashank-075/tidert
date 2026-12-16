@@ -2539,6 +2539,12 @@ func (e *Engine) awaitApproval(
 			approvalExtra = map[string]any{"summary": summary}
 		}
 	}
+	if info := guardApprovalFrom(ctx); info != nil {
+		if approvalExtra == nil {
+			approvalExtra = map[string]any{}
+		}
+		approvalExtra["guard"] = info
+	}
 	if card := approvalCardFrom(ctx); card != "" {
 		if approvalExtra == nil {
 			approvalExtra = map[string]any{}

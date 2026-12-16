@@ -74,12 +74,12 @@ func TestJudge_AsksUnlessTheUserAskedForIt(t *testing.T) {
 func TestJudge_OneRequestWhateverTheRulesAndABlockWins(t *testing.T) {
 	cfg := &schema.GuardConfig{Model: "app-model", Rules: []schema.GuardRule{
 		{ID: "ask", Tools: []string{"bash.*"}},
-		{ID: "wipe", Tools: []string{"bash.run"}, When: "It deletes files", Unless: "never", Then: schema.GuardBlock, Message: "No."},
+		{ID: "wipe", Tools: []string{"bash.run"}, When: "It deletes files", Unless: "never", Then: schema.GuardBlock, Message: schema.GuardText{"": "No."}},
 		{ID: "named", Tools: []string{"bash.run"}, Unless: "The user named the file"},
 	}}
 	m := &model{yes: map[string]float64{"rule_1_when": 0.8, "user_asked": 0.1}}
 	v := judge(m, cfg, guard.Call{Tool: "bash.run"})
-	if v.Effect != schema.GuardBlock || v.Rule != "wipe" || v.Appealable || v.Message != "No." {
+	if v.Effect != schema.GuardBlock || v.Rule != "wipe" || v.Appealable || v.Message.In("fr") != "No." {
 		t.Fatalf("a block wins over an ask: %+v", v)
 	}
 	if m.calls != 1 || len(m.questions) != 3 || m.name != "app-model" {
@@ -130,9 +130,13 @@ func TestJudge_AnApprovalSatisfiesAsksButNeverABlock(t *testing.T) {
 	if v := judge(m, ask, guard.Call{Tool: "a.b", Approved: true}); v.Effect != schema.GuardAllow || m.calls != 0 {
 		t.Fatalf("a person has just allowed this call, nobody asks them twice: %+v, %d model calls", v, m.calls)
 	}
-	block := &schema.GuardConfig{Rules: []schema.GuardRule{{ID: "r", Tools: []string{"a.b"}, Then: schema.GuardBlock}}}
-	if v := judge(m, block, guard.Call{Tool: "a.b", Approved: true}); v.Effect != schema.GuardBlock {
-		t.Fatalf("a block is not lifted by an approval: %+v", v)
+	asked := &schema.GuardConfig{Rules: []schema.GuardRule{{ID: "r", Tools: []string{"a.b"}, Then: schema.GuardBlock}}}
+	if v := judge(m, asked, guard.Call{Tool: "a.b", Approved: true}); v.Effect != schema.GuardAllow || m.calls != 0 {
+		t.Fatalf("the approval is the user's request: a block lifted by one passes, unjudged: %+v", v)
+	}
+	never := &schema.GuardConfig{Rules: []schema.GuardRule{{ID: "r", Tools: []string{"a.b"}, When: "It wipes the disk", Unless: "never", Then: schema.GuardBlock}}}
+	if v := judge(&model{yes: map[string]float64{"rule_0_when": 0.9}}, never, guard.Call{Tool: "a.b", Approved: true}); v.Effect != schema.GuardBlock {
+		t.Fatalf("a block that nobody may lift holds after an approval: %+v", v)
 	}
 }
 

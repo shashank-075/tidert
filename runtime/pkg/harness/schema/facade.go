@@ -67,6 +67,9 @@ const GuardSpeakerAgent = schema.GuardSpeakerAgent
 const GuardSpeakerContact = schema.GuardSpeakerContact
 const GuardSpeakerTrigger = schema.GuardSpeakerTrigger
 const GuardSpeakerUser = schema.GuardSpeakerUser
+
+type GuardText = schema.GuardText
+
 const GuardUnlessNever = schema.GuardUnlessNever
 const GuardUnlessUserAsked = schema.GuardUnlessUserAsked
 

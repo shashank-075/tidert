@@ -26,7 +26,8 @@ type Call struct {
 	Requests []string
 	// Proposal is what the agent wrote before the last request, so that a plain "yes" has a meaning.
 	Proposal string
-	// Approved is true when a person has just allowed this very call: rules that ask are then satisfied.
+	// Approved is true when a person has just allowed this very call. That approval is the user's request: rules that ask,
+	// and rules that let a call through when the user asked for it, are then satisfied.
 	Approved bool
 }
 
@@ -38,7 +39,7 @@ type Verdict struct {
 	// Reason says why, for the trace and the person who is asked.
 	Reason string
 	// Message is the text the rule's author wrote, if any.
-	Message string
+	Message schema.GuardText
 	// Appealable is true when the call goes through once the user asks for it.
 	Appealable bool
 	// Failed is true when the model could not judge the call and on_failure decided.
@@ -94,7 +95,7 @@ func UnmatchedTools(cfg *schema.GuardConfig, tools []string) []Unmatched {
 // Judge applies the rules to a call. Every question goes in a single request, whatever the number of rules.
 func (g *Guard) Judge(ctx context.Context, cfg *schema.GuardConfig, rules []*schema.GuardRule, call Call) Verdict {
 	if call.Approved {
-		rules = blocking(rules)
+		rules = stillApplying(rules)
 	}
 	if len(rules) == 0 {
 		return Verdict{Effect: schema.GuardAllow}
@@ -156,7 +157,7 @@ func verdictOf(rules []*schema.GuardRule, answers map[string]decision.Answer) (V
 			continue
 		}
 		out = Verdict{
-			Effect: effectOf(r), Rule: r.ID, Message: strings.TrimSpace(r.Message),
+			Effect: effectOf(r), Rule: r.ID, Message: r.Message,
 			Appealable: unlessOf(r) != schema.GuardUnlessNever,
 			Reason:     reasonOf(r, whenText, unlessText),
 		}
@@ -191,10 +192,12 @@ func failure(cfg *schema.GuardConfig, rules []*schema.GuardRule, call Call, err 
 	return v
 }
 
-func blocking(rules []*schema.GuardRule) []*schema.GuardRule {
+// stillApplying keeps the rules a person's approval does not answer: those that block whatever the user wants, or unless
+// something other than their request holds.
+func stillApplying(rules []*schema.GuardRule) []*schema.GuardRule {
 	var out []*schema.GuardRule
 	for _, r := range rules {
-		if effectOf(r) == schema.GuardBlock {
+		if effectOf(r) == schema.GuardBlock && unlessOf(r) != schema.GuardUnlessUserAsked {
 			out = append(out, r)
 		}
 	}

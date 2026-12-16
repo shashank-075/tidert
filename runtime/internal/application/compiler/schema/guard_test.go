@@ -1,6 +1,10 @@
 package schema
 
-import "testing"
+import (
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
 
 func TestGuardPatternMatches(t *testing.T) {
 	for _, c := range []struct {
@@ -15,5 +19,23 @@ func TestGuardPatternMatches(t *testing.T) {
 		if got := GuardPatternMatches(c.pattern, c.tool); got != c.want {
 			t.Errorf("%q on %q = %v, want %v", c.pattern, c.tool, got, c.want)
 		}
+	}
+}
+
+func TestGuardText(t *testing.T) {
+	var r GuardRule
+	if err := yaml.Unmarshal([]byte("message: {fr: Bonjour, en: Hello}"), &r); err != nil {
+		t.Fatal(err)
+	}
+	for lang, want := range map[string]string{"fr": "Bonjour", "fr-FR": "Bonjour", "de": "Hello", "": "Hello"} {
+		if got := r.Message.In(lang); got != want {
+			t.Errorf("In(%q) = %q, want %q", lang, got, want)
+		}
+	}
+	if err := yaml.Unmarshal([]byte("message: Hi"), &r); err != nil || r.Message.In("fr") != "Hi" {
+		t.Fatalf("a plain text is every language's: %v %v", r.Message, err)
+	}
+	if err := yaml.Unmarshal([]byte("message: [a]"), &r); err == nil {
+		t.Fatal("a list is not a message")
 	}
 }

@@ -1,8 +1,11 @@
 package schema
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // GuardMode says what the guard does with its decisions.
@@ -91,8 +94,9 @@ type GuardRule struct {
 	Unless string `yaml:"unless,omitempty" json:"unless,omitempty"`
 	// Then is ask (the default) or block.
 	Then GuardEffect `yaml:"then,omitempty" json:"then,omitempty"`
-	// Message is shown to the person who is asked, and to the agent when the call is stopped.
-	Message string `yaml:"message,omitempty" json:"message,omitempty"`
+	// Message is shown to the person who is asked, and to the agent when the call is stopped: a text, or one per
+	// language ({fr: ..., en: ...}).
+	Message GuardText `yaml:"message,omitempty" json:"message,omitempty"`
 	// WhenThreshold and UnlessThreshold are the probabilities from which the model's answer is a yes.
 	WhenThreshold   *float64 `yaml:"when_threshold,omitempty" json:"when_threshold,omitempty"`
 	UnlessThreshold *float64 `yaml:"unless_threshold,omitempty" json:"unless_threshold,omitempty"`
@@ -143,4 +147,46 @@ func globMatches(pattern, tool string) bool {
 		}
 		tool, rest = tool[i+len(part):], next
 	}
+}
+
+// GuardText is a text for people, written once or once per language. A plain text is kept under the empty key.
+type GuardText map[string]string
+
+// UnmarshalYAML reads a plain text or a map from a language code to the text.
+func (t *GuardText) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		*t = GuardText{"": n.Value}
+		return nil
+	case yaml.MappingNode:
+		var m map[string]string
+		if err := n.Decode(&m); err != nil {
+			return err
+		}
+		*t = m
+		return nil
+	}
+	return fmt.Errorf("line %d: write a text, or one text per language such as {fr: ..., en: ...}", n.Line)
+}
+
+// In returns the text in lang (fr, or fr-FR), else the plain text, else the English one, else any; empty when there is
+// none.
+func (t GuardText) In(lang string) string {
+	base, _, _ := strings.Cut(strings.ToLower(lang), "-")
+	for _, k := range []string{lang, base, "", "en"} {
+		if s := strings.TrimSpace(t[k]); s != "" {
+			return s
+		}
+	}
+	keys := make([]string, 0, len(t))
+	for k := range t {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		if s := strings.TrimSpace(t[k]); s != "" {
+			return s
+		}
+	}
+	return ""
 }

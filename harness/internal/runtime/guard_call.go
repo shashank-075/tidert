@@ -84,11 +84,8 @@ func (e *Engine) enforceGuard(ctx context.Context, c gatedCall) *ToolOutcome {
 	if refused != nil {
 		return refused
 	}
-	reason := v.Message
-	if reason == "" {
-		reason = v.Reason
-	}
-	res := e.awaitApproval(cardCtx, c.sessionID, c.appID, c.userID, c.correlationID, c.app, c.agent, c.tool, c.callID, module, action, c.args, reason, c.tr, c.in)
+	cardCtx = withGuardApproval(cardCtx, v)
+	res := e.awaitApproval(cardCtx, c.sessionID, c.appID, c.userID, c.correlationID, c.app, c.agent, c.tool, c.callID, module, action, c.args, guardAskText(v), c.tr, c.in)
 	switch res.Result {
 	case approval.ResultApproved, approval.ResultApprovedAlways:
 		return nil
@@ -104,8 +101,8 @@ func (e *Engine) enforceGuard(ctx context.Context, c gatedCall) *ToolOutcome {
 // model's probabilities, which would only teach the agent to rephrase.
 func guardBlockedError(v guard.Verdict) string {
 	msg := "this call was stopped by the app's guard (rule " + v.Rule + ")"
-	if v.Message != "" {
-		msg += ": " + strings.TrimSuffix(v.Message, ".")
+	if m := v.Message.In("en"); m != "" {
+		msg += ": " + strings.TrimSuffix(m, ".")
 	}
 	switch {
 	case v.Failed:
@@ -185,3 +182,31 @@ func (e *Engine) recordGuardDecision(ctx context.Context, c gatedCall, module, a
 
 // guardGate is the gate name of the guard's decisions in the session log and the traces.
 const guardGate = "guard"
+
+// GuardAskText is what the person reads when the guard asks and its rule has no message.
+const GuardAskText = "You did not ask for this action yourself. Do you want it done?"
+
+// guardAskText is the question put to the person: the rule's message, else GuardAskText. The model's reasons and
+// probabilities stay in the trace: they would mean nothing to the person who decides.
+func guardAskText(v guard.Verdict) string {
+	if m := v.Message.In(""); m != "" {
+		return m
+	}
+	return GuardAskText
+}
+
+type guardApprovalKey struct{}
+
+// withGuardApproval marks the approval as the guard's, so that a client can say why it asks, in its user's language.
+func withGuardApproval(ctx context.Context, v guard.Verdict) context.Context {
+	info := map[string]any{"rule": v.Rule}
+	if len(v.Message) > 0 {
+		info["message"] = map[string]string(v.Message)
+	}
+	return context.WithValue(ctx, guardApprovalKey{}, info)
+}
+
+func guardApprovalFrom(ctx context.Context) map[string]any {
+	info, _ := ctx.Value(guardApprovalKey{}).(map[string]any)
+	return info
+}

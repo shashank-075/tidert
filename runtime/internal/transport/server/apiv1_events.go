@@ -97,6 +97,11 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		if card, ok := a.Payload["card"].(string); ok && card != "" {
 			out["card"] = card
 		}
+		// An approval the guard asks for: which rule, and the reason to show in the user's language.
+		if g, ok := a.Payload["guard"]; ok {
+			out["guard"] = g
+			out["reason"] = a.Reason
+		}
 		if a.Kind == "question" {
 			out["question"] = a.Reason
 			for _, k := range []string{"choices", "allow_custom", "default", "placeholder", "multiline"} {

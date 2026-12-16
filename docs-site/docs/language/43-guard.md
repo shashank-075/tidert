@@ -110,7 +110,7 @@ security:
 | `when` | always | A sentence about the call |
 | `unless` | `user_asked` | What lets the call through: `user_asked`, a sentence, or `never` |
 | `then` | `ask` | `ask` the user, or `block` |
-| `message` | | Shown to the user who is asked, and to the agent |
+| `message` | | Shown to the user who is asked, and to the agent: a text, or one per language (`{fr: ..., en: ...}`) |
 | `when_threshold`, `unless_threshold` | `0.5` | The probability from which an answer is a yes |
 
 All the rules that cover a call go in one request, so ten rules cost the same
@@ -144,6 +144,26 @@ lose its tool without anyone noticing:
 - id: anything-dangerous
   min_risk: high
 ```
+
+## What the user sees
+
+When a rule asks, the user gets the app's usual approval request for that call.
+It carries the rule's `message`, or by default *You did not ask for this action
+yourself. Do you want it done?* The model's reasons and probabilities never
+reach the user; they stay in the trace.
+
+Clients of the [public API](../reference/runtime/index.md) receive, on
+`approval.requested`, a `guard` object with the `rule` and every language of its
+`message`, and a `reason` in the default language. Show the message in your
+user's language.
+
+A call the user has just approved is not asked again. The approval counts as the
+user's request: a rule with `then: block` and the default `unless` lets it
+through too. Only a rule with `unless: never`, or with a sentence of its own,
+still applies.
+
+When a rule blocks, nothing is asked. The agent is told the call did not run and
+whether the user can let it through by asking for it.
 
 ## Who can authorize
 
