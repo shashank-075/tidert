@@ -3,6 +3,7 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,8 +76,7 @@ type Engine struct {
 	Tools        ToolCatalog
 	Dispatcher   ToolDispatcher
 
-	allowedSigs       sync.Map
-	onceSigs          sync.Map
+	onceGrants        sync.Map
 	SkillLoader       SkillLoader
 	ModelWindowLookup func(model string) int
 	// ModelWindowWarm fetches a model's window into the cache ModelWindowLookup reads, in the background, with the turn's user
@@ -229,50 +229,68 @@ func toolSignature(module, action string, args map[string]any) string {
 	return base
 }
 
-func (e *Engine) loadAllowedSigs(sessionID string, snap sessionstore.SessionSnapshot) {
-	if len(snap.AllowedSignatures) == 0 {
-		return
-	}
-	set := make(map[string]struct{}, len(snap.AllowedSignatures))
-	for _, sig := range snap.AllowedSignatures {
-		set[sig] = struct{}{}
-	}
-	e.allowedSigs.Store(sessionID, set)
-}
-
+// isToolAllowed reports whether the user allowed this call for good in this session. The list lives in the session's
+// state and nowhere else, so it is freed with it.
 func (e *Engine) isToolAllowed(sessionID, module, action string, args map[string]any) bool {
-	v, ok := e.allowedSigs.Load(sessionID)
-	if !ok {
+	if e.Sessions == nil || sessionID == "" {
 		return false
 	}
-	set := v.(map[string]struct{})
-	sig := toolSignature(module, action, args)
-	if _, ok := set[sig]; ok {
-		return true
+	st, err := e.Sessions.State(sessionID)
+	if err != nil || st == nil {
+		return false
 	}
-	base := module + "." + action
-	_, ok = set[base]
-	return ok
+	st.RLock()
+	defer st.RUnlock()
+	if len(st.AllowedSignatures) == 0 {
+		return false
+	}
+	return slices.Contains(st.AllowedSignatures, toolSignature(module, action, args)) ||
+		slices.Contains(st.AllowedSignatures, module+"."+action)
 }
 
+// onceGrantLife is how long an approval given after its turn ended waits for its call. The call normally follows at once;
+// one that never comes must not stay in memory, nor be usable the next day.
+const onceGrantLife = time.Hour
+
+// GrantOnce lets one exact call through: the same tool with the same arguments, once.
 func (e *Engine) GrantOnce(sessionID, toolName string, params map[string]any) {
 	module, action := splitToolName(toolName)
 	if module == "" || action == "" || sessionID == "" {
 		return
 	}
-	e.onceSigs.Store(sessionID+"\x00"+toolSignature(module, action, params), struct{}{})
+	now := time.Now()
+	e.onceGrants.Range(func(k, v any) bool {
+		if now.Sub(v.(time.Time)) > onceGrantLife {
+			e.onceGrants.Delete(k)
+		}
+		return true
+	})
+	if key, ok := onceKey(sessionID, module, action, params); ok {
+		e.onceGrants.Store(key, now)
+	}
 }
 
 func (e *Engine) consumeOnce(sessionID, module, action string, args map[string]any) bool {
-	_, ok := e.onceSigs.LoadAndDelete(sessionID + "\x00" + toolSignature(module, action, args))
-	return ok
+	key, ok := onceKey(sessionID, module, action, args)
+	if !ok {
+		return false
+	}
+	granted, ok := e.onceGrants.LoadAndDelete(key)
+	return ok && time.Since(granted.(time.Time)) <= onceGrantLife
 }
 
-func (e *Engine) addAllowedSig(sessionID, sig string) {
-	v, _ := e.allowedSigs.LoadOrStore(sessionID, map[string]struct{}{})
-	set := v.(map[string]struct{})
-	set[sig] = struct{}{}
-	e.allowedSigs.Store(sessionID, set)
+// onceKey names a call by everything it would do. A signature is not enough: for a tool without a command or a path it is
+// the tool's name alone, and the approval of one deletion would let another through.
+func onceKey(sessionID, module, action string, args map[string]any) (string, bool) {
+	if len(args) == 0 {
+		args = nil
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return "", false
+	}
+	sum := sha256.Sum256(raw)
+	return sessionID + "\x00" + module + "." + action + "\x00" + string(sum[:]), true
 }
 
 func loadProjectCaps(workdir string) *schema.CapabilitiesConfig {
@@ -809,7 +827,6 @@ func (e *Engine) Run(ctx context.Context, in TurnInput) (*TurnResult, error) {
 	e.injectBackgroundNotifications(ctx, in, tr.ID)
 
 	snap := state.Snapshot()
-	e.loadAllowedSigs(in.SessionID, snap)
 
 	res, endMetrics, runErr := e.runPhases(ctx, tr, app, agent, snap, in)
 	if runErr != nil {
@@ -2585,7 +2602,6 @@ func (e *Engine) awaitApproval(
 		resultEvent = sessionstore.EventApprovalGranted
 		resultStatus = "granted"
 		sig := toolSignature(module, action, params)
-		e.addAllowedSig(sessionID, sig)
 		_, _ = e.Sessions.AppendDurable(ctx, sessionstore.Event{
 			Type:      sessionstore.EventToolAllowed,
 			SessionID: sessionID,
