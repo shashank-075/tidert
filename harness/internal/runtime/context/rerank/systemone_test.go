@@ -11,6 +11,7 @@ import (
 
 	"github.com/tidert/tidert/harness/internal/runtime/context/index"
 	"github.com/tidert/tidert/harness/internal/runtime/context/rerank"
+	"github.com/tidert/tidert/harness/internal/runtime/decision"
 )
 
 func candidates() []index.RerankCandidate {
@@ -29,7 +30,7 @@ func TestSystemOne_SendsOneChoiceQuestionAndOrdersByProbability(t *testing.T) {
 		_, _ = w.Write([]byte(`{"answers":{"tool":{"choice":"record_payment","probabilities":{"record_payment":0.9,"list_invoices":0.1,"unknown_tool":0.5}}}}`))
 	}))
 	defer srv.Close()
-	s := &rerank.SystemOne{URL: srv.URL, APIKey: "k", Model: "jev-1.13.0"}
+	s := &rerank.SystemOne{Model: &decision.SystemOne{URL: srv.URL, APIKey: "k", Model: "jev-1.13.0"}}
 	ranked, err := s.Rerank(context.Background(), "mark invoice as paid", candidates())
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +55,7 @@ func TestSystemOne_ErrorsNeverCarryTheKey(t *testing.T) {
 		http.Error(w, "bad key "+r.Header.Get("authorization"), http.StatusUnauthorized)
 	}))
 	defer srv.Close()
-	_, err := (&rerank.SystemOne{URL: srv.URL, APIKey: "secret-value"}).Rerank(context.Background(), "q", candidates())
+	_, err := (&rerank.SystemOne{Model: &decision.SystemOne{URL: srv.URL, APIKey: "secret-value"}}).Rerank(context.Background(), "q", candidates())
 	if err == nil || strings.Contains(err.Error(), "secret-value") {
 		t.Fatalf("error %v must exist and never carry the key", err)
 	}
@@ -71,7 +72,7 @@ func TestSystemOne_HonoursTheCallersDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := (&rerank.SystemOne{URL: srv.URL}).Rerank(ctx, "q", candidates()); err == nil {
+	if _, err := (&rerank.SystemOne{Model: &decision.SystemOne{URL: srv.URL}}).Rerank(ctx, "q", candidates()); err == nil {
 		t.Fatal("a request past the deadline must fail")
 	}
 	if time.Since(start) > time.Second {
@@ -87,7 +88,7 @@ func TestSystemOne_MalformedAnswersAreErrors(t *testing.T) {
 		"only unknown":     `{"answers":{"tool":{"probabilities":{"other":1}}}}`,
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) }))
-		ranked, err := (&rerank.SystemOne{URL: srv.URL}).Rerank(context.Background(), "q", candidates())
+		ranked, err := (&rerank.SystemOne{Model: &decision.SystemOne{URL: srv.URL}}).Rerank(context.Background(), "q", candidates())
 		srv.Close()
 		if err == nil && len(ranked) > 0 {
 			t.Errorf("%s: got %+v, want an error or nothing so the search keeps its own order", name, ranked)

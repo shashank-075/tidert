@@ -5,6 +5,8 @@ package config
 
 import "github.com/tidert/tidert/runtime/internal/platform/config"
 
+type Config = config.Config
+
 var Defaults = config.Defaults
 
 type WorkerPool = config.WorkerPool

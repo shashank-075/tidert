@@ -30,6 +30,11 @@ const CondToolName = schema.CondToolName
 type ContextBlock = schema.ContextBlock
 type ContextConfig = schema.ContextConfig
 type ContextSection = schema.ContextSection
+
+const DefaultGuardHistory = schema.DefaultGuardHistory
+const DefaultGuardMaxArgumentChars = schema.DefaultGuardMaxArgumentChars
+const DefaultGuardThreshold = schema.DefaultGuardThreshold
+
 type DevBlock = schema.DevBlock
 type FlowBranch = schema.FlowBranch
 type FlowConfig = schema.FlowConfig
@@ -38,6 +43,33 @@ type FlowJoinConfig = schema.FlowJoinConfig
 type FlowNode = schema.FlowNode
 type FlowRetry = schema.FlowRetry
 type FlowRoute = schema.FlowRoute
+
+const GuardAllow = schema.GuardAllow
+const GuardAsk = schema.GuardAsk
+const GuardBlock = schema.GuardBlock
+
+type GuardConfig = schema.GuardConfig
+type GuardEffect = schema.GuardEffect
+
+const GuardEnforce = schema.GuardEnforce
+
+type GuardMode = schema.GuardMode
+
+const GuardObserve = schema.GuardObserve
+const GuardOff = schema.GuardOff
+
+var GuardPatternMatches = schema.GuardPatternMatches
+
+type GuardRule = schema.GuardRule
+type GuardSpeaker = schema.GuardSpeaker
+
+const GuardSpeakerAgent = schema.GuardSpeakerAgent
+const GuardSpeakerContact = schema.GuardSpeakerContact
+const GuardSpeakerTrigger = schema.GuardSpeakerTrigger
+const GuardSpeakerUser = schema.GuardSpeakerUser
+const GuardUnlessNever = schema.GuardUnlessNever
+const GuardUnlessUserAsked = schema.GuardUnlessUserAsked
+
 type Hook = schema.Hook
 type HookAction = schema.HookAction
 type HookCondition = schema.HookCondition
@@ -78,8 +110,13 @@ var NormalizeServers = schema.NormalizeServers
 type OutputConfig = schema.OutputConfig
 
 const OutputJSON = schema.OutputJSON
+const RiskHigh = schema.RiskHigh
 
 type RiskLevel = schema.RiskLevel
+
+const RiskLow = schema.RiskLow
+const RiskMedium = schema.RiskMedium
+
 type RuntimeBlock = schema.RuntimeBlock
 type SecurityBlock = schema.SecurityBlock
 type SkillEntry = schema.SkillEntry

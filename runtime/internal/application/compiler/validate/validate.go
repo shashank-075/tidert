@@ -17,6 +17,7 @@ func Check(file string, doc *yaml.Node, def *schema.AppDefinition, bag *diagnost
 	v.checkMode()
 	v.checkComposerModes()
 	v.checkRemoved()
+	v.checkGuard()
 	v.checkBounds()
 	v.checkRegex()
 	v.checkEnums()

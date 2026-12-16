@@ -37,7 +37,7 @@ func TestInject_EnqueueThenDrain(t *testing.T) {
 	d, done := newQueueTestDaemon(t)
 	defer done()
 
-	if err := d.enqueueMidTurnInject("s1", "app", "u", "cid-1", "fais plutôt X", 0); err != nil {
+	if err := d.enqueueInject("s1", "app", "u", "cid-1", "fais plutôt X", "", 0, nil, nil); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	if q := queueOf(t, d, "s1"); len(q) != 1 || !q[0].Inject || q[0].Message != "fais plutôt X" {
@@ -209,7 +209,7 @@ func TestInject_PhotosSentWhileTheAgentWorksLandWithTheirMessage(t *testing.T) {
 	defer done()
 
 	photo := sessionstore.BlobRef{Hash: "h1", Mime: "image/jpeg"}
-	if err := d.enqueueInject("s1", "app", "u", "cid-1", "", 1, nil, []sessionstore.BlobRef{photo}); err != nil {
+	if err := d.enqueueInject("s1", "app", "u", "cid-1", "", "", 1, nil, []sessionstore.BlobRef{photo}); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	if !d.drainMidTurnInject(context.Background(), "s1", "app") {
@@ -220,5 +220,32 @@ func TestInject_PhotosSentWhileTheAgentWorksLandWithTheirMessage(t *testing.T) {
 	defer state.RUnlock()
 	if len(state.Messages) == 0 || len(state.Messages[0].Attachments) != 1 || state.Messages[0].Attachments[0].Hash != "h1" {
 		t.Fatalf("the photo reaches the conversation with its message: %+v", state.Messages)
+	}
+}
+
+// A mail or a webhook that arrives while the agent works waits in the queue: it must come out as what it is, not as the
+// user's words, or it could authorize a guarded call.
+func TestInject_AWaitingMessageKeepsItsSpeaker(t *testing.T) {
+	d, done := newQueueTestDaemon(t)
+	defer done()
+	for cid, speaker := range map[string]string{"mail": sessionstore.SpeakerTrigger, "mine": ""} {
+		if err := d.enqueueInject("s1", "app", "u", cid, cid, speaker, 0, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !d.drainMidTurnInject(context.Background(), "s1", "app") {
+		t.Fatal("nothing drained")
+	}
+	state, _ := d.sessionStore.State("s1")
+	state.RLock()
+	defer state.RUnlock()
+	got := map[string]string{}
+	for i := range state.Messages {
+		if state.Messages[i].Role == "user" {
+			got[state.Messages[i].Content] = state.Messages[i].Speaker()
+		}
+	}
+	if got["mail"] != sessionstore.SpeakerTrigger || got["mine"] != sessionstore.SpeakerUser {
+		t.Fatalf("speakers = %v", got)
 	}
 }

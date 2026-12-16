@@ -78,6 +78,7 @@
 - [Bundle namespaces - compile-time filesystem injection](https://tidert.dev/docs/language/bundle-namespaces): An app isn't just one YAML file - it's a bundle directory: the YAML plus a structured set of supporting files (prompts, skills, assets, and YAML fragments).
 - [Channels](https://tidert.dev/docs/language/channels): Channels connect a background app to inbound / outbound I/O - Telegram, Discord, WhatsApp, a webhook, an RSS feed, a cron schedule, or a connector event.
 - [Modes](https://tidert.dev/docs/language/modes): Named mode overlays that change an agent's tools, prompt and limits mid-session - switchable by the user or by the agent itself.
+- [Guard](https://tidert.dev/docs/language/guard): A decision model checks the tool calls you choose, right before they run, and stops the ones the user did not ask for.
 - [Client Manifest (`ui:`)](https://tidert.dev/docs/language/client-manifest): TideRT does not draw your screens: your product does, through the API.
 - [Install visibility: debug vs production](https://tidert.dev/docs/language/multi-tenant): An appid is globally unique - there is exactly one install row per appid on a daemon, never one row per user.
 - [YAML grammar](https://tidert.dev/docs/language/grammar): The formal grammar of the schemaversion: 1 TideRT YAML language.

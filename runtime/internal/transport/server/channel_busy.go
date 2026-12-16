@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
 )
@@ -45,7 +46,7 @@ func channelBusyFraming(text, messageID string) string {
 		"then carry on with your work. Your final message still goes to the conversation you are working for.]"
 }
 
-func (d *Daemon) channelAskWhileBusy(ctx context.Context, channelSession, handle, memberSession, text string, hops int) error {
+func (d *Daemon) channelAskWhileBusy(ctx context.Context, channelSession, handle, memberSession, text, speaker string, hops int) error {
 	owner, memberApp, err := d.sessionOwnerApp(memberSession)
 	if err != nil {
 		return err
@@ -61,7 +62,7 @@ func (d *Daemon) channelAskWhileBusy(ctx context.Context, channelSession, handle
 	}).Error; err != nil {
 		return err
 	}
-	return d.enqueueMidTurnInject(memberSession, memberApp, owner, uuid.NewString(), channelBusyFraming(text, mid), 0)
+	return d.enqueueInject(memberSession, memberApp, owner, uuid.NewString(), channelBusyFraming(text, mid), speaker, 0, nil, nil)
 }
 
 func (d *Daemon) channelAskOf(ctx context.Context, c models.AgentMsgCorrelation) (models.ChannelMemberSession, bool) {
@@ -93,7 +94,7 @@ func (d *Daemon) channelAskUnanswered(ctx context.Context, c models.AgentMsgCorr
 	if original := d.channelBusyOriginal(c.TargetSession, c.MessageID); original != "" {
 		note += "\n\n" + original
 	}
-	if err := d.channelDeliverToMember(context.Background(), c.OriginSession, row.Handle, note, "", hops, ""); err != nil && d.logger != nil {
+	if err := d.channelDeliverToMember(context.Background(), c.OriginSession, row.Handle, note, sessionstore.SpeakerRuntime, "", hops, ""); err != nil && d.logger != nil {
 		d.logger.Warn("channel: following up an unanswered message failed", "handle", row.Handle, "err", err.Error())
 	}
 }

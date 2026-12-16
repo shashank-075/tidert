@@ -33,6 +33,7 @@ func (d *Daemon) onTurnQueued(in harness.TurnInput, depth int) {
 			Status:          "queued",
 			Position:        depth,
 			AttachmentCount: in.AttachmentCount,
+			Speaker:         in.Speaker,
 		},
 	}
 	if _, err := d.sessionStore.AppendDurable(context.Background(), ev); err != nil && d.logger != nil {
@@ -41,18 +42,15 @@ func (d *Daemon) onTurnQueued(in harness.TurnInput, depth int) {
 	}
 }
 
-func (d *Daemon) enqueueMidTurnInject(sid, appID, uid, cid, message string, attachmentCount int) error {
-	return d.enqueueMidTurnInjectAuthored(sid, appID, uid, cid, message, attachmentCount, nil)
-}
-
-// enqueueMidTurnInjectAuthored is enqueueMidTurnInject plus an optional author:
+// enqueueMidTurnInjectAuthored is enqueueInject for text, with an optional author:
 // when non-nil the queued inject (and the event it drains into) is tagged as an
 // inter-agent message. author==nil is byte-identical to the plain user path.
 func (d *Daemon) enqueueMidTurnInjectAuthored(sid, appID, uid, cid, message string, attachmentCount int, author *sessionstore.AgentAuthor) error {
-	return d.enqueueInject(sid, appID, uid, cid, message, attachmentCount, author, nil)
+	return d.enqueueInject(sid, appID, uid, cid, message, "", attachmentCount, author, nil)
 }
 
-func (d *Daemon) enqueueInject(sid, appID, uid, cid, message string, attachmentCount int, author *sessionstore.AgentAuthor, atts []sessionstore.BlobRef) error {
+// enqueueInject holds a message for the running turn. speaker is its ExtraSpeaker, empty for the user's own words.
+func (d *Daemon) enqueueInject(sid, appID, uid, cid, message, speaker string, attachmentCount int, author *sessionstore.AgentAuthor, atts []sessionstore.BlobRef) error {
 	if cid == "" {
 		cid = uuid.NewString()
 	}
@@ -80,6 +78,7 @@ func (d *Daemon) enqueueInject(sid, appID, uid, cid, message string, attachmentC
 			Inject:          true,
 			Attachments:     atts,
 			Author:          author,
+			Speaker:         speaker,
 		},
 	})
 	if err == nil && d.sessionRunner != nil {
@@ -232,9 +231,11 @@ func (d *Daemon) rehydrateQueue(sid, appID, userID, userJWT string) {
 			UserJWT:         userJWT,
 			ClientMessageID: e.CorrelationID,
 			Message:         e.Message,
+			Speaker:         e.Speaker,
 		}
 		msg := e.Message
 		cid := e.CorrelationID
+		speaker := e.Speaker
 		persist := func() (uint64, error) {
 			ctxA, cancelA := appendCtx(context.Background())
 			defer cancelA()
@@ -247,6 +248,7 @@ func (d *Daemon) rehydrateQueue(sid, appID, userID, userJWT string) {
 					Role:            "user",
 					Content:         msg,
 					ClientMessageID: cid,
+					Extra:           speakerExtra(speaker),
 				},
 			})
 		}
@@ -277,9 +279,9 @@ func (d *Daemon) drainMidTurnInject(_ context.Context, sid, appID string) bool {
 		return false
 	}
 	type pending struct {
-		cid, msg string
-		author   *sessionstore.AgentAuthor
-		atts     []sessionstore.BlobRef
+		cid, msg, speaker string
+		author            *sessionstore.AgentAuthor
+		atts              []sessionstore.BlobRef
 	}
 	var todo []pending
 	var uid string
@@ -287,7 +289,7 @@ func (d *Daemon) drainMidTurnInject(_ context.Context, sid, appID string) bool {
 	uid = state.UserID
 	for _, e := range state.Queue {
 		if e.Inject {
-			todo = append(todo, pending{cid: e.CorrelationID, msg: e.Message, author: e.Author, atts: e.Attachments})
+			todo = append(todo, pending{cid: e.CorrelationID, msg: e.Message, speaker: e.Speaker, author: e.Author, atts: e.Attachments})
 		}
 	}
 	state.RUnlock()
@@ -295,7 +297,7 @@ func (d *Daemon) drainMidTurnInject(_ context.Context, sid, appID string) bool {
 		return false
 	}
 	for _, p := range todo {
-		if _, ierr := d.injectMidTurnWith(sid, appID, uid, p.cid, p.msg, p.author, p.atts); ierr != nil {
+		if _, ierr := d.injectMidTurnWith(sid, appID, uid, p.cid, p.msg, p.speaker, p.author, p.atts); ierr != nil {
 			if d.logger != nil {
 				d.logger.Warn("inject: drain append failed",
 					"session_id", sid, "cid", p.cid, "err", ierr.Error())
@@ -332,11 +334,11 @@ func (d *Daemon) injectMidTurn(sid, appID, uid, clientMessageID, content string)
 // message so the engine reads it exactly as before. author==nil is identical to
 // the plain user path.
 func (d *Daemon) injectMidTurnAuthored(sid, appID, uid, clientMessageID, content string, author *sessionstore.AgentAuthor) (uint64, error) {
-	return d.injectMidTurnWith(sid, appID, uid, clientMessageID, content, author, nil)
+	return d.injectMidTurnWith(sid, appID, uid, clientMessageID, content, "", author, nil)
 }
 
-func (d *Daemon) injectMidTurnWith(sid, appID, uid, clientMessageID, content string, author *sessionstore.AgentAuthor, atts []sessionstore.BlobRef) (uint64, error) {
-	var extra map[string]any
+func (d *Daemon) injectMidTurnWith(sid, appID, uid, clientMessageID, content, speaker string, author *sessionstore.AgentAuthor, atts []sessionstore.BlobRef) (uint64, error) {
+	extra := speakerExtra(speaker)
 	if author != nil {
 		extra = map[string]any{sessionstore.AgentAuthorExtraKey: author}
 	}
@@ -399,4 +401,12 @@ func hasPendingInject(queue []sessionstore.QueueEntry) bool {
 		}
 	}
 	return false
+}
+
+// speakerExtra marks a message whose words are not the user's; nil for the user's own.
+func speakerExtra(speaker string) map[string]any {
+	if speaker == "" {
+		return nil
+	}
+	return map[string]any{sessionstore.ExtraSpeaker: speaker}
 }

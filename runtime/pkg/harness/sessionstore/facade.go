@@ -65,6 +65,7 @@ const EventTurnStarted = sessionstore.EventTurnStarted
 type EventType = sessionstore.EventType
 
 const EventUserMessage = sessionstore.EventUserMessage
+const ExtraSpeaker = sessionstore.ExtraSpeaker
 
 type FlowPayload = sessionstore.FlowPayload
 type HookPayload = sessionstore.HookPayload
@@ -96,6 +97,15 @@ type RetryPayload = sessionstore.RetryPayload
 type SecurityDecisionPayload = sessionstore.SecurityDecisionPayload
 type SessionSnapshot = sessionstore.SessionSnapshot
 type SessionState = sessionstore.SessionState
+
+const SpeakerAgent = sessionstore.SpeakerAgent
+const SpeakerContact = sessionstore.SpeakerContact
+const SpeakerRuntime = sessionstore.SpeakerRuntime
+const SpeakerTrigger = sessionstore.SpeakerTrigger
+const SpeakerUser = sessionstore.SpeakerUser
+
+var SubAgentSession = sessionstore.SubAgentSession
+
 type Todo = sessionstore.Todo
 type TodoPayload = sessionstore.TodoPayload
 type ToolCallSpec = sessionstore.ToolCallSpec

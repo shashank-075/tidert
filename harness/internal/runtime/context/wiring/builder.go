@@ -500,6 +500,7 @@ func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest,
 	if in.App != nil && in.App.Definition != nil && in.App.Definition.Tools != nil {
 		caps = in.App.Definition.Tools.Capabilities
 	}
+	warnUnmatchedGuardTools(in.App, universe)
 	idx := ib.Build(appActive, caps, in.Agent, universe)
 	if idx != nil && b.Reranker != nil {
 		idx.Reranker, idx.RerankCandidates, idx.RerankTimeout = b.Reranker, b.RerankCandidates, b.RerankTimeout

@@ -249,7 +249,7 @@ func TestChannelDeliver_RunsMemberInItsModeAndModel(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	if err := h.daemon.channelDeliverToMember(ctx, chSid, "chat", "hello", "", 2, ""); err != nil {
+	if err := h.daemon.channelDeliverToMember(ctx, chSid, "chat", "hello", "", "", 2, ""); err != nil {
 		t.Fatalf("deliver: %v", err)
 	}
 	select {
@@ -528,10 +528,10 @@ func TestDeleteQueueEntry_CancelsAQueuedMidTurnInject(t *testing.T) {
 	}
 	_, created := h.do(t, "POST", "/api/apps/chat/sessions", "alice", map[string]any{})
 	sid, _ := created["session_id"].(string)
-	if err := h.daemon.enqueueMidTurnInject(sid, "chat", "alice", "cid-keep", "keep me", 0); err != nil {
+	if err := h.daemon.enqueueInject(sid, "chat", "alice", "cid-keep", "keep me", "", 0, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.daemon.enqueueMidTurnInject(sid, "chat", "alice", "cid-drop", "drop me", 0); err != nil {
+	if err := h.daemon.enqueueInject(sid, "chat", "alice", "cid-drop", "drop me", "", 0, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 

@@ -22,6 +22,7 @@ import (
 
 	"github.com/tidert/tidert/harness/internal/runtime/context/prompt"
 	"github.com/tidert/tidert/harness/internal/runtime/flow"
+	"github.com/tidert/tidert/harness/internal/runtime/guard"
 	"github.com/tidert/tidert/harness/internal/runtime/projectsettings"
 	"github.com/tidert/tidert/harness/internal/runtime/turn"
 	"github.com/tidert/tidert/runtime/pkg/harness/adapter"
@@ -139,6 +140,8 @@ type Engine struct {
 	Logger *slog.Logger
 
 	PolicyEvaluator PolicyEvaluator
+	// Guard judges the calls of the tools an app lists in security.guard; nil when the server has no decision model.
+	Guard *guard.Guard
 
 	PathPolicies PathPolicySource
 
@@ -2645,6 +2648,7 @@ func (e *Engine) awaitApproval(
 	return res
 }
 
+// enforceGate decides whether a call runs: the app's permissions first, then its guard. It returns nil when it does.
 func (e *Engine) enforceGate(
 	ctx context.Context,
 	sessionID, appID, userID, correlationID string,
@@ -2652,6 +2656,24 @@ func (e *Engine) enforceGate(
 	toolName, callID string, args map[string]any,
 	tr *turn.Turn, in *TurnInput,
 ) *ToolOutcome {
+	blocked, approved := e.enforcePermissions(ctx, sessionID, appID, userID, correlationID, app, agent, toolName, callID, args, tr, in)
+	if blocked != nil || guardConfig(app) == nil {
+		return blocked
+	}
+	return e.enforceGuard(ctx, gatedCall{
+		sessionID: sessionID, appID: appID, userID: userID, correlationID: correlationID, app: app, agent: agent,
+		tool: e.resolveToolName(appID, agentIDOf(agent), userID, toolName), callID: callID, args: args, approved: approved, tr: tr, in: in,
+	})
+}
+
+// enforcePermissions applies the app's own rules on a call. approved is true when a person has allowed this very call.
+func (e *Engine) enforcePermissions(
+	ctx context.Context,
+	sessionID, appID, userID, correlationID string,
+	app *appmgr.RuntimeApp, agent *schema.Agent,
+	toolName, callID string, args map[string]any,
+	tr *turn.Turn, in *TurnInput,
+) (blocked *ToolOutcome, approved bool) {
 	agentID := ""
 	if agent != nil {
 		agentID = agent.ID
@@ -2659,7 +2681,7 @@ func (e *Engine) enforceGate(
 	toolName = e.resolveToolName(appID, agentID, userID, toolName)
 	if e.SessionToolGuard != nil && sessionID != "" {
 		if msg := e.SessionToolGuard(sessionID, toolname.Canonicalize(toolName)); msg != "" {
-			return &ToolOutcome{Status: "errored", Error: msg}
+			return &ToolOutcome{Status: "errored", Error: msg}, false
 		}
 	}
 	if hm, ha := splitToolName(toolName); args != nil {
@@ -2670,13 +2692,13 @@ func (e *Engine) enforceGate(
 		}
 	}
 	if g := modeGuardFromCtx(ctx); g.blocks(toolname.Canonicalize(toolName)) {
-		return &ToolOutcome{Status: "errored", Error: g.blockedError(toolName)}
+		return &ToolOutcome{Status: "errored", Error: g.blockedError(toolName)}, false
 	}
 	if pp, ok := workdir.PathPolicyFromContext(ctx); ok {
 		module, action := splitToolName(toolName)
 		if keys := e.pathParamNames(appID, userID, module, action); len(keys) > 0 && !strings.HasPrefix(module, "mcp_") {
 			if err := workdir.EnforceArgs(pp, args, keys...); err != nil {
-				return &ToolOutcome{Status: "errored", Error: "denied by workdir policy: " + err.Error()}
+				return &ToolOutcome{Status: "errored", Error: "denied by workdir policy: " + err.Error()}, false
 			}
 		}
 	}
@@ -2685,33 +2707,33 @@ func (e *Engine) enforceGate(
 		module, action := splitToolName(toolName)
 		switch verdict, reason := e.IdentityGuard(sessionID, module, action, args); verdict {
 		case "deny":
-			return &ToolOutcome{Status: "errored", Error: "denied by the owner's rules for this agent: " + reason}
+			return &ToolOutcome{Status: "errored", Error: "denied by the owner's rules for this agent: " + reason}, false
 		case "approve":
 			if !e.isToolAllowed(sessionID, module, action, args) && !e.consumeOnce(sessionID, module, action, args) {
 				cardCtx, refused := e.serverApprovalCard(ctx, sessionID, appID, userID, agentIDOf(agent), toolName, callID, module, args)
 				if refused != nil {
-					return refused
+					return refused, false
 				}
 				res := e.awaitApproval(cardCtx, sessionID, appID, userID, correlationID, app, agent, toolName, callID, module, action, args, reason, tr, in)
 				switch res.Result {
 				case approval.ResultApproved, approval.ResultApprovedAlways:
 					ownerApproved = true
 				case approval.ResultDenied:
-					return approvalOutcome("declined", DeniedApprovalMessage(res.Reason))
+					return approvalOutcome("declined", DeniedApprovalMessage(res.Reason)), false
 				case approval.ResultTimeout:
-					return approvalOutcome("pending", ParkedApprovalMessage)
+					return approvalOutcome("pending", ParkedApprovalMessage), false
 				default:
-					return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}
+					return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}, false
 				}
 			}
 		}
 	}
 	if e.PolicyEvaluator == nil {
-		return nil
+		return nil, ownerApproved
 	}
 	module, action := splitToolName(toolName)
 	if e.isToolAllowed(sessionID, module, action, args) || e.consumeOnce(sessionID, module, action, args) {
-		return nil
+		return nil, true
 	}
 	d := e.PolicyEvaluator.Evaluate(ctx, EvaluateInput{
 		AppID:       appID,
@@ -2729,28 +2751,28 @@ func (e *Engine) enforceGate(
 		return &ToolOutcome{
 			Status: "errored",
 			Error:  "denied by security policy (" + string(d.Gate) + "): " + d.Reason,
-		}
+		}, false
 	case policy.DecisionNeedsApproval:
 		if ownerApproved {
-			return nil
+			return nil, true
 		}
 		cardCtx, refused := e.serverApprovalCard(ctx, sessionID, appID, userID, agentIDOf(agent), toolName, callID, module, args)
 		if refused != nil {
-			return refused
+			return refused, false
 		}
 		res := e.awaitApproval(cardCtx, sessionID, appID, userID, correlationID, app, agent, toolName, callID, module, action, args, d.Reason, tr, in)
 		switch res.Result {
 		case approval.ResultApproved, approval.ResultApprovedAlways:
-			return nil
+			return nil, true
 		case approval.ResultDenied:
-			return approvalOutcome("declined", DeniedApprovalMessage(res.Reason))
+			return approvalOutcome("declined", DeniedApprovalMessage(res.Reason)), false
 		case approval.ResultTimeout:
-			return approvalOutcome("pending", ParkedApprovalMessage)
+			return approvalOutcome("pending", ParkedApprovalMessage), false
 		case approval.ResultCancelled:
-			return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}
+			return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}, false
 		}
 	}
-	return nil
+	return nil, ownerApproved
 }
 
 func (e *Engine) ToolIndexFQNs(ctx context.Context, appID, agentID, userID string) []string {
@@ -3192,6 +3214,7 @@ func (e *Engine) applyInjection(ctx context.Context, in TurnInput, tr *turn.Turn
 		Message: &sessionstore.MessagePayload{
 			Role:    role,
 			Content: inj.Content,
+			Extra:   map[string]any{sessionstore.ExtraSpeaker: sessionstore.SpeakerRuntime},
 		},
 	}
 	if _, err := e.Sessions.AppendDurable(ctx, ev); err != nil {

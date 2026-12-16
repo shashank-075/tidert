@@ -1114,6 +1114,10 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 	if !d.sessionRunner.IsRunning(sid) {
 		d.closeOrphanQuestions(r.Context(), appID, sid, userIDOf(r.Context()), content)
 	}
+	speaker := ""
+	if req.TriggerEvent != nil {
+		speaker = sessionstore.SpeakerTrigger
+	}
 	effectiveMidTurn := d.midTurnMode(r.Context(), appID)
 	if req.MidTurnMode != "" {
 		effectiveMidTurn = schema.MidTurnMode(req.MidTurnMode).Resolved()
@@ -1122,7 +1126,7 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 		uid := userIDOf(r.Context())
 		answered := d.answerPendingQuestion(r.Context(), appID, sid, uid, content)
 		if !answered || len(req.Attachments) > 0 {
-			if ierr := d.enqueueInject(sid, appID, uid, req.ClientMessageID, content, len(req.Attachments), nil, req.Attachments); ierr != nil {
+			if ierr := d.enqueueInject(sid, appID, uid, req.ClientMessageID, content, speaker, len(req.Attachments), nil, req.Attachments); ierr != nil {
 				writeError(w, appendErrStatus(ierr), "append_failed", ierr.Error())
 				return
 			}
@@ -1134,7 +1138,7 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if effectiveMidTurn == schema.MidTurnInject && d.sessionRunner.IsRunning(sid) {
-		if ierr := d.enqueueMidTurnInject(sid, appID, userIDOf(r.Context()), req.ClientMessageID, content, len(req.Attachments)); ierr != nil {
+		if ierr := d.enqueueInject(sid, appID, userIDOf(r.Context()), req.ClientMessageID, content, speaker, len(req.Attachments), nil, nil); ierr != nil {
 			writeError(w, appendErrStatus(ierr), "append_failed", ierr.Error())
 			return
 		}
@@ -1166,6 +1170,7 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 		Template:        req.Template,
 		ClientMessageID: req.ClientMessageID,
 		Message:         content,
+		Speaker:         speaker,
 		AttachmentCount: len(req.Attachments),
 	}
 	// Refresh the session's host-app context (embed) before this turn — live: a

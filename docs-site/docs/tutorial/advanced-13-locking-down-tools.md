@@ -189,8 +189,8 @@ has many ways to say the same thing. To be sure, grant only the
 commands the agent needs, or ask before each one.
 
 `content_contains` reads the `command` argument of a shell call; it
-does not read the arguments of other tools. To refuse or confirm
-those, use `deny` or `approve` on the action. Every condition is in
+does not read the arguments of other tools. To judge those, use the
+[guard](../language/43-guard.md). Every condition is in
 [Tool hooks](../language/31-tool-hooks.md).
 
 ## Picking the right mechanism
@@ -201,6 +201,7 @@ those, use `deny` or `approve` on the action. Every condition is in
 | Tool exists for hooks/setup but agent shouldn't see it | `capabilities.hidden_actions` (similar to deny but for non-security clutter) |
 | Hard block on a dangerous action regardless of context | `capabilities.deny` |
 | Block some shell commands, allow the rest | A `gate` hook on `tool_start` |
+| Stop what the user did not ask for | `security.guard` |
 | User must approve before tool runs | `default_policy: approve` (or per-grant) |
 
 The mechanisms compose. Real production apps usually combine

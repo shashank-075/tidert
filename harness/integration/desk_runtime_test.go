@@ -32,7 +32,7 @@ type deskRuntime struct {
 
 // startDesk runs the app made of files (app.yaml and what it ships) on the data
 // kept in home, so a second start finds what the first one saved.
-func startDesk(t *testing.T, home string, model *scriptedModel, files map[string]string) *deskRuntime {
+func startDesk(t *testing.T, home string, model *scriptedModel, files map[string]string, setup ...func(*config.Config)) *deskRuntime {
 	t.Helper()
 	t.Setenv("TIDE_EGRESS_GUARD", "0")
 	t.Setenv("TIDE_DATA_DIR", home)
@@ -60,6 +60,9 @@ func startDesk(t *testing.T, home string, model *scriptedModel, files map[string
 	cfg.Background.Manage = false
 	cfg.Logging.Level = "error"
 	cfg.Workers.Embeddings.Count, cfg.Workers.Tokenizer.Count = 0, 0
+	for _, f := range setup {
+		f(&cfg)
+	}
 	d, err := server.Build(&cfg, hostwire.Build)
 	if err != nil {
 		t.Fatal(err)

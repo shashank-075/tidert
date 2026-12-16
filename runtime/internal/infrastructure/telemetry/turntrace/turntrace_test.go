@@ -764,3 +764,28 @@ func TestTurnTrace_ASearchSaysHowItWasRankedAndHowLongTheDecisionTook(t *testing
 		t.Fatal("no search span")
 	}
 }
+
+func TestTurnTrace_AGuardedCallSaysWhatTheGuardDecided(t *testing.T) {
+	rec, spans := recorder(t)
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "g1", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t1", AgentID: "assistant"}},
+		{Type: sessionstore.EventToolCall, SessionID: "g1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "crm.void_invoice"}},
+		{Type: sessionstore.EventSecurityDecision, SessionID: "g1", TsUnixNano: at(2), Security: &sessionstore.SecurityDecisionPayload{
+			Gate: "guard", CallID: "c1", Decision: "needs_approval", Rule: "invoices", Reason: "the user did not ask for it (0.11)", Observed: true, DurationMs: 307}},
+		{Type: sessionstore.EventToolResult, SessionID: "g1", TsUnixNano: at(3), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "crm.void_invoice", Status: "completed"}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "g1", TsUnixNano: at(4), Turn: &sessionstore.TurnPayload{TurnID: "t1", Status: "done", Phase: "done"}},
+	} {
+		rec.Observe(ev)
+	}
+	for _, s := range spans.Ended() {
+		if s.Name() != "tool crm.void_invoice" {
+			continue
+		}
+		if attr(s, "tide.tool.guard.decision").AsString() != "needs_approval" || attr(s, "tide.tool.guard.rule").AsString() != "invoices" ||
+			attr(s, "tide.tool.guard.ms").AsInt64() != 307 || !attr(s, "tide.tool.guard.observed").AsBool() {
+			t.Fatal("the call's span must carry the guard's decision, its rule, its duration and that it was only observed")
+		}
+		return
+	}
+	t.Fatal("no tool span")
+}

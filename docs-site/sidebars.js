@@ -96,6 +96,7 @@ const sidebars = {
         "language/auth",
         "language/composition",
         "language/lsp",
+        "language/guard",
         "language/tool-hooks",
         "language/rules",
         "language/production",

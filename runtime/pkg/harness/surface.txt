@@ -50,6 +50,9 @@ schema internal/application/compiler/schema
 	ContextBlock
 	ContextConfig
 	ContextSection
+	DefaultGuardHistory
+	DefaultGuardMaxArgumentChars
+	DefaultGuardThreshold
 	DevBlock
 	FlowBranch
 	FlowConfig
@@ -58,6 +61,24 @@ schema internal/application/compiler/schema
 	FlowNode
 	FlowRetry
 	FlowRoute
+	GuardAllow
+	GuardAsk
+	GuardBlock
+	GuardConfig
+	GuardEffect
+	GuardEnforce
+	GuardMode
+	GuardObserve
+	GuardOff
+	GuardPatternMatches
+	GuardRule
+	GuardSpeaker
+	GuardSpeakerAgent
+	GuardSpeakerContact
+	GuardSpeakerTrigger
+	GuardSpeakerUser
+	GuardUnlessNever
+	GuardUnlessUserAsked
 	Hook
 	HookAction
 	HookCondition
@@ -87,7 +108,10 @@ schema internal/application/compiler/schema
 	NormalizeServers
 	OutputConfig
 	OutputJSON
+	RiskHigh
 	RiskLevel
+	RiskLow
+	RiskMedium
 	RuntimeBlock
 	SecurityBlock
 	SkillEntry
@@ -196,6 +220,7 @@ policy internal/application/policy
 	GatePolicy
 	GateRisk
 	Invocation
+	IsRuntimeTool
 	IsSystemModule
 	NewRateLimiter
 	PolicyContext
@@ -275,6 +300,7 @@ sessionstore internal/application/sessionstore
 	EventTurnStarted
 	EventType
 	EventUserMessage
+	ExtraSpeaker
 	FlowPayload
 	HookPayload
 	MemoryPayload
@@ -300,6 +326,12 @@ sessionstore internal/application/sessionstore
 	SecurityDecisionPayload
 	SessionSnapshot
 	SessionState
+	SpeakerAgent
+	SpeakerContact
+	SpeakerRuntime
+	SpeakerTrigger
+	SpeakerUser
+	SubAgentSession
 	Todo
 	TodoPayload
 	ToolCallSpec
@@ -470,6 +502,7 @@ harnesstest/worker internal/infrastructure/worker
 	Spec
 
 harnesstest/config internal/platform/config
+	Config
 	Defaults
 	WorkerPool
 

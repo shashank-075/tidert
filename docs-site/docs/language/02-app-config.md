@@ -21,7 +21,7 @@ schema exactly.
 | `runtime` | no | Modes, workdir, hooks, injection |
 | `agents` | no | Agent list |
 | `tools` | no | `modules`, `capabilities`, `channels` |
-| `security` | no | Credentials schema |
+| `security` | no | Credentials schema, guard |
 | `ui` | no | Client manifest |
 | `dev` | no | Variables, skills, secrets helpers |
 | `flow` | no | Declarative flow graph |
@@ -207,9 +207,10 @@ rewritten to `filesystem`. The Git module remains registered as
 ```yaml
 security:
   credentials_schema: {}
+  guard: {}                # a decision model checks some calls
 ```
 
-See [Credentials](../reference/runtime/credentials.md).
+See [Credentials](../reference/runtime/credentials.md) and [Guard](43-guard.md).
 
 ## Minimal valid sketch
 

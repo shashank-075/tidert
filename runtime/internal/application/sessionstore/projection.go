@@ -77,6 +77,7 @@ func applyLocked(s *SessionState, ev *Event) {
 			TriggerEvent:       cloneAnyMap(ev.Message.TriggerEvent),
 			Internal:           ev.Message.Extra[ExtraInternalNote] == true,
 			Author:             AgentAuthorOf(ev.Message.Extra),
+			WrittenBy:          speakerOf(ev.Message.Extra),
 		})
 		if ev.Type == EventUserMessage {
 			s.TurnCount++
@@ -255,6 +256,7 @@ func applyLocked(s *SessionState, ev *Event) {
 			Inject:          ev.Queue.Inject,
 			Attachments:     ev.Queue.Attachments,
 			Author:          ev.Queue.Author,
+			Speaker:         ev.Queue.Speaker,
 		})
 		reindexQueue(s)
 
@@ -857,4 +859,9 @@ func ToolResultMessage(ev *Event) Message {
 		m.Content = resultParts[0].Text
 	}
 	return m
+}
+
+func speakerOf(extra map[string]any) string {
+	s, _ := extra[ExtraSpeaker].(string)
+	return s
 }

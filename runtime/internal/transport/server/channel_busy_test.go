@@ -29,7 +29,7 @@ func TestChannelBusy_AnotherConversationIsAnsweredWithoutStoppingTheWork(t *test
 	d.sessionRunner = newSessionRunner(func(context.Context, harness.TurnInput) error { return nil }, 0, slog.Default())
 	d.sessionRunner.registerCancel("member-sess", func(error) {})
 
-	if err := d.channelDeliverToMember(ctx, "thread-sess", "code", "Tu peux me dire où est le logo ?", "", 2, ""); err != nil {
+	if err := d.channelDeliverToMember(ctx, "thread-sess", "code", "Tu peux me dire où est le logo ?", "", "", 2, ""); err != nil {
 		t.Fatal(err)
 	}
 	var asks []models.AgentMsgCorrelation
@@ -61,7 +61,7 @@ func TestChannelBusy_AnotherConversationIsAnsweredWithoutStoppingTheWork(t *test
 		t.Fatal("the answer shows in the thread, signed by the member")
 	}
 
-	if err := d.channelDeliverToMember(ctx, "thread-sess", "code", "Et la couleur ?", "", 2, ""); err != nil {
+	if err := d.channelDeliverToMember(ctx, "thread-sess", "code", "Et la couleur ?", "", "", 2, ""); err != nil {
 		t.Fatal(err)
 	}
 	d.gdb.Find(&asks, "target_session = ?", "member-sess")

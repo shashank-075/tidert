@@ -223,6 +223,8 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 				attribute.Float64("tide.context.pressure", c.Pressure),
 			)
 		}
+	case sessionstore.EventSecurityDecision:
+		recordGuard(t, ev)
 	case sessionstore.EventApprovalRequest:
 		if p := ev.Approval; p != nil {
 			if t.approvals == nil {
@@ -691,4 +693,27 @@ func toInt64(v any) (int64, bool) {
 		return int64(n), true
 	}
 	return 0, false
+}
+
+// recordGuard writes the guard's decision on the span of the call it judged. Other gates are not traced here.
+func recordGuard(t *openTurn, ev sessionstore.Event) {
+	p := ev.Security
+	if p == nil || p.Gate != "guard" {
+		return
+	}
+	span := t.tools[p.CallID]
+	if span == nil {
+		return
+	}
+	span.SetAttributes(
+		attribute.String("tide.tool.guard.decision", p.Decision),
+		attribute.String("tide.tool.guard.reason", clip(p.Reason)),
+		attribute.Int64("tide.tool.guard.ms", p.DurationMs),
+	)
+	if p.Rule != "" {
+		span.SetAttributes(attribute.String("tide.tool.guard.rule", p.Rule))
+	}
+	if p.Observed {
+		span.SetAttributes(attribute.Bool("tide.tool.guard.observed", true))
+	}
 }

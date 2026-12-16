@@ -12,8 +12,8 @@ import (
 // checkRemoved refuses the settings of the behavior engine, which no longer exists. They are an error and not an unknown
 // key to pass over: an app could rely on one of its rules to stop an action, and must not lose that without a word.
 func (v *validator) checkRemoved() {
-	const instead = "the behavior engine was removed. Use tools.capabilities to deny a tool or ask before it runs, or a " +
-		"tool_start hook with a gate to refuse some shell commands"
+	const instead = "the behavior engine was removed. Use tools.capabilities to deny a tool or ask before it runs, or " +
+		"security.guard to check some calls with a decision model"
 	if _, security, ok := parse.FindKey(v.doc, "security"); ok && parse.IsMapping(security) {
 		if _, _, ok := parse.FindKey(security, "behavior"); ok {
 			v.errf(diagnostic.CodeRemovedField, "security.behavior", "security.behavior: %s", instead)

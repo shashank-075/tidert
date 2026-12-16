@@ -189,9 +189,15 @@ type SecurityDecisionPayload struct {
 	RiskLevel      string         `json:"risk_level,omitempty"`
 	ParamsRedacted map[string]any `json:"params,omitempty"`
 	Decision       string         `json:"decision"`
-	Gate           string         `json:"gate"`
-	Reason         string         `json:"reason,omitempty"`
-	Caller         string         `json:"caller"`
+	// CallID, Rule, Observed and DurationMs are set by the guard: the call it judged, the rule that stopped it, whether
+	// the decision was only recorded, and how long the decision model took.
+	CallID     string `json:"call_id,omitempty"`
+	Rule       string `json:"rule,omitempty"`
+	Observed   bool   `json:"observed,omitempty"`
+	DurationMs int64  `json:"duration_ms,omitempty"`
+	Gate       string `json:"gate"`
+	Reason     string `json:"reason,omitempty"`
+	Caller     string `json:"caller"`
 }
 
 type MessagePayload struct {
@@ -400,6 +406,8 @@ type QueuePayload struct {
 	// Attachments ride with a queued inject (photos sent while the agent works)
 	// so they land in the conversation with its message.
 	Attachments []BlobRef `json:"attachments,omitempty"`
+	// Speaker is the waiting message's ExtraSpeaker; empty for the user's own words.
+	Speaker string `json:"speaker,omitempty"`
 	// Author, when set, marks this queued inject as an inter-agent message so the
 	// drained event carries the author identity. nil for ordinary user injects.
 	Author *AgentAuthor `json:"author,omitempty"`
@@ -597,6 +605,17 @@ func (e Event) HiddenFromClient() bool {
 }
 
 const ExtraInternalNote = "internal_note"
+
+// ExtraSpeaker names who wrote a message that carries the user role but not the user's words: SpeakerRuntime for a text
+// the app's configuration injected, SpeakerContact for a person outside the account who writes on a channel.
+const (
+	ExtraSpeaker   = "speaker"
+	SpeakerUser    = "user"
+	SpeakerTrigger = "trigger"
+	SpeakerAgent   = "agent"
+	SpeakerContact = "contact"
+	SpeakerRuntime = "runtime"
+)
 
 var silentReply = regexp.MustCompile(`^[\s*_\x60"']*NO_REPLY[\s.!*_\x60"']*$`)
 

@@ -66,6 +66,8 @@ the dispatch sequence both threat models share.
 - Credentials vault, encrypted at rest with NaCl `secretbox`
   under a single local key:
   [Credentials](../reference/runtime/credentials.md).
+- Checking that the user asked for a call, with a decision model:
+  [Guard](../language/43-guard.md).
 - Every hook condition and the `gate` action:
   [Tool hooks](../language/31-tool-hooks.md).
 

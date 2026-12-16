@@ -188,12 +188,14 @@ See [App Configuration -> tools](02-app-config.md#tools).
 
 ```ebnf
 SecurityBlock ::= {
-                    [ credentials_schema: CredentialsSchemaConfig ]
+                    [ credentials_schema: CredentialsSchemaConfig ],
+                    [ guard: GuardConfig ]                     # see Guard
                   }
 ```
 
-Its grammar is covered in
-[Credentials](../reference/runtime/credentials.md).
+Each sub-block is covered in
+[Credentials](../reference/runtime/credentials.md)
+and [Guard](43-guard.md).
 
 ## `ui:` UIBlock
 

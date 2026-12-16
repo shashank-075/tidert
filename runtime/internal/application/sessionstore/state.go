@@ -122,6 +122,8 @@ type Message struct {
 	// Author is the agent that wrote this message, for a message another agent
 	// sent through agent messaging; nil for the user's and the agent's own.
 	Author *AgentAuthor `json:"author,omitempty"`
+	// WrittenBy is the message's ExtraSpeaker; read it through Speaker.
+	WrittenBy string `json:"written_by,omitempty"`
 
 	// Exact token count, and the vocabulary it was counted in. Filled once,
 	// off the turn path, and never recomputed: a session's total is the sum of
@@ -130,6 +132,24 @@ type Message struct {
 	// redone before it can be trusted.
 	Tokens      int    `json:"tokens,omitempty"`
 	TokensModel string `json:"tokens_model,omitempty"`
+}
+
+// Speaker says whose words a user-role message carries. Only SpeakerUser is the user: hooks, other agents, triggers and
+// outside contacts also write with the user role, and none of them speaks for the user.
+func (m *Message) Speaker() string {
+	switch {
+	case m.Role != "user":
+		return m.Role
+	case m.Internal:
+		return SpeakerRuntime
+	case m.WrittenBy != "":
+		return m.WrittenBy
+	case m.Author != nil:
+		return SpeakerAgent
+	case len(m.TriggerEvent) > 0:
+		return SpeakerTrigger
+	}
+	return SpeakerUser
 }
 
 type ToolCallState struct {
@@ -193,6 +213,7 @@ type QueueEntry struct {
 	ErrorCode       string    `json:"error_code,omitempty"`
 	Inject          bool      `json:"inject,omitempty"`
 	Attachments     []BlobRef `json:"attachments,omitempty"`
+	Speaker         string    `json:"speaker,omitempty"`
 	// Author marks a queued inject as an inter-agent message (nil for user injects).
 	Author *AgentAuthor `json:"author,omitempty"`
 }
@@ -501,6 +522,9 @@ func cloneStringMap(in map[string]string) map[string]string {
 }
 
 func cloneAnyMap(in map[string]any) map[string]any {
+	if len(in) == 0 {
+		return nil
+	}
 	out := make(map[string]any, len(in))
 	for k, v := range in {
 		out[k] = v

@@ -38,6 +38,7 @@ type Config struct {
 	Replay     Replay          `koanf:"replay"`
 	Knowledge  Knowledge       `koanf:"knowledge"`
 	ToolSearch ToolSearch      `koanf:"tool_search"`
+	Guard      Guard           `koanf:"guard"`
 }
 
 // Replay lets a conversation be run again against recorded tool results, to
@@ -855,6 +856,25 @@ type VectorStore struct {
 	APIKey    string `koanf:"api_key"`
 	DSN       string `koanf:"dsn"`
 	IndexName string `koanf:"index_name"`
+}
+
+// Guard configures the decision model that judges the calls of the apps that declare security.guard. Nothing is sent to
+// it for the other apps.
+type Guard struct {
+	Decision GuardDecision `koanf:"decision"`
+}
+
+// GuardDecision is the decision model of the guard. Without a URL, the calls an app guards follow its on_failure.
+type GuardDecision struct {
+	// URL is a System One endpoint: a TideRT gateway's /v1/decisions, https://api.typesafe.ai/v1/systemone, or any
+	// compatible service.
+	URL string `koanf:"url"`
+	// Model names the decision model at that endpoint, for example jev-1.13.0.
+	Model string `koanf:"model"`
+	// APIKeyEnv names the environment variable holding the key; the key itself never goes in the config file.
+	APIKeyEnv string `koanf:"api_key_env"`
+	// Timeout bounds the wait for the model; past it on_failure applies (default 2s).
+	Timeout time.Duration `koanf:"timeout"`
 }
 
 // ToolSearch configures how search_tools ranks an agent's tools.

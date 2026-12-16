@@ -209,6 +209,7 @@ what that looks like from the app-author side.
 
 - Block-level reference: [App Configuration](02-app-config.md)
   - `tools.capabilities`.
+- Checking that the user asked for a call: [Guard](43-guard.md).
 - Refusing a shell command by its text: [Tool hooks](31-tool-hooks.md),
   action `gate`.
 - Credentials vault (separate from the gate engine):

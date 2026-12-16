@@ -160,7 +160,8 @@ func (d *Daemon) appendCustomerMessageIn(ctx context.Context, sessionID, appID, 
 		ctxA, cancel := appendCtx(ctx)
 		n, err := d.sessionStore.AppendDurable(ctxA, sessionstore.Event{
 			Type: sessionstore.EventUserMessage, SessionID: sessionID, AppID: appID, UserID: userID,
-			Message: &sessionstore.MessagePayload{Role: "user", Content: visible, Attachments: images},
+			Message: &sessionstore.MessagePayload{Role: "user", Content: visible, Attachments: images,
+				Extra: map[string]any{sessionstore.ExtraSpeaker: sessionstore.SpeakerContact}},
 		})
 		cancel()
 		if err != nil {

@@ -556,7 +556,7 @@ func (d *Daemon) channelPostMsg(ctx context.Context, channelSession, text, jwt, 
 	delivered := quotesContext(quotes) + speak(text) + channelMessageRef(seq)
 	hops := channelRounds(def.Channel)
 	for _, handle := range channelRecipients(d.channelWithIdentities(ctx, owner, def.Channel), text, "", true) {
-		if derr := d.channelDeliverToMember(ctx, channelSession, handle, delivered+channelRulesReminder(def.Channel, handle), jwt, hops, skill); derr != nil {
+		if derr := d.channelDeliverToMember(ctx, channelSession, handle, delivered+channelRulesReminder(def.Channel, handle), "", jwt, hops, skill); derr != nil {
 			d.channelMemberUnreachable(channelSession, chanApp, owner, team[handle].at(handle), derr)
 		}
 	}
@@ -610,7 +610,8 @@ func (d *Daemon) emitChannelActivity(ctx context.Context, channelSession, handle
 
 // channelDeliverToMember delivers text into the member's own session (bound to
 // the shared workdir), records the remaining round budget, and runs its turn.
-func (d *Daemon) channelDeliverToMember(ctx context.Context, channelSession, handle, text, jwt string, hops int, skill string) error {
+// speaker is the text's ExtraSpeaker: empty only when the user wrote it.
+func (d *Daemon) channelDeliverToMember(ctx context.Context, channelSession, handle, text, speaker, jwt string, hops int, skill string) error {
 	if hops < 1 {
 		return nil
 	}
@@ -619,7 +620,7 @@ func (d *Daemon) channelDeliverToMember(ctx context.Context, channelSession, han
 		return err
 	}
 	if skill == "" && d.sessionRunner != nil && d.sessionRunner.IsRunning(sid) && d.channelTurnOwnedElsewhere(ctx, sid, channelSession) {
-		return d.channelAskWhileBusy(ctx, channelSession, handle, sid, text, hops)
+		return d.channelAskWhileBusy(ctx, channelSession, handle, sid, text, speaker, hops)
 	}
 	if d.gdb != nil {
 		d.gdb.WithContext(ctx).Model(&models.ChannelMemberSession{}).
@@ -649,12 +650,12 @@ func (d *Daemon) channelDeliverToMember(ctx context.Context, channelSession, han
 		defer cancelA()
 		return d.sessionStore.AppendDurable(ctxA, sessionstore.Event{
 			Type: sessionstore.EventUserMessage, SessionID: sid, AppID: memberApp, UserID: owner,
-			Message: &sessionstore.MessagePayload{Role: "user", Content: text},
+			Message: &sessionstore.MessagePayload{Role: "user", Content: text, Extra: speakerExtra(speaker)},
 		})
 	}
 	if d.sessionRunner != nil && d.sessionRunner.IsRunning(sid) {
 		if skill == "" {
-			return d.enqueueMidTurnInject(sid, memberApp, owner, uuid.NewString(), text, 0)
+			return d.enqueueInject(sid, memberApp, owner, uuid.NewString(), text, speaker, 0, nil, nil)
 		}
 		d.ensureSessionModelWindow(context.Background(), owner, memberApp, sid, tok)
 		_, _, _, err := d.sessionRunner.SubmitUserTurn(harness.TurnInput{
@@ -886,7 +887,7 @@ func (d *Daemon) channelPostMember(ctx context.Context, row models.ChannelMember
 		if d.budgets().blocks(budgetKey{Principal: chanOwner, Channel: chanDef.App.AppID, Handle: handle}, schema.BudgetForMessages) {
 			continue
 		}
-		if e := d.channelDeliverToMember(ctx, row.ChannelSession, handle, quotesContext(quotes)+"@"+speakerAt+": "+text+channelMessageRef(postedSeq)+channelRulesReminder(chanDef.Channel, handle), "", hops-1, ""); e != nil {
+		if e := d.channelDeliverToMember(ctx, row.ChannelSession, handle, quotesContext(quotes)+"@"+speakerAt+": "+text+channelMessageRef(postedSeq)+channelRulesReminder(chanDef.Channel, handle), sessionstore.SpeakerAgent, "", hops-1, ""); e != nil {
 			d.channelMemberUnreachable(row.ChannelSession, chanApp, chanOwner, d.channelTeam(ctx, chanOwner, chanDef)[handle].at(handle), e)
 		}
 	}
