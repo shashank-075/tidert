@@ -34,8 +34,12 @@ schema internal/application/compiler/schema
 	ActionGate
 	ActionLog
 	ActionNotify
+	AddUsedAtCompaction
+	AddUsedImmediately
+	AddUsedOf
 	Agent
 	AgentModules
+	AllToolFocusAddUsed
 	AppDefinition
 	AppMeta
 	Brain
@@ -119,6 +123,7 @@ schema internal/application/compiler/schema
 	SubAgentsConfig
 	TemplateBlock
 	ToolFocus
+	ToolFocusAddUsed
 	ToolInjection
 	ToolInjectionCompactDirect
 	ToolInjectionDirect
@@ -256,6 +261,7 @@ sessionstore internal/application/sessionstore
 	Bus
 	BusConfig
 	ContextCompactPayload
+	ContextCompactionState
 	ContextSummaryPayload
 	CostPayload
 	DiskFlusherConfig

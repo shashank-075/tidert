@@ -17,6 +17,7 @@ type BlobRef = sessionstore.BlobRef
 type Bus = sessionstore.Bus
 type BusConfig = sessionstore.BusConfig
 type ContextCompactPayload = sessionstore.ContextCompactPayload
+type ContextCompactionState = sessionstore.ContextCompactionState
 type ContextSummaryPayload = sessionstore.ContextSummaryPayload
 type CostPayload = sessionstore.CostPayload
 type DiskFlusherConfig = sessionstore.DiskFlusherConfig

@@ -939,7 +939,7 @@ func (e *Engine) runPhases(
 			AppVersion:               appVersion,
 			UserID:                   in.UserID,
 			Focus:                    in.Focus,
-			UsedTools:                usedTools(snap.ToolCalls),
+			UsedTools:                usedToolsInList(snap, appRuntime(app), agent),
 			MemoryEnabled:            memEnabled,
 			HistoryEnabled:           e.HistoryRecall,
 			AgentEnabled:             agentEnabled,
@@ -1413,7 +1413,11 @@ func (e *Engine) runPhases(
 		// the agent the new mode's instructions, and the next turn re-injects the
 		// mode prompt cleanly; rebuilding it mid-loop would risk double-appending
 		// the behavior/context blocks.)
-		tools, promoted = promoteFound(tools, reachable, resp.ToolCalls, outcomes, promoted)
+		// With tool_focus.add_used: at_compaction the list stays as it is for the whole turn: a found tool is called through
+		// execute_tool, and the provider's cache of the conversation is not lost at the next step.
+		if promotesFoundTools(app, agent) {
+			tools, promoted = promoteFound(tools, reachable, resp.ToolCalls, outcomes, promoted)
+		}
 		if snap.ActiveMode != "" && snap.ActiveMode != appliedMode {
 			if nt, ng, okm := e.modePartition(app, in, modeAgentID, snap.ActiveMode, fullTools); okm {
 				tools = nt

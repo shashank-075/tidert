@@ -57,6 +57,32 @@ type SubAgentsConfig struct {
 type ToolFocus struct {
 	Core   []string `yaml:"core,omitempty" json:"core,omitempty"`
 	Budget int      `yaml:"budget,omitempty" json:"budget,omitempty"`
+	// AddUsed says when a tool the agent found or ran joins the model's tool list: immediately (the default: at the
+	// next step), or at_compaction. Each change of the list makes the provider read the whole prompt again, uncached;
+	// until then the agent calls the tool through execute_tool.
+	AddUsed ToolFocusAddUsed `yaml:"add_used,omitempty" json:"add_used,omitempty"`
+}
+
+// ToolFocusAddUsed is when a tool the conversation ran joins the model's tool list.
+type ToolFocusAddUsed string
+
+const (
+	AddUsedImmediately  ToolFocusAddUsed = "immediately"
+	AddUsedAtCompaction ToolFocusAddUsed = "at_compaction"
+)
+
+// AllToolFocusAddUsed lists the values of tool_focus.add_used.
+var AllToolFocusAddUsed = []ToolFocusAddUsed{AddUsedImmediately, AddUsedAtCompaction}
+
+// AddUsedOf is the agent's setting, else the app's, else immediately.
+func AddUsedOf(rt *RuntimeBlock, agent *Agent) ToolFocusAddUsed {
+	if agent != nil && agent.ToolFocus != nil && agent.ToolFocus.AddUsed != "" {
+		return agent.ToolFocus.AddUsed
+	}
+	if rt != nil && rt.ToolFocus != nil && rt.ToolFocus.AddUsed != "" {
+		return rt.ToolFocus.AddUsed
+	}
+	return AddUsedImmediately
 }
 
 type LockedConfig struct {

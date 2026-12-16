@@ -56,8 +56,38 @@ runtime. Nothing to turn on.
 - **Per conversation, and only what the user may still reach.** A tool withdrawn
   from the user, or removed from the app, is not offered again.
 
-The list changes only when the agent runs a tool for the first time, which keeps
-the provider's prompt cache valid from one message to the next.
+### Keep the list put: `add_used`
+
+By default a found tool joins the list at the next step of the turn, and a
+tool that was run stays from then on. Each change of the list makes the
+provider read the whole prompt again, without its cache: the tools come before
+the conversation in the request.
+
+```yaml
+runtime:
+  tool_focus:
+    add_used: at_compaction    # default: immediately
+```
+
+With `at_compaction`, the list stays as it is between two compactions of the
+conversation. A tool found in the meantime is called through `execute_tool`,
+and joins the list at the next compaction, which rewrites the start of the
+prompt anyway.
+
+Measured on a production assistant (DeepSeek V4.1 Flash, 36 messages per mode,
+two runs each, alternated):
+
+| | `immediately` | `at_compaction` |
+|---|---|---|
+| Cost | $0.191 | $0.112 |
+| Prompt read from cache | 82–83% | 87–94% |
+| Calls where the cache broke | 30% | 17% |
+| Model calls | 96 | 89 |
+| Tool calls per message | 1.44–1.67 | 1.44 |
+| Correct answers | 36/36 | 36/36 |
+
+No argument error on the tools called through `execute_tool`. These were short
+conversations: in long ones each break bills more history again.
 
 ## How tools are ranked
 

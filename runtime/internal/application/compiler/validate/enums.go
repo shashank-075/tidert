@@ -15,6 +15,9 @@ func (v *validator) checkEnums() {
 		v.enum("runtime.session_mode", string(rt.SessionMode), enumStrings(schema.AllSessionModes))
 		v.enum("runtime.workdir_mode", string(rt.WorkdirMode), enumStrings(schema.AllWorkdirModes))
 		v.enum("runtime.tool_injection", string(rt.ToolInjection), enumStrings(schema.AllToolInjections))
+		if rt.ToolFocus != nil {
+			v.enum("runtime.tool_focus.add_used", string(rt.ToolFocus.AddUsed), enumStrings(schema.AllToolFocusAddUsed))
+		}
 		if rt.Input != nil {
 			v.enum("runtime.input.type", string(rt.Input.Type), enumStrings(schema.AllInputTypes))
 		}

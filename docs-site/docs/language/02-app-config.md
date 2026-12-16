@@ -151,7 +151,12 @@ runtime:
   tool_focus:
     core: [search_entities, open_page]
     budget: 12000          # tokens the loaded tools may take
+    add_used: at_compaction  # found tools join the list at the next compaction (default: immediately)
 ```
+
+`add_used: at_compaction` keeps the list the same for the whole turn, so the
+provider's prompt cache holds; see
+[Tool search](../reference/runtime/tool-search.md#keep-the-list-put-add_used).
 
 An agent that does different work can have its own core. It replaces the
 app's for that agent only, so a coordinator keeps a short list while a

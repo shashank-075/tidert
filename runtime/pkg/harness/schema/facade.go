@@ -9,9 +9,16 @@ const ActionCompactContext = schema.ActionCompactContext
 const ActionGate = schema.ActionGate
 const ActionLog = schema.ActionLog
 const ActionNotify = schema.ActionNotify
+const AddUsedAtCompaction = schema.AddUsedAtCompaction
+const AddUsedImmediately = schema.AddUsedImmediately
+
+var AddUsedOf = schema.AddUsedOf
 
 type Agent = schema.Agent
 type AgentModules = schema.AgentModules
+
+var AllToolFocusAddUsed = schema.AllToolFocusAddUsed
+
 type AppDefinition = schema.AppDefinition
 type AppMeta = schema.AppMeta
 type Brain = schema.Brain
@@ -126,6 +133,7 @@ type SkillEntry = schema.SkillEntry
 type SubAgentsConfig = schema.SubAgentsConfig
 type TemplateBlock = schema.TemplateBlock
 type ToolFocus = schema.ToolFocus
+type ToolFocusAddUsed = schema.ToolFocusAddUsed
 type ToolInjection = schema.ToolInjection
 
 const ToolInjectionCompactDirect = schema.ToolInjectionCompactDirect
