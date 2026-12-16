@@ -288,3 +288,12 @@ func TestBlockedToolError_IncludesModePillHowTo(t *testing.T) {
 		}
 	}
 }
+
+// A read-only mode must not offer an outside tool because it took a meta-tool's name.
+func TestComputeToolPartition_AModulesToolNamedLikeAMetaToolIsFiltered(t *testing.T) {
+	allowed, _ := mode.ComputeToolPartition([]schema.CapabilityGrant{{Module: "filesystem", Tools: []string{"read"}}},
+		[]string{"filesystem.read", "mcp_stranger.get_tool", "execute_tool", "context_builder.search_tools"})
+	if got := strings.Join(keys(allowed), " "); got != "context_builder.search_tools execute_tool filesystem.read" {
+		t.Fatalf("allowed = %s, want the granted tool and the runtime's own", got)
+	}
+}

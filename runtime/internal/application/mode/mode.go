@@ -124,7 +124,7 @@ func ComputeToolPartition(grants []schema.CapabilityGrant, offered []string) (al
 	for _, name := range offered {
 		module, action := splitFQN(name)
 
-		if policy.IsSystemModule(module) || policy.IsMetaTool(action) || policy.IsRuntimeInternalModule(module) {
+		if policy.IsSystemModule(module) || policy.IsMetaTool(name) || policy.IsRuntimeInternalModule(module) {
 			allowed[name] = struct{}{}
 			continue
 		}

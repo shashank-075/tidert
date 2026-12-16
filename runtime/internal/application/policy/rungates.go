@@ -58,7 +58,9 @@ func RunGates(inv Invocation, pc PolicyContext) Decision {
 		return Decision{Kind: DecisionAllow, Gate: "runtime_internal_bypass",
 			Reason: "module " + inv.Module + " is a runtime-internal subsystem (dispatcher-intercepted)"}
 	}
-	if IsMetaTool(inv.Action) {
+	// Only a bare name is the runtime's: a tool of a module, or of an outside MCP server, that takes a meta-tool's name is
+	// gated like any other.
+	if inv.Module == "" && IsMetaTool(inv.Action) {
 		return Decision{Kind: DecisionAllow, Gate: "meta_tool_bypass",
 			Reason: "action " + inv.Action + " is a meta-tool dispatched by the runtime"}
 	}
