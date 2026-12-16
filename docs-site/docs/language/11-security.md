@@ -53,6 +53,7 @@ compile error.
 | `approve` | list[CapabilityGrant] | `[]` | Each call pauses for user approval. |
 | `deny` | list[CapabilityGrant] | `[]` | Hard block. |
 | `approval_timeout` | int [30, 3600] | `300` | Seconds before an unanswered approval auto-denies. |
+| `approval_on_message` | `wait` \| `answer` | `wait` | What a message the user writes does to a card that waits. `wait`: the message is held until they decide. `answer`: the card closes, the action is not run, and the agent reads the message at once. |
 | `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from setup steps / hooks / channels. |
 | `hidden_actions` | list[CapabilityGrant] | `[]` | Specific actions hidden but executable internally. |
 
@@ -148,6 +149,16 @@ the approval queue. The user picks `approve` / `deny` (or the app's
 custom choices); the runtime resumes the turn with the choice
 threaded back into the agent's context. If no answer comes within
 `approval_timeout` seconds, the call auto-denies.
+
+People often type instead of clicking ("yes, but only for this
+client"). With `approval_on_message: answer`, that message is the
+answer: every card waiting in the conversation closes, nothing is
+run, and the agent reads the message in the same turn. The agent is
+told that the action was not refused; if the user still wants it, it
+asks again on a new card, with what they changed. A message never
+approves an action, even "yes, go ahead": only a decision on the card
+does. The cards of a sub-agent belong to its own conversation and are
+not closed by a message to its parent.
 
 ### Risk levels
 

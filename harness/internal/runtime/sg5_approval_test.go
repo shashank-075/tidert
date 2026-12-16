@@ -2,6 +2,7 @@ package runtime_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -201,6 +202,81 @@ func TestSG5_Denied_NoDispatcher_OutcomeErrored(t *testing.T) {
 	}
 	if !strings.Contains(tr.Tool.Error, "too risky") {
 		t.Errorf("error should include reason : %q", tr.Tool.Error)
+	}
+}
+
+func runUntilDone(t *testing.T, s *approvalScenario) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.e.Run(context.Background(), runtime.TurnInput{AppID: "app-1", SessionID: "sess-1", UserID: "u"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the turn waits on a card the user has already moved past")
+	}
+}
+
+// messageQueued records, in the conversation, a message no turn has read yet.
+func messageQueued(t *testing.T, s *approvalScenario, q string) {
+	t.Helper()
+	st, err := s.sess.State("sess-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte("["+q+"]"), &st.Queue); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestApproval_NoCardOpensWhenTheUserAlreadyWrote(t *testing.T) {
+	s := buildApprovalScenario(t, []string{"bash"}, 60)
+	s.apps.app.Definition.Tools.Capabilities.ApprovalOnMessage = "answer"
+	messageQueued(t, s, `{"id":"q1","status":"queued","message":"forget it"}`)
+	runUntilDone(t, s)
+
+	if s.disp.count != 0 {
+		t.Fatalf("a message approves nothing, but the tool ran %d times", s.disp.count)
+	}
+	if s.sess.findAppend(sessionstore.EventApprovalRequest) != nil {
+		t.Error("a card opened that the user had already moved past")
+	}
+	tr := s.sess.findAppend(sessionstore.EventToolResult)
+	if tr == nil || tr.Tool == nil || tr.Tool.Metadata["approval"] != "answered" || !strings.Contains(tr.Tool.Error, "not refused") {
+		t.Fatalf("the agent is told the action was neither run nor refused: %+v", tr)
+	}
+}
+
+func TestApproval_OnlyTheUsersOwnMessageAnswersACard(t *testing.T) {
+	for name, c := range map[string]struct {
+		on    bool
+		entry string
+	}{
+		"another agent wrote": {true, `{"id":"q","status":"queued","author":{"handle":"helper"}}`},
+		"a trigger wrote":     {true, `{"id":"q","status":"queued","speaker":"trigger"}`},
+		"setting off":         {false, `{"id":"q","status":"queued"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := buildApprovalScenario(t, []string{"bash"}, 60)
+			if c.on {
+				s.apps.app.Definition.Tools.Capabilities.ApprovalOnMessage = "answer"
+			}
+			messageQueued(t, s, c.entry)
+			go func() {
+				if id := waitForRequestID(t, s.sess, 2*time.Second); id != "" {
+					s.registry.Resolve(id, approval.Resolution{Result: approval.ResultApproved})
+				}
+			}()
+			runUntilDone(t, s)
+			if s.disp.count != 1 {
+				t.Fatalf("the card opens and its approval runs the tool, ran %d times", s.disp.count)
+			}
+		})
 	}
 }
 

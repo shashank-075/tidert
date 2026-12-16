@@ -93,6 +93,8 @@ func (e *Engine) enforceGuard(ctx context.Context, c gatedCall) *ToolOutcome {
 		return approvalOutcome("declined", DeniedApprovalMessage(res.Reason))
 	case approval.ResultTimeout:
 		return approvalOutcome("pending", ParkedApprovalMessage)
+	case approval.ResultAnswered:
+		return approvalOutcome("answered", AnsweredApprovalMessage)
 	}
 	return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}
 }

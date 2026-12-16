@@ -1130,6 +1130,7 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 				writeError(w, appendErrStatus(ierr), "append_failed", ierr.Error())
 				return
 			}
+			d.answerWaitingApprovals(r.Context(), appID, sid, uid, speaker)
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"session_id": sid, "role": role, "status": "delivered", "answered": answered,
@@ -1137,11 +1138,22 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if effectiveMidTurn == schema.MidTurnInject && d.sessionRunner.IsRunning(sid) {
-		if ierr := d.enqueueInject(sid, appID, userIDOf(r.Context()), req.ClientMessageID, content, speaker, len(req.Attachments), nil, nil); ierr != nil {
+	// A card waits for this message: it is read in the running turn, with its files, whatever the app's mode.
+	answersCard := d.sessionRunner.IsRunning(sid) && d.approvalWaitsForMessage(r.Context(), appID, sid, speaker)
+	if (effectiveMidTurn == schema.MidTurnInject || answersCard) && d.sessionRunner.IsRunning(sid) {
+		var files []sessionstore.BlobRef
+		if answersCard {
+			files = req.Attachments
+			if len(req.ClientContext) > 0 {
+				d.sessionRunner.SetClientContext(sid, req.ClientContext)
+			}
+			d.sessionRunner.SetFocus(sid, req.Focus)
+		}
+		if ierr := d.enqueueInject(sid, appID, userIDOf(r.Context()), req.ClientMessageID, content, speaker, len(req.Attachments), nil, files); ierr != nil {
 			writeError(w, appendErrStatus(ierr), "append_failed", ierr.Error())
 			return
 		}
+		d.answerWaitingApprovals(r.Context(), appID, sid, userIDOf(r.Context()), speaker)
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"session_id":     sid,
 			"role":           role,
@@ -1185,6 +1197,7 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if queued {
+		d.answerWaitingApprovals(r.Context(), appID, sid, userIDOf(r.Context()), speaker)
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"session_id":     sid,
 			"role":           role,

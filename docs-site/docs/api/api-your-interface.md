@@ -80,7 +80,7 @@ nothing is lost, nothing comes twice.
 | `tool.call` | `id`, `name`, `arguments` | A line « Looking up the events… ». |
 | `tool.result` | `id`, `name`, `status` (`completed` or `errored`), `output`, `error` | Close that line; `output` is the tool's text (often JSON). |
 | `approval.requested` | see below | A card the user answers. The turn waits. |
-| `approval.resolved` | `id`, `decision` (`approved` or `denied`), `reason` | The card turns into « Approved » or « Rejected: *reason* », or the answer given. |
+| `approval.resolved` | `id`, `decision` (`approved`, `denied` or `answered`), `reason` | The card turns into « Approved » or « Rejected: *reason* », or the answer given. `answered`: the user wrote a message instead of deciding (`approval_on_message: answer`); the action was not run, remove the buttons. |
 | `error` | `code`, `message`, `retryable` | The turn failed. Show your own sentence; offer to retry when `retryable`. |
 | `turn.ended` | `status`: `done`, `errored` or `interrupted` | The agent is done: hide the spinner, enable sending. |
 | `agent.started` | `run`, `agent`, `conversation`, `task` | The agent handed a task to a sub-agent: a card « Writer · Draft the reply to Lena ». |

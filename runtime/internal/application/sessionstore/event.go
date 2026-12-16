@@ -317,6 +317,10 @@ type ToolPayload struct {
 	Metadata        map[string]any `json:"metadata,omitempty"`
 }
 
+// ApprovalAnswered is the status of an approval_denied event whose card a message of the user closed: the action was
+// not run, and was not refused.
+const ApprovalAnswered = "answered"
+
 type ApprovalPayload struct {
 	ID      string         `json:"id"`
 	Kind    string         `json:"kind"`

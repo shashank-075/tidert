@@ -241,6 +241,7 @@ approval internal/application/policy/approval
 	Registry
 	Resolution
 	Result
+	ResultAnswered
 	ResultApproved
 	ResultApprovedAlways
 	ResultCancelled
@@ -254,6 +255,7 @@ sessionstore internal/application/sessionstore
 	AgentPayload
 	AllowedToolPayload
 	Apply
+	ApprovalAnswered
 	ApprovalPayload
 	ApprovalState
 	BackgroundTaskPayload

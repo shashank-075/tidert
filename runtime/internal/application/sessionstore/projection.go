@@ -183,6 +183,9 @@ func applyLocked(s *SessionState, ev *Event) {
 			ap.Status = "granted"
 		} else {
 			ap.Status = "denied"
+			if ev.Approval.Status == ApprovalAnswered {
+				ap.Status = ApprovalAnswered
+			}
 		}
 		ap.Reason = ev.Approval.Reason
 		ap.ResolvedAt = ev.TsUnixNano

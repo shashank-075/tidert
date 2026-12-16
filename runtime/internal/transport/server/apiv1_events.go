@@ -118,6 +118,9 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		decision := "approved"
 		if view.Type == sessionstore.EventApprovalDenied {
 			decision = "denied"
+			if view.Approval.Status == sessionstore.ApprovalAnswered {
+				decision = "answered"
+			}
 		}
 		out := map[string]any{"id": view.Approval.ID, "decision": decision}
 		if view.Approval.Reason != "" {

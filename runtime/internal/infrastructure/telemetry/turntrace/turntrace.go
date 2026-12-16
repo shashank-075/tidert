@@ -248,6 +248,9 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 			name := "approval granted"
 			if ev.Type == sessionstore.EventApprovalDenied {
 				name = "approval denied"
+				if p.Status == sessionstore.ApprovalAnswered {
+					name = "approval answered by a message"
+				}
 			}
 			attrs := []attribute.KeyValue{attribute.String("tide.approval.tool", p.ToolName), attribute.String("tide.approval.reason", clip(p.Reason))}
 			t.stopWaiting(p.CallID, at)
@@ -497,7 +500,7 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 		span.SetAttributes(attribute.String("tide.tool.replay", m))
 		t.span.SetAttributes(attribute.Bool("tide.turn.replay", true))
 	}
-	if decision, ok := ev.Tool.Metadata["approval"].(string); ok && (decision == "declined" || decision == "pending") {
+	if decision, ok := ev.Tool.Metadata["approval"].(string); ok && (decision == "declined" || decision == "pending" || decision == "answered") {
 		span.SetAttributes(attribute.String("tide.tool.approval", decision))
 	} else if ev.Tool.Error != "" || ev.Tool.Status == "error" {
 		message := clip(firstNonEmpty(ev.Tool.Error, ev.Tool.Detail, "the tool failed"))

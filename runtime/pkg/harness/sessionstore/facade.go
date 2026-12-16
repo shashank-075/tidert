@@ -26,6 +26,7 @@ type Event = sessionstore.Event
 
 const EventAgentProgress = sessionstore.EventAgentProgress
 const EventAgentResult = sessionstore.EventAgentResult
+const ApprovalAnswered = sessionstore.ApprovalAnswered
 const EventApprovalDenied = sessionstore.EventApprovalDenied
 const EventApprovalGranted = sessionstore.EventApprovalGranted
 const EventApprovalRequest = sessionstore.EventApprovalRequest

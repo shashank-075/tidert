@@ -424,6 +424,18 @@ var AllPayloadFieldTypes = []PayloadFieldType{
 	PayloadFieldBoolean, PayloadFieldSelect, PayloadFieldText,
 }
 
+// ApprovalMessageMode is what a message the user writes does to the approval cards that wait.
+type ApprovalMessageMode string
+
+const (
+	// ApprovalMessageWait leaves the card open: the message waits for the decision.
+	ApprovalMessageWait ApprovalMessageMode = "wait"
+	// ApprovalMessageAnswer closes the card without running the action, and the agent reads the message at once.
+	ApprovalMessageAnswer ApprovalMessageMode = "answer"
+)
+
+var AllApprovalMessageModes = []ApprovalMessageMode{ApprovalMessageWait, ApprovalMessageAnswer}
+
 type MidTurnMode string
 
 const (

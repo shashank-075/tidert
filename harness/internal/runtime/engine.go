@@ -2505,6 +2505,26 @@ func (e *Engine) emitSecurityDecision(
 	}
 }
 
+// userMessageWaits reports whether the user already wrote a message this turn has not read, in an app where a message
+// answers an approval. Opening a card then would hold the message back behind a decision the user has moved past.
+func (e *Engine) userMessageWaits(app *appmgr.RuntimeApp, sessionID string) bool {
+	if app == nil || !app.Definition.MessageAnswersApproval() || e.Sessions == nil {
+		return false
+	}
+	st, err := e.Sessions.State(sessionID)
+	if err != nil || st == nil {
+		return false
+	}
+	st.RLock()
+	defer st.RUnlock()
+	for _, q := range st.Queue {
+		if q.Status == "queued" && q.Speaker == "" && q.Author == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Engine) awaitApproval(
 	ctx context.Context,
 	sessionID, appID, userID, correlationID string,
@@ -2518,6 +2538,10 @@ func (e *Engine) awaitApproval(
 			Result: approval.ResultCancelled,
 			Reason: "no approval registry wired (SG-5 disabled at runtime)",
 		}
+	}
+
+	if e.userMessageWaits(app, sessionID) {
+		return approval.Resolution{Result: approval.ResultAnswered}
 	}
 
 	requestID := uuid.NewString()
@@ -2574,6 +2598,15 @@ func (e *Engine) awaitApproval(
 			CallID:     callID,
 		},
 	})
+
+	// A message recorded while the card was being opened did not see it.
+	if e.userMessageWaits(app, sessionID) &&
+		e.ApprovalRegistry.Resolve(requestID, approval.Resolution{Result: approval.ResultAnswered}) {
+		_, _ = e.Sessions.AppendDurable(ctx, sessionstore.Event{
+			Type: sessionstore.EventApprovalDenied, SessionID: sessionID, AppID: appID, UserID: userID, CorrelationID: correlationID,
+			Approval: &sessionstore.ApprovalPayload{ID: requestID, Status: sessionstore.ApprovalAnswered},
+		})
+	}
 
 	if tr != nil && in != nil {
 		arRes := e.fireHook(ctx, appID, agent, schema.HookEventApprovalRequest, hooks.Payload{
@@ -2732,6 +2765,8 @@ func (e *Engine) enforcePermissions(
 					return approvalOutcome("declined", DeniedApprovalMessage(res.Reason)), false
 				case approval.ResultTimeout:
 					return approvalOutcome("pending", ParkedApprovalMessage), false
+				case approval.ResultAnswered:
+					return approvalOutcome("answered", AnsweredApprovalMessage), false
 				default:
 					return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}, false
 				}
@@ -2778,6 +2813,8 @@ func (e *Engine) enforcePermissions(
 			return approvalOutcome("declined", DeniedApprovalMessage(res.Reason)), false
 		case approval.ResultTimeout:
 			return approvalOutcome("pending", ParkedApprovalMessage), false
+		case approval.ResultAnswered:
+			return approvalOutcome("answered", AnsweredApprovalMessage), false
 		case approval.ResultCancelled:
 			return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}, false
 		}
@@ -3589,5 +3626,9 @@ func DeniedApprovalMessage(reason string) string {
 	}
 	return msg
 }
+
+// AnsweredApprovalMessage is the result of an action whose card the user left for a message. The message is in the
+// conversation right after it, or comes at the next turn when it was already queued.
+const AnsweredApprovalMessage = "Not run, and not refused: the user wrote a message instead of deciding on this action. Their message is their answer. If it is in the conversation now, follow it; if not, end your turn without calling this tool again, and it comes next. A message never approves an action: if they still want it, even as they word it now, call the tool again and they approve it on a new card."
 
 const ParkedApprovalMessage = "The user has not answered yet. This request stays pending with no deadline and they can approve it at any time, even tomorrow. Stop here: do not retry it, do not try another way, do not conclude and do not change the task status. You will be resumed in this same session with their decision."

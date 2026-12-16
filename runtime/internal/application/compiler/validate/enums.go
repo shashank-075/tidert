@@ -64,6 +64,10 @@ func (v *validator) checkEnums() {
 			v.enum("tools.capabilities.default_policy",
 				string(t.Capabilities.DefaultPolicy), enumStrings(schema.AllCapabilityPolicies))
 		}
+		if t.Capabilities.ApprovalOnMessage != "" {
+			v.enum("tools.capabilities.approval_on_message",
+				string(t.Capabilities.ApprovalOnMessage), enumStrings(schema.AllApprovalMessageModes))
+		}
 		if t.Capabilities.MaxRiskLevel != "" {
 			v.enum("tools.capabilities.max_risk_level",
 				string(t.Capabilities.MaxRiskLevel), enumStrings(schema.AllRiskLevels))

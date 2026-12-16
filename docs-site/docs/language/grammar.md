@@ -176,6 +176,7 @@ CapabilitiesConfig ::= {
                          [ approve: [CapabilityGrant, ...] ],
                          [ deny: [CapabilityGrant, ...] ],
                          [ approval_timeout: int [30, 3600] ],                 # default 300
+                         [ approval_on_message: "wait" | "answer" ],           # default wait
                          [ hidden_modules: [string, ...] ],
                          [ hidden_actions: [CapabilityGrant, ...] ]
                        }
