@@ -204,17 +204,18 @@ func (d *Daemon) gatewayRealModelID(ctx context.Context, bearer, alias string) (
 	real, ok := gwCatalog.realModelIDs[alias]
 	stale := time.Since(gwCatalog.at) >= gwCatalogTTL
 	gwCatalog.mu.Unlock()
-	if ok {
+	// A catalog entry ages like the rest of the catalog: a tokenizer named on the gateway later is picked up within the TTL.
+	if ok && !stale {
 		return real, true
 	}
 	if !stale && gwCatalog.kinds != nil {
 		return "", false
 	}
 	if bearer == "" {
-		return "", false
+		return real, ok
 	}
 	if _, err := d.gatewayModelKinds(ctx, bearer); err != nil {
-		return "", false
+		return real, ok
 	}
 	gwCatalog.mu.Lock()
 	real, ok = gwCatalog.realModelIDs[alias]

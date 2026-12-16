@@ -565,8 +565,14 @@ func (d *Daemon) recordContextParts(sessionID string, system []string, tools []l
 
 const ollamaDefaultBaseURL = "http://localhost:11434"
 
+// tokenWorker is the tokenizer worker as the counter uses it.
+type tokenWorker interface {
+	CountEach(ctx context.Context, texts []string, provider, model string) ([]int, error)
+	CountConversation(ctx context.Context, model string, system, tools []string, messages []tokenizer.ChatMessage) (int, bool, error)
+}
+
 type hybridCounter struct {
-	worker           *tokenizer.Client
+	worker           tokenWorker
 	anthropic        *tokencount.AnthropicCounter
 	gemini           *tokencount.GeminiCounter
 	gateway          *tokencount.GatewayCounter
@@ -610,21 +616,32 @@ func (h *hybridCounter) CountEach(ctx context.Context, texts []string, provider,
 	// count_tokens with requests it rejects 501 for openai-compat models. Only
 	// when there's no local tokenizer (Anthropic/Gemini) do we fall through to
 	// the provider's count_tokens API below.
-	if counts, err := h.worker.CountEach(ctx, texts, provider, model); err == nil {
-		return counts, nil
+	// The gateway names the tokenizer of a model it serves under an alias: count with it first, so the worker does not
+	// try the alias, which no tokenizer is published under.
+	alias := model
+	model = h.realModel(ctx, model, auth)
+	var workerErr error
+	if h.worker != nil {
+		counts, err := h.worker.CountEach(ctx, texts, provider, model)
+		if err == nil {
+			return counts, nil
+		}
+		workerErr = err
+	} else {
+		workerErr = errors.New("tokencount: no tokenizer worker")
 	}
 
 	if auth.APIKey != "" {
 		switch strings.ToLower(provider) {
 		case "anthropic":
-			counts, err := h.anthropic.CountEach(ctx, texts, model, auth.APIKey, auth.BaseURL)
+			counts, err := h.anthropic.CountEach(ctx, texts, alias, auth.APIKey, auth.BaseURL)
 			if err == nil {
 				h.log().Info("tokencount: counted via anthropic direct", slog.String("model", model))
 				return counts, nil
 			}
 			h.log().Warn("tokencount: anthropic direct failed", slog.String("model", model), slog.String("err", err.Error()))
 		case "google":
-			counts, err := h.gemini.CountEach(ctx, texts, model, auth.APIKey, auth.BaseURL)
+			counts, err := h.gemini.CountEach(ctx, texts, alias, auth.APIKey, auth.BaseURL)
 			if err == nil {
 				h.log().Info("tokencount: counted via gemini direct", slog.String("model", model))
 				return counts, nil
@@ -633,22 +650,16 @@ func (h *hybridCounter) CountEach(ctx context.Context, texts []string, provider,
 		}
 	}
 	if auth.UserJWT != "" && h.gatewayURL != "" {
-		if !h.gatewayCannotCount(provider, model) {
-			counts, err := h.gateway.CountEach(ctx, texts, provider, model, h.gatewayURL, auth.UserJWT)
+		if !h.gatewayCannotCount(provider, alias) {
+			counts, err := h.gateway.CountEach(ctx, texts, provider, alias, h.gatewayURL, auth.UserJWT)
 			if err == nil {
 				h.log().Info("tokencount: counted via gateway", slog.String("provider", provider), slog.String("model", model))
 				return counts, nil
 			}
 			if strings.Contains(err.Error(), "HTTP 501") {
-				h.unsupported.Store(provider+"|"+model, time.Now())
+				h.unsupported.Store(provider+"|"+alias, time.Now())
 			} else {
 				h.log().Warn("tokencount: gateway count_tokens failed", slog.String("provider", provider), slog.String("model", model), slog.String("err", err.Error()))
-			}
-		}
-		if h.gatewayRealModel != nil {
-			if real, ok := h.gatewayRealModel(ctx, auth.UserJWT, model); ok && strings.Contains(real, "/") {
-				h.log().Info("tokencount: resolved gateway alias to hf repo", slog.String("alias", model), slog.String("repo", real))
-				model = real
 			}
 		}
 	}
@@ -657,20 +668,27 @@ func (h *hybridCounter) CountEach(ctx context.Context, texts []string, provider,
 		if baseURL == "" {
 			baseURL = ollamaDefaultBaseURL
 		}
-		if repo, ok := h.ollama.ResolveHFRepo(ctx, baseURL, model); ok {
+		if repo, ok := h.ollama.ResolveHFRepo(ctx, baseURL, model); ok && repo != model && h.worker != nil {
 			h.log().Info("tokencount: resolved ollama model to hf repo", slog.String("model", model), slog.String("repo", repo))
-			model = repo
+			return h.worker.CountEach(ctx, texts, provider, repo)
 		}
 	}
-	return h.worker.CountEach(ctx, texts, provider, model)
+	return nil, workerErr
+}
+
+// realModel is the tokenizer repository the gateway names for an alias, or the alias itself.
+func (h *hybridCounter) realModel(ctx context.Context, alias string, auth contextsvc.Auth) string {
+	if auth.UserJWT == "" || h.gatewayRealModel == nil {
+		return alias
+	}
+	if real, ok := h.gatewayRealModel(ctx, auth.UserJWT, alias); ok && strings.Contains(real, "/") {
+		return real
+	}
+	return alias
 }
 
 func (h *hybridCounter) CountConversation(ctx context.Context, provider, model string, auth contextsvc.Auth, system, tools []string, messages []contextsvc.Msg) (int, bool) {
-	if auth.UserJWT != "" && h.gatewayRealModel != nil {
-		if real, ok := h.gatewayRealModel(ctx, auth.UserJWT, model); ok && strings.Contains(real, "/") {
-			model = real
-		}
-	}
+	model = h.realModel(ctx, model, auth)
 	if strings.EqualFold(provider, "ollama") && h.ollama != nil {
 		baseURL := auth.BaseURL
 		if baseURL == "" {
@@ -683,6 +701,9 @@ func (h *hybridCounter) CountConversation(ctx context.Context, provider, model s
 	msgs := make([]tokenizer.ChatMessage, 0, len(messages))
 	for _, m := range messages {
 		msgs = append(msgs, tokenizer.ChatMessage{Role: m.Role, Content: m.Text})
+	}
+	if h.worker == nil {
+		return 0, false
 	}
 	total, ok, err := h.worker.CountConversation(ctx, model, system, tools, msgs)
 	if err != nil {
