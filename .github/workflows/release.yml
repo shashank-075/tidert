@@ -124,6 +124,8 @@ jobs:
           fi
           if [[ "${GOOS}" == "linux" ]]; then
             CGO_ENABLED=1 go build -C runtime -trimpath -tags "treesitter onnx" -ldflags "${ldflags}" -o "${out}/tide-worker-embeddings" ./cmd/tide-worker-embeddings
+            # ONNX Runtime beside the worker, which loads it from its own folder.
+            runtime/scripts/fetch-onnxruntime.sh "${GOOS}" "${GOARCH}" "${out}"
           fi
           CGO_ENABLED=0 go build -C gateway -trimpath -ldflags "-s -w" -o "${out}/tide-gateway${EXT}" ./cmd/gateway
           CGO_ENABLED=0 go build -C clients/cli -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "${out}/tide${EXT}" ./cmd/tide

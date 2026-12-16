@@ -40,8 +40,15 @@ import (
 )
 
 func (d *Daemon) startWorkers(ctx context.Context) {
-	if knowledgeBackend(d.cfg) != nil && d.cfg.Workers.Embeddings.Count == 0 {
-		d.cfg.Workers.Embeddings.Count = 1
+	emb := &d.cfg.Workers.Embeddings
+	switch {
+	case emb.Disabled:
+		emb.Count = 0
+		if knowledgeBackend(d.cfg) != nil {
+			d.logger.Warn("daemon: workers.embeddings.disabled is set while a knowledge base is configured; documents cannot be embedded")
+		}
+	case emb.Count == 0:
+		emb.Count = 1
 	}
 	if d.cfg.Workers.LLM.Count > 0 {
 		if err := d.startLLMWorker(ctx); err != nil {
@@ -51,7 +58,7 @@ func (d *Daemon) startWorkers(ctx context.Context) {
 	}
 	if d.cfg.Workers.Embeddings.Count > 0 {
 		if err := d.startEmbeddingsWorker(ctx); err != nil {
-			d.logger.Error("daemon: embeddings worker setup failed; semantic search disabled",
+			d.logger.Warn("daemon: embeddings worker unavailable; tool search ranks by keywords and knowledge bases cannot embed. Set workers.embeddings.disabled: true to silence this",
 				slog.String("err", err.Error()))
 		}
 	}
@@ -167,12 +174,19 @@ func (d *Daemon) startEmbeddingsWorker(ctx context.Context) error {
 		return fmt.Errorf("locate binary: %w", err)
 	}
 
-	env := map[string]string{}
+	toolModel := cfg.ToolSearchModel
+	if toolModel == "" {
+		toolModel = embeddings.ToolSearchModel
+	}
+	env := map[string]string{"TIDE_EMBED_PRELOAD": toolModel}
 	if cfg.Backend != "" {
 		env["TIDE_EMBED_BACKEND"] = cfg.Backend
 	}
 	if cfg.ModelDir != "" {
 		env["TIDE_EMBED_MODEL_DIR"] = cfg.ModelDir
+	}
+	if cfg.ModelsDir != "" {
+		env["TIDE_EMBED_MODELS_DIR"] = cfg.ModelsDir
 	}
 	if cfg.Quantized {
 		env["TIDE_EMBED_QUANTIZED"] = "1"

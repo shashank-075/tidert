@@ -58,6 +58,20 @@ func NewSemanticIndex(ctx context.Context, client EmbeddingClient, corpus map[st
 	return idx, nil
 }
 
+// NewSemanticIndexOf indexes vectors that are already normalized, without copying them: several indexes can share one
+// tool's vector. The caller must not change them afterwards.
+func NewSemanticIndexOf(vecs map[string]Vector) *SemanticIndex {
+	idx := &SemanticIndex{vectors: make([]indexedVector, 0, len(vecs))}
+	for fqn, v := range vecs {
+		if len(v) > 0 {
+			idx.vectors = append(idx.vectors, indexedVector{FQN: fqn, Vec: v})
+			idx.dim = len(v)
+		}
+	}
+	sort.Slice(idx.vectors, func(i, j int) bool { return idx.vectors[i].FQN < idx.vectors[j].FQN })
+	return idx
+}
+
 func (s *SemanticIndex) Search(queryVec Vector, limit int) []SemanticHit {
 	if s == nil || len(s.vectors) == 0 || len(queryVec) == 0 {
 		return nil

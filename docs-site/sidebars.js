@@ -219,6 +219,7 @@ const sidebars = {
         "reference/runtime/user-skills",
         "reference/runtime/multimodal",
         "reference/runtime/tool-chaining",
+        "reference/runtime/tool-search",
       ],
     },
   ],

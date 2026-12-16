@@ -16,3 +16,5 @@ var Cosine = embeddings.Cosine
 var CosineNormalized = embeddings.CosineNormalized
 var NewSemanticIndex = embeddings.NewSemanticIndex
 var Normalize = embeddings.Normalize
+
+const ToolSearchModel = embeddings.ToolSearchModel

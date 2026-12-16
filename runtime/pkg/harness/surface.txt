@@ -156,10 +156,15 @@ embeddings internal/application/embeddings
 	EmbeddingClient
 	EmbeddingDim
 	MockClient
+	ModelEmbedder
 	NewSemanticIndex
+	NewSemanticIndexOf
 	Normalize
+	RoleDocument
+	RoleQuery
 	SemanticHit
 	SemanticIndex
+	ToolSearchModel
 	Vector
 
 errclass internal/application/errclass
@@ -306,6 +311,7 @@ sessionstore internal/application/sessionstore
 	Todo
 	TodoPayload
 	ToolCallSpec
+	ToolCallState
 	ToolPayload
 	ToolResultSpec
 	TranscriptFromParts

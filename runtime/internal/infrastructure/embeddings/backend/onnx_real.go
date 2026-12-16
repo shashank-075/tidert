@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -132,13 +131,15 @@ func NewONNXFromSpec(modelDir, modelFile string, spec models.Spec) (Backend, err
 	}
 	fmt.Fprintf(os.Stderr, "worker-embeddings: execution provider = %s\n", ep)
 
-	sessions, err := buildSessionPool(modelPath, inNames, outName, ep, session)
+	sessions, err := buildSessionPool(modelPath, inNames, outName, ep, session, spec)
 	if err != nil {
 		return nil, err
 	}
-	pool := make(chan *ort.DynamicAdvancedSession, len(sessions))
-	for _, s := range sessions {
-		pool <- s
+	pool := make(chan *ort.DynamicAdvancedSession, len(sessions)*runsPerSession)
+	for range runsPerSession {
+		for _, s := range sessions {
+			pool <- s
+		}
 	}
 	fmt.Fprintf(os.Stderr, "worker-embeddings: %d session(s) in pool\n", len(sessions))
 
@@ -164,16 +165,12 @@ func NewONNXFromSpec(modelDir, modelFile string, spec models.Spec) (Backend, err
 	}, nil
 }
 
-func buildSessionPool(modelPath string, inNames []string, outName, ep string, probe *ort.DynamicAdvancedSession) ([]*ort.DynamicAdvancedSession, error) {
-	n := embedSessions()
-	if ep != "cpu" || n <= 1 {
+func buildSessionPool(modelPath string, inNames []string, outName, ep string, probe *ort.DynamicAdvancedSession, spec models.Spec) ([]*ort.DynamicAdvancedSession, error) {
+	n, threads := poolSize(spec, runtime.NumCPU(), os.Getenv("TIDE_EMBED_SESSIONS"))
+	if ep != "cpu" || (n <= 1 && threads >= runtime.NumCPU()) {
 		return []*ort.DynamicAdvancedSession{probe}, nil
 	}
 	_ = probe.Destroy()
-	threads := runtime.NumCPU() / n
-	if threads < 1 {
-		threads = 1
-	}
 	sessions := make([]*ort.DynamicAdvancedSession, 0, n)
 	for i := 0; i < n; i++ {
 		so, err := ort.NewSessionOptions()
@@ -193,22 +190,6 @@ func buildSessionPool(modelPath string, inNames []string, outName, ep string, pr
 		sessions = append(sessions, s)
 	}
 	return sessions, nil
-}
-
-func embedSessions() int {
-	if v := os.Getenv("TIDE_EMBED_SESSIONS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
-		}
-	}
-	n := runtime.NumCPU() / 4
-	if n < 1 {
-		n = 1
-	}
-	if n > 4 {
-		n = 4
-	}
-	return n
 }
 
 func deviceFromEnv() string {

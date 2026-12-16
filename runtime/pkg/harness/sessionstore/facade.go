@@ -99,6 +99,7 @@ type SessionState = sessionstore.SessionState
 type Todo = sessionstore.Todo
 type TodoPayload = sessionstore.TodoPayload
 type ToolCallSpec = sessionstore.ToolCallSpec
+type ToolCallState = sessionstore.ToolCallState
 type ToolPayload = sessionstore.ToolPayload
 type ToolResultSpec = sessionstore.ToolResultSpec
 

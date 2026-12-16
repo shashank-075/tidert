@@ -17,7 +17,7 @@ Injection depends on tool_injection mode:
 
 | Tool | Role |
 |------|------|
-| `search_tools` | Three modes: `query` (hybrid search), `category` (list tools in a domain, paginated), **no args** (list domains). |
+| `search_tools` | Three modes: `query` (ranked by meaning and keywords, see [Tool search](../runtime/tool-search.md)), `category` (list tools in a domain, paginated), **no args** (list domains). |
 | `get_tool` | Full schema for one tool |
 | `execute_tool` | Run a tool by name + `params` object |
 | `run_parallel` | Concurrent calls via `tasks: [{tool, args}, ...]` (legacy `actions`/`name`/`params` also accepted) |

@@ -47,7 +47,9 @@ type Host struct {
 	Knowledge    KnowledgeGrants
 	Connectors   ConnectorResolver
 	Embeddings   embeddings.EmbeddingClient
-	AppFunctions func(appID, bundleDir string) []llm.ToolSpec
+	// ToolSearchModel names the embedding model tool search ranks with; empty uses embeddings.ToolSearchModel.
+	ToolSearchModel string
+	AppFunctions    func(appID, bundleDir string) []llm.ToolSpec
 
 	// Session and user facts.
 	ContextTouch       func(sessionID string)

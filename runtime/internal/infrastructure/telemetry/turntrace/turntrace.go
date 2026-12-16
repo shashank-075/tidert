@@ -482,6 +482,15 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 	if ev.Tool.DurationMs > 0 {
 		span.SetAttributes(attribute.Int64("tide.tool.duration_ms", ev.Tool.DurationMs))
 	}
+	if ranking, ok := ev.Tool.Metadata["search_ranking"].(string); ok {
+		span.SetAttributes(attribute.String("tide.tool.search.ranking", ranking))
+		if decision, ok := ev.Tool.Metadata["search_decision"].(string); ok {
+			span.SetAttributes(attribute.String("tide.tool.search.decision", decision))
+		}
+		if ms, ok := toInt64(ev.Tool.Metadata["search_decision_ms"]); ok {
+			span.SetAttributes(attribute.Int64("tide.tool.search.decision_ms", ms))
+		}
+	}
 	if m, ok := ev.Tool.Metadata["replay"].(string); ok {
 		span.SetAttributes(attribute.String("tide.tool.replay", m))
 		t.span.SetAttributes(attribute.Bool("tide.turn.replay", true))
@@ -669,4 +678,17 @@ func textOfParts(parts []sessionstore.MessagePart) string {
 		return ""
 	}
 	return parts[0].Text
+}
+
+// toInt64 reads a number from event metadata, which arrives as an int64 in process and as a float64 once stored.
+func toInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	case float64:
+		return int64(n), true
+	}
+	return 0, false
 }

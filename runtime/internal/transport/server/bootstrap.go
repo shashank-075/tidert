@@ -834,6 +834,7 @@ func (d *Daemon) buildEngine() {
 	host.Actions = registryActions{Registry: d.modules, Apps: d.appMgr, MCP: mcpCat, Connector: connectorCat}
 	if d.embeddingsClient != nil {
 		host.Embeddings = d.embeddingsClient
+		host.ToolSearchModel = d.cfg.Workers.Embeddings.ToolSearchModel
 	}
 	host.Knowledge = knowledgeGrants{d: d}
 	host.Contributors = registryContributors{Registry: d.modules}

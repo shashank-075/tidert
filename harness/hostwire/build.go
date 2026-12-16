@@ -65,6 +65,15 @@ func Build(h harness.Host) (harness.Harness, error) {
 	contextBuilder := wiring.New(h.Actions)
 	if h.Embeddings != nil {
 		contextBuilder = contextBuilder.WithEmbeddings(h.Embeddings)
+		contextBuilder.ToolSearchModel = h.ToolSearchModel
+	}
+	if h.Config != nil {
+		d := h.Config.ToolSearch.Decision
+		if rr, ok := decisionReranker(decisionSettings{Enabled: d.Enabled, URL: d.URL, Model: d.Model, Env: d.APIKeyEnv}); ok {
+			contextBuilder.Reranker = rr
+			contextBuilder.RerankCandidates = h.Config.ToolSearch.Decision.Candidates
+			contextBuilder.RerankTimeout = h.Config.ToolSearch.Decision.Timeout
+		}
 	}
 	contextBuilder = contextBuilder.WithCloud(h.Config.Server.Cloud)
 	contextBuilder = contextBuilder.WithKnowledge(h.Knowledge)

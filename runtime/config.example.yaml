@@ -99,6 +99,15 @@ workers:
     per_provider_concurrency:
       ollama: 64           # a local model serves few calls at once
 
+  # Embeddings: tool search ranks tools by meaning with a local model (multilingual-e5-base: 279 MB on disk, about 430 MB of memory), downloaded
+  # on first use from a pinned revision and checked against its SHA-256. HTTPS_PROXY and HF_ENDPOINT (a mirror)
+  # are honoured; without network, put the files in models_dir/<model>/ beforehand. Until the model is ready, and
+  # when it cannot be loaded, tool search ranks by keywords.
+  # embeddings:
+  #   disabled: false
+  #   tool_search_model: multilingual-e5-base
+  #   models_dir: /var/lib/tide/models    # default: .tide/models in the home folder
+
   # Generic module worker pools — each entry spawns `count` subprocesses.
   # Use transport: "unix" for tools that are called frequently (filesystem, bash):
   # AF_UNIX sockets have ~2.8x lower round-trip latency than TCP loopback.
@@ -116,6 +125,17 @@ workers:
 #     # dsn: postgres://...     # empty with postgres = the database above
 #     # url: http://127.0.0.1:6334
 #     # api_key: ...
+
+# Tool search: an optional decision model reorders the best candidates of each search (docs: Tool search).
+# Off by default. When on, every search sends its text and the candidates' names and descriptions to url.
+# tool_search:
+#   decision:
+#     enabled: false
+#     url: https://your-gateway.example.com/v1/decisions   # or https://api.typesafe.ai/v1/systemone
+#     model: jev-1.13.0
+#     api_key_env: TIDE_DECISION_KEY
+#     candidates: 20
+#     timeout: 2s
 
 logging:
   level: "info"  # debug, info, warn, error

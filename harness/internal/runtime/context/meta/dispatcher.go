@@ -228,7 +228,7 @@ func (m *MetaDispatcher) dispatchMetaTool(ctx context.Context, canonical string,
 	action := canonical[len("context_builder."):]
 	switch action {
 	case "search_tools":
-		return m.handleSearchTools(m.resolveIndex(call), call.Args)
+		return m.handleSearchTools(ctx, m.resolveIndex(call), call.Args)
 	case "get_tool":
 		return m.handleGetTool(m.resolveIndex(call), call.Args)
 	case "execute_tool":
@@ -295,7 +295,7 @@ func (m *MetaDispatcher) dispatchMemoryTool(ctx context.Context, canonical strin
 	}
 }
 
-func (m *MetaDispatcher) handleSearchTools(idx *index.ToolIndex, args map[string]any) runtime.ToolOutcome {
+func (m *MetaDispatcher) handleSearchTools(ctx context.Context, idx *index.ToolIndex, args map[string]any) runtime.ToolOutcome {
 	if idx == nil {
 		return errored("tool index unavailable")
 	}
@@ -330,10 +330,12 @@ func (m *MetaDispatcher) handleSearchTools(idx *index.ToolIndex, args map[string
 	if fetch < 50 {
 		fetch = 50
 	}
-	results := idx.Search(query, fetch)
+	results, info := idx.SearchWithInfo(query, fetch)
 
 	hits := make([]map[string]any, 0, limit)
-	matched := 0 // total VISIBLE matches seen (may exceed what we return)
+	var also []map[string]any
+	var loaded []string // tools of the window the agent already has in its list
+	matched := 0        // total VISIBLE matches seen (may exceed what we return)
 	for _, r := range results {
 		t := r.Tool
 		if t == nil {
@@ -346,7 +348,21 @@ func (m *MetaDispatcher) handleSearchTools(idx *index.ToolIndex, args map[string
 			continue
 		}
 		matched++
+		// A tool already in the agent's list takes no place among the results: it is named, so the agent calls it
+		// instead of concluding it is missing.
+		if idx.Focused && runtime.ToolOffered(ctx, t.FQN) {
+			if matched <= limit {
+				loaded = append(loaded, t.FQN)
+			}
+			continue
+		}
 		if len(hits) >= limit {
+			// Past the display window: the next ones by name and a line, so a right tool ranked just below the
+			// window is still seen. Measured on agent searches: the right tool is in the first 4 results 81.5% of
+			// the time, in the first 12 93.2%.
+			if idx.Focused && len(also) < AlsoConsider {
+				also = append(also, map[string]any{"name": t.FQN, "about": firstSentence(t.Description)})
+			}
 			continue // counted for has_more, but past the display window
 		}
 		hit := map[string]any{
@@ -390,15 +406,53 @@ func (m *MetaDispatcher) handleSearchTools(idx *index.ToolIndex, args map[string
 	}
 	if idx.Focused {
 		delete(out, "has_more")
-		out["note"] = "From your next step these tools are in your list: call them directly by name, with their parameters as an object. execute_tool also runs them."
-		return jsonOutcome(out)
+		note := "From your next step these tools are in your list: call them directly by name, with their parameters as an object. execute_tool also runs them."
+		if len(loaded) > 0 {
+			out["already_in_your_list"] = loaded
+			note = "The tools in `already_in_your_list` also match and you have them now: call them directly if one fits. " + note
+		}
+		if len(also) > 0 {
+			out["also"] = also
+			note += " `also` lists the next closest tools: search one by its name to get its parameters."
+		}
+		note += " If none of them does what you need, search once more describing the result you want; if that finds nothing either, no tool does it: tell the user plainly."
+		out["note"] = note
+		return withSearchInfo(jsonOutcome(out), info)
 	}
 	note := "Ranked matches, not your full toolset. To see more: raise `limit`, refine `query`, or call list_categories / browse_category."
 	if detail {
 		note = "params included — call these tools directly with the shown parameters (no get_tool needed). " + note
 	}
 	out["note"] = note
-	return jsonOutcome(out)
+	return withSearchInfo(jsonOutcome(out), info)
+}
+
+// withSearchInfo records on the outcome how the search was ranked, for the trace (never shown to the agent).
+func withSearchInfo(o runtime.ToolOutcome, info index.SearchInfo) runtime.ToolOutcome {
+	if info.Ranking == "" {
+		return o
+	}
+	o.Metadata = map[string]any{"search_ranking": info.Ranking}
+	if info.Decision != "" {
+		o.Metadata["search_decision"] = info.Decision
+		o.Metadata["search_decision_ms"] = info.DecisionMs
+	}
+	return o
+}
+
+// AlsoConsider is how many tools past the search window are listed by name and one line.
+var AlsoConsider = 7
+
+// firstSentence is the first sentence of a tool description, at most 160 characters.
+func firstSentence(desc string) string {
+	desc = strings.TrimSpace(desc)
+	if i := strings.Index(desc, ". "); i >= 0 {
+		desc = desc[:i+1]
+	}
+	if r := []rune(desc); len(r) > 160 {
+		desc = string(r[:157]) + "..."
+	}
+	return desc
 }
 
 // directPrimitiveGuide catches a weak model that SEARCHES for a tool it can

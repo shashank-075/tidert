@@ -738,3 +738,29 @@ func TestTurnTrace_ApprovalWaitIsKeptApartFromTheToolsTime(t *testing.T) {
 	}
 	t.Fatal("no tool span")
 }
+
+func TestTurnTrace_ASearchSaysHowItWasRankedAndHowLongTheDecisionTook(t *testing.T) {
+	rec, spans := recorder(t)
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "q1", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t1", AgentID: "assistant"}},
+		{Type: sessionstore.EventToolCall, SessionID: "q1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "context_builder.search_tools"}},
+		{Type: sessionstore.EventToolResult, SessionID: "q1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "context_builder.search_tools", Status: "completed",
+			Metadata: map[string]any{"search_ranking": "decision", "search_decision": "ok", "search_decision_ms": float64(307)}}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "q1", TsUnixNano: at(3), Turn: &sessionstore.TurnPayload{TurnID: "t1", Status: "done", Phase: "done"}},
+	} {
+		rec.Observe(ev)
+	}
+	found := false
+	for _, s := range spans.Ended() {
+		if s.Name() != "tool context_builder.search_tools" {
+			continue
+		}
+		found = true
+		if attr(s, "tide.tool.search.ranking").AsString() != "decision" || attr(s, "tide.tool.search.decision").AsString() != "ok" || attr(s, "tide.tool.search.decision_ms").AsInt64() != 307 {
+			t.Fatal("the search span must carry its ranking, the decision outcome and its duration")
+		}
+	}
+	if !found {
+		t.Fatal("no search span")
+	}
+}

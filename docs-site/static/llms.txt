@@ -137,6 +137,7 @@
 - [Middleware](https://tidert.dev/docs/reference/runtime/middleware): Pluggable middleware at two levels - App (LLM call) and Module (tool call).
 - [Images and Multimodal Content](https://tidert.dev/docs/reference/runtime/multimodal): Images reach the agent through the same blob mechanism as any other attachment - there's no separate image store, no imageid reference system, and no resolution-downgrading over turns.
 - [Tool Chaining - Runtime Primitive](https://tidert.dev/docs/reference/runtime/tool-chaining): Route the output of any tool (native module or MCP server) into any other tool.
+- [Tool search](https://tidert.dev/docs/reference/runtime/tool-search): How an agent finds the right tool among hundreds, what it costs, and how to make it more accurate.
 - [User skills](https://tidert.dev/docs/reference/runtime/user-skills): Skills your users write themselves, known by the agent and loaded when they apply.
 - [Workdir Sandbox](https://tidert.dev/docs/reference/runtime/workdir-sandbox): Centralised path confinement for every agent-facing module - filesystem, workspace, shell, MCP. One check, one rule.
 

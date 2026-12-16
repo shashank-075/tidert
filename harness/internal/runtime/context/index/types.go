@@ -1,6 +1,8 @@
 package index
 
 import (
+	"time"
+
 	"github.com/tidert/tidert/runtime/pkg/harness/tool"
 )
 
@@ -28,13 +30,18 @@ type ToolIndex struct {
 	Tools      map[string]*IndexedTool
 	Categories map[string][]string
 
-	keyword map[string]map[string]struct{}
-
-	prefixes map[string]map[string]struct{}
-
 	synonyms *SynonymTable
 
+	// words holds the keyword ranking's statistics (bm25.go), filled as tools are indexed.
+	words keywordStats
+
 	Semantic SemanticSearcher
+
+	// Reranker, when set, lets a decision model reorder the first RerankCandidates results within RerankTimeout
+	// (rerank.go). Nil by default: the operator turns it on.
+	Reranker         Reranker
+	RerankCandidates int
+	RerankTimeout    time.Duration
 
 	Focused bool
 }

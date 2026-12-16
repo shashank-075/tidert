@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/tidert/tidert/harness/internal/runtime"
 	"github.com/tidert/tidert/harness/internal/runtime/context/embeddings"
@@ -49,6 +51,15 @@ type Builder struct {
 	Assembler *prompt.Assembler
 
 	EmbeddingClient embeddings.EmbeddingClient
+
+	// ToolSearchModel names the embedding model tool search ranks with; empty uses embeddings.ToolSearchModel.
+	ToolSearchModel string
+
+	// Reranker is the optional decision model that reorders the best candidates of each search, with how many it
+	// sees and how long a search waits for it. Nil keeps the local ranking.
+	Reranker         index.Reranker
+	RerankCandidates int
+	RerankTimeout    time.Duration
 
 	// Cloud enables the cloud_workspace_bounds prompt section (daemon-wide).
 	Cloud bool
@@ -150,7 +161,12 @@ type cacheKey struct {
 	Toolset string
 }
 
+// EntryIdle is how long a built toolset stays in memory without a turn using it. Building one again takes
+// milliseconds: its vectors are kept apart, per application.
+var EntryIdle = time.Hour
+
 type cacheEntry struct {
+	used      atomic.Int64 // unix nanoseconds of the last turn
 	once      sync.Once
 	idx       *index.ToolIndex
 	tools     []llm.ToolSpec
@@ -173,8 +189,12 @@ func (b *Builder) BuildFor(ctx context.Context, in runtime.ContextRequest) (runt
 		universe = b.universeFor(in.App.Meta.AppID, in.UserID)
 	}
 	key.Toolset = toolsetFingerprint(universe)
-	loaded, _ := b.cache.LoadOrStore(key, &cacheEntry{})
+	loaded, known := b.cache.LoadOrStore(key, &cacheEntry{})
 	entry := loaded.(*cacheEntry)
+	entry.used.Store(time.Now().UnixNano())
+	if !known {
+		b.dropIdle()
+	}
 	entry.once.Do(func() {
 		b.builds.Add(1)
 		entry.idx, entry.tools, entry.focus, entry.mode, entry.sections, entry.dynamic, entry.err = b.buildArtifacts(ctx, in, universe)
@@ -236,10 +256,35 @@ func focusTools(in runtime.ContextRequest, e *cacheEntry, tools []llm.ToolSpec) 
 		return tools, nil, nil
 	}
 	core, budget := focusOf(in)
-	picked, unknown := injection.Focus(e.focus, core, in.Focus, budget)
+	req := in.Focus
+	if kept := knownTools(e.focus, in.UsedTools); len(kept) > 0 {
+		req.Preferred = append(slices.Clone(req.Preferred), kept...)
+	}
+	picked, unknown := injection.Focus(e.focus, core, req, budget)
 	loaded = make([]llm.ToolSpec, 0, len(tools)+len(picked))
 	loaded = append(append(loaded, tools...), picked...)
 	return loaded, e.reachable, unknown
+}
+
+// knownTools keeps the names the user may still reach: a tool used earlier and since withdrawn from them, or removed
+// from the app, is dropped without a word. The candidates are already past the agent's gates.
+func knownTools(all []injection.Candidate, names []string) []string {
+	if len(names) == 0 {
+		return nil
+	}
+	have := make(map[string]bool, len(all))
+	for i := range all {
+		for _, name := range []string{all[i].FQN, all[i].Spec.Name, all[i].Spec.Canonical} {
+			have[name] = true
+		}
+	}
+	var out []string
+	for _, n := range names {
+		if have[n] {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func focusOf(in runtime.ContextRequest) ([]string, int) {
@@ -424,13 +469,22 @@ func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest,
 		caps = in.App.Definition.Tools.Capabilities
 	}
 	idx := ib.Build(appActive, caps, in.Agent, universe)
+	if idx != nil && b.Reranker != nil {
+		idx.Reranker, idx.RerankCandidates, idx.RerankTimeout = b.Reranker, b.RerankCandidates, b.RerankTimeout
+	}
 
 	if b.EmbeddingClient != nil && idx != nil && len(idx.Tools) > 0 {
-		semIdx, err := embeddings.NewSemanticIndex(ctx, b.EmbeddingClient,
-			embeddings.BuildCorpus(idx.Tools))
-		if err == nil && semIdx != nil {
-			embeddings.Attach(idx, semIdx, b.EmbeddingClient)
+		model := b.ToolSearchModel
+		if model == "" {
+			model = embeddings.ToolSearchModel
 		}
+		// The vectors are computed in the background: the first turn never waits for the model, and searches rank
+		// by keywords until the vectors are ready.
+		scope := ""
+		if in.App != nil && in.App.Meta != nil {
+			scope = in.App.Meta.AppID
+		}
+		embeddings.AttachAsync(idx, b.EmbeddingClient, model, scope, slog.Default())
 	}
 
 	planner := b.Planner
@@ -566,6 +620,18 @@ func (b *Builder) IndexFor(appID, agentID, userID string) *index.ToolIndex {
 		return false
 	})
 	return found
+}
+
+// dropIdle frees the toolsets no turn used for EntryIdle. It runs when a new one is built, the only time the cache
+// grows; without it every change of a user's tools would stay in memory until the process stops.
+func (b *Builder) dropIdle() {
+	before := time.Now().Add(-EntryIdle).UnixNano()
+	b.cache.Range(func(k, v any) bool {
+		if used := v.(*cacheEntry).used.Load(); used != 0 && used < before {
+			b.cache.CompareAndDelete(k, v)
+		}
+		return true
+	})
 }
 
 func (b *Builder) Invalidate(appID, appVersion, agentID string) {
