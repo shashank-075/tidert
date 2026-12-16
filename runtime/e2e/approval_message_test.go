@@ -113,3 +113,20 @@ func TestApprovals_ByDefaultTheCardStaysOpen(t *testing.T) {
 	waitFor(t, "the approved write", func() bool { body, _ := written(rt.home, "note.txt"); return body == "everywhere" })
 	waitFor(t, "the held message to be answered", func() bool { return strings.Contains(lastContent(rt.messages(c, id)), "hello") })
 }
+
+func TestApprovals_AMessageClosesACardWhoseTurnIsOver(t *testing.T) {
+	rt, c, id, first := startNotes(t, "    approval_on_message: answer\n")
+	rt.crash()
+	rt.launch()
+
+	_, sent := rt.do(c, "POST", "/v1/conversations/"+id+"/messages", map[string]any{"content": "forget it", "wait": 20})
+	if str(sent["status"]) != "completed" || len(asList(sent["pending_approvals"])) != 0 {
+		t.Fatalf("the message is answered and no card waits any more: %v", sent)
+	}
+	if code, _ := rt.do(c, "POST", "/v1/conversations/"+id+"/approvals/"+first, map[string]any{"decision": "approve"}); code != http.StatusNotFound {
+		t.Errorf("the card the user moved past can still be approved: %d", code)
+	}
+	if body, found := written(rt.home, "note.txt"); found {
+		t.Errorf("the action ran: %q", body)
+	}
+}

@@ -1118,6 +1118,9 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 	if req.TriggerEvent != nil {
 		speaker = sessionstore.SpeakerTrigger
 	}
+	if !d.sessionRunner.IsRunning(sid) {
+		d.closeParkedApprovals(r.Context(), appID, sid, userIDOf(r.Context()), speaker)
+	}
 	effectiveMidTurn := d.midTurnMode(r.Context(), appID)
 	if req.MidTurnMode != "" {
 		effectiveMidTurn = schema.MidTurnMode(req.MidTurnMode).Resolved()
