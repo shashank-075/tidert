@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"os"
+	"sync"
 
 	"github.com/rs/zerolog/log"
 )
@@ -19,6 +20,9 @@ type Principal struct {
 }
 
 type ctxKey struct{}
+
+// adminsWithoutSecondFactor holds the accounts already reported, so each is reported once per process.
+var adminsWithoutSecondFactor sync.Map
 
 var principalKey = ctxKey{}
 
@@ -62,6 +66,8 @@ func AdminSecondFactorMissing(p *Principal, path string) bool {
 	if p != nil {
 		uid = p.UserID
 	}
-	log.Warn().Str("user", uid).Str("path", path).Msg("admin without second factor")
+	if _, reported := adminsWithoutSecondFactor.LoadOrStore(uid, true); !reported {
+		log.Warn().Str("user", uid).Str("path", path).Msg("admin without second factor")
+	}
 	return false
 }

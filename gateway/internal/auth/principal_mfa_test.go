@@ -1,10 +1,14 @@
 package auth
 
 import (
+	"bytes"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 )
 
 func TestAdminSecondFactor_NotedThenRequired(t *testing.T) {
@@ -22,6 +26,21 @@ func TestAdminSecondFactor_NotedThenRequired(t *testing.T) {
 	}
 	if !AdminSecondFactorMissing(nil, "/v1/admin/providers") {
 		t.Fatal("no session, no second factor")
+	}
+}
+
+func TestAdminSecondFactor_EachAccountIsNotedOnce(t *testing.T) {
+	adminsWithoutSecondFactor = sync.Map{}
+	var out bytes.Buffer
+	saved := log.Logger
+	log.Logger = zerolog.New(&out)
+	defer func() { log.Logger = saved }()
+	for range 3 {
+		AdminSecondFactorMissing(&Principal{UserID: "service"}, "/admin/quota/users/a")
+	}
+	AdminSecondFactorMissing(&Principal{UserID: "second"}, "/admin/providers")
+	if n := strings.Count(out.String(), "admin without second factor"); n != 2 {
+		t.Fatalf("one note for each account, not for each request: %d\n%s", n, out.String())
 	}
 }
 

@@ -8,8 +8,8 @@ import (
 
 // slowPathSentinel is the threshold above which a single Normalize()
 // call is considered abnormally slow (100x the design budget). We
-// log + counter; we never block or fail the request because we
-// already ran the rules.
+// count it, and log it at debug level; we never block or fail the
+// request because we already ran the rules.
 const slowPathSentinel = 100 * time.Microsecond
 
 // killSwitch is a process-level flag. When true (set from env var at
@@ -71,7 +71,7 @@ func Normalize(req *Request, providerSlug string, model string) {
 		applyLatency.WithLabelValues(prov.String()).Observe(took.Seconds())
 		if took > slowPathSentinel {
 			slowPath.WithLabelValues(prov.String()).Inc()
-			log.Warn().
+			log.Debug().
 				Dur("took", took).
 				Str("provider", prov.String()).
 				Str("model", model).
