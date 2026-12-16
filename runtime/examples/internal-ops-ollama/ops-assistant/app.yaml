@@ -1,0 +1,57 @@
+# Internal IT / Finance Ops assistant backed by local Ollama (qwen2.5:3b)
+# and a local Go MCP server with human-approval gating on expense approvals.
+# SPDX-License-Identifier: Apache-2.0
+schema_version: 1
+
+app:
+  app_id: ops-assistant
+  name: Internal Ops Assistant
+  version: "1.0.0"
+  description: "Lists pending internal invoices and submits expense approvals gated on human sign-off."
+  author: "ops@example.com"
+
+runtime:
+  mode: conversation
+  max_turns: 12
+  # Two tools: expose both directly to the local model on every turn.
+  tool_injection: direct
+
+agents:
+  - id: assistant
+    role: worker
+    brain:
+      provider: ollama
+      backend: openai_compat
+      model: qwen2.5:3b
+      context:
+        max_tokens: 32768
+      config:
+        api_key: "ollama"
+        base_url: "http://127.0.0.1:11434/v1"
+    modules:
+      - mcp
+    system_prompt: |
+      You are an internal IT and finance operations assistant.
+      - Call one tool at a time: first call list_invoices to check pending invoices, then call approve_expense once for the requested invoice_id.
+      - approve_expense requires human approval; never claim an expense is approved until approve_expense returns approved=true.
+      - As soon as approve_expense returns approved=true, reply concisely confirming the approval and stop calling tools.
+
+tools:
+  modules:
+    mcp:
+      config:
+        servers:
+          ops:
+            transport: streamable_http
+            url: "http://127.0.0.1:3001/mcp"
+            timeout: 30
+            forward_context: true
+            approval_card: true
+  capabilities:
+    default_policy: block
+    grant:
+      # Read-only list_invoices runs immediately; approve_expense waits for approval below.
+      - module: mcp
+    approve:
+      - module: mcp
+        tools: [approve_expense]

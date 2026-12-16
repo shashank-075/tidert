@@ -1,0 +1,24 @@
+# Local runtime configuration for the internal-ops-ollama example.
+# Runs 100% locally with SQLite and Ollama — no cloud API keys or external DB.
+# SPDX-License-Identifier: Apache-2.0
+server:
+  host: 127.0.0.1
+  port: 8000
+  public_base_url: http://127.0.0.1:8000
+public_api: { enabled: true }
+sessions: { root: "${PWD:-.}/examples/internal-ops-ollama/.data/sessions" }
+database: { driver: sqlite, dsn: "${PWD:-.}/examples/internal-ops-ollama/.data/runtime.db" }
+apps:
+  root: "${PWD:-.}/examples/internal-ops-ollama/.data/apps"
+  builtins: []
+background: { manage: false }
+voice: { manage: false }
+workers:
+  llm:
+    per_provider_concurrency:
+      ollama: 8
+  pools:
+    - { id: mcp, modules: [mcp], count: 1, start_timeout: 45s }
+auth:
+  enabled: false
+logging: { level: info, format: text }
