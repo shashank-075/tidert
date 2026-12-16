@@ -2,11 +2,14 @@ package wiring
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/tidert/tidert/harness/internal/runtime"
 	"github.com/tidert/tidert/harness/internal/runtime/context/embeddings"
@@ -55,6 +58,16 @@ type Builder struct {
 	AppFunctions func(appID, bundleDir string) []llm.ToolSpec
 
 	cache sync.Map
+
+	builds atomic.Int64
+}
+
+// ArtifactBuilds counts how many times the tool index and its artifacts were built, one per cache entry.
+func (b *Builder) ArtifactBuilds() int64 {
+	if b == nil {
+		return 0
+	}
+	return b.builds.Load()
 }
 
 func New(actions AvailableActions) *Builder {
@@ -131,6 +144,10 @@ type cacheKey struct {
 	ReqConn  bool
 	ReqSec   bool
 	Report   bool
+	// Toolset is the fingerprint of the tools this user may reach in the app (toolsetFingerprint). Users whose MCP
+	// servers give them different tools get different entries, so one user's index, search results and execute_tool
+	// targets never come from another user's toolset; users with the same tools share one entry.
+	Toolset string
 }
 
 type cacheEntry struct {
@@ -151,10 +168,16 @@ func (b *Builder) BuildFor(ctx context.Context, in runtime.ContextRequest) (runt
 	}
 
 	key := buildCacheKey(in)
+	var universe []policy.AvailableAction
+	if in.App != nil && in.App.Meta != nil {
+		universe = b.universeFor(in.App.Meta.AppID, in.UserID)
+	}
+	key.Toolset = toolsetFingerprint(universe)
 	loaded, _ := b.cache.LoadOrStore(key, &cacheEntry{})
 	entry := loaded.(*cacheEntry)
 	entry.once.Do(func() {
-		entry.idx, entry.tools, entry.focus, entry.mode, entry.sections, entry.dynamic, entry.err = b.buildArtifacts(ctx, in)
+		b.builds.Add(1)
+		entry.idx, entry.tools, entry.focus, entry.mode, entry.sections, entry.dynamic, entry.err = b.buildArtifacts(ctx, in, universe)
 		entry.reachable = injection.SpecsOf(entry.focus)
 	})
 	if entry.err != nil {
@@ -347,14 +370,13 @@ func isCachedConnectorTitle(title string) bool {
 	}
 }
 
-func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest) (*index.ToolIndex, []llm.ToolSpec, []injection.Candidate, string, []domainmodule.PromptSection, map[string]string, error) {
-	var universe []policy.AvailableAction
-	if b.Actions != nil && in.App != nil && in.App.Meta != nil {
-		universe = b.Actions.ForApp(in.App.Meta.AppID, in.UserID)
+// universeFor is every tool the user may reach in the app, before the agent's gates. Connector tools are left out
+// when the Hub is their source: they are resolved live per turn and merged in BuildFor.
+func (b *Builder) universeFor(appID, userID string) []policy.AvailableAction {
+	if b.Actions == nil || appID == "" {
+		return nil
 	}
-	// Connector tools are per-user and resolved live per turn (see BuildFor). They
-	// must never enter this per-app cache (keyed without the user), so strip them
-	// here when the Hub is the source; they are merged back in BuildFor.
+	universe := b.Actions.ForApp(appID, userID)
 	if b.Connectors != nil && len(universe) > 0 {
 		filtered := universe[:0:0]
 		for _, a := range universe {
@@ -365,7 +387,33 @@ func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest)
 		}
 		universe = filtered
 	}
+	return universe
+}
 
+// toolsetFingerprint identifies a toolset by every tool's name, description, risk and discovery flag, so two users
+// share a cache entry only when they may reach exactly the same tools.
+func toolsetFingerprint(universe []policy.AvailableAction) string {
+	lines := make([]string, 0, len(universe))
+	for _, a := range universe {
+		line := a.Module + "." + a.Action
+		if a.DiscoveryOnly {
+			line += "\x00discovery"
+		}
+		if a.Spec != nil {
+			line += "\x00" + string(a.Spec.RiskLevel) + "\x00" + a.Spec.Description
+		}
+		lines = append(lines, line)
+	}
+	sort.Strings(lines)
+	h := sha256.New()
+	for _, l := range lines {
+		h.Write([]byte(l))
+		h.Write([]byte{'\n'})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest, universe []policy.AvailableAction) (*index.ToolIndex, []llm.ToolSpec, []injection.Candidate, string, []domainmodule.PromptSection, map[string]string, error) {
 	ib := b.IndexBuilder
 	if ib == nil {
 		ib = index.NewBuilder()
@@ -497,14 +545,17 @@ func buildCacheKey(in runtime.ContextRequest) cacheKey {
 	return k
 }
 
-func (b *Builder) IndexFor(appID, agentID string) *index.ToolIndex {
+// IndexFor is the tool index of this agent for this user: the one built from the tools the user may reach. It is
+// nil until a turn of that user has built it.
+func (b *Builder) IndexFor(appID, agentID, userID string) *index.ToolIndex {
 	if b == nil {
 		return nil
 	}
+	toolset := toolsetFingerprint(b.universeFor(appID, userID))
 	var found *index.ToolIndex
 	b.cache.Range(func(k, v any) bool {
 		ck := k.(cacheKey)
-		if ck.AppID != appID || ck.AgentID != agentID {
+		if ck.AppID != appID || ck.AgentID != agentID || ck.Toolset != toolset {
 			return true
 		}
 		entry := v.(*cacheEntry)

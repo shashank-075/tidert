@@ -97,7 +97,7 @@ func (d *Daemon) devToolSurface(w http.ResponseWriter, r *http.Request) {
 		"app_id":            appID,
 		"tools":             list,
 		"system_prompt_len": len(sysPrompt),
-		"index_fqns":        eng.ToolIndexFQNs(r.Context(), appID, r.URL.Query().Get("agent")),
+		"index_fqns":        eng.ToolIndexFQNs(r.Context(), appID, r.URL.Query().Get("agent"), r.URL.Query().Get("user")),
 	}
 	if c := eng.ContextCacheDebug(); c != nil {
 		resp["index_cache"] = c

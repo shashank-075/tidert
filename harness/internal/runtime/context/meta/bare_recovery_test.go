@@ -43,7 +43,7 @@ func TestDispatch_BareActionRecoveredFromIndex(t *testing.T) {
 		inner := &capturingInner{}
 		d := &meta.MetaDispatcher{
 			Inner:       inner,
-			IndexLookup: func(_, _ string) *index.ToolIndex { return idx },
+			IndexLookup: func(_, _, _ string) *index.ToolIndex { return idx },
 		}
 		d.Dispatch(context.Background(), runtime.ToolInvocation{Name: c.in, AppID: "app", AgentID: "main"})
 		if inner.got != c.want {

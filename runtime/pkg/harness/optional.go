@@ -33,7 +33,7 @@ type BusinessVarExpander interface {
 
 type ToolSurfaceDebugger interface {
 	VoiceContextProvider
-	ToolIndexFQNs(ctx context.Context, appID, agentID string) []string
+	ToolIndexFQNs(ctx context.Context, appID, agentID, userID string) []string
 	ContextCacheDebug() []string
 }
 

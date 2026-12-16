@@ -2811,7 +2811,7 @@ func (e *Engine) enforceGate(
 	if agent != nil {
 		agentID = agent.ID
 	}
-	toolName = e.resolveToolName(appID, agentID, toolName)
+	toolName = e.resolveToolName(appID, agentID, userID, toolName)
 	if e.SessionToolGuard != nil && sessionID != "" {
 		if msg := e.SessionToolGuard(sessionID, toolname.Canonicalize(toolName)); msg != "" {
 			return &ToolOutcome{Status: "errored", Error: msg}
@@ -2915,25 +2915,25 @@ func (e *Engine) enforceGate(
 	return nil
 }
 
-func (e *Engine) ToolIndexFQNs(ctx context.Context, appID, agentID string) []string {
+func (e *Engine) ToolIndexFQNs(ctx context.Context, appID, agentID, userID string) []string {
 	_, agent := e.resolveAppAgent(ctx, appID, agentID)
 	aid := ""
 	if agent != nil {
 		aid = agent.ID
 	}
 	if r, ok := e.dispatcher().(interface {
-		IndexFQNs(appID, agentID string) []string
+		IndexFQNs(appID, agentID, userID string) []string
 	}); ok {
-		return r.IndexFQNs(appID, aid)
+		return r.IndexFQNs(appID, aid, userID)
 	}
 	return nil
 }
 
-func (e *Engine) resolveToolName(appID, agentID, name string) string {
+func (e *Engine) resolveToolName(appID, agentID, userID, name string) string {
 	if r, ok := e.dispatcher().(interface {
-		ResolveToolName(appID, agentID, name string) string
+		ResolveToolName(appID, agentID, userID, name string) string
 	}); ok {
-		return r.ResolveToolName(appID, agentID, name)
+		return r.ResolveToolName(appID, agentID, userID, name)
 	}
 	return name
 }
@@ -2991,7 +2991,7 @@ func (e *Engine) ExecuteToolGated(ctx context.Context, inv ToolInvocation) ToolO
 	if _, agent := e.resolveAppAgent(ctx, inv.AppID, inv.AgentID); agent != nil {
 		inv.AgentID = agent.ID
 	}
-	inv.Name = e.resolveToolName(inv.AppID, inv.AgentID, inv.Name)
+	inv.Name = e.resolveToolName(inv.AppID, inv.AgentID, inv.UserID, inv.Name)
 	if blocked := e.GateSubTool(ctx, inv); blocked != nil {
 		return *blocked
 	}

@@ -171,7 +171,7 @@ func TestCB6_MetaToolCall_HandledLocally(t *testing.T) {
 	idx := index.NewBuilder().Build(true, app.Definition.Tools.Capabilities,
 		&app.Definition.Agents[0], cb6Universe())
 	disp := &meta.MetaDispatcher{
-		IndexLookup: func(_, _ string) *index.ToolIndex { return idx },
+		IndexLookup: func(_, _, _ string) *index.ToolIndex { return idx },
 		Inner:       inner,
 	}
 
@@ -210,7 +210,7 @@ func TestCB6_DomainToolCall_RoutesViaInner(t *testing.T) {
 	idx := index.NewBuilder().Build(true, app.Definition.Tools.Capabilities,
 		&app.Definition.Agents[0], cb6Universe())
 	disp := &meta.MetaDispatcher{
-		IndexLookup: func(_, _ string) *index.ToolIndex { return idx },
+		IndexLookup: func(_, _, _ string) *index.ToolIndex { return idx },
 		Inner:       inner,
 	}
 

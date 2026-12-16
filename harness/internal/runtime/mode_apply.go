@@ -16,7 +16,7 @@ import (
 )
 
 type indexProvider interface {
-	IndexFor(appID, agentID string) *index.ToolIndex
+	IndexFor(appID, agentID, userID string) *index.ToolIndex
 }
 
 type modeGuard struct {
@@ -100,7 +100,7 @@ func (e *Engine) applyTurnMode(
 		offered = append(offered, t.Name)
 	}
 	if ip, ok := e.Context.(indexProvider); ok {
-		if idx := ip.IndexFor(in.AppID, agentID); idx != nil {
+		if idx := ip.IndexFor(in.AppID, agentID, in.UserID); idx != nil {
 			offered = append(offered, idx.FQNList()...)
 		}
 	}
@@ -233,7 +233,7 @@ func (e *Engine) modePartition(app *appmgr.RuntimeApp, in TurnInput, agentID, ta
 		offered = append(offered, t.Name)
 	}
 	if ip, okp := e.Context.(indexProvider); okp {
-		if idx := ip.IndexFor(in.AppID, agentID); idx != nil {
+		if idx := ip.IndexFor(in.AppID, agentID, in.UserID); idx != nil {
 			offered = append(offered, idx.FQNList()...)
 		}
 	}

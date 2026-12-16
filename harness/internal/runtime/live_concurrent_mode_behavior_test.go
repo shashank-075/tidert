@@ -137,7 +137,7 @@ func TestLiveConcurrent_ModeBehaviorIsolation(t *testing.T) {
 	client := liveLLMClient(t)
 	cb := wiring.New(staticActionsSource{all: universe})
 	disp := &meta.MetaDispatcher{
-		IndexLookup: func(appID, agentID string) *index.ToolIndex { return cb.IndexFor(appID, agentID) },
+		IndexLookup: func(appID, agentID, userID string) *index.ToolIndex { return cb.IndexFor(appID, agentID, userID) },
 		Inner:       dispatch.NewBusAdapter(bus),
 	}
 	e, err := dgruntime.New(&stubApps{app: app}, store, client, slog.New(slog.NewTextHandler(io.Discard, nil)))

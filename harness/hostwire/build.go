@@ -107,8 +107,8 @@ func Build(h harness.Host) (harness.Harness, error) {
 
 	eng.Dispatcher = &meta.MetaDispatcher{
 		LocalizeNames: eng.LocalizeNames,
-		IndexLookup: func(appID, agentID string) *index.ToolIndex {
-			return contextBuilder.IndexFor(appID, agentID)
+		IndexLookup: func(appID, agentID, userID string) *index.ToolIndex {
+			return contextBuilder.IndexFor(appID, agentID, userID)
 		},
 		Inner:                 h.Tools,
 		Replay:                h.Replay,

@@ -40,7 +40,7 @@ func pl1Engine(
 	e.Context = wiring.New(secStaticActions{all: secUniverse()})
 	e.PolicyEvaluator = &dgruntime.DefaultPolicyEvaluator{Lookup: lookup}
 	e.Dispatcher = &meta.MetaDispatcher{
-		IndexLookup: func(_, _ string) *index.ToolIndex { return idx },
+		IndexLookup: func(_, _, _ string) *index.ToolIndex { return idx },
 		Inner:       inner,
 		Background:  bg,
 		Gate:        e,

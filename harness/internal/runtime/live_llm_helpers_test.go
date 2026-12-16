@@ -371,8 +371,8 @@ func liveSetup(t *testing.T) *liveEngineFixture {
 	cb := wiring.New(staticActionsSource{all: universe})
 	ba := dispatch.NewBusAdapter(bus)
 	disp := &meta.MetaDispatcher{
-		IndexLookup: func(appID, agentID string) *index.ToolIndex {
-			return cb.IndexFor(appID, agentID)
+		IndexLookup: func(appID, agentID, userID string) *index.ToolIndex {
+			return cb.IndexFor(appID, agentID, userID)
 		},
 		Inner: ba,
 	}

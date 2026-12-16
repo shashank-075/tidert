@@ -287,7 +287,7 @@ func TestE2E_PerAgentToolIndexIsolation(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 
-	idx := cb.IndexFor("two-agent-app", "reader")
+	idx := cb.IndexFor("two-agent-app", "reader", "u")
 	if idx == nil {
 		t.Fatal("reader index missing")
 	}

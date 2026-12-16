@@ -160,20 +160,20 @@ func (p *PromotingDispatcher) AgentMsgWired() bool {
 	return false
 }
 
-func (p *PromotingDispatcher) ResolveToolName(appID, agentID, name string) string {
+func (p *PromotingDispatcher) ResolveToolName(appID, agentID, userID, name string) string {
 	if r, ok := p.inner.(interface {
-		ResolveToolName(appID, agentID, name string) string
+		ResolveToolName(appID, agentID, userID, name string) string
 	}); ok {
-		return r.ResolveToolName(appID, agentID, name)
+		return r.ResolveToolName(appID, agentID, userID, name)
 	}
 	return name
 }
 
-func (p *PromotingDispatcher) IndexFQNs(appID, agentID string) []string {
+func (p *PromotingDispatcher) IndexFQNs(appID, agentID, userID string) []string {
 	if r, ok := p.inner.(interface {
-		IndexFQNs(appID, agentID string) []string
+		IndexFQNs(appID, agentID, userID string) []string
 	}); ok {
-		return r.IndexFQNs(appID, agentID)
+		return r.IndexFQNs(appID, agentID, userID)
 	}
 	return nil
 }

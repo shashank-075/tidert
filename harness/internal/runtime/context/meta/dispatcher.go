@@ -17,7 +17,9 @@ import (
 )
 
 type MetaDispatcher struct {
-	IndexLookup func(appID, agentID string) *index.ToolIndex
+	// IndexLookup returns the tool index of an agent for one user: search, get_tool and execute_tool only ever see the
+	// tools that user may reach.
+	IndexLookup func(appID, agentID, userID string) *index.ToolIndex
 
 	LocalizeNames func(sessionID, text string) string
 
@@ -114,26 +116,26 @@ func (m *MetaDispatcher) resolveIndex(call runtime.ToolInvocation) *index.ToolIn
 	if m == nil || m.IndexLookup == nil {
 		return nil
 	}
-	return m.IndexLookup(call.AppID, call.AgentID)
+	return m.IndexLookup(call.AppID, call.AgentID, call.UserID)
 }
 
-func (m *MetaDispatcher) IndexFQNs(appID, agentID string) []string {
+func (m *MetaDispatcher) IndexFQNs(appID, agentID, userID string) []string {
 	if m == nil || m.IndexLookup == nil {
 		return nil
 	}
-	idx := m.IndexLookup(appID, agentID)
+	idx := m.IndexLookup(appID, agentID, userID)
 	if idx == nil {
 		return nil
 	}
 	return idx.FQNList()
 }
 
-func (m *MetaDispatcher) ResolveToolName(appID, agentID, name string) string {
+func (m *MetaDispatcher) ResolveToolName(appID, agentID, userID, name string) string {
 	canonical := ResolveAlias(Canonicalize(name))
 	if strings.Contains(canonical, ".") || m == nil || m.IndexLookup == nil {
 		return canonical
 	}
-	idx := m.IndexLookup(appID, agentID)
+	idx := m.IndexLookup(appID, agentID, userID)
 	if idx == nil {
 		return canonical
 	}

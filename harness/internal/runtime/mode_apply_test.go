@@ -22,7 +22,7 @@ func (f *fakeIndexContextBuilder) BuildFor(ctx context.Context, in ContextReques
 	return ContextResult{}, nil
 }
 
-func (f *fakeIndexContextBuilder) IndexFor(appID, agentID string) *index.ToolIndex {
+func (f *fakeIndexContextBuilder) IndexFor(appID, agentID, _ string) *index.ToolIndex {
 	return f.idx
 }
 

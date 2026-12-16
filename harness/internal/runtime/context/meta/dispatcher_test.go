@@ -124,8 +124,8 @@ func (f *fakeInner) Dispatch(_ context.Context, call runtime.ToolInvocation) run
 	}
 }
 
-func lookupOf(idx *index.ToolIndex) func(string, string) *index.ToolIndex {
-	return func(string, string) *index.ToolIndex { return idx }
+func lookupOf(idx *index.ToolIndex) func(string, string, string) *index.ToolIndex {
+	return func(string, string, string) *index.ToolIndex { return idx }
 }
 
 func buildTestIndex(t *testing.T) *index.ToolIndex {
@@ -618,7 +618,7 @@ func TestResolveToolName_BareResolves(t *testing.T) {
 		"nonexistent":     "nonexistent",
 	}
 	for in, want := range cases {
-		if got := d.ResolveToolName("app", "main", in); got != want {
+		if got := d.ResolveToolName("app", "main", "", in); got != want {
 			t.Errorf("ResolveToolName(%q) = %q, want %q", in, got, want)
 		}
 	}
