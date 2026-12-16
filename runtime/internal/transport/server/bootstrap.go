@@ -236,7 +236,7 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 	if len(cfg.Server.SandboxNetworkApps) > 0 && os.Getenv(bashmod.SandboxNetAppsEnv) == "" {
 		_ = os.Setenv(bashmod.SandboxNetAppsEnv, strings.Join(cfg.Server.SandboxNetworkApps, ","))
 	}
-	logger, logFile := newLogger(cfg)
+	logger, logFile := installLogger(cfg)
 	if err := configureFeatures(cfg.Features, logger); err != nil {
 		return nil, err
 	}
@@ -1360,6 +1360,14 @@ func logStateDir(cfg *config.Config) string {
 		return cfg.Apps.Root
 	}
 	return "."
+}
+
+// installLogger builds the daemon's logger and makes it the process default, so that the parts which log through
+// slog.Default follow the configured format, level and file.
+func installLogger(cfg *config.Config) (*slog.Logger, *os.File) {
+	logger, file := newLogger(cfg)
+	slog.SetDefault(logger)
+	return logger, file
 }
 
 func newLogger(cfg *config.Config) (*slog.Logger, *os.File) {
