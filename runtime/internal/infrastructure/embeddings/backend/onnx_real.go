@@ -26,7 +26,8 @@ var (
 )
 
 type ONNXBackend struct {
-	pool     chan *ort.DynamicAdvancedSession
+	pool     *slots[*ort.DynamicAdvancedSession]
+	runs     int
 	sessions []*ort.DynamicAdvancedSession
 	tok      tokenizer.Tokenizer
 	inNames  []string
@@ -135,11 +136,9 @@ func NewONNXFromSpec(modelDir, modelFile string, spec models.Spec) (Backend, err
 	if err != nil {
 		return nil, err
 	}
-	pool := make(chan *ort.DynamicAdvancedSession, len(sessions)*runsPerSession)
+	var pool []*ort.DynamicAdvancedSession
 	for range runsPerSession {
-		for _, s := range sessions {
-			pool <- s
-		}
+		pool = append(pool, sessions...)
 	}
 	fmt.Fprintf(os.Stderr, "worker-embeddings: %d session(s) in pool\n", len(sessions))
 
@@ -152,7 +151,8 @@ func NewONNXFromSpec(modelDir, modelFile string, spec models.Spec) (Backend, err
 		name = models.Default
 	}
 	return &ONNXBackend{
-		pool:     pool,
+		pool:     newSlots(pool),
+		runs:     len(pool),
 		sessions: sessions,
 		tok:      tok,
 		inNames:  inNames,
@@ -278,7 +278,7 @@ func (b *ONNXBackend) Close() error {
 func (b *ONNXBackend) Embed(ctx context.Context, inputs []string, l2norm bool) ([][]float32, error) {
 	out := make([][]float32, len(inputs))
 	const sub = 32
-	workers := cap(b.pool)
+	workers := min(b.runs, (len(inputs)+sub-1)/sub)
 	if workers < 1 {
 		workers = 1
 	}
@@ -305,7 +305,7 @@ func (b *ONNXBackend) Embed(ctx context.Context, inputs []string, l2norm bool) (
 					setErr(ctx.Err())
 					continue
 				}
-				vecs, err := b.embedBatch(inputs[j.start:j.end])
+				vecs, err := b.embedBatch(ctx, inputs[j.start:j.end])
 				if err != nil {
 					setErr(fmt.Errorf("onnx: batch[%d:%d]: %w", j.start, j.end, err))
 					continue
@@ -331,7 +331,7 @@ func (b *ONNXBackend) Embed(ctx context.Context, inputs []string, l2norm bool) (
 	return out, firstErr
 }
 
-func (b *ONNXBackend) embedBatch(texts []string) ([][]float32, error) {
+func (b *ONNXBackend) embedBatch(ctx context.Context, texts []string) ([][]float32, error) {
 	n := len(texts)
 	if n == 0 {
 		return nil, nil
@@ -388,9 +388,12 @@ func (b *ONNXBackend) embedBatch(texts []string) ([][]float32, error) {
 	}
 	defer outT.Destroy()
 
-	s := <-b.pool
+	s, err := b.pool.acquire(ctx, isQuery(ctx))
+	if err != nil {
+		return nil, err
+	}
 	runErr := s.Run(in, []ort.Value{outT})
-	b.pool <- s
+	b.pool.release(s)
 	if runErr != nil {
 		return nil, runErr
 	}

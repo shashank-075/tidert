@@ -187,6 +187,14 @@ To route Jev through your gateway, declare TypeSafe as a provider with
 `compat: systemone` and base URL `https://api.typesafe.ai`, then add a decision
 model `jev-1.13.0` on it.
 
+### Under load
+
+One instance answers about 340 searches a second by meaning on 8 processors
+(16 at once: 50 ms each). Searches pass before applications that are building
+their index. When more arrive than the model can serve within two seconds, the
+extra ones rank by keywords at once: a search never fails and never makes the
+agent wait for a busy model. To serve more by meaning, add instances.
+
 ## Observe
 
 Each `search_tools` span carries:

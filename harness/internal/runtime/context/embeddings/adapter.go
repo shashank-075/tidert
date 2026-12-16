@@ -3,7 +3,6 @@ package embeddings
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"github.com/tidert/tidert/runtime/pkg/harness/safego"
 	"log/slog"
 	"strings"
@@ -225,29 +224,64 @@ const errVectorCount = indexError("tool search: the embedding worker returned a 
 // vectorCache keeps the tool vectors computed in this process, by scope (the application), model and text, so a
 // rebuilt index of the same application (reloaded, another agent) reuses them instead of embedding again. A scope
 // never reads another scope's entries.
-var vectorCache = &textVectors{m: map[string]Vector{}}
+var vectorCache = newTextVectors()
+
+// VectorIdle is how long a vector no index was built with stays in memory: 327 tools take 1 MB, so an instance that
+// saw thousands of applications must let go of those that left. An index in use holds its own vectors; only building
+// it again after that time embeds its tools again, in the background.
+var VectorIdle = 24 * time.Hour
+
+const vectorSweepEvery = time.Minute
+
+type vectorID [sha256.Size]byte
 
 type textVectors struct {
-	mu sync.RWMutex
-	m  map[string]Vector
+	mu    sync.Mutex
+	m     map[vectorID]*cachedVector
+	swept time.Time
+	now   func() time.Time
 }
 
-func vectorKey(scope, model, text string) string {
-	h := sha256.Sum256([]byte(scope + "\x00" + model + "\x00" + text))
-	return hex.EncodeToString(h[:])
+type cachedVector struct {
+	vec  Vector
+	used time.Time
+}
+
+func newTextVectors() *textVectors {
+	return &textVectors{m: map[vectorID]*cachedVector{}, now: time.Now}
+}
+
+func vectorKey(scope, model, text string) vectorID {
+	return sha256.Sum256([]byte(scope + "\x00" + model + "\x00" + text))
 }
 
 func (c *textVectors) get(scope, model, text string) (Vector, bool) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	v, ok := c.m[vectorKey(scope, model, text)]
-	return v, ok
+	key := vectorKey(scope, model, text)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.m[key]
+	if !ok {
+		return nil, false
+	}
+	v.used = c.now()
+	return v.vec, true
 }
 
 func (c *textVectors) put(scope, model, text string, v Vector) {
+	key := vectorKey(scope, model, text)
 	c.mu.Lock()
-	c.m[vectorKey(scope, model, text)] = v
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	now := c.now()
+	c.m[key] = &cachedVector{vec: v, used: now}
+	if now.Sub(c.swept) < vectorSweepEvery {
+		return
+	}
+	c.swept = now
+	for k, e := range c.m {
+		if now.Sub(e.used) >= VectorIdle {
+			delete(c.m, k)
+		}
+	}
 }
 
 func BuildCorpus(tools map[string]*index.IndexedTool) map[string]string {

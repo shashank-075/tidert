@@ -126,6 +126,9 @@ func (m *Manager) Embed(ctx context.Context, model, role string, inputs []string
 		return nil, "", 0, err
 	}
 	texts := applyPrefix(spec, role, inputs)
+	if role == RoleQuery {
+		ctx = backend.ForQuery(ctx)
+	}
 	vecs, err := be.Embed(ctx, texts, normalize)
 	if err != nil {
 		return nil, "", 0, err
