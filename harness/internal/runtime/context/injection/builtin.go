@@ -723,6 +723,7 @@ func HistoryToolSpecs() []llm.ToolSpec {
 					"seq":      map[string]any{"type": "integer", "description": "One message to read."},
 					"from_seq": map[string]any{"type": "integer", "description": "First message of a range."},
 					"to_seq":   map[string]any{"type": "integer", "description": "Last message of a range."},
+					"offset":   map[string]any{"type": "integer", "description": "Characters of the first message to skip, to read the rest of a long one."},
 				},
 			},
 		},
