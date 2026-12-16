@@ -120,8 +120,16 @@ func (e *Engine) Eval(expr Expr) (string, error) {
 		return e.include.ResolveInclude(x.Path)
 	case Fallback:
 		var lastErr error
+		unset := ""
 		for _, alt := range x.Alternatives {
 			v, err := e.Eval(alt)
+			if err == nil && unsetEnv(alt, v) {
+				// An unset variable is kept as written so that it shows in errors: with ?? the next alternative is used.
+				if unset == "" {
+					unset = v
+				}
+				continue
+			}
 			if err == nil {
 				return v, nil
 			}
@@ -130,8 +138,18 @@ func (e *Engine) Eval(expr Expr) (string, error) {
 				return "", err
 			}
 		}
+		if unset != "" {
+			return unset, nil
+		}
 		return "", lastErr
 	default:
 		return "", fmt.Errorf("unsupported expression type %T", expr)
 	}
+}
+
+// unsetEnv reports an env reference the lenient resolver kept as written because the variable is unset or not allowed.
+// Only env: a secret is also kept as written at compile time, on purpose, because each turn resolves it.
+func unsetEnv(x Expr, v string) bool {
+	r, ok := x.(Ref)
+	return ok && r.Namespace == "env" && v == passthrough(r)
 }

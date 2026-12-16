@@ -42,7 +42,7 @@ func StrictEnvResolver() Resolver {
 		if !hostenv.Allowed(path[0]) {
 			return "", fmt.Errorf("env.%s: this daemon does not let apps read it (add it to apps.env.allow)", path[0])
 		}
-		return "", fmt.Errorf("env.%s: unresolved (set the variable or compile with Strict=false)", path[0])
+		return "", fmt.Errorf("env.%s: unresolved (set the variable, give a default with ??, or compile with Strict=false): %w", path[0], ErrUnresolved)
 	})
 }
 
