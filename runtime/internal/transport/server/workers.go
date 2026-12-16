@@ -776,16 +776,14 @@ func (v *contextViewSource) ContextView(sessionID string) (contextsvc.View, bool
 // agent from its YAML context config (daemon defaults for zeros). Used by the
 // background recompute so its masked view matches what buildLLMMessages sends.
 func (d *Daemon) obsParams(appID, entryAgent string) contextcompact.ObsParams {
-	var p contextcompact.ObsParams
 	if d.appMgr != nil && appID != "" {
 		if app, err := d.appMgr.Get(context.Background(), appID); err == nil && app != nil && app.Definition != nil {
-			if _, b := resolveEntryAgent(app.Definition, entryAgent); b != nil && b.Context != nil {
-				c := b.Context
-				p = contextcompact.ObsParams{KeepRecent: c.ObsKeepRecent, MinChars: c.ObsMinChars, HeadChars: c.ObsHeadChars, TailChars: c.ObsTailChars, ClearBatch: c.ObsClearBatch}
+			if _, b := resolveEntryAgent(app.Definition, entryAgent); b != nil {
+				return contextcompact.ObsParamsOf(b.Context)
 			}
 		}
 	}
-	return contextcompact.ResolveObsParams(p)
+	return contextcompact.ObsParamsOf(nil)
 }
 
 func (v *contextViewSource) brain(appID, entryAgent string) (provider, model string, byok bool) {

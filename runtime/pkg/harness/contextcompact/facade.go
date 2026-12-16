@@ -15,7 +15,7 @@ var MicroCompact = contextcompact.MicroCompact
 
 type ObsParams = contextcompact.ObsParams
 
-var ResolveObsParams = contextcompact.ResolveObsParams
+var ObsParamsOf = contextcompact.ObsParamsOf
 
 const StrategySummarize = contextcompact.StrategySummarize
 const StrategyTruncate = contextcompact.StrategyTruncate

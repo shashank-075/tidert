@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 )
 
@@ -11,8 +12,8 @@ import (
 // model (never in the durable history).
 //
 // KeepRecent results stay whole. Older results of at least MinChars are
-// condensed to their first HeadChars and last TailChars characters. The
-// condensed results grow by ClearBatch at a time: between two batches the view
+// condensed to their first HeadChars and last TailChars characters, or to one
+// line when Note is set. The condensed results grow by ClearBatch at a time: between two batches the view
 // only grows at its end, so the provider's prompt cache keeps every earlier
 // message, and each batch rewrites the cached prefix once instead of on every
 // new result.
@@ -22,6 +23,23 @@ type ObsParams struct {
 	HeadChars  int
 	TailChars  int
 	ClearBatch int
+	Note       bool
+}
+
+// ObsParamsOf reads the parameters of a context config and resolves them. The
+// view sent to the model and the context gauge both use it, so they agree.
+func ObsParamsOf(c *schema.ContextConfig) ObsParams {
+	if c == nil {
+		return ResolveObsParams(ObsParams{})
+	}
+	return ResolveObsParams(ObsParams{
+		KeepRecent: c.ObsKeepRecent,
+		MinChars:   c.ObsMinChars,
+		HeadChars:  c.ObsHeadChars,
+		TailChars:  c.ObsTailChars,
+		ClearBatch: c.ObsClearBatch,
+		Note:       c.ObsOldResults == schema.ObsOldResultsNote,
+	})
 }
 
 // MicroCompact applies observation masking to the LLM view (see ObsParams). A
@@ -74,7 +92,11 @@ func MicroCompact(msgs []sessionstore.Message, p ObsParams) []sessionstore.Messa
 		if _, ok := toCondense[i]; !ok {
 			continue
 		}
-		out[i] = condenseToolResult(out[i], p.HeadChars, p.TailChars)
+		if p.Note {
+			out[i] = noteToolResult(out[i])
+		} else {
+			out[i] = condenseToolResult(out[i], p.HeadChars, p.TailChars)
+		}
 	}
 	return out
 }
@@ -92,8 +114,7 @@ const (
 
 // ResolveObsParams fills each zero field with the daemon default. The batch
 // defaults to KeepRecent, so the cached prefix changes once every KeepRecent
-// results. Both the LLM view and the background recompute call it with the
-// same app config, so the gauge and what the model receives never diverge.
+// results.
 func ResolveObsParams(p ObsParams) ObsParams {
 	if p.KeepRecent < 0 {
 		p.KeepRecent = 0
@@ -146,31 +167,43 @@ func toolResultTextLen(m sessionstore.Message) int {
 	return n
 }
 
-func elideToolResult(m sessionstore.Message) sessionstore.Message {
-	ref := fmt.Sprintf("[tool output elided to save context — %d chars. Re-run the tool if you need it again.]", toolResultTextLen(m))
+// noteToolResult replaces the text of a tool result with one line that tells
+// the agent to call the tool again. The role, the link to the tool call and the
+// parts that are not text stay, so the tool call keeps its answer.
+func noteToolResult(m sessionstore.Message) sessionstore.Message {
+	note := fmt.Sprintf("%s, %d characters. Its content may be out of date: call the tool again if you need it.]", oldResultMark, toolResultTextLen(m))
 	out := m
-	out.Content = ref
-	if len(m.Parts) > 0 {
-		parts := make([]sessionstore.MessagePart, len(m.Parts))
-		copy(parts, m.Parts)
-		for i := range parts {
-			if parts[i].Type == sessionstore.PartTypeToolResult && parts[i].ToolResult != nil {
-				tr := *parts[i].ToolResult
-				tr.Parts = []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: ref}}
-				parts[i].ToolResult = &tr
-			} else if parts[i].Type == sessionstore.PartTypeText {
-				parts[i].Text = ref
+	if out.Content != "" || len(m.Parts) == 0 {
+		out.Content = note
+	}
+	if len(m.Parts) == 0 {
+		return out
+	}
+	out.Parts = make([]sessionstore.MessagePart, len(m.Parts))
+	copy(out.Parts, m.Parts)
+	for i, p := range out.Parts {
+		switch {
+		case p.Type == sessionstore.PartTypeToolResult && p.ToolResult != nil:
+			tr := *p.ToolResult
+			tr.Parts = []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: note}}
+			for _, rp := range p.ToolResult.Parts {
+				if rp.Type != sessionstore.PartTypeText {
+					tr.Parts = append(tr.Parts, rp)
+				}
 			}
+			out.Parts[i].ToolResult = &tr
+		case p.Type == sessionstore.PartTypeText:
+			out.Parts[i].Text = note
 		}
-		out.Parts = parts
-	} else {
-		out.Parts = []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: ref}}
 	}
 	return out
 }
 
+// oldResultMark starts the line that stands for an old tool result.
+const oldResultMark = "[old tool result removed to save context"
+
 func isElidedRef(s string) bool {
-	return strings.HasPrefix(s, "[tool output elided to save context") ||
+	return strings.HasPrefix(s, oldResultMark) ||
 		strings.Contains(s, condenseMarker)
 }
 

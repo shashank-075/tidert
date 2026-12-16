@@ -26,6 +26,7 @@ func (v *validator) checkEnums() {
 		}
 		if rt.Context != nil {
 			v.enum("runtime.context.strategy", string(rt.Context.Strategy), enumStrings(schema.AllContextStrategies))
+			v.enum("runtime.context.obs_old_results", string(rt.Context.ObsOldResults), enumStrings(schema.AllObsOldResults))
 		}
 		for i, t := range rt.Triggers {
 			if t.Method != "" {
@@ -56,6 +57,10 @@ func (v *validator) checkEnums() {
 		if a.Brain.ImageDetail != "" {
 			v.enum(fmt.Sprintf("agents.%d.brain.image_detail", i),
 				string(a.Brain.ImageDetail), enumStrings(schema.AllImageDetails))
+		}
+		if c := a.Brain.Context; c != nil {
+			v.enum(fmt.Sprintf("agents.%d.brain.context.obs_old_results", i),
+				string(c.ObsOldResults), enumStrings(schema.AllObsOldResults))
 		}
 	}
 

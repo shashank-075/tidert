@@ -140,7 +140,7 @@ contextcompact internal/application/contextcompact
 	KeepRecentOrDefault
 	MicroCompact
 	ObsParams
-	ResolveObsParams
+	ObsParamsOf
 	StrategySummarize
 	StrategyTruncate
 	StripKeyFactsSection

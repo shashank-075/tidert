@@ -1607,17 +1607,6 @@ func (e *Engine) msgByteCap(sessionID string, snap sessionstore.SessionSnapshot,
 	return capBytes
 }
 
-// obsParamsFromBrain resolves the observation-masking parameters from the
-// agent's YAML context config, filling zeros with daemon defaults. The
-// background recompute resolves the same config so the gauge matches the view.
-func obsParamsFromBrain(brain schema.Brain) contextcompact.ObsParams {
-	var p contextcompact.ObsParams
-	if c := brain.Context; c != nil {
-		p = contextcompact.ObsParams{KeepRecent: c.ObsKeepRecent, MinChars: c.ObsMinChars, HeadChars: c.ObsHeadChars, TailChars: c.ObsTailChars, ClearBatch: c.ObsClearBatch}
-	}
-	return contextcompact.ResolveObsParams(p)
-}
-
 // defaultMaxOutputTokens is the per-request output ceiling sent when neither the
 // app's brain nor the gateway define one (notably every GLM/Kimi on Cloudflare,
 // whose catalog rows carry no max_output). Without an explicit value the provider
@@ -1665,7 +1654,7 @@ func (e *Engine) viewMessages(snap sessionstore.SessionSnapshot, brain schema.Br
 		viewMsgs = contextcompact.ApplyViewPinned(snap.Messages, cc.CutoffSeq, recap, cc.PinnedSeqs)
 	}
 	if e.MicroCompactView {
-		viewMsgs = contextcompact.MicroCompact(viewMsgs, obsUnderPressure(obsParamsFromBrain(brain), pressure))
+		viewMsgs = contextcompact.MicroCompact(viewMsgs, obsUnderPressure(contextcompact.ObsParamsOf(brain.Context), pressure))
 	}
 	return keepRecentImages(viewMsgs, brain.MaxImagesPerTurn, attachments.Names(snap))
 }

@@ -183,6 +183,10 @@ type ContextConfig struct {
 	ObsHeadChars  int `yaml:"obs_head_chars,omitempty" json:"obs_head_chars,omitempty"`
 	ObsTailChars  int `yaml:"obs_tail_chars,omitempty" json:"obs_tail_chars,omitempty"`
 	ObsClearBatch int `yaml:"obs_clear_batch,omitempty" json:"obs_clear_batch,omitempty"`
+	// ObsOldResults says what stays of a condensed result: its start and end
+	// (excerpt, the default), or one line that tells the agent to call the tool
+	// again (note).
+	ObsOldResults ObsOldResults `yaml:"obs_old_results,omitempty" json:"obs_old_results,omitempty"`
 
 	// CompactionTarget is the fraction of the window compaction aims to shrink
 	// the total context down to (default 0.30). On a small window where the
@@ -193,6 +197,17 @@ type ContextConfig struct {
 
 	Memory ContextMemory `yaml:"memory,omitempty" json:"memory,omitempty"`
 }
+
+// ObsOldResults is what stays of an old tool result in the model's view.
+type ObsOldResults string
+
+const (
+	ObsOldResultsExcerpt ObsOldResults = "excerpt"
+	ObsOldResultsNote    ObsOldResults = "note"
+)
+
+// AllObsOldResults lists the values of context.obs_old_results.
+var AllObsOldResults = []ObsOldResults{ObsOldResultsExcerpt, ObsOldResultsNote}
 
 type ContextMemory string
 

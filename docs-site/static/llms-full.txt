@@ -4533,8 +4533,8 @@ runtime:
 ### Old tool results in the view
 
 The view sent to the model keeps the most recent tool results whole and
-shortens older ones to their start and end. The durable history is never
-changed, and the agent can re-run a tool or read the history to get a
+shortens older ones to their start and end, or to one line. The durable
+history is never changed, and the agent can re-run a tool or read the history to get a
 full result back.
 
 A provider caches the start of a request: a message that changes once
@@ -4548,6 +4548,7 @@ new tool result.
 | `obs_keep_recent` | 3 | Most recent tool results kept whole. |
 | `obs_min_chars` | 2500 | A shorter result is never shortened. |
 | `obs_head_chars` / `obs_tail_chars` | 1200 / 600 | Characters kept at the start and end of a shortened result. |
+| `obs_old_results` | `excerpt` | What stays of an older result. `excerpt`: its start and end. `note`: one line that tells the agent to call the tool again. |
 | `obs_clear_batch` | `obs_keep_recent` | Results shortened together. Larger: fewer cache rewrites, more whole results in the view. `1`: one at a time, as before. |
 
 ```yaml title="app.yaml"
@@ -4556,6 +4557,20 @@ brain:
     obs_keep_recent: 8
     obs_min_chars: 12000
     obs_clear_batch: 8     # between 8 and 15 results stay whole
+```
+
+Use `note` when the tools read data that changes, such as records, mail
+or prices: an old copy costs tokens on every call, and the agent may trust
+a value that is no longer true. Keep `excerpt` when a result cannot be
+read again, or costs a lot to produce.
+
+```yaml title="app.yaml"
+brain:
+  context:
+    obs_keep_recent: 8
+    obs_min_chars: 1000    # short results, such as the id of a new record, stay whole
+    obs_old_results: note
+    obs_clear_batch: 16
 ```
 
 When the context nears its limit, results are shortened one at a time
