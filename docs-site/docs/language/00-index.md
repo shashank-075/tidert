@@ -27,7 +27,7 @@ future-proofs against breaking changes.
 | `runtime:` | No (defaults) | Lifecycle - `mode`, `entry_agent`, `max_turns`, `timeout`, `hooks`, `middleware`, `context`, `workdir`, `modes` / `default_mode`. | [App Configuration](02-app-config.md), [Modes](42-modes.md), [Middleware](17-middleware.md), [Tool Hooks](31-tool-hooks.md), [Context Management](06-context-management.md) |
 | `agents:` | At least 1 in practice | List of agents. Each has `id`, `role`, `brain`, `system_prompt`, `modules`, `pool`, `delegate_to`. | [Agents](03-agents.md), [Multi-Agent](12-multi-agent.md) |
 | `tools:` | No | What the agent can call: `modules` (dict), `capabilities` (grant / deny), `channels` (dict). | [Tools](04-tools.md), [Built-in Tools](04b-builtin-tools.md), [MCP Servers](04d-mcp.md), [Channels](40-channels.md), [Security](11-security.md) |
-| `security:` | No | `behavior` and `credentials_schema` - the two real sub-keys. Path confinement (the "sandbox") isn't declared under `security:` at all; it's automatic, tuned per module via `tools.modules.<id>.constraints`. | [Behavior Engine](43-behavior.md), [Workdir Sandbox](../reference/runtime/workdir-sandbox.md), [credentials.md](../reference/runtime/credentials.md) |
+| `security:` | No | `credentials_schema` - the one sub-key. Path confinement (the "sandbox") isn't declared under `security:` at all; it's automatic, tuned per module via `tools.modules.<id>.constraints`. | [Workdir Sandbox](../reference/runtime/workdir-sandbox.md), [credentials.md](../reference/runtime/credentials.md) |
 | `ui:` | No | Client display: `theme`, `features`, `widgets`, `workspace` (renderer), `slash_commands`, `quick_prompts`, `greeting`. Mostly client-side; the daemon still reads a few UI fields (for example activity / tool-call inject hints). Live app preview is the `preview` / `previewshot` modules plus HTTP `/preview/serve/...`. | [Client Manifest](44-client-manifest.md) |
 | `dev:` | No | Developer affordances: `skills`, `variables`, `include` (fragmentation). | [Skills System](21-skills.md), [Bundle namespaces](38-bundle-namespaces.md) |
 | `flow:` | No | Optional declarative orchestration graph for multi-agent apps. Top-level since v2 because it changes how agents coordinate (explicit scenography vs implicit `Agent()` calls). | [Flows](07-flows.md) |
@@ -145,7 +145,6 @@ That's a module-name alias, not a shape migration.
 
 - [Capabilities](11-security.md) - `default_policy`, grant / deny, approve gates
 - [Modes](42-modes.md) - Plan/Build-style overlays; user- or agent-switched (`change_mode`)
-- [Behavior Engine](43-behavior.md) - declarative runtime rules + classifier
 - [Auth](22-auth.md) - JWT, per-user installs
 
 ### UI and client

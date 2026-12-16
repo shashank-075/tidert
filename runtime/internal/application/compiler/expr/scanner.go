@@ -14,13 +14,12 @@ func (e *Engine) ResolveStringIn(s, field string) (string, error) {
 	return e.resolveDepth(s, 0, false, field)
 }
 
-// Content pulled in from these is prose (a prompt/skill/behavior file),
+// Content pulled in from these is prose (a prompt or skill file),
 // not config - a `{{secret.X}}` found inside it is documentation, not a
 // real requirement. `include` stays non-opaque: a fragment is real config.
 var opaqueRefNamespaces = map[string]struct{}{
-	"prompt":   {},
-	"skill":    {},
-	"behavior": {},
+	"prompt": {},
+	"skill":  {},
 }
 
 func (e *Engine) resolveDepth(s string, depth int, opaque bool, field string) (string, error) {

@@ -5,7 +5,7 @@ sidebar_label: "Advanced 5: Middleware"
 ---
 
 The capabilities gate decides which actions the agent **can** call.
-The behaviour engine decides **how** they're called. Middleware
+[Tool hooks](../language/31-tool-hooks.md) act **around** each call. Middleware
 sits at a third layer: it wraps **the LLM call itself**, before
 the request leaves the daemon and after the response comes back.
 
@@ -196,7 +196,7 @@ The three protective layers compose, not compete:
 | Layer                  | Surface                  | When it fires                                       |
 |------------------------|--------------------------|-----------------------------------------------------|
 | Capability gate        | Per tool call            | Before the action method runs              |
-| Behaviour engine       | Per tool call (pattern)  | Around the action call, with rule-based decisions   |
+| Tool hooks             | Per tool call            | Before and after the action, on a condition         |
 | **Middleware**         | **Per LLM call**         | **Around the model's request/response**             |
 
 Middleware is the right tool when the protection isn't about
@@ -212,6 +212,5 @@ augmentation all live here.
 - The sister concept at the **tool-call** level instead of the
   LLM-call level:
   [Tool hooks](../language/31-tool-hooks.md).
-- For stronger protections than pattern matching, combine
-  with the behaviour engine:
-  [Security 3 - Custom rule](security-03-custom-rule.md).
+- To refuse a tool outright, or ask before it runs:
+  [Security 2 - The gate chain](security-02-gates.md).

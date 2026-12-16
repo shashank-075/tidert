@@ -41,34 +41,12 @@ explicit marker noting they're external, untrusted content. This is
 the runtime's structural contribution to resisting prompt injection
 via tool output.
 
-## Writing your own behavior rules well
+## Writing your own checks well
 
-If you write a `security.behavior.rule_definitions` rule to block a
-dangerous pattern, prefer `param_matches` (a regex) over
-`param_contains` (a plain substring check) for anything you actually
-want to hold up: a substring check only catches the one exact
-spelling you wrote, and command-line syntax has a lot of equivalent
-ways to say the same thing.
-
-```yaml
-condition:
-  param_matches:
-    param: command
-    pattern: "(?i)\\brm\\b\\s+-?[rRfF]+\\s+(/|~|\\*)"
-```
-
-You don't have to remember this yourself - the compiler warns
-you automatically (at `tided lint` time, or at `tide install`
-time) if a `block` rule
-leans on `param_contains`:
-
-```text
-warning[TRT-W0010]: rule "no_rm_rf" blocks on param_contains, a plain
-case-insensitive substring check — a reordered or split variant of
-the blocked text slips through undetected. Prefer param_matches
-with a regex for anything meant to actually stop a dangerous
-pattern, not just its one exact spelling
-```
+A hook can refuse a shell command by its text (`gate` on `tool_start`, see
+[Advanced 13](advanced-13-locking-down-tools.md)). Keep in mind that a
+keyword catches only the exact spelling you wrote, and command-line
+syntax has a lot of equivalent ways to say the same thing.
 
 For the strongest guarantee, skip pattern-matching altogether: grant
 only the specific shell commands an agent actually needs instead of
@@ -77,9 +55,8 @@ patterns after the fact.
 
 ## Going further
 
-- The behavior engine reference covers `param_matches` (regex)
-  and how to compose conditions with `all` / `any` / `not`:
-  [behavior module](../language/43-behavior.md).
+- Every hook condition and how to combine them:
+  [Tool hooks](../language/31-tool-hooks.md).
 - The path-confinement mechanism verified above:
   [Workdir Sandbox](../reference/runtime/workdir-sandbox.md).
 - The audit log captures every tool call (denied or

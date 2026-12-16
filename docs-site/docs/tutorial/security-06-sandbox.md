@@ -12,9 +12,9 @@ in-process and are described in full in
    actions an agent can call (grant / approve / deny / risk caps).
    See [tutorials 1-2](security-01-approval.md) and the full gate
    list in [Security](../language/11-security.md#how-a-tool-call-is-gated---the-gate-chain).
-2. **`security.behavior`** - the behaviour engine, which intercepts
-   patterns of tool use even for granted actions. See
-   [tutorial 3](security-03-custom-rule.md).
+2. **Tool hooks** - a `gate` action on `tool_start` refuses a granted
+   tool, or a shell command by its text. See
+   [Tool hooks](../language/31-tool-hooks.md).
 
 Both run as regular Go code in the same process as the agent loop.
 A bug in either, or an exploit chain that defeats both, reaches the

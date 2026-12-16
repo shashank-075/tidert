@@ -188,14 +188,12 @@ See [App Configuration -> tools](02-app-config.md#tools).
 
 ```ebnf
 SecurityBlock ::= {
-                    [ behavior: BehaviorConfig ],              # see Behavior Engine
                     [ credentials_schema: CredentialsSchemaConfig ]
                   }
 ```
 
-Each sub-block has its own grammar covered in
-[Behavior Engine](43-behavior.md)
-and [Credentials](../reference/runtime/credentials.md).
+Its grammar is covered in
+[Credentials](../reference/runtime/credentials.md).
 
 ## `ui:` UIBlock
 
@@ -257,14 +255,14 @@ EnvVar       ::= "env."     identifier
 SecretVar    ::= "secret."  identifier
 SysVar       ::= "sys."     identifier
 AppVar       ::= "app."     identifier
-BundleNs     ::= ( "prompt." | "skill." | "behavior." | "asset." ) identifier
+BundleNs     ::= ( "prompt." | "skill." | "asset." ) identifier
 RuntimeVar   ::= identifier "." identifier { "." identifier }
 ```
 
 **Counted as a family**, the compile-time resolvers are six:
 `UserVar`, `EnvVar`, `SecretVar`, `SysVar`, `AppVar`, and the
-`BundleNs` family. The `BundleNs` family itself fans out into four
-filesystem-backed prefixes (`prompt.`, `skill.`, `behavior.`, `asset.`), so the raw prefix count is nine. `RuntimeVar` is the
+`BundleNs` family. The `BundleNs` family itself fans out into three
+filesystem-backed prefixes (`prompt.`, `skill.`, `asset.`), so the raw prefix count is eight. `RuntimeVar` is the
 seventh production and is **not** compile-time resolved: it is
 left verbatim and consumed at runtime (typically by the channels
 module's `prepare` pipeline).

@@ -5,9 +5,9 @@ sidebar_label: "7. Deploy"
 ---
 
 The first six tutorials all stayed in dev mode: `default_policy:
-auto`, every action available, broad timeouts, no behaviour rules.
+auto`, every action available, broad timeouts.
 Production needs the opposite: **deny-by-default**, an explicit
-allowlist, a behaviour profile, a credentials contract, and
+allowlist, a credentials contract, and
 context compaction so a long-running session doesn't blow the
 token budget.
 
@@ -29,7 +29,7 @@ app:
   app_id: prod-bot
   name: Production Bot
   version: "1.0"
-  description: Production-shape app with deny-by-default capabilities, behavior profile, and credential schema.
+  description: Production-shape app with deny-by-default capabilities and a credential schema.
   category: assistant
   author: tide
 
@@ -92,9 +92,6 @@ tools:
     approval_timeout: 300
 
 security:
-  behavior:
-    profile: assistant
-    classify_turns: false
   credentials_schema:
     required: true
     providers:
@@ -108,10 +105,10 @@ security:
             required: true
 
 ui:
-  greeting: "Production bot - read-only filesystem, summarising context, behaviour profile applied."
+  greeting: "Production bot - read-only filesystem, summarising context."
 ```
 
-The differences from a dev-mode app sit in five places.
+The differences from a dev-mode app sit in four places.
 
 **`runtime.hooks`** declares a context-compaction hook that fires
 on `turn_end` when the token pressure crosses 75 % of the brain's
@@ -128,12 +125,6 @@ the right way around. Nothing the agent calls runs unless an
 explicit `grant:` row matches. The `deny` rows below are belt and
 suspenders - even a future schema change that adds `filesystem.write`
 to the auto-grant set would still be blocked.
-
-**`security.behavior.profile: assistant`** loads the assistant
-behaviour profile - a predefined set of rules that the
-[behaviour engine](../language/43-behavior.md) enforces around
-every tool call. The profile is read-only safe; for code-editing
-apps you'd pick `coding` instead.
 
 **`security.credentials_schema`** declares which credentials the
 app needs to run. Your interface uses this to render a

@@ -110,5 +110,5 @@ agent may call. Injection mode:
 
 - [App config](02-app-config.md)
 - [Multi-agent](12-multi-agent.md)
-- [Behavior](43-behavior.md)
+- [Security](11-security.md)
 - [YAML building blocks](../concepts/yaml-surface.md)

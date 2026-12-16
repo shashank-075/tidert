@@ -74,7 +74,7 @@ usual top-level blocks:
 | `runtime:` | Mode, turns, timeouts, hooks. | [App config](language/02-app-config.md) |
 | `agents:` | Brains, prompts, multi-agent roles. | [Agents](language/03-agents.md) |
 | `tools:` | Modules, capabilities, channels. | [Tools](language/04-tools.md) |
-| `security:` | Behavior profile, credential schema. | [Security](language/11-security.md) |
+| `security:` | Credential schema. | [Security](language/11-security.md) |
 | `ui:` | Hints for the client that shows the conversation. | [Client UI](language/44-client-manifest.md) |
 | `dev:` | Variables, skills, local helpers. | [Bundle / skills](language/38-bundle-namespaces.md) |
 | `flow:` | Optional fixed pipelines. | [Flows](language/07-flows.md) |

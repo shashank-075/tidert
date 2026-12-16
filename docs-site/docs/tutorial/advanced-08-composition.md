@@ -19,7 +19,7 @@ This is the right shape when:
   refunder app that holds the Stripe key separately from
   every caller).
 - The downstream app has a **different security profile** -
-  stricter sandbox, different behaviour rules.
+  stricter sandbox, different permissions.
 - You want **independent versioning** - upgrading the
   downstream app upgrades it for every caller without
   touching the callers.
@@ -208,8 +208,8 @@ inside the agent loop's billing-failover scope.
 For network-class failures (target app crashed mid-call,
 network partition), `call_app` returns `success: false` with a
 structured error and the composer's agent sees it as a normal
-tool failure. There's no built-in auto-retry rule for this in
-the behaviour engine - the system prompt has to tell the agent
+tool failure. There's no built-in auto-retry for this - the
+system prompt has to tell the agent
 to retry the call itself, or let the agent decide what to do
 based on the error message.
 

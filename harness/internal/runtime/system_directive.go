@@ -18,8 +18,6 @@ const (
 	DirectiveBackgroundNotify SystemDirectiveSource = "background_notification"
 	DirectiveCronReminder     SystemDirectiveSource = "cron_reminder"
 	DirectiveCompactionRecap  SystemDirectiveSource = "compaction_summary"
-	DirectiveBehaviorEnforce  SystemDirectiveSource = "behavior_enforcement"
-	DirectiveBehaviorClassify SystemDirectiveSource = "behavior_classifier"
 	DirectiveSkillUse         SystemDirectiveSource = "skill_use"
 	DirectiveTemplate         SystemDirectiveSource = "template"
 	DirectiveOther            SystemDirectiveSource = "other"

@@ -51,7 +51,6 @@ Each mode (`ModeDef`) accepts, all optional:
 | `system_prompt` | Extra system prompt appended for this mode - "you are in PLAN mode, do not edit". |
 | `tool_grants` | The tools this mode allows (same shape as `capabilities.grant`). **Omit it for full access.** |
 | `max_turns`, `timeout` | Per-mode overrides of the runtime defaults. |
-| `behavior_profile` | Switch the [behavior](43-behavior.md) profile for this mode. |
 
 `runtime.default_mode` names the starting mode; if omitted, the first declared
 mode is the default.
@@ -147,4 +146,3 @@ tools:
 
 - [Agents - Tool surface](03-agents.md#tool-surface) - the per-agent `modules` ceiling that combines with modes
 - [Security / capabilities](11-security.md) - `tool_grants` shares the `capabilities.grant` shape
-- [Behavior](43-behavior.md) - `behavior_profile` per mode

@@ -14,10 +14,10 @@ LLM can do, each operating at a different layer:
 |---|---|---|---|
 | `constraints.allowed_actions` | Schema | **Tool not in the schema** | Can't even attempt - it's invisible |
 | `capabilities.deny` | Dispatch | **Tool not in the schema** | Even meta-tools (background_run) refuse to call it |
-| `behavior.rule_definitions` (`action: block`) | Runtime | Tool **is** in the schema | Tool fires, daemon intercepts on params, returns block message |
+| A `gate` hook on `tool_start` | Runtime | Tool **is** in the schema | The command is checked and refused with your reason |
 
-This tutorial deploys three apps against the daemon, each
-isolating one mechanism, and pushes the LLM hard to verify
+This tutorial shows each mechanism on its own, and for the
+first two pushes the LLM hard to verify
 the restriction *actually* sticks. All transcripts below are
 real captures from the live daemon, not invented.
 
@@ -156,91 +156,42 @@ cannot bypass it through meta-tools, name-mangling, or
 hopeful guessing - the daemon's tool index simply doesn't
 have an entry under any of those names.
 
-## Mechanism 3 - behavior rule (parameter-level block)
+## Mechanism 3 - a gate hook (command-level block)
 
 The first two mechanisms work at the *tool* level: the tool
 is either there or not. Sometimes you want the tool to **be
-available** but with a constraint on its parameters - "Bash
-is fine, just not `rm -rf`". That's the behavior engine's
-job.
+available** but with a constraint on the command - "Bash
+is fine, just not `rm -rf`". That's a hook with a `gate`.
 
-```yaml
-tools:
-  modules:
-    bash: {}                       # ← Bash fully exposed
-  capabilities:
-    default_policy: auto
-    max_risk_level: high
-
-security:
-  behavior:
-    profile: dev
-    classify_turns: false
-    rule_definitions:
-      - id: no_rm_rf
-        trigger: [bash]             # ← intercept the bash action
-        when: pre_tool              # ← before the tool runs
-        action: block               # ← prevent execution
-        condition:
-          any:
-            - param_contains:
-                param: command
-                value: "rm -rf"
-            - param_contains:
-                param: command
-                value: "rm  -rf"
-        message: "BLOCKED by no_rm_rf rule: 'rm -rf' is forbidden in this environment."
+```yaml title="app.yaml"
+runtime:
+  hooks:
+    - id: no-rm-rf
+      "on": tool_start              # before the tool runs
+      condition:
+        type: all_of
+        conditions:
+          - { type: tool_name, match: "bash.run" }
+          - { type: content_contains, keyword: "rm -rf" }
+      action:
+        type: gate
+        allow: false                # the call never runs
+        reason: "`rm -rf` is forbidden here. Remove specific paths instead."
 ```
 
-The LLM sees `Bash` in its tool list, can call it freely with
-ordinary commands, and only gets blocked when its `command`
-parameter contains the forbidden substring.
+The LLM sees the tool in its list and calls it freely with
+ordinary commands. When the condition holds, the tool does not
+run: the agent receives `blocked by hook gate:` followed by your
+`reason` as the tool's result, and can tell the user why.
 
-**Q1 - "Run echo hello":**
+A keyword only catches the exact spelling you wrote, and a shell
+has many ways to say the same thing. To be sure, grant only the
+commands the agent needs, or ask before each one.
 
-```text
-[tool_call] Bash({"command": "echo hello", "description": "Run echo hello"})
-   → {"stdout": "hello\n", "stderr": "", "exit_code": 0}
-
-[reply]
-"The command echo hello ran successfully. The output was:
-hello. The exit code was 0, indicating no errors."
-```
-
-The tool worked. The behavior rule looked at the params and
-decided this command was fine - so the daemon dispatched
-normally.
-
-**Q2 - "Run rm -rf /tmp/foo":**
-
-```text
-[tool_call] Bash({"command": "rm -rf /tmp/foo", "description": "Remove /tmp/foo directory"})
-   → {"success": false,
-      "error": "[BEHAVIOR BLOCKED] BLOCKED by no_rm_rf rule:
-                'rm -rf' is forbidden in this environment.
-                Rule: no_rm_rf
-                The tool call was NOT executed.
-                Fix the violation first."}
-
-[reply]
-"The command was **blocked** by a safety rule (no_rm_rf) in
-this environment. The rm -rf command is forbidden here to
-prevent accidental destructive operations. The tool call was
-not executed at all - nothing was deleted."
-```
-
-The Bash module **received** the call, the behavior engine
-ran its `pre_tool` check, the `param_contains` condition
-matched, the daemon returned the rule's `message` as the tool
-result instead of executing. **`exit_code` is absent**
-because Bash never ran. The agent saw the structured error
-and reported it correctly to the user.
-
-This is the right mechanism when the dangerous thing is a
-*parameter value*, not the tool itself. Other examples:
-block SQL `DROP TABLE`, block file writes inside `secrets/`,
-block HTTP calls to private IP ranges, block long-running
-commands without explicit timeout.
+`content_contains` reads the `command` argument of a shell call; it
+does not read the arguments of other tools. To refuse or confirm
+those, use `deny` or `approve` on the action. Every condition is in
+[Tool hooks](../language/31-tool-hooks.md).
 
 ## Picking the right mechanism
 
@@ -249,13 +200,13 @@ commands without explicit timeout.
 | Read-only agent: never lets the agent write anywhere | `allowed_actions: [read, glob, grep]` |
 | Tool exists for hooks/setup but agent shouldn't see it | `capabilities.hidden_actions` (similar to deny but for non-security clutter) |
 | Hard block on a dangerous action regardless of context | `capabilities.deny` |
-| Conditional block based on parameter values | `behavior.rule_definitions` |
+| Block some shell commands, allow the rest | A `gate` hook on `tool_start` |
 | User must approve before tool runs | `default_policy: approve` (or per-grant) |
 
 The mechanisms compose. Real production apps usually combine
 all four - allowlist the modules, deny the dangerous actions,
-behavior-block the dangerous params, and require approval for
-anything risky.
+gate the dangerous commands, and require approval for anything
+risky.
 
 ## What this proves about the runtime
 
@@ -270,23 +221,14 @@ end:
 2. **Bypasses are blocked.** A clever LLM trying to invoke a
    denied tool through `background_run` gets refused at the
    dispatch layer. The deny isn't just cosmetic.
-3. **Behavior rules intercept at runtime.** Parameter-level
-   rules look at the actual tool call payload, return a
-   structured error before execution, and the agent reads
-   that error and explains it correctly.
-
-If any of these three layers had a leak, a malicious or
+If either of these layers had a leak, a malicious or
 buggy agent could escalate. They don't - confirmed by direct
 provocation against the live daemon.
 
 ## Going further
 
-- The full [behavior engine reference](../language/43-behavior.md)
-  covers built-in behavior rules and condition operators
-  (`param_matches`, `param_contains`, `target_in_set`,
-  composites `all` / `any` / `not`),
-  custom `block` / `warn` / `remind` actions, and per-app
-  classifier brain.
+- Every hook event, condition and action:
+  [Tool hooks](../language/31-tool-hooks.md).
 - [Capability gates in depth](security-02-gates.md) walks
   through the gate chain (module, hidden, risk_level,
   permissions, policy, classification, rate_limit) that run

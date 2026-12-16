@@ -18,7 +18,6 @@ one that solves a problem you actually have.
 | [Advanced 1 - Sub-agent isolation](advanced-01-sub-agent-isolation.md)         | Per-agent module restriction: granular tool surface per specialist           |
 | [Advanced 2 - Bundle namespaces](advanced-02-bundle-skills.md)                 | Multi-file app bundles, `{{prompt.X}}`, `{{skill.X}}`, slash commands        |
 | [Advanced 3 - Discovery mode for large toolsets](advanced-03-discovery.md)     | Lazy tool loading via `search_tools` / `get_tool` / `execute_tool` |
-| [Advanced 4 - Behavior engine](advanced-04-behavior.md)                        | Declarative runtime rules that constrain what the agent can do, in real time |
 | [Advanced 5 - Middleware pipeline](advanced-05-middleware.md)                  | LLM-call wrappers: `mask_secrets`, `content_filter`, `rag_inject`            |
 | [Advanced 6 - Brain fallback](advanced-06-brain-fallback.md)                   | Failover to a backup brain on billing-class errors                           |
 | [Advanced 7 - Hooks pipe (tool chaining)](advanced-07-hooks-pipe.md)           | Auto-route one tool's output into another, no LLM involvement                |
@@ -27,11 +26,10 @@ one that solves a problem you actually have.
 | [Advanced 10 - Parallel tool execution](advanced-10-run-parallel.md)           | Fan out N independent tools concurrently, gather all results in one round    |
 | [Advanced 11 - Session forking](advanced-11-session-fork.md)                   | Clone a session to branch a conversation, A/B test, or run what-if scenarios |
 | [Advanced 12 - MCP server integration](advanced-12-mcp-server.md)              | Plug any Model Context Protocol server in and expose its tools to the agent  |
-| [Advanced 13 - Locking down the toolset](advanced-13-locking-down-tools.md)    | Three orthogonal mechanisms to mask, deny, or parameter-block tools          |
+| [Advanced 13 - Locking down the toolset](advanced-13-locking-down-tools.md)    | Three orthogonal mechanisms to mask or deny tools, or block shell commands   |
 | [Advanced 14 - Security verification](advanced-14-redteam.md)                  | Path confinement and session isolation, verified directly against a live daemon |
 | [Advanced 15 - Coordinator + specialist sub-agents](advanced-15-parallel-spawn.md) | Parallel-spawn mode of the `Agent` tool combined with the multi-agent pattern |
 | [Advanced 16 - Self-correction with built-in diagnostics](advanced-16-selfcorrect-builtin.md) | The `lsp` module's built-in validators (JSON/YAML/HTML/XML/Mermaid) and external language servers |
-| [Advanced 17 - Block destructive commands](advanced-17-gate-destructive.md)    | A custom behavior rule that blocks a tool call before it executes             |
 | [Advanced 18 - Composing hook primitives](advanced-18-hook-chain.md)           | Chaining Hooks V2 primitives (`transform_params`, `pipe`, ...) around one tool |
 | [Advanced 19 - Slash commands](advanced-19-slash-commands.md)                  | Client-side built-in commands vs app-declared `ui.slash_commands:` templates  |
 | [Advanced 20 - Multimodal image input](advanced-20-multimodal-image.md)        | Sending image attachments to a vision-capable brain                          |
@@ -67,21 +65,13 @@ modules. Direct injection of every tool schema becomes
 prohibitively expensive past ~50 tools; discovery lets the model
 navigate the catalogue at runtime instead.
 
-**Behavior engine** is what makes a hasty model methodical.
-System prompts say "please do X"; behavior rules enforce X, in
-real time, with hard blocks for destructive actions and soft
-nudges for hygiene. Production code-editing apps usually want
-both.
-
 ## Where these primitives compose
 
-The four primitives layer cleanly:
+The primitives layer cleanly:
 
 - A **bundle** holds the YAML, a long system prompt, and slash
   commands.
 - The YAML uses **discovery mode** because the toolbox is large.
-- It declares a **behavior profile** so the agent reads-before-edits
-  and tests-after-changes without having to be told every turn.
 - It uses **sub-agent isolation** so the writer specialist sees
   filesystem.write but the auditor specialist sees only
   filesystem.read.

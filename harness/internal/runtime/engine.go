@@ -19,7 +19,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/tidert/tidert/harness/internal/runtime/behavior"
 	"github.com/tidert/tidert/harness/internal/runtime/context/prompt"
 	"github.com/tidert/tidert/harness/internal/runtime/flow"
 	"github.com/tidert/tidert/harness/internal/runtime/projectsettings"
@@ -159,9 +158,6 @@ type Engine struct {
 
 	ResponseNormalizer func(*llm.ChatResponse)
 
-	behaviorMu      sync.Mutex
-	behaviorEngines map[string]*behavior.Engine
-
 	MiddlewareCustomFactory func(name string, cfg map[string]any) (ports.AppMiddleware, error)
 
 	middlewareMu    sync.Mutex
@@ -195,37 +191,6 @@ func (e *Engine) middlewareFor(app *appmgr.RuntimeApp) *coremw.Pipeline {
 	}
 	e.middlewarePipes[appID] = p
 	return p
-}
-
-func (e *Engine) behaviorFor(app *appmgr.RuntimeApp) *behavior.Engine {
-	if app == nil || app.Definition == nil || app.Definition.Security == nil ||
-		app.Definition.Security.Behavior == nil {
-		return nil
-	}
-	appID := ""
-	if app.Meta != nil {
-		appID = app.Meta.AppID
-	}
-	e.behaviorMu.Lock()
-	defer e.behaviorMu.Unlock()
-	if e.behaviorEngines == nil {
-		e.behaviorEngines = map[string]*behavior.Engine{}
-	}
-	if be, ok := e.behaviorEngines[appID]; ok {
-		return be
-	}
-	be := behavior.New(app.Definition.Security.Behavior)
-	e.behaviorEngines[appID] = be
-	return be
-}
-
-func (e *Engine) CleanupBehaviorSession(appID, sid string) {
-	e.behaviorMu.Lock()
-	be := e.behaviorEngines[appID]
-	e.behaviorMu.Unlock()
-	if be != nil {
-		be.CleanupSession(sid)
-	}
 }
 
 // Generous by design: a real build/agent turn can legitimately run hundreds of
@@ -986,11 +951,6 @@ func (e *Engine) runPhases(
 	blocks := promptBlocks{}
 	blocks.add(systemPrompt)
 
-	be := e.behaviorFor(app)
-	if be != nil {
-		be.OnTurnStart(in.SessionID)
-	}
-
 	mwPipe := e.middlewareFor(app)
 
 	// Counted before the mode filter runs: applyTurnMode replaces the slice with
@@ -1006,7 +966,7 @@ func (e *Engine) runPhases(
 	// place. Needed to re-derive tools when the agent switches to a
 	// less-restrictive mode mid-turn (a filter can't add back what it removed).
 	fullTools := append([]llm.ToolSpec(nil), tools...)
-	modeGate, modeMaxTurns, modeTimeout, behaviorProfile, modePrompt := e.applyTurnMode(ctx, tr, app, in, modeAgentID, &snap, &tools)
+	modeGate, modeMaxTurns, modeTimeout, modePrompt := e.applyTurnMode(ctx, tr, app, in, modeAgentID, &snap, &tools)
 	// The mode now in effect. After applyTurnMode, snap.ActiveMode equals the
 	// applied mode (it re-reads the snapshot after any switch it injects), so
 	// this is the baseline the loop compares against to detect a mid-turn switch.
@@ -1019,13 +979,6 @@ func (e *Engine) runPhases(
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeoutCause(ctx, time.Duration(modeTimeout*float64(time.Second)), errModeTimeout)
 		defer cancel()
-	}
-
-	if be != nil {
-		be.SetActiveProfile(in.SessionID, behaviorProfile)
-		if bp := be.PromptText(in.SessionID); bp != "" {
-			blocks.add(bp)
-		}
 	}
 
 	if e.PathPolicies != nil {
@@ -1110,10 +1063,6 @@ func (e *Engine) runPhases(
 		maxIter = modeMaxTurns
 	}
 	maxStopHold := resolveMaxStopVetoes(app.Definition.Runtime)
-
-	if be != nil && be.ClassifyEnabled() {
-		e.runBehaviorClassifier(ctx, tr, app, agent, be, in, &snap, tools, apiKey, baseURL)
-	}
 
 	e.injectSkillDirective(ctx, in, tr.ID, &snap)
 	e.injectTemplateDirective(ctx, in, tr.ID, app, &snap)
@@ -1380,13 +1329,7 @@ func (e *Engine) runPhases(
 			pp.ledger.learn(pp.measure, resp.Usage.PromptTokens)
 		}
 
-		var beNotes []behavior.Violation
-		if be != nil {
-			beNotes = append(beNotes, be.OnAgentText(in.SessionID, resp.Content)...)
-		}
-
 		if len(resp.ToolCalls) == 0 {
-			e.injectBehaviorNotes(ctx, in, tr, beNotes)
 			if stopVetoes < maxStopHold {
 				stopRes := e.fireHook(ctx, in.AppID, agent, schema.HookEventStop,
 					withTurnState(hooks.Payload{
@@ -1423,23 +1366,9 @@ func (e *Engine) runPhases(
 		toolCallsUsed += len(resp.ToolCalls)
 		metrics := e.computeHookMetrics(snap, agent, resp.Content, toolCallsUsed)
 
-		var beBlocks map[int]string
-		if be != nil {
-			beBlocks = map[int]string{}
-			for i, tc := range resp.ToolCalls {
-				for _, v := range be.PreTool(in.SessionID, tc.Name, tc.Arguments, resp.Content) {
-					if v.Level == "block" {
-						beBlocks[i] = v.Format()
-					} else {
-						beNotes = append(beNotes, v)
-					}
-				}
-			}
-		}
-
 		readable := canReadSpilledFiles(tools, reachable)
 		batch := e.newToolBatch(tr, in, resp.ToolCalls, readable)
-		outcomes := e.dispatchToolsParallel(WithOfferedTools(withToolBatch(ctx, batch), tools), tr, in, app, agent, resp.ToolCalls, metrics, modeGate, beBlocks)
+		outcomes := e.dispatchToolsParallel(WithOfferedTools(withToolBatch(ctx, batch), tools), tr, in, app, agent, resp.ToolCalls, metrics, modeGate)
 		if !agentHasTools {
 			explainNoToolsDeclared(outcomes, resp.ToolCalls)
 		}
@@ -1449,16 +1378,6 @@ func (e *Engine) runPhases(
 		if err := e.persistToolResults(ctx, tr, in, resp.ToolCalls, outcomes, readable, batch.savedSet()); err != nil {
 			return nil, hooks.Payload{}, err
 		}
-
-		if be != nil {
-			for i, tc := range resp.ToolCalls {
-				if _, blocked := beBlocks[i]; blocked {
-					continue
-				}
-				beNotes = append(beNotes, be.PostTool(in.SessionID, tc.Name, tc.Arguments, outcomeToResult(outcomes[i]))...)
-			}
-		}
-		e.injectBehaviorNotes(ctx, in, tr, beNotes)
 
 		if st, sErr := e.Sessions.State(in.SessionID); sErr == nil && st != nil {
 			snap = st.Snapshot()
@@ -2320,7 +2239,6 @@ func (e *Engine) dispatchToolsParallel(
 	ctx context.Context, tr *turn.Turn, in TurnInput,
 	app *appmgr.RuntimeApp, agent *schema.Agent,
 	calls []llm.ChatToolCall, metrics hooks.Payload, gate *modeGuard,
-	beBlocks map[int]string,
 ) []ToolOutcome {
 	ctx = withModeGuard(ctx, gate)
 	if e.PathPolicies != nil {
@@ -2348,14 +2266,6 @@ func (e *Engine) dispatchToolsParallel(
 					}
 				}
 			}()
-
-			if beBlocks != nil {
-				if msg, blocked := beBlocks[i]; blocked {
-					outcomes[i] = ToolOutcome{Status: "errored", Error: msg}
-					e.finishToolCall(ctx, in, tr, agent, tc, outcomes, i, metrics, start)
-					return
-				}
-			}
 
 			repeatKey := repeatKeyOf(tc)
 			if repeatKey != "" && tr.SameResults(repeatKey) >= repeatLimit {
@@ -2517,88 +2427,6 @@ func (e *Engine) finishToolCall(
 			Memory:    &sessionstore.MemoryPayload{Fact: fact},
 		})
 	}
-}
-
-func (e *Engine) runBehaviorClassifier(
-	ctx context.Context, tr *turn.Turn, app *appmgr.RuntimeApp, agent *schema.Agent,
-	be *behavior.Engine, in TurnInput, snap *sessionstore.SessionSnapshot,
-	tools []llm.ToolSpec, apiKey, baseURL string,
-) {
-	cctx := ctx
-	if to := be.ClassifierTimeout(); to > 0 {
-		var cancel context.CancelFunc
-		cctx, cancel = context.WithTimeout(ctx, time.Duration(to)*time.Second)
-		defer cancel()
-	}
-	chat := func(c context.Context, system, user string) (string, error) {
-		resp, err := e.LLM.Chat(c, &llm.ChatRequest{
-			BYOK:        app.Meta != nil && app.Meta.BYOK,
-			Attribution: agent.Brain.Attribution != nil && *agent.Brain.Attribution,
-			Provider:    agent.Brain.Provider,
-			Model:       agent.Brain.Model,
-			APIKey:      apiKey,
-			BaseURL:     baseURL,
-			UserJWT:     in.UserJWT,
-			Messages: []llm.ChatMessage{
-				{Role: "system", Content: system},
-				{Role: "user", Content: user},
-			},
-
-			AppID:         in.AppID,
-			SessionID:     in.SessionID,
-			UserID:        in.UserID,
-			AgentID:       agentRunID(in.AgentRunID, agent.ID),
-			AgentRole:     agent.Role,
-			CorrelationID: "classify:" + tr.ID,
-		})
-		if err != nil || resp == nil {
-			return "", err
-		}
-		return resp.Content, nil
-	}
-	directive := be.Classify(cctx, in.SessionID, classifyInputFromSnap(*snap, tools), chat)
-	if directive == "" {
-		return
-	}
-	e.injectSystemDirective(ctx, in, tr.ID, directive, DirectiveBehaviorClassify, nil, nil)
-	if st, err := e.Sessions.State(in.SessionID); err == nil && st != nil {
-		*snap = st.Snapshot()
-	}
-}
-
-func classifyInputFromSnap(snap sessionstore.SessionSnapshot, tools []llm.ToolSpec) behavior.ClassifyInput {
-	in := behavior.ClassifyInput{}
-	for i := len(snap.Messages) - 1; i >= 0; i-- {
-		if snap.Messages[i].Role == "user" {
-			in.UserMessage = snap.Messages[i].Content
-			break
-		}
-	}
-	for _, t := range tools {
-		in.ToolInventory = append(in.ToolInventory, behavior.ToolInfo{
-			Name: t.Name, Description: t.Description,
-		})
-	}
-	for _, m := range snap.Messages {
-		in.Recent = append(in.Recent, behavior.HistMsg{Role: m.Role, Content: m.Content})
-	}
-	return in
-}
-
-func (e *Engine) injectBehaviorNotes(ctx context.Context, in TurnInput, tr *turn.Turn, notes []behavior.Violation) {
-	if len(notes) == 0 {
-		return
-	}
-	parts := make([]string, 0, len(notes))
-	severity := "warning"
-	for _, v := range notes {
-		parts = append(parts, v.Format())
-		if v.Level == "block" {
-			severity = "critical"
-		}
-	}
-	body := wrapRuntimeDirective("behavior_enforcement", severity, strings.Join(parts, "\n\n"))
-	e.injectSystemDirective(ctx, in, tr.ID, body, DirectiveBehaviorEnforce, nil, nil)
 }
 
 func (e *Engine) emitSecurityDecision(
@@ -2827,13 +2655,6 @@ func (e *Engine) enforceGate(
 	}
 	if g := modeGuardFromCtx(ctx); g.blocks(toolname.Canonicalize(toolName)) {
 		return &ToolOutcome{Status: "errored", Error: g.blockedError(toolName)}
-	}
-	if tr == nil && in == nil {
-		if be := e.behaviorFor(app); be != nil {
-			if v := be.BlockedSubTool(sessionID, toolName, args); v != nil {
-				return &ToolOutcome{Status: "errored", Error: v.Format()}
-			}
-		}
 	}
 	if pp, ok := workdir.PathPolicyFromContext(ctx); ok {
 		module, action := splitToolName(toolName)

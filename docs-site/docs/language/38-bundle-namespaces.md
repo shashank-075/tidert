@@ -7,7 +7,7 @@ title: "Bundle namespaces - compile-time filesystem injection"
 
 An app isn't just one YAML file - it's a **bundle directory**: the
 YAML plus a structured set of supporting files (prompts, skills,
-behavior profiles, assets, and YAML fragments). Six template
+assets, and YAML fragments). Five template
 namespaces let YAML reference these files; the compiler resolves
 them inline at compile time.
 
@@ -23,8 +23,6 @@ my-app/
 ├── skills/
 │   ├── commit.md            # {{skill.commit}}
 │   └── review.md            # {{skill.review}}
-├── behavior/
-│   └── strict_dev.yaml      # {{behavior.strict_dev}}
 ├── assets/
 │   ├── logo.svg             # {{asset.logo.svg}}
 │   ├── icon.png             # {{asset_b64.icon}} (small files only)
@@ -43,13 +41,12 @@ The compiler walks the YAML, finds every `{{namespace.X}}` /
 `{{include:path}}` placeholder, and replaces it with the file
 content (or URL) BEFORE the compiler validates.
 
-## The 6 namespaces
+## The 5 namespaces
 
 | Pattern | Folder | Resolves to |
 |---------|--------|-------------|
 | `{{prompt.X}}` | `prompts/X.md` | File content (raw markdown) |
 | `{{skill.X}}` | `skills/X.md` | File content |
-| `{{behavior.X}}` | `behavior/X.yaml` | Parsed YAML, returned as a JSON string |
 | `{{asset.X}}` | `assets/X` | URL: a stable asset URL for that app |
 | `{{asset_b64.X}}` | `assets/X` | `data:<mime>;base64,<payload>` URI |
 | `{{include:path}}` | `<bundle>/path` | Parsed YAML fragment inlined into the parent structure |
@@ -178,44 +175,6 @@ dev:
       description: "Stage + commit + push"
       path: skills/commit.md
 ```
-
-## `{{behavior.X}}` - custom behavior profiles
-
-Reference a YAML profile defined under `behavior/`. The file is
-parsed and returned as a JSON string the engine then loads:
-
-```yaml
-security:
-  behavior:
-    profile: "{{behavior.strict_dev}}"
-```
-
-`behavior/strict_dev.yaml`:
-
-```yaml
-name: strict_dev
-description: "Ultra-strict dev rules"
-extends: dev               # build on top of the built-in dev profile
-
-rules:
-  read_before_edit: true
-  test_after_changes: true
-  max_blind_reads: 1
-
-prompt: |
-  Additional behavioral instructions appended to the agent's
-  system prompt.
-
-custom:
-  - id: protect_migrations
-    rule: "Never modify migration files without asking"
-    trigger: edit
-    action: block
-```
-
-Resolution requires an actual YAML mapping - non-mapping content
-raises a clear error. Full Behavior Engine
-reference: [Behavior Engine](43-behavior.md).
 
 ## `{{asset.X}}` - asset URLs
 
@@ -347,7 +306,7 @@ Every namespace uses the same defensive coding:
 ## Reloading after a bundle change
 
 The daemon does not watch the bundle for live edits. After you
-change `prompts/`, `skills/`, `behavior/`, `assets/`, `fragments/`, `widgets/`, or `agents/`, reinstall or reload the
+change `prompts/`, `skills/`, `assets/`, `fragments/`, `widgets/`, or `agents/`, reinstall or reload the
 app:
 
 ```bash
@@ -364,5 +323,3 @@ The next agent turn then uses the recompiled definition.
   [Expressions](10-expressions.md#namespaces)
 - Skills system (where `{{skill.X}}` files come from):
   [Skills System](21-skills.md)
-- Behavior profiles (where `{{behavior.X}}` files come from):
-  [Behavior Engine](43-behavior.md)

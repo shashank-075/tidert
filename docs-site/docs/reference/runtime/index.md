@@ -21,5 +21,4 @@ write, not the internal process architecture.
 | [Tool chaining](tool-chaining.md) | `pipe` hook action |
 
 Related language pages: [Tool hooks](../../language/31-tool-hooks.md),
-[Security](../../language/11-security.md),
-[Behavior](../../language/43-behavior.md).
+[Security](../../language/11-security.md).

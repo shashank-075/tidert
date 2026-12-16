@@ -38,14 +38,11 @@ schema internal/application/compiler/schema
 	AgentModules
 	AppDefinition
 	AppMeta
-	BehaviorConfig
-	BehaviorRuleDefinition
 	Brain
 	CapAuto
 	CapBlock
 	CapabilitiesConfig
 	CapabilityGrant
-	ClassifierConfig
 	ClientTool
 	CondAllOf
 	CondContextPressure
@@ -91,15 +88,10 @@ schema internal/application/compiler/schema
 	OutputConfig
 	OutputJSON
 	RiskLevel
-	RuleActionBlock
-	RuleActionWarn
-	RuleWhenPreTool
 	RuntimeBlock
 	SecurityBlock
 	SkillEntry
 	SubAgentsConfig
-	StateTrackingConfig
-	StateTrackingCounterConfig
 	TemplateBlock
 	ToolFocus
 	ToolInjection

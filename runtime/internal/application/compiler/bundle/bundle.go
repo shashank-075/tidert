@@ -81,29 +81,6 @@ func stripFrontmatter(raw string) string {
 	return body
 }
 
-func (b *Bundle) ReadBehavior(name string) (string, error) {
-	candidates := []string{
-		filepath.Join(b.Root, "behavior", name+".yaml"),
-		filepath.Join(b.Root, "behavior", name+".yml"),
-	}
-	for _, c := range candidates {
-		data, err := os.ReadFile(c)
-		if err != nil {
-			continue
-		}
-		var v any
-		if err := yamlUnmarshal(data, &v); err != nil {
-			return "", fmt.Errorf("behavior/%s: %w", name, err)
-		}
-		j, err := jsonMarshal(v)
-		if err != nil {
-			return "", fmt.Errorf("behavior/%s: %w", name, err)
-		}
-		return string(j), nil
-	}
-	return "", fmt.Errorf("behavior file not found: behavior/%s.yaml", name)
-}
-
 func (b *Bundle) AssetURL(appID, name string) (string, error) {
 	if _, err := os.Stat(filepath.Join(b.Root, "assets", name)); err != nil {
 		return "", fmt.Errorf("asset not found: assets/%s", name)

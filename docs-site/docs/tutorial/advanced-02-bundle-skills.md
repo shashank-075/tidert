@@ -9,7 +9,7 @@ fine until the system prompt grows past a few paragraphs, or you
 want reusable workflows triggered by slash commands.
 
 A TideRT **bundle** is a directory: the `app.yaml` plus
-structured siblings (prompts, skills, behavior profiles, fragments,
+structured siblings (prompts, skills, fragments,
 assets, widgets). The compiler resolves cross-references at compile
 time using template namespaces like `{{prompt.X}}` and
 `{{skill.X}}`, and the slash command system exposes user-invokable
@@ -24,7 +24,6 @@ bundle-bot/
 │   └── system.md      # referenced as {{prompt.system}}
 ├── skills/
 │   └── review.md      # exposed as the `/review` slash command
-├── behavior/          # optional, {{behavior.X}}
 ├── fragments/         # optional, {{include:fragments/X.yaml}}
 └── assets/            # optional, {{asset.X}} for client URLs
 ```
@@ -194,13 +193,12 @@ terse-but-cite-lines guidance from `prompts/system.md`. Both
 files were resolved at compile time; neither shows up as a
 placeholder in the runtime prompt.
 
-## The six namespaces
+## The five namespaces
 
 | Pattern              | Folder        | Resolves to                                                                |
 |----------------------|---------------|----------------------------------------------------------------------------|
 | `{{prompt.X}}`       | `prompts/X.md`    | File content (raw markdown)                                            |
 | `{{skill.X}}`        | `skills/X.md`     | File content (also exposed as a slash command via `dev.skills`)        |
-| `{{behavior.X}}`     | `behavior/X.yaml` | Parsed YAML profile loaded by the [behaviour engine](../language/43-behavior.md) |
 | `{{asset.X}}`        | `assets/X`        | URL served for that asset in the TideRT UI                |
 | `{{asset_b64.X}}`    | `assets/X`        | `data:<mime>;base64,...` data URI (small files only)                     |
 | `{{include:path}}`   | `<bundle>/path`   | Parsed YAML fragment inlined into the parent structure                 |
@@ -270,5 +268,3 @@ canonical shape.
 - Skill system surface (slash command syntax, frontmatter
   metadata, version checks, knowledge-base-backed help):
   [Skills](../language/21-skills.md).
-- Behavior profile namespace and the engine that consumes it:
-  [Behavior Engine](../language/43-behavior.md).

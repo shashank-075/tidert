@@ -23,7 +23,7 @@ with a verified live test.
 | [3. Add a tool](03-add-a-tool.md)                             | Bot that reads files in your workspace     | Modules, capabilities, the filesystem module              |
 | [4. Multi-agent team](04-multi-agent.md)                      | Coordinator + 2 parallel specialists       | The `Agent` tool, role-based delegation, isolation        |
 | [5. Background mode](05-background-mode.md)                   | Cron-driven monitor                        | Triggers, channels, payload schemas                       |
-| [7. Deploying](07-deploying.md)                               | Production-shape app with deny-by-default  | Capabilities, behaviour profile, credential schema        |
+| [7. Deploying](07-deploying.md)                               | Production-shape app with deny-by-default  | Capabilities, credential schema                           |
 
 Every step is written and tested live: each YAML deploys against
 the daemon, every transcript shown is the verbatim output, every

@@ -3,6 +3,7 @@ package compiler_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/diagnostic"
@@ -110,11 +111,11 @@ func TestComposerModes_UnknownIconAccentAreWarnings(t *testing.T) {
 	}
 }
 
-func composerBehaviorApp(behaviorBlock string) string {
+func appWithSecurity(block string) string {
 	return `schema_version: 1
 app:
-  app_id: bhvapp
-  name: BhvApp
+  app_id: secapp
+  name: SecApp
   version: "0.1.0"
 agents:
   - id: main
@@ -135,14 +136,14 @@ tools:
   capabilities:
     default_policy: auto
 security:
-` + behaviorBlock
+` + block
 }
 
-func compileBehavior(t *testing.T, behaviorBlock string) *diagnostic.Bag {
+func compileSecurity(t *testing.T, block string) *diagnostic.Bag {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "app.yaml"),
-		[]byte(composerBehaviorApp(behaviorBlock)), 0o644); err != nil {
+		[]byte(appWithSecurity(block)), 0o644); err != nil {
 		t.Fatalf("write app.yaml: %v", err)
 	}
 	c := newCompilerForFixtures(t)
@@ -153,62 +154,24 @@ func compileBehavior(t *testing.T, behaviorBlock string) *diagnostic.Bag {
 	return res.Diagnostics
 }
 
-func TestBehavior_RuleEnumsAndClassifierBounds(t *testing.T) {
-	bag := compileBehavior(t, `  behavior:
-    profile: coding
-    rule_definitions:
-      - id: r1
-        when: sometimes
-        action: nuke
-        message: bad
-    classify_turns: true
-    classifier:
-      frequency: hourly
-      frequency_n: -1
-      timeout: -5
-      max_directives: -2
-`)
-	if !hasCode(bag.Errors(), diagnostic.CodeBadEnum) {
-		t.Errorf("invalid when/action/frequency must be TRT-E0104 errors:\n%s", formatDiags(bag))
+// An app that relied on the behavior engine to stop an action must not start without that protection and without a word.
+func TestRemovedBehaviorEngine_IsRefusedWithWhatReplacesIt(t *testing.T) {
+	for name, block := range map[string]string{
+		"profile": "  behavior:\n    profile: coding\n",
+		"rule":    "  behavior:\n    rule_definitions:\n      - {id: no_write, trigger: [filesystem.write], when: pre_tool, action: block}\n",
+		"empty":   "  behavior: {}\n",
+	} {
+		bag := compileSecurity(t, block)
+		if !hasCode(bag.Errors(), diagnostic.CodeRemovedField) || !strings.Contains(formatDiags(bag), "tools.capabilities") {
+			t.Errorf("%s: want a TRT-E0111 error naming tools.capabilities, got:\n%s", name, formatDiags(bag))
+		}
 	}
-	if !hasCode(bag.Errors(), diagnostic.CodeOutOfRange) {
-		t.Errorf("negative frequency_n / timeout / max_directives must be TRT-E0103 errors:\n%s", formatDiags(bag))
+	mode := compileSecurity(t, "  credentials_schema: {}\nruntime:\n  modes:\n    build: {label: Build, behavior_profile: coding}\n")
+	if !strings.Contains(formatDiags(mode), "runtime.modes.build.behavior_profile") {
+		t.Errorf("a mode's behavior_profile must be refused by its path, got:\n%s", formatDiags(mode))
 	}
-}
-
-func TestBehavior_UnknownProfileWarns(t *testing.T) {
-	bag := compileBehavior(t, `  behavior:
-    profile: ninja
-`)
-	if bag.HasErrors() {
-		t.Fatalf("unknown profile must not be an error:\n%s", formatDiags(bag))
-	}
-	if !hasCode(bag.Warnings(), diagnostic.CodeUnknownEnumHint) {
-		t.Errorf("unknown profile must warn (TRT-W0007):\n%s", formatDiags(bag))
-	}
-}
-
-func TestBehavior_ValidConfigClean(t *testing.T) {
-	bag := compileBehavior(t, `  behavior:
-    profile: dev
-    rule_definitions:
-      - id: r1
-        when: pre_tool
-        action: warn
-        trigger: [filesystem.edit]
-        message: read first
-    classify_turns: true
-    classifier:
-      frequency: every_n_turns
-      frequency_n: 3
-      timeout: 15
-      max_directives: 5
-`)
-	if bag.HasErrors() {
-		t.Fatalf("valid behavior config produced errors:\n%s", formatDiags(bag))
-	}
-	if hasCode(bag.Warnings(), diagnostic.CodeUnknownEnumHint) {
-		t.Errorf("documented profile must not warn:\n%s", formatDiags(bag))
+	if clean := compileSecurity(t, "  credentials_schema: {}\n"); hasCode(clean.Errors(), diagnostic.CodeRemovedField) {
+		t.Errorf("an app without the engine is refused:\n%s", formatDiags(clean))
 	}
 }
 

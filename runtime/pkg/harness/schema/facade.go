@@ -14,8 +14,6 @@ type Agent = schema.Agent
 type AgentModules = schema.AgentModules
 type AppDefinition = schema.AppDefinition
 type AppMeta = schema.AppMeta
-type BehaviorConfig = schema.BehaviorConfig
-type BehaviorRuleDefinition = schema.BehaviorRuleDefinition
 type Brain = schema.Brain
 
 const CapAuto = schema.CapAuto
@@ -23,7 +21,6 @@ const CapBlock = schema.CapBlock
 
 type CapabilitiesConfig = schema.CapabilitiesConfig
 type CapabilityGrant = schema.CapabilityGrant
-type ClassifierConfig = schema.ClassifierConfig
 type ClientTool = schema.ClientTool
 
 const CondAllOf = schema.CondAllOf
@@ -83,17 +80,10 @@ type OutputConfig = schema.OutputConfig
 const OutputJSON = schema.OutputJSON
 
 type RiskLevel = schema.RiskLevel
-
-const RuleActionBlock = schema.RuleActionBlock
-const RuleActionWarn = schema.RuleActionWarn
-const RuleWhenPreTool = schema.RuleWhenPreTool
-
 type RuntimeBlock = schema.RuntimeBlock
 type SecurityBlock = schema.SecurityBlock
 type SkillEntry = schema.SkillEntry
 type SubAgentsConfig = schema.SubAgentsConfig
-type StateTrackingConfig = schema.StateTrackingConfig
-type StateTrackingCounterConfig = schema.StateTrackingCounterConfig
 type TemplateBlock = schema.TemplateBlock
 type ToolFocus = schema.ToolFocus
 type ToolInjection = schema.ToolInjection

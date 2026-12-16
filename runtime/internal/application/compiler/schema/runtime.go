@@ -65,16 +65,15 @@ type LockedConfig struct {
 }
 
 type ModeDef struct {
-	Label           string              `yaml:"label,omitempty" json:"label,omitempty"`
-	Description     string              `yaml:"description,omitempty" json:"description,omitempty"`
-	Icon            string              `yaml:"icon,omitempty" json:"icon,omitempty"`
-	Accent          string              `yaml:"accent,omitempty" json:"accent,omitempty"`
-	MaxTurns        *int                `yaml:"max_turns,omitempty" json:"max_turns,omitempty"`
-	Timeout         *float64            `yaml:"timeout,omitempty" json:"timeout,omitempty"`
-	SystemPrompt    string              `yaml:"system_prompt,omitempty" json:"system_prompt,omitempty"`
-	ToolGrants      []CapabilityGrant   `yaml:"tool_grants,omitempty" json:"tool_grants,omitempty"`
-	BehaviorProfile string              `yaml:"behavior_profile,omitempty" json:"behavior_profile,omitempty"`
-	I18n            map[string]ModeI18n `yaml:"i18n,omitempty" json:"i18n,omitempty"`
+	Label        string              `yaml:"label,omitempty" json:"label,omitempty"`
+	Description  string              `yaml:"description,omitempty" json:"description,omitempty"`
+	Icon         string              `yaml:"icon,omitempty" json:"icon,omitempty"`
+	Accent       string              `yaml:"accent,omitempty" json:"accent,omitempty"`
+	MaxTurns     *int                `yaml:"max_turns,omitempty" json:"max_turns,omitempty"`
+	Timeout      *float64            `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	SystemPrompt string              `yaml:"system_prompt,omitempty" json:"system_prompt,omitempty"`
+	ToolGrants   []CapabilityGrant   `yaml:"tool_grants,omitempty" json:"tool_grants,omitempty"`
+	I18n         map[string]ModeI18n `yaml:"i18n,omitempty" json:"i18n,omitempty"`
 }
 
 type ModeI18n struct {

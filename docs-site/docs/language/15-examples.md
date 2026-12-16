@@ -883,7 +883,5 @@ ui:
   [Security](11-security.md)
 - Credentials vault, OAuth flow, encryption:
   [credentials.md](../reference/runtime/credentials.md)
-- Behavior engine (declarative rules + classifier):
-  [Behavior Engine](43-behavior.md)
 - Calling third-party HTTP APIs from an app:
   [External APIs](14-api-integration.md)

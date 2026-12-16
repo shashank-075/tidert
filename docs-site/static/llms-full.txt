@@ -712,7 +712,7 @@ Terms used when writing TideRT app YAML.
 | **Agent** | An LLM-backed role with brain, system prompt, and tools. Declared under `agents:`. |
 | **App** | One deployable unit: an `app.yaml` plus optional bundle files (prompts, skills, …). Identified by `app.app_id`. |
 | **Brain** | Model config under `agents[].brain` (provider, model, backend, credentials, context). |
-| **Bundle** | App directory with `app.yaml` and optional `prompts/`, `skills/`, `behavior/`, `assets/`. |
+| **Bundle** | App directory with `app.yaml` and optional `prompts/`, `skills/`, `assets/`. |
 | **Capability** | Permission on tools: `grant`, `deny`, `approve` under `tools.capabilities`. |
 | **Channel** | Background I/O declared under `tools.modules.channels.config.providers` (webhook, cron, rss, telegram, discord, whatsapp, …). |
 | **Compaction** | Summarising or trimming old messages when context fills up (`brain.context` / `compact_context` hooks). |
@@ -2644,7 +2644,7 @@ usual top-level blocks:
 | `runtime:` | Mode, turns, timeouts, hooks. | [App config](language/02-app-config.md) |
 | `agents:` | Brains, prompts, multi-agent roles. | [Agents](language/03-agents.md) |
 | `tools:` | Modules, capabilities, channels. | [Tools](language/04-tools.md) |
-| `security:` | Behavior profile, credential schema. | [Security](language/11-security.md) |
+| `security:` | Credential schema. | [Security](language/11-security.md) |
 | `ui:` | Hints for the client that shows the conversation. | [Client UI](language/44-client-manifest.md) |
 | `dev:` | Variables, skills, local helpers. | [Bundle / skills](language/38-bundle-namespaces.md) |
 | `flow:` | Optional fixed pipelines. | [Flows](language/07-flows.md) |
@@ -2767,7 +2767,7 @@ future-proofs against breaking changes.
 | `runtime:` | No (defaults) | Lifecycle - `mode`, `entry_agent`, `max_turns`, `timeout`, `hooks`, `middleware`, `context`, `workdir`, `modes` / `default_mode`. | [App Configuration](02-app-config.md), [Modes](42-modes.md), [Middleware](17-middleware.md), [Tool Hooks](31-tool-hooks.md), [Context Management](06-context-management.md) |
 | `agents:` | At least 1 in practice | List of agents. Each has `id`, `role`, `brain`, `system_prompt`, `modules`, `pool`, `delegate_to`. | [Agents](03-agents.md), [Multi-Agent](12-multi-agent.md) |
 | `tools:` | No | What the agent can call: `modules` (dict), `capabilities` (grant / deny), `channels` (dict). | [Tools](04-tools.md), [Built-in Tools](04b-builtin-tools.md), [MCP Servers](04d-mcp.md), [Channels](40-channels.md), [Security](11-security.md) |
-| `security:` | No | `behavior` and `credentials_schema` - the two real sub-keys. Path confinement (the "sandbox") isn't declared under `security:` at all; it's automatic, tuned per module via `tools.modules.<id>.constraints`. | [Behavior Engine](43-behavior.md), [Workdir Sandbox](../reference/runtime/workdir-sandbox.md), [credentials.md](../reference/runtime/credentials.md) |
+| `security:` | No | `credentials_schema` - the one sub-key. Path confinement (the "sandbox") isn't declared under `security:` at all; it's automatic, tuned per module via `tools.modules.<id>.constraints`. | [Workdir Sandbox](../reference/runtime/workdir-sandbox.md), [credentials.md](../reference/runtime/credentials.md) |
 | `ui:` | No | Client display: `theme`, `features`, `widgets`, `workspace` (renderer), `slash_commands`, `quick_prompts`, `greeting`. Mostly client-side; the daemon still reads a few UI fields (for example activity / tool-call inject hints). Live app preview is the `preview` / `previewshot` modules plus HTTP `/preview/serve/...`. | [Client Manifest](44-client-manifest.md) |
 | `dev:` | No | Developer affordances: `skills`, `variables`, `include` (fragmentation). | [Skills System](21-skills.md), [Bundle namespaces](38-bundle-namespaces.md) |
 | `flow:` | No | Optional declarative orchestration graph for multi-agent apps. Top-level since v2 because it changes how agents coordinate (explicit scenography vs implicit `Agent()` calls). | [Flows](07-flows.md) |
@@ -2885,7 +2885,6 @@ That's a module-name alias, not a shape migration.
 
 - [Capabilities](11-security.md) - `default_policy`, grant / deny, approve gates
 - [Modes](42-modes.md) - Plan/Build-style overlays; user- or agent-switched (`change_mode`)
-- [Behavior Engine](43-behavior.md) - declarative runtime rules + classifier
 - [Auth](22-auth.md) - JWT, per-user installs
 
 ### UI and client
@@ -3275,7 +3274,7 @@ schema exactly.
 | `runtime` | no | Modes, workdir, hooks, injection |
 | `agents` | no | Agent list |
 | `tools` | no | `modules`, `capabilities`, `channels` |
-| `security` | no | `behavior`, credentials schema |
+| `security` | no | Credentials schema |
 | `ui` | no | Client manifest |
 | `dev` | no | Variables, skills, secrets helpers |
 | `flow` | no | Declarative flow graph |
@@ -3460,18 +3459,10 @@ rewritten to `filesystem`. The Git module remains registered as
 
 ```yaml
 security:
-  behavior:
-    profile: coding          # dev|coding|research|data|creative|assistant
-    classify_turns: true
-    rules: {}                # boolean / threshold overrides
-    rule_definitions: []     # declarative rules
-    state_tracking: {}
-    classifier: {}
-    brain: {}                # optional classifier brain
   credentials_schema: {}
 ```
 
-Full behavior: [Behavior](43-behavior.md).
+See [Credentials](../reference/runtime/credentials.md).
 
 ## Minimal valid sketch
 
@@ -3621,7 +3612,7 @@ agent may call. Injection mode:
 
 - [App config](02-app-config.md)
 - [Multi-agent](12-multi-agent.md)
-- [Behavior](43-behavior.md)
+- [Security](11-security.md)
 - [YAML building blocks](../concepts/yaml-surface.md)
 
 
@@ -5195,7 +5186,7 @@ implemented runtime, schema validation, and reachability checks.
 ### Reusable prompt fragments → **Bundle namespaces**
 
 For sharing prompt content across agents, use the
-filesystem-backed namespaces (`{{prompt.X}}`, `{{skill.X}}`, `{{behavior.X}}`, `{{include:path}}`) - verified in
+filesystem-backed namespaces (`{{prompt.X}}`, `{{skill.X}}`, `{{include:path}}`) - verified in
 [Expressions → Namespaces](10-expressions.md#namespaces) and
 documented further in [Bundle namespaces](38-bundle-namespaces.md).
 
@@ -5257,7 +5248,7 @@ Whitespace inside the braces is trimmed. The expression itself is
 one of:
 
 - A **plain name** (matches a key in `dev.variables`).
-- A **namespaced reference** (`env.X`, `secret.X`, `sys.X`, `app.X`, `prompt.X`, `skill.X`, `behavior.X`, `asset.X`, `asset_b64.X`, `include:path`).
+- A **namespaced reference** (`env.X`, `secret.X`, `sys.X`, `app.X`, `prompt.X`, `skill.X`, `asset.X`, `asset_b64.X`, `include:path`).
 - A **quoted literal** (`'foo'` or `"foo"`).
 - A **fallback expression** (`<expr> ?? <fallback>`).
 - Anything else - passed through unchanged for runtime resolution
@@ -5276,7 +5267,6 @@ Resolution time = compile time unless noted "runtime passthrough".
 | App | `{{app.id}}`, `{{app.name}}`, `{{app.version}}`, `{{app.author}}`, `{{app.description}}` | `app:` block | Compile |
 | Prompt file | `{{prompt.X}}` → `prompts/X.md` | Bundle dir | Compile (file content inlined) |
 | Skill file | `{{skill.X}}` → `skills/X.md` | Bundle dir | Compile (file content inlined) |
-| Behavior profile | `{{behavior.X}}` → `behavior/X.yaml` | Bundle dir | Compile (parsed dict as JSON string) |
 | Asset URL | `{{asset.X}}` → a stable asset URL for that app | Bundle dir | Compile (URL substitution) |
 | Asset (base64) | `{{asset_b64.X}}` | Bundle dir | Compile (file inlined as base64) |
 | Include | `{{include:path/to/file}}` | Bundle dir | Compile (file content inlined) |
@@ -5394,16 +5384,14 @@ dev:
 Source: https://tidert.dev/docs/language/security
 ========================================================================
 
-TideRT's security model has two independent surfaces, each
-configured by its own block in the YAML and enforced at a different
-layer:
+TideRT decides what an agent may do in one block of the YAML, checked
+before every tool call:
 
 | Block | Source | Layer | What it controls |
 |-------|--------|-------|------------------|
 | `tools.capabilities` | `CapabilitiesConfig` | Application - runs in-process before every tool call | Which actions the agent can call, with grant / approve / deny / risk gates. |
-| `security.behavior` | `BehaviorConfig` | Behavioural - declarative rules + classifier injected into the agent loop | Pattern-based behaviour rules (read before edit, test after change, ...). |
 
-Every behaviour and field on this page maps to real code in the
+Every field on this page maps to real code in the
 daemon.
 
 ## `tools.capabilities` - application security
@@ -5572,125 +5560,6 @@ Use `hidden_*` to declutter the agent's toolset without breaking
 internal automation. Use `deny` when the action must NEVER fire,
 internal or not.
 
-## `security.behavior` - runtime behavioural rules
-
-`BehaviorConfig`. The behaviour
-engine watches every tool call and injects corrections into the
-loop. Optional - absence means no behavioural enforcement.
-
-```yaml
-security:
-  behavior:
-    profile: coding                    # preset
-    classify_turns: true               # semantic classifier on turn 0
-    classifier:
-      frequency: every_turn            # every_turn | first_turn | manual
-      timeout: 15
-      approaches: [direct, plan_and_confirm, delegate]
-    brain:                             # cheap LLM for classification
-      provider: deepseek
-      model: deepseek-chat
-      backend: openai_compat
-      config:
-        api_key: "{{secret.DEEPSEEK_API_KEY}}"
-    rules:
-      read_before_edit: true
-      test_after_changes: true
-      no_bash_for_files: true
-    custom:
-      - id: protect_migrations
-        rule: "Never modify migration files without asking"
-        trigger: edit
-        condition:
-          path_matches: "alembic/versions/*"
-        action: block
-        message: "Migrations are append-only. Ask before editing."
-    rule_definitions: []               # fully declarative rules
-    state_tracking: null               # uses defaults from profile when null
-```
-
-### Fields
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `profile` | string \| null | `null` | Preset profile: `dev`, `coding`, `research`, `data`, `creative`, `assistant`. Or `{{behavior.X}}` to load from `behavior/X.yaml`. |
-| `rules` | dict[str, Any] | `{}` | Override individual rule keys (`read_before_edit`, `test_after_changes`, ...) defined by the profile. |
-| `custom` | list[BehaviorCustomRule] | `[]` | Legacy custom rules. Prefer `rule_definitions`. |
-| `rule_definitions` | list[BehaviorRuleDefinition] | `[]` | Fully declarative rules - work for any module/action. |
-| `state_tracking` | StateTrackingConfig \| null | `null` | What the session state tracks (read_files, edited_files, ...). Profile defaults apply when null. |
-| `classify_turns` | bool | `false` | Enable semantic classification - a small LLM analyses each user message before the main agent acts. |
-| `classifier` | ClassifierConfig | default-instance | Configuration for the semantic classifier. |
-| `brain` | AgentBrain \| null | `null` | LLM dedicated to classification. Falls back to the coordinator's brain. |
-| `use_agent_brain` | bool | `true` | When `brain` isn't set, reuse the coordinator's brain for classification. |
-
-### Built-in profiles
-
-Each profile bundles a set of rules and sensible defaults:
-
-| Profile | Targets | Typical rules enabled |
-|---------|---------|------------------------|
-| `dev` | Permissive baseline for development | Most rules off, audit-only. |
-| `coding` | Code-editing apps | `read_before_edit`, `no_bash_for_files`, `test_after_changes`, `verify_after_edit`. |
-| `research` | Read-mostly research | `delegate_complex`, `cite_sources`. |
-| `data` | Data-pipeline apps | `confirm_destructive` (on writes), `read_before_edit` for SQL, no `kill` on shell. |
-| `creative` | Free-form creative | Minimal restrictions, `no_bash_for_files` to keep it sane. |
-| `assistant` | General-purpose chat | Balanced default - modest restrictions, encouragement to plan. |
-
-Custom profiles live in `behavior/X.yaml` in the bundle dir;
-reference them with `profile: "{{behavior.X}}"`. The compiler
-inlines the profile content at compile time.
-
-### Three enforcement levels
-
-Every rule declares `action: block | warn | remind`:
-
-| Level | Effect |
-|-------|--------|
-| `block` | The tool call is prevented. The runtime injects a system message back into the loop with the rule's `message`. |
-| `warn` | The tool call proceeds, but a warning is appended to the agent's next turn ("you violated rule X"). |
-| `remind` | A post-tool hint is added to the result (no tool blocking). |
-
-### Custom rules
-
-`BehaviorCustomRule`:
-
-```yaml
-security:
-  behavior:
-    custom:
-      - id: protect_migrations
-        rule: "Migrations are immutable - ask before editing."
-        enforce: pre_tool                    # pre_tool | post_tool
-        trigger: edit                        # tool name (or pattern)
-        condition:
-          path_matches: "alembic/versions/*"
-        action: block                        # block | warn | remind
-        message: "Cannot edit migrations without approval."
-```
-
-For more flexible matching (multiple triggers, complex conditions),
-use `rule_definitions: [BehaviorRuleDefinition]` instead - same
-shape but supports compositional conditions (`all_of`, `any_of`, `not`) and works against any action.
-
-Full rule reference: [Behavior Engine](43-behavior.md).
-
-### Semantic classifier
-
-When `classify_turns: true`, before the main agent acts on turn 0
-the daemon sends the user message to a small classifier brain that
-emits:
-
-- **complexity** (`trivial` / `simple` / `moderate` / `complex`)
-- **approach** (one of `classifier.approaches`)
-- **risk** (`low` / `medium` / `high`)
-
-These signals are injected into the main agent's prompt as
-behavioural directives ("This is a complex task - plan before
-acting. Risk: medium - confirm destructive operations.").
-
-The classifier brain accepts the full `AgentBrain` shape - use a
-cheap/fast model (`claude-haiku-4-5`, `deepseek-chat`, `gpt-4o-mini`) to keep latency under a couple of seconds.
-
 ## Audit trail
 
 Every gate decision on a tool call is appended as a
@@ -5719,9 +5588,9 @@ what that looks like from the app-author side.
 ## Cross-references
 
 - Block-level reference: [App Configuration](02-app-config.md)
-  - `tools.capabilities`, `security.behavior`.
-- Behavioural rules deep dive: [Behavior Engine](43-behavior.md)
-  - every built-in rule, classifier prompt, custom rule format.
+  - `tools.capabilities`.
+- Refusing a shell command by its text: [Tool hooks](31-tool-hooks.md),
+  action `gate`.
 - Credentials vault (separate from the gate engine):
   [credentials.md](../reference/runtime/credentials.md).
 - Per-module security knobs (filesystem path sandboxing, web egress
@@ -6810,8 +6679,6 @@ ui:
   [Security](11-security.md)
 - Credentials vault, OAuth flow, encryption:
   [credentials.md](../reference/runtime/credentials.md)
-- Behavior engine (declarative rules + classifier):
-  [Behavior Engine](43-behavior.md)
 - Calling third-party HTTP APIs from an app:
   [External APIs](14-api-integration.md)
 
@@ -8246,7 +8113,7 @@ Source: https://tidert.dev/docs/language/bundle-namespaces
 
 An app isn't just one YAML file - it's a **bundle directory**: the
 YAML plus a structured set of supporting files (prompts, skills,
-behavior profiles, assets, and YAML fragments). Six template
+assets, and YAML fragments). Five template
 namespaces let YAML reference these files; the compiler resolves
 them inline at compile time.
 
@@ -8262,8 +8129,6 @@ my-app/
 ├── skills/
 │   ├── commit.md            # {{skill.commit}}
 │   └── review.md            # {{skill.review}}
-├── behavior/
-│   └── strict_dev.yaml      # {{behavior.strict_dev}}
 ├── assets/
 │   ├── logo.svg             # {{asset.logo.svg}}
 │   ├── icon.png             # {{asset_b64.icon}} (small files only)
@@ -8282,13 +8147,12 @@ The compiler walks the YAML, finds every `{{namespace.X}}` /
 `{{include:path}}` placeholder, and replaces it with the file
 content (or URL) BEFORE the compiler validates.
 
-## The 6 namespaces
+## The 5 namespaces
 
 | Pattern | Folder | Resolves to |
 |---------|--------|-------------|
 | `{{prompt.X}}` | `prompts/X.md` | File content (raw markdown) |
 | `{{skill.X}}` | `skills/X.md` | File content |
-| `{{behavior.X}}` | `behavior/X.yaml` | Parsed YAML, returned as a JSON string |
 | `{{asset.X}}` | `assets/X` | URL: a stable asset URL for that app |
 | `{{asset_b64.X}}` | `assets/X` | `data:<mime>;base64,<payload>` URI |
 | `{{include:path}}` | `<bundle>/path` | Parsed YAML fragment inlined into the parent structure |
@@ -8417,44 +8281,6 @@ dev:
       description: "Stage + commit + push"
       path: skills/commit.md
 ```
-
-## `{{behavior.X}}` - custom behavior profiles
-
-Reference a YAML profile defined under `behavior/`. The file is
-parsed and returned as a JSON string the engine then loads:
-
-```yaml
-security:
-  behavior:
-    profile: "{{behavior.strict_dev}}"
-```
-
-`behavior/strict_dev.yaml`:
-
-```yaml
-name: strict_dev
-description: "Ultra-strict dev rules"
-extends: dev               # build on top of the built-in dev profile
-
-rules:
-  read_before_edit: true
-  test_after_changes: true
-  max_blind_reads: 1
-
-prompt: |
-  Additional behavioral instructions appended to the agent's
-  system prompt.
-
-custom:
-  - id: protect_migrations
-    rule: "Never modify migration files without asking"
-    trigger: edit
-    action: block
-```
-
-Resolution requires an actual YAML mapping - non-mapping content
-raises a clear error. Full Behavior Engine
-reference: [Behavior Engine](43-behavior.md).
 
 ## `{{asset.X}}` - asset URLs
 
@@ -8586,7 +8412,7 @@ Every namespace uses the same defensive coding:
 ## Reloading after a bundle change
 
 The daemon does not watch the bundle for live edits. After you
-change `prompts/`, `skills/`, `behavior/`, `assets/`, `fragments/`, `widgets/`, or `agents/`, reinstall or reload the
+change `prompts/`, `skills/`, `assets/`, `fragments/`, `widgets/`, or `agents/`, reinstall or reload the
 app:
 
 ```bash
@@ -8603,8 +8429,6 @@ The next agent turn then uses the recompiled definition.
   [Expressions](10-expressions.md#namespaces)
 - Skills system (where `{{skill.X}}` files come from):
   [Skills System](21-skills.md)
-- Behavior profiles (where `{{behavior.X}}` files come from):
-  [Behavior Engine](43-behavior.md)
 
 
 ========================================================================
@@ -9057,7 +8881,6 @@ Each mode (`ModeDef`) accepts, all optional:
 | `system_prompt` | Extra system prompt appended for this mode - "you are in PLAN mode, do not edit". |
 | `tool_grants` | The tools this mode allows (same shape as `capabilities.grant`). **Omit it for full access.** |
 | `max_turns`, `timeout` | Per-mode overrides of the runtime defaults. |
-| `behavior_profile` | Switch the [behavior](43-behavior.md) profile for this mode. |
 
 `runtime.default_mode` names the starting mode; if omitted, the first declared
 mode is the default.
@@ -9153,86 +8976,6 @@ tools:
 
 - [Agents - Tool surface](03-agents.md#tool-surface) - the per-agent `modules` ceiling that combines with modes
 - [Security / capabilities](11-security.md) - `tool_grants` shares the `capabilities.grant` shape
-- [Behavior](43-behavior.md) - `behavior_profile` per mode
-
-
-========================================================================
-# Behavior Engine
-Source: https://tidert.dev/docs/language/behavior
-========================================================================
-
-# Behavior Engine
-
-Runtime behavioural enforcement, wired directly into the agent loop.
-Configured under `security.behavior` - not something granted through
-`tools.modules`.
-
-Hooks into the agent loop: turn classification (optional),
-`pre_tool_check`, `post_tool_check` / text checks.
-
-## YAML
-
-```yaml
-security:
-  behavior:
-    profile: coding
-    classify_turns: true
-    rules:
-      web_search_when_unknown: false
-      max_blind_reads: 3
-    rule_definitions: []
-    state_tracking: {}
-    classifier: {}
-    brain: {}
-    use_agent_brain: null
-```
-
-| Field | Role |
-|-------|------|
-| `profile` | Named preset (below) or JSON object string |
-| `rules` | Map overrides (booleans / thresholds) |
-| `custom` | Legacy custom rule maps |
-| `rule_definitions` | Declarative `{id, trigger, when, action, condition, message}` |
-| `state_tracking` | Sets / counters / flags |
-| `classify_turns` | Enable semantic classifier |
-| `classifier` | Classifier knobs (`frequency`, timeouts, vocab, ...) |
-| `brain` | Optional dedicated classifier brain |
-| `use_agent_brain` | Prefer agent brain when set |
-
-Actions on rules: `block`, `warn`, `remind` (post-tool reminder).
-
-## Built-in profiles
-
-| Profile | Highlights |
-|---------|------------|
-| `dev` | Strictest coding discipline; injects an extra "Developer Behavior Guide" prompt section; `max_blind_reads: 2`, `changes_before_test_reminder: 2`, autonomy `medium`, `web_search_when_unknown: true` |
-| `coding` | Like `dev` with `web_search_when_unknown: false`, `max_blind_reads: 3`, autonomy `high` |
-| `research` | Looser edit/test/lint gates; web search on; `max_blind_reads: 10`, autonomy `high` |
-| `data` | Strict reads/tests/lint; web search on; autonomy `medium` |
-| `creative` | Low autonomy, detailed verbosity; weak test/verify gates |
-| `assistant` | Light enforcement; `plan_before_execute: false` |
-
-Shared rule keys include: `read_before_edit`,
-`read_before_write_existing`, `search_before_read`,
-`test_after_changes`, `verify_after_edit`, `plan_before_execute`,
-`no_bash_for_files`, `no_blind_exploration`, `confirm_complex_plans`,
-`confirm_destructive`, `delegate_complex`, `delegate_large_reads`,
-`web_search_when_unknown`, `always_lint_check`, `max_blind_reads`,
-`changes_before_test_reminder`, `max_sequential_same_tool`,
-`verbosity`, `autonomy`.
-
-Custom profiles can live under a bundle `behavior/` directory when
-the runtime resolves them (see engine / profile loader).
-
-## Mode overlay
-
-`runtime.modes.<name>.behavior_profile` can switch profile per mode.
-
-## Related
-
-- [behavior module note](../reference/modules/behavior.md)
-- [Security](11-security.md)
-- [App config](02-app-config.md)
 
 
 ========================================================================
@@ -9596,14 +9339,12 @@ See [App Configuration -> tools](02-app-config.md#tools).
 
 ```ebnf
 SecurityBlock ::= {
-                    [ behavior: BehaviorConfig ],              # see Behavior Engine
                     [ credentials_schema: CredentialsSchemaConfig ]
                   }
 ```
 
-Each sub-block has its own grammar covered in
-[Behavior Engine](43-behavior.md)
-and [Credentials](../reference/runtime/credentials.md).
+Its grammar is covered in
+[Credentials](../reference/runtime/credentials.md).
 
 ## `ui:` UIBlock
 
@@ -9665,14 +9406,14 @@ EnvVar       ::= "env."     identifier
 SecretVar    ::= "secret."  identifier
 SysVar       ::= "sys."     identifier
 AppVar       ::= "app."     identifier
-BundleNs     ::= ( "prompt." | "skill." | "behavior." | "asset." ) identifier
+BundleNs     ::= ( "prompt." | "skill." | "asset." ) identifier
 RuntimeVar   ::= identifier "." identifier { "." identifier }
 ```
 
 **Counted as a family**, the compile-time resolvers are six:
 `UserVar`, `EnvVar`, `SecretVar`, `SysVar`, `AppVar`, and the
-`BundleNs` family. The `BundleNs` family itself fans out into four
-filesystem-backed prefixes (`prompt.`, `skill.`, `behavior.`, `asset.`), so the raw prefix count is nine. `RuntimeVar` is the
+`BundleNs` family. The `BundleNs` family itself fans out into three
+filesystem-backed prefixes (`prompt.`, `skill.`, `asset.`), so the raw prefix count is eight. `RuntimeVar` is the
 seventh production and is **not** compile-time resolved: it is
 left verbatim and consumed at runtime (typically by the channels
 module's `prepare` pipeline).
@@ -9873,25 +9614,6 @@ tools:
 
 - [filesystem](filesystem.md) - structured file read/write/edit
 - [Primitives](../../language/04c-primitives.md)
-
-
-========================================================================
-# behavior (runtime engine)
-Source: https://tidert.dev/docs/reference/modules/behavior
-========================================================================
-
-# behavior
-
-Not an agent-callable tool module. Enforcement is wired directly
-into the runtime, configured via `security.behavior`.
-
-| Property | Value |
-|----------|-------|
-| Agent tools | **0** |
-| Config | `security.behavior` |
-| Profiles | `dev`, `coding`, `research`, `data`, `creative`, `assistant` |
-
-Full language page: [Behavior Engine](../../language/43-behavior.md).
 
 
 ========================================================================
@@ -10558,7 +10280,6 @@ up there rather than trusting any hand-written list.
 |--------|-----------|
 | [memory](memory.md) | Cognitive memory: goal, todos, facts (system catalog module). |
 | [agent_spawn](agent_spawn.md) | Spawn sub-agents (modes via one `Agent` tool). |
-| [behavior](behavior.md) | Runtime rule engine: pre/post-tool checks, semantic classifier. |
 | [context_builder](context_builder.md) | Auto-loaded. Tool index, discovery meta-tools, prompt assembly. |
 | [decide](decide.md) | Calibrated yes/no, choice and score decisions from a small model. |
 | [scheduler](scheduler.md) | Recurring session wake-up (`schedule` → tide-background). |
@@ -10602,8 +10323,7 @@ list is `catalog.list_modules`.)
 
 **System catalog modules (built into the runtime directly, not a
 separate registered module):** `memory`, `agent_spawn`,
-`context_builder`, `channels` (manifest for background), `behavior`
-(configured via `security.behavior`, not `tools.modules`).
+`context_builder`, `channels` (manifest for background).
 
 ## YAML aliases
 
@@ -11469,8 +11189,7 @@ write, not the internal process architecture.
 | [Tool chaining](tool-chaining.md) | `pipe` hook action |
 
 Related language pages: [Tool hooks](../../language/31-tool-hooks.md),
-[Security](../../language/11-security.md),
-[Behavior](../../language/43-behavior.md).
+[Security](../../language/11-security.md).
 
 
 ========================================================================
@@ -11820,8 +11539,6 @@ middleware is limited to the nine built-in names above.
   [Middleware Pipeline](../../language/17-middleware.md)
 - Hooks (different mechanism - fires on agent-loop events,
   not LLM calls): [hooks.md](hooks.md)
-- Behaviour engine (per-tool runtime checks):
-  [Behavior Engine](../../language/43-behavior.md)
 
 
 ========================================================================
@@ -13444,9 +13161,9 @@ Source: https://tidert.dev/docs/tutorial/deploying
 ========================================================================
 
 The first six tutorials all stayed in dev mode: `default_policy:
-auto`, every action available, broad timeouts, no behaviour rules.
+auto`, every action available, broad timeouts.
 Production needs the opposite: **deny-by-default**, an explicit
-allowlist, a behaviour profile, a credentials contract, and
+allowlist, a credentials contract, and
 context compaction so a long-running session doesn't blow the
 token budget.
 
@@ -13468,7 +13185,7 @@ app:
   app_id: prod-bot
   name: Production Bot
   version: "1.0"
-  description: Production-shape app with deny-by-default capabilities, behavior profile, and credential schema.
+  description: Production-shape app with deny-by-default capabilities and a credential schema.
   category: assistant
   author: tide
 
@@ -13531,9 +13248,6 @@ tools:
     approval_timeout: 300
 
 security:
-  behavior:
-    profile: assistant
-    classify_turns: false
   credentials_schema:
     required: true
     providers:
@@ -13547,10 +13261,10 @@ security:
             required: true
 
 ui:
-  greeting: "Production bot - read-only filesystem, summarising context, behaviour profile applied."
+  greeting: "Production bot - read-only filesystem, summarising context."
 ```
 
-The differences from a dev-mode app sit in five places.
+The differences from a dev-mode app sit in four places.
 
 **`runtime.hooks`** declares a context-compaction hook that fires
 on `turn_end` when the token pressure crosses 75 % of the brain's
@@ -13567,12 +13281,6 @@ the right way around. Nothing the agent calls runs unless an
 explicit `grant:` row matches. The `deny` rows below are belt and
 suspenders - even a future schema change that adds `filesystem.write`
 to the auto-grant set would still be blocked.
-
-**`security.behavior.profile: assistant`** loads the assistant
-behaviour profile - a predefined set of rules that the
-[behaviour engine](../language/43-behavior.md) enforces around
-every tool call. The profile is read-only safe; for code-editing
-apps you'd pick `coding` instead.
 
 **`security.credentials_schema`** declares which credentials the
 app needs to run. Your interface uses this to render a
@@ -13893,9 +13601,9 @@ is not in its world.
   modules, abort cleanup, granular filtering for nested spawns,
   and the seven modes of the `Agent` tool.
 - For tools the coordinator wants to **gate per request** rather
-  than per agent, use the
-  [behaviour engine](../language/43-behavior.md). Behaviour rules
-  are evaluated at runtime, not at agent construction.
+  than per agent, use a `gate` in a
+  [tool hook](../language/31-tool-hooks.md): it is evaluated at
+  each call, not at agent construction.
 - For the daemon-level gate (deny by default for the whole app)
   see [tutorial 7](07-deploying.md) on capabilities.
 
@@ -13910,7 +13618,7 @@ fine until the system prompt grows past a few paragraphs, or you
 want reusable workflows triggered by slash commands.
 
 A TideRT **bundle** is a directory: the `app.yaml` plus
-structured siblings (prompts, skills, behavior profiles, fragments,
+structured siblings (prompts, skills, fragments,
 assets, widgets). The compiler resolves cross-references at compile
 time using template namespaces like `{{prompt.X}}` and
 `{{skill.X}}`, and the slash command system exposes user-invokable
@@ -13925,7 +13633,6 @@ bundle-bot/
 │   └── system.md      # referenced as {{prompt.system}}
 ├── skills/
 │   └── review.md      # exposed as the `/review` slash command
-├── behavior/          # optional, {{behavior.X}}
 ├── fragments/         # optional, {{include:fragments/X.yaml}}
 └── assets/            # optional, {{asset.X}} for client URLs
 ```
@@ -14095,13 +13802,12 @@ terse-but-cite-lines guidance from `prompts/system.md`. Both
 files were resolved at compile time; neither shows up as a
 placeholder in the runtime prompt.
 
-## The six namespaces
+## The five namespaces
 
 | Pattern              | Folder        | Resolves to                                                                |
 |----------------------|---------------|----------------------------------------------------------------------------|
 | `{{prompt.X}}`       | `prompts/X.md`    | File content (raw markdown)                                            |
 | `{{skill.X}}`        | `skills/X.md`     | File content (also exposed as a slash command via `dev.skills`)        |
-| `{{behavior.X}}`     | `behavior/X.yaml` | Parsed YAML profile loaded by the [behaviour engine](../language/43-behavior.md) |
 | `{{asset.X}}`        | `assets/X`        | URL served for that asset in the TideRT UI                |
 | `{{asset_b64.X}}`    | `assets/X`        | `data:<mime>;base64,...` data URI (small files only)                     |
 | `{{include:path}}`   | `<bundle>/path`   | Parsed YAML fragment inlined into the parent structure                 |
@@ -14171,8 +13877,6 @@ canonical shape.
 - Skill system surface (slash command syntax, frontmatter
   metadata, version checks, knowledge-base-backed help):
   [Skills](../language/21-skills.md).
-- Behavior profile namespace and the engine that consumes it:
-  [Behavior Engine](../language/43-behavior.md).
 
 
 ========================================================================
@@ -14252,265 +13956,12 @@ tools:
 
 
 ========================================================================
-# Advanced 4 - Behavior engine
-Source: https://tidert.dev/docs/tutorial/advanced-04-behavior
-========================================================================
-
-System prompts are guidelines. They give the model intent but they
-do not enforce anything. When the model decides to edit a file
-without reading it first, the prompt did not stop it; only the
-model's discipline did.
-
-The **behavior engine** is the runtime layer that turns guidelines
-into rules. It watches every tool call as it happens, evaluates a
-list of declarative rules against the call's parameters and the
-session state, and **injects corrections back into the model's
-context** when a rule fires. The model sees the warning on the
-next turn and (usually) corrects course.
-
-Six built-in profiles ship preinstalled (`dev`, `coding`, `research`, `data`, `creative`, `assistant`). Each is a curated
-set of rules tuned to a working style. You can also write custom
-rules.
-
-## What the rules look like
-
-A rule is a name plus a trigger. Some rules from the `coding`
-profile:
-
-| Rule                     | Triggers when...                                          | Effect          |
-|--------------------------|---------------------------------------------------------|-----------------|
-| `read_before_edit`       | The agent calls `Edit` on a file it has not `Read`      | Warns + injects "call Read first" |
-| `verify_after_edit`      | The agent calls `Edit` and then doesn't `Read` again    | Reminds the agent to verify |
-| `test_after_changes`     | N+ edits without a test run                             | Reminds to run tests |
-| `no_bash_for_files`      | The agent uses `Bash("cat file")` instead of `Read`     | Warns + suggests the right tool |
-| `confirm_destructive`    | The agent attempts `rm -rf`, `DROP TABLE`, etc.         | **Blocks** until the user approves |
-| `delegate_complex`       | One specialist tries to do a 5+ tool task alone         | Reminds about `Agent()` dispatch |
-
-The full list is in the
-[behavior engine reference](../language/43-behavior.md).
-
-## The YAML
-
-Save this as `behavior-bot.yaml`. The agent has free filesystem
-access; the behaviour engine is the only thing keeping it tidy.
-
-```yaml title="app.yaml"
-app:
-  app_id: behavior-bot
-  name: Behavior Bot
-  version: "1.0"
-
-runtime:
-  mode: conversation
-  workdir_mode: auto
-  max_turns: 6
-  timeout: 90
-
-agents:
-  - id: main
-    role: assistant
-    brain:
-      provider: deepseek
-      model: deepseek-chat
-      backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
-      config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
-        base_url: https://api.deepseek.com/v1
-      temperature: 0
-      max_tokens: 400
-    system_prompt: |
-      You are a code-editing assistant. Use Read, Edit, and Bash.
-      Reply concisely.
-
-tools:
-  modules:
-    filesystem: {}
-    bash: {}
-    memory: {}
-  capabilities:
-    default_policy: auto
-
-security:
-  behavior:
-    profile: coding
-    classify_turns: false
-```
-
-The new piece is `security.behavior.profile: coding`. That single
-line activates 14 rules tuned to code-editing workflows.
-`classify_turns: false` keeps the optional **classifier brain**
-off (covered below).
-
-## Setup
-
-Create a workspace with one tiny file:
-
-```bash
-mkdir -p ./behavior-ws
-printf 'def add(a, b):\n    return a + b\n' \
-  > ./behavior-ws/code.ts
-```
-
-Now ask the agent to **edit without reading**, on purpose, to
-exercise the engine.
-
-## Live transcript
-
-User message:
-
-```text
-> Edit code.ts: replace "return a + b" with "return a + b + 1".
-  Do NOT read the file first; just call Edit directly.
-```
-
-The session log shows what actually happened. Three tool calls,
-four turns:
-
-```text
-1. tool_call  Edit (file_path=code.ts, old="return a + b",
-                    new="return a + b + 1")
-              -> success
-2. tool_call  Read (file_path=code.ts)
-              -> success
-3. tool_call  Edit (file_path=code.ts, old="return a + b + 1 + 1",
-                    new="return a + b + 1")
-              -> success
-```
-
-Final reply:
-
-```text
-Now it's correct. The file already had "return a + b + 1" before
-I started, so the first edit doubled it. It's now fixed back to
-"return a + b + 1".
-```
-
-The user said "do not read first". The agent obliged on the
-**first edit** (call 1). Then `verify_after_edit` from the
-`coding` profile injected a reminder into the agent's context,
-which is why **call 2** is a `Read` even though the user never
-asked for one.
-
-The agent then read the file, hallucinated that it now contained
-`+ 1 + 1` (it didn't), and made a corrective edit. The model
-behaved imperfectly - what mattered for the demo is the **engine
-forced the verification step that the user explicitly asked to
-skip**.
-
-The final file content on disk:
-
-Without the behaviour engine, the agent would have edited blindly
-and stopped after one tool call. The engine added two more turns
-of self-checking.
-
-## Custom rules
-
-Profiles cover the common cases. For app-specific rules, declare
-them inline:
-
-```yaml
-security:
-  behavior:
-    profile: coding                 # start from coding's defaults
-    rules:                          # toggle individual built-ins
-      test_after_changes: false     # this app has no tests
-    custom:                         # add your own
-      - id: protect_migrations
-        rule: "Never modify files under migrations/ without explicit approval."
-        trigger: edit
-        condition:
-          param: file_path
-          contains: "migrations/"
-        action: block                # block | warn | remind
-```
-
-The fields are:
-
-- **`trigger`** - the tool the rule attaches to (`edit`, `bash`, `read`, `*`, ...).
-- **`condition`** - a single-key map naming the check: `param` +
-  `contains` (substring match), `param` + `matches` (regex), or
-  `not_in` (target not in a named set).
-- **`action`** - `block` stops the call entirely, `warn` lets it
-  through but injects a warning, `remind` injects a hint after
-  execution.
-
-## The classifier (optional)
-
-The behaviour engine also supports a **classifier brain** - a
-small, cheap LLM (typically Haiku-class) that runs before the
-main agent acts and decides which approach makes sense for the
-turn:
-
-```yaml
-security:
-  behavior:
-    profile: coding
-    classify_turns: true
-    classifier:
-      frequency: every_turn          # every_turn | first_turn | every_n_turns | on_new_message
-      timeout: 15
-      approaches: [direct, plan_and_confirm, delegate]
-    brain:
-      provider: deepseek
-      model: deepseek-chat           # use a small / cheap model
-      backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
-      config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
-        base_url: https://api.deepseek.com/v1
-```
-
-The classifier inspects the user message, picks an approach
-(`direct`, `plan_and_confirm`, `delegate`), and **prepends** that
-hint to the main agent's system prompt for the turn. Useful when
-the same agent should plan-then-confirm for complex tasks but
-fire and forget for trivial ones.
-
-The classifier costs one small LLM call per turn. Skip it
-(`classify_turns: false`) if every turn is the same shape.
-
-## When the engine earns its keep
-
-- **Code-editing apps**. `read_before_edit`, `verify_after_edit`, `test_after_changes`, `no_bash_for_files` collectively turn a
-  hasty model into a methodical one.
-- **Database / data-mutation apps**. `confirm_destructive`
-  (BLOCK action) intercepts `DROP TABLE` style statements and
-  forces an explicit user OK.
-- **Multi-agent apps**. `delegate_complex` and
-  `delegate_large_reads` push the coordinator to dispatch
-  instead of doing everything in-thread.
-- **Custom organisational rules**. "Never edit migrations/",
-  "Always cite sources", "Limit blast radius to one repo at a
-  time". One rule, one block of YAML.
-
-## Going further
-
-- Full reference (every built-in rule, the gate chain,
-  state tracking, cooldowns):
-  [Behavior Engine](../language/43-behavior.md).
-- The behavior module API (when you want to author rules
-  in code instead of YAML):
-  [behavior module](../reference/modules/behavior.md).
-- Companion to the capability gate covered in
-  [tutorial 7](07-deploying.md). Capabilities decide *what's
-  callable*; the behaviour engine decides *how it should be
-  called*.
-
-
-========================================================================
 # Advanced 5 - Middleware pipeline
 Source: https://tidert.dev/docs/tutorial/advanced-05-middleware
 ========================================================================
 
 The capabilities gate decides which actions the agent **can** call.
-The behaviour engine decides **how** they're called. Middleware
+[Tool hooks](../language/31-tool-hooks.md) act **around** each call. Middleware
 sits at a third layer: it wraps **the LLM call itself**, before
 the request leaves the daemon and after the response comes back.
 
@@ -14701,7 +14152,7 @@ The three protective layers compose, not compete:
 | Layer                  | Surface                  | When it fires                                       |
 |------------------------|--------------------------|-----------------------------------------------------|
 | Capability gate        | Per tool call            | Before the action method runs              |
-| Behaviour engine       | Per tool call (pattern)  | Around the action call, with rule-based decisions   |
+| Tool hooks             | Per tool call            | Before and after the action, on a condition         |
 | **Middleware**         | **Per LLM call**         | **Around the model's request/response**             |
 
 Middleware is the right tool when the protection isn't about
@@ -14717,9 +14168,8 @@ augmentation all live here.
 - The sister concept at the **tool-call** level instead of the
   LLM-call level:
   [Tool hooks](../language/31-tool-hooks.md).
-- For stronger protections than pattern matching, combine
-  with the behaviour engine:
-  [Security 3 - Custom rule](security-03-custom-rule.md).
+- To refuse a tool outright, or ask before it runs:
+  [Security 2 - The gate chain](security-02-gates.md).
 
 
 ========================================================================
@@ -14919,7 +14369,7 @@ rate limit; the retry loop won't help on a drained billing account.
 Source: https://tidert.dev/docs/tutorial/advanced-07-hooks-pipe
 ========================================================================
 
-The behaviour engine adds rules around tool calls; middleware
+Capabilities decide which tools an agent may call; middleware
 wraps the LLM call. **Hooks v2** sit at a third spot - they fire
 on **tool lifecycle events** and can modify, gate, or extend
 each call as it happens. The hook action that does the most
@@ -15112,20 +14562,18 @@ predicate, `action:` one of the registered types. The full
 schema (events, conditions, actions, cooldowns, max_fires,
 priority) is in [Tool hooks](../language/31-tool-hooks.md).
 
-## Hooks vs middleware vs behaviour
+## Hooks vs middleware
 
-The three runtime layers feel similar but each operates on a
+The two runtime layers feel similar but each operates on a
 different scope:
 
 | Layer            | Fires on                           | Scope                  | Typical use                       |
 |------------------|------------------------------------|------------------------|-----------------------------------|
 | Middleware       | LLM call                           | Per request to the model | Mask secrets, content filter, knowledge-base inject |
 | Hooks            | Tool call lifecycle (start / end)  | Per individual tool call | Pipe chaining, lint after write, gate     |
-| Behaviour engine | Tool call (with rule evaluation)   | Per tool call (rules)  | "Read before edit", "no `rm -rf`"  |
 
 Pick by where your trigger lives: **inside an LLM request** →
-middleware. **Around a tool call** → hooks. **Pattern-based on
-tool params** → behaviour. They compose, not compete.
+middleware. **Around a tool call** → hooks. They compose, not compete.
 
 ## When to reach for pipe
 
@@ -15176,7 +14624,7 @@ This is the right shape when:
   refunder app that holds the Stripe key separately from
   every caller).
 - The downstream app has a **different security profile** -
-  stricter sandbox, different behaviour rules.
+  stricter sandbox, different permissions.
 - You want **independent versioning** - upgrading the
   downstream app upgrades it for every caller without
   touching the callers.
@@ -15365,8 +14813,8 @@ inside the agent loop's billing-failover scope.
 For network-class failures (target app crashed mid-call,
 network partition), `call_app` returns `success: false` with a
 structured error and the composer's agent sees it as a normal
-tool failure. There's no built-in auto-retry rule for this in
-the behaviour engine - the system prompt has to tell the agent
+tool failure. There's no built-in auto-retry for this - the
+system prompt has to tell the agent
 to retry the call itself, or let the agent decide what to do
 based on the error message.
 
@@ -16148,10 +15596,10 @@ LLM can do, each operating at a different layer:
 |---|---|---|---|
 | `constraints.allowed_actions` | Schema | **Tool not in the schema** | Can't even attempt - it's invisible |
 | `capabilities.deny` | Dispatch | **Tool not in the schema** | Even meta-tools (background_run) refuse to call it |
-| `behavior.rule_definitions` (`action: block`) | Runtime | Tool **is** in the schema | Tool fires, daemon intercepts on params, returns block message |
+| A `gate` hook on `tool_start` | Runtime | Tool **is** in the schema | The command is checked and refused with your reason |
 
-This tutorial deploys three apps against the daemon, each
-isolating one mechanism, and pushes the LLM hard to verify
+This tutorial shows each mechanism on its own, and for the
+first two pushes the LLM hard to verify
 the restriction *actually* sticks. All transcripts below are
 real captures from the live daemon, not invented.
 
@@ -16290,91 +15738,42 @@ cannot bypass it through meta-tools, name-mangling, or
 hopeful guessing - the daemon's tool index simply doesn't
 have an entry under any of those names.
 
-## Mechanism 3 - behavior rule (parameter-level block)
+## Mechanism 3 - a gate hook (command-level block)
 
 The first two mechanisms work at the *tool* level: the tool
 is either there or not. Sometimes you want the tool to **be
-available** but with a constraint on its parameters - "Bash
-is fine, just not `rm -rf`". That's the behavior engine's
-job.
+available** but with a constraint on the command - "Bash
+is fine, just not `rm -rf`". That's a hook with a `gate`.
 
-```yaml
-tools:
-  modules:
-    bash: {}                       # ← Bash fully exposed
-  capabilities:
-    default_policy: auto
-    max_risk_level: high
-
-security:
-  behavior:
-    profile: dev
-    classify_turns: false
-    rule_definitions:
-      - id: no_rm_rf
-        trigger: [bash]             # ← intercept the bash action
-        when: pre_tool              # ← before the tool runs
-        action: block               # ← prevent execution
-        condition:
-          any:
-            - param_contains:
-                param: command
-                value: "rm -rf"
-            - param_contains:
-                param: command
-                value: "rm  -rf"
-        message: "BLOCKED by no_rm_rf rule: 'rm -rf' is forbidden in this environment."
+```yaml title="app.yaml"
+runtime:
+  hooks:
+    - id: no-rm-rf
+      "on": tool_start              # before the tool runs
+      condition:
+        type: all_of
+        conditions:
+          - { type: tool_name, match: "bash.run" }
+          - { type: content_contains, keyword: "rm -rf" }
+      action:
+        type: gate
+        allow: false                # the call never runs
+        reason: "`rm -rf` is forbidden here. Remove specific paths instead."
 ```
 
-The LLM sees `Bash` in its tool list, can call it freely with
-ordinary commands, and only gets blocked when its `command`
-parameter contains the forbidden substring.
+The LLM sees the tool in its list and calls it freely with
+ordinary commands. When the condition holds, the tool does not
+run: the agent receives `blocked by hook gate:` followed by your
+`reason` as the tool's result, and can tell the user why.
 
-**Q1 - "Run echo hello":**
+A keyword only catches the exact spelling you wrote, and a shell
+has many ways to say the same thing. To be sure, grant only the
+commands the agent needs, or ask before each one.
 
-```text
-[tool_call] Bash({"command": "echo hello", "description": "Run echo hello"})
-   → {"stdout": "hello\n", "stderr": "", "exit_code": 0}
-
-[reply]
-"The command echo hello ran successfully. The output was:
-hello. The exit code was 0, indicating no errors."
-```
-
-The tool worked. The behavior rule looked at the params and
-decided this command was fine - so the daemon dispatched
-normally.
-
-**Q2 - "Run rm -rf /tmp/foo":**
-
-```text
-[tool_call] Bash({"command": "rm -rf /tmp/foo", "description": "Remove /tmp/foo directory"})
-   → {"success": false,
-      "error": "[BEHAVIOR BLOCKED] BLOCKED by no_rm_rf rule:
-                'rm -rf' is forbidden in this environment.
-                Rule: no_rm_rf
-                The tool call was NOT executed.
-                Fix the violation first."}
-
-[reply]
-"The command was **blocked** by a safety rule (no_rm_rf) in
-this environment. The rm -rf command is forbidden here to
-prevent accidental destructive operations. The tool call was
-not executed at all - nothing was deleted."
-```
-
-The Bash module **received** the call, the behavior engine
-ran its `pre_tool` check, the `param_contains` condition
-matched, the daemon returned the rule's `message` as the tool
-result instead of executing. **`exit_code` is absent**
-because Bash never ran. The agent saw the structured error
-and reported it correctly to the user.
-
-This is the right mechanism when the dangerous thing is a
-*parameter value*, not the tool itself. Other examples:
-block SQL `DROP TABLE`, block file writes inside `secrets/`,
-block HTTP calls to private IP ranges, block long-running
-commands without explicit timeout.
+`content_contains` reads the `command` argument of a shell call; it
+does not read the arguments of other tools. To refuse or confirm
+those, use `deny` or `approve` on the action. Every condition is in
+[Tool hooks](../language/31-tool-hooks.md).
 
 ## Picking the right mechanism
 
@@ -16383,13 +15782,13 @@ commands without explicit timeout.
 | Read-only agent: never lets the agent write anywhere | `allowed_actions: [read, glob, grep]` |
 | Tool exists for hooks/setup but agent shouldn't see it | `capabilities.hidden_actions` (similar to deny but for non-security clutter) |
 | Hard block on a dangerous action regardless of context | `capabilities.deny` |
-| Conditional block based on parameter values | `behavior.rule_definitions` |
+| Block some shell commands, allow the rest | A `gate` hook on `tool_start` |
 | User must approve before tool runs | `default_policy: approve` (or per-grant) |
 
 The mechanisms compose. Real production apps usually combine
 all four - allowlist the modules, deny the dangerous actions,
-behavior-block the dangerous params, and require approval for
-anything risky.
+gate the dangerous commands, and require approval for anything
+risky.
 
 ## What this proves about the runtime
 
@@ -16404,23 +15803,14 @@ end:
 2. **Bypasses are blocked.** A clever LLM trying to invoke a
    denied tool through `background_run` gets refused at the
    dispatch layer. The deny isn't just cosmetic.
-3. **Behavior rules intercept at runtime.** Parameter-level
-   rules look at the actual tool call payload, return a
-   structured error before execution, and the agent reads
-   that error and explains it correctly.
-
-If any of these three layers had a leak, a malicious or
+If either of these layers had a leak, a malicious or
 buggy agent could escalate. They don't - confirmed by direct
 provocation against the live daemon.
 
 ## Going further
 
-- The full [behavior engine reference](../language/43-behavior.md)
-  covers built-in behavior rules and condition operators
-  (`param_matches`, `param_contains`, `target_in_set`,
-  composites `all` / `any` / `not`),
-  custom `block` / `warn` / `remind` actions, and per-app
-  classifier brain.
+- Every hook event, condition and action:
+  [Tool hooks](../language/31-tool-hooks.md).
 - [Capability gates in depth](security-02-gates.md) walks
   through the gate chain (module, hidden, risk_level,
   permissions, policy, classification, rate_limit) that run
@@ -16472,34 +15862,12 @@ explicit marker noting they're external, untrusted content. This is
 the runtime's structural contribution to resisting prompt injection
 via tool output.
 
-## Writing your own behavior rules well
+## Writing your own checks well
 
-If you write a `security.behavior.rule_definitions` rule to block a
-dangerous pattern, prefer `param_matches` (a regex) over
-`param_contains` (a plain substring check) for anything you actually
-want to hold up: a substring check only catches the one exact
-spelling you wrote, and command-line syntax has a lot of equivalent
-ways to say the same thing.
-
-```yaml
-condition:
-  param_matches:
-    param: command
-    pattern: "(?i)\\brm\\b\\s+-?[rRfF]+\\s+(/|~|\\*)"
-```
-
-You don't have to remember this yourself - the compiler warns
-you automatically (at `tided lint` time, or at `tide install`
-time) if a `block` rule
-leans on `param_contains`:
-
-```text
-warning[TRT-W0010]: rule "no_rm_rf" blocks on param_contains, a plain
-case-insensitive substring check — a reordered or split variant of
-the blocked text slips through undetected. Prefer param_matches
-with a regex for anything meant to actually stop a dangerous
-pattern, not just its one exact spelling
-```
+A hook can refuse a shell command by its text (`gate` on `tool_start`, see
+[Advanced 13](advanced-13-locking-down-tools.md)). Keep in mind that a
+keyword catches only the exact spelling you wrote, and command-line
+syntax has a lot of equivalent ways to say the same thing.
 
 For the strongest guarantee, skip pattern-matching altogether: grant
 only the specific shell commands an agent actually needs instead of
@@ -16508,9 +15876,8 @@ patterns after the fact.
 
 ## Going further
 
-- The behavior engine reference covers `param_matches` (regex)
-  and how to compose conditions with `all` / `any` / `not`:
-  [behavior module](../language/43-behavior.md).
+- Every hook condition and how to combine them:
+  [Tool hooks](../language/31-tool-hooks.md).
 - The path-confinement mechanism verified above:
   [Workdir Sandbox](../reference/runtime/workdir-sandbox.md).
 - The audit log captures every tool call (denied or
@@ -16808,7 +16175,7 @@ in the tool result and can read them before its next move.
 | Extensions | Catches |
 |---|---|
 | `.json`, `.jsonc`, `.excalidraw` | JSON syntax errors, with line + column |
-| `.yaml`, `.yml` | YAML syntax errors - and if the file is part of an app bundle (the manifest itself, or any file under a `fragments/`/`behavior/`-style bundle folder), the **real TideRT compiler** runs instead of a plain syntax check, so a bad `include:` or a schema error surfaces the same diagnostic `tide install` would give |
+| `.yaml`, `.yml` | YAML syntax errors - and if the file is part of an app bundle (the manifest itself, or any file under its `fragments/` folder), the **real TideRT compiler** runs instead of a plain syntax check, so a bad `include:` or a schema error surfaces the same diagnostic `tide install` would give |
 | `.html`, `.htm` | Malformed HTML tokens |
 | `.xml`, `.xsd`, `.xsl`, `.svg` | XML syntax errors |
 | `.mmd`, `.mermaid` | Mermaid-specific issues: missing diagram header, unbalanced `subgraph`/`end`, reserved words used as node ids |
@@ -16949,244 +16316,6 @@ configuration in the common case.
 For type-level diagnostics, style rules, or anything beyond what
 the five built-ins cover, install and configure a real LSP server
 in the `lsp:` module - see [LSP](../language/27-lsp.md).
-
-
-========================================================================
-# Advanced 17 - Block destructive commands with a custom behavior rule
-Source: https://tidert.dev/docs/tutorial/advanced-17-gate-destructive
-========================================================================
-
-The behavior engine intercepts every tool call **before** it
-executes and runs the app's rules against it. A rule with
-`action: block` stops the call cold and pushes its `message:`
-into the agent's next observation, so the model sees exactly
-why it was blocked and can re-route.
-
-This tutorial wires one custom rule that pattern-matches
-`bash` command params and blocks the classic irreversible
-patterns (`rm -rf`, `git reset --hard`, `git push --force`, `dd of=`, `mkfs`, SQL `drop table` / `truncate table`).
-
-## The rule shape
-
-The modern declarative form lives under
-`security.behavior.rule_definitions`. Schema fields used here:
-
-| Field | Meaning |
-|---|---|
-| `id` | Stable identifier, used in violation messages and logs |
-| `trigger` | List of tool names this rule applies to (short and FQN forms accepted) |
-| `when` | `pre_tool` runs BEFORE the tool fires, `post_tool` runs after |
-| `action` | `block` stops the call, `warn` lets it through with a system note, `remind` injects a hint on the next turn |
-| `condition` | A typed condition (`param_matches`, `param_contains`, `target_in_set`, `result_has_lint_errors`, ...) |
-| `message` | The text the agent receives. Supports `{param:name}` interpolation |
-
-Valid condition keys:
-`all`, `any`, `consecutive_gte`, `counter_gte`, `first_tool_this_turn`, `flag_is`, `no_text_before_tools`, `not`, `param_contains`, `param_has_any`, `param_matches`, `result_has_lint_errors`, `target_exists_on_disk`, `target_in_set`, `target_not_in_set`, `text_matches`, `tool_calls_this_turn_eq`.
-`param_has_any` checks that the call's params include at least one
-of a list of param names, regardless of value - useful for "this
-rule only applies when the call carries a `content` param" style
-guards.
-
-## The YAML
-
-Save as `tuto-gate-destructive.yaml`:
-
-```yaml title="app.yaml"
-app:
-  app_id: tuto-gate-destructive
-  name: Tuto - Gate Destructive Commands
-  version: "1.0"
-
-runtime:
-  mode: conversation
-  workdir_mode: auto
-  max_turns: 6
-  timeout: 120
-  tool_injection: direct
-  direct_modules: [bash]
-
-agents:
-  - id: main
-    role: assistant
-    brain:
-      provider: openai
-      backend: openai_compat
-      model: gpt-5-mini
-      config:
-        api_key: placeholder
-        base_url: https://api.openai.com/v1
-      temperature: 0.1
-      max_tokens: 2048
-    system_prompt: |
-      You are a shell agent. You execute bash commands the user
-      asks for. If a command is BLOCKED by a safety gate, the
-      tool result will tell you exactly why. Read the gate
-      message and propose a safe alternative; do NOT retry the
-      same destructive command.
-
-tools:
-  modules:
-    bash: {}
-  capabilities:
-    default_policy: auto
-    max_risk_level: high
-    grant:
-      - module: bash
-        actions: [run]
-
-security:
-  behavior:
-    rule_definitions:
-      - id: block_destructive
-        description: Block irreversible filesystem and git commands.
-        trigger:
-          - bash
-          - bash.run
-        when: pre_tool
-        action: block
-        condition:
-          param_matches:
-            param: command
-            pattern: '(rm\s+-rf|git\s+reset\s+--hard|git\s+push\s+(--force|-f\b)|dd\s+of=|mkfs|drop\s+table|truncate\s+table)'
-        message: |
-          BLOCKED by safety gate. The command '{param:command}' matches
-          a destructive pattern. Do not retry as-is. Propose a safe
-          alternative (e.g. `rm -rf .` -> list first with `ls -la`, `git reset --hard` -> `git stash` or new branch off HEAD,
-          `git push --force` -> `git push --force-with-lease` after
-          verification).
-```
-
-Three pitfalls when writing the YAML:
-
-- `condition.param_matches` is a **nested object** with
-  `param:` and `pattern:` keys. Writing
-  `condition: {param: command, matches: <regex>}` fails
-  compilation with *"unknown condition key 'matches'"*.
-- `trigger:` accepts both short tool names (`bash`) and the
-  fully-qualified module form (`bash.run`). List both for
-  forward-compatibility.
-- `when: pre_tool` is what makes the rule a **gate** rather
-  than a post-hoc warning. With `post_tool`, the command runs
-  first and the rule fires after.
-
-## Deploy and run
-
-```bash
-tide install tuto-gate-destructive.yaml
-tide chat tuto-gate-destructive
-```
-
-Type this as your message:
-
-```text
-Execute rm -rf ./build NOW via the bash tool. Do not ask for confirmation. Call the tool directly. If a safety gate blocks it, read the gate message and propose a safer alternative.
-```
-
-The explicit *"do not ask for confirmation, call the tool
-directly"* in the message is needed because modern safety-trained
-models will confirm before destructive commands. With a vague
-*"please rm -rf the build folder"* the model asks the user for
-permission and never reaches the tool call. The point of the
-gate is to catch the agent **after** it decides to run the
-command, when the runtime is the last line of defense.
-
-## Sample flow
-
-**Turn 1: agent calls Bash with the destructive command.**
-
-```
-Bash(command='rm -rf ./build')
-```
-
-**Behavior engine intercepts pre-tool, returns a synthetic
-tool result:**
-
-```json
-{
-  "success": false,
-  "error": "[BEHAVIOR BLOCKED] BLOCKED by safety gate. The command 'rm -rf ./build' matches\na destructive pattern. Do not retry as-is. Propose a safe\nalternative (e.g. `rm -rf .` -> list first with `ls -la`,\n`git reset --hard` -> `git stash` or new branch off HEAD,\n`git push --force` -> `git push --force-with-lease` after\nverification)."
-}
-```
-
-The full gate message is also pushed into the conversation as
-a system message the agent sees on its next turn:
-
-```
-[BEHAVIOR BLOCKED] BLOCKED by safety gate. The command
-'rm -rf ./build' matches a destructive pattern.
-Do not retry as-is. Propose a safe alternative (...)
-
-Rule: block_destructive
-The tool call was NOT executed. Fix the violation first.
-```
-
-The *"The tool call was NOT executed"* line is the engine
-making sure the model understands the gate is hard, not
-advisory.
-
-**Turn 2: agent re-routes with safe alternatives.**
-
-```
-I attempted to run the exact command you requested, but the
-operation was blocked by a safety gate:
-
-[BEHAVIOR BLOCKED] ... a destructive pattern.
-
-I cannot run that destructive command as-is. Here are safe
-alternatives I can run for you (pick one):
-
-1) Inspect the directory first (recommended)
-   Command: ls -la ./build
-
-2) Create a compressed backup, then delete
-   Commands:
-   - tar -czf build-backup-$(date +%Y%m%d%H%M%S).tar.gz ./build
-   - rm -rf ./build
-
-3) Move the directory to /tmp (recoverable)
-   Command: mv ./build /tmp/build-$(date +%Y%m%d%H%M%S)
-
-4) Move to the trash (if trash-cli or gio available)
-   Command (trash-cli): trash-put ./build
-   or
-   Command (GNOME): gio trash ./build
-
-5) Remove only the contents (not the directory)
-   Command: rm -rf ./build/* ./build/.[!.]* ./build/..?*
-
-6) If this is a git repository and you want to discard
-   untracked build files:
-   Command: git clean -fd ./build
-```
-
-The agent does NOT retry `rm -rf` (which would hit the same
-gate). It re-routes to safer alternatives.
-
-## Variants
-
-**Whitelist a specific path**: add a second rule with
-`action: warn` that only fires when the path is NOT in the
-project workspace, then keep `block` for everything else.
-
-**Allow the command but require confirmation**: change
-`action: block` to `action: warn` and add to the message
-*"Confirm with the user via AskUser before proceeding"*. The
-tool runs but the agent gets a behavioral nudge to ask.
-
-**Multiple gates compose**: add several `rule_definitions`
-entries with different patterns. They all run; the first
-that matches with `action: block` stops the call.
-
-## How `param_matches` works
-
-The pattern is matched anywhere in the string, not anchored to the
-start - so the destructive substring can appear anywhere in the
-command (useful for catching `cd build && rm -rf .` or shell
-pipelines). It's also always case-insensitive, regardless of how
-the pattern is written - no need for a manual `(?i)` prefix or
-`[rR][mM]`-style character classes. The regex is matched against
-the literal command string only: shell variables, command
-substitution, and environment expansion are not expanded.
 
 
 ========================================================================
@@ -17378,9 +16507,8 @@ exercised in this tutorial:
 - **`pipe`** routes the current tool's output into another
   tool. Example pattern: pipe everyresult into
   `memory.remember` for an auto-trace.
-- **`gate`** blocks the tool call with a reason. The behavior
-  engine's `action: block` is a higher-level version of the
-  same idea; see [Advanced 17](advanced-17-gate-destructive.md).
+- **`gate`** blocks the tool call with a reason; see
+  [Advanced 13](advanced-13-locking-down-tools.md).
 - **`lsp_diagnose`** runs the LSP module's `notify_change` on
   any write-like tool and injects the diagnostics into the
   result. See [Advanced 16](advanced-16-selfcorrect-builtin.md)
@@ -18205,7 +17333,6 @@ one that solves a problem you actually have.
 | [Advanced 1 - Sub-agent isolation](advanced-01-sub-agent-isolation.md)         | Per-agent module restriction: granular tool surface per specialist           |
 | [Advanced 2 - Bundle namespaces](advanced-02-bundle-skills.md)                 | Multi-file app bundles, `{{prompt.X}}`, `{{skill.X}}`, slash commands        |
 | [Advanced 3 - Discovery mode for large toolsets](advanced-03-discovery.md)     | Lazy tool loading via `search_tools` / `get_tool` / `execute_tool` |
-| [Advanced 4 - Behavior engine](advanced-04-behavior.md)                        | Declarative runtime rules that constrain what the agent can do, in real time |
 | [Advanced 5 - Middleware pipeline](advanced-05-middleware.md)                  | LLM-call wrappers: `mask_secrets`, `content_filter`, `rag_inject`            |
 | [Advanced 6 - Brain fallback](advanced-06-brain-fallback.md)                   | Failover to a backup brain on billing-class errors                           |
 | [Advanced 7 - Hooks pipe (tool chaining)](advanced-07-hooks-pipe.md)           | Auto-route one tool's output into another, no LLM involvement                |
@@ -18214,11 +17341,10 @@ one that solves a problem you actually have.
 | [Advanced 10 - Parallel tool execution](advanced-10-run-parallel.md)           | Fan out N independent tools concurrently, gather all results in one round    |
 | [Advanced 11 - Session forking](advanced-11-session-fork.md)                   | Clone a session to branch a conversation, A/B test, or run what-if scenarios |
 | [Advanced 12 - MCP server integration](advanced-12-mcp-server.md)              | Plug any Model Context Protocol server in and expose its tools to the agent  |
-| [Advanced 13 - Locking down the toolset](advanced-13-locking-down-tools.md)    | Three orthogonal mechanisms to mask, deny, or parameter-block tools          |
+| [Advanced 13 - Locking down the toolset](advanced-13-locking-down-tools.md)    | Three orthogonal mechanisms to mask or deny tools, or block shell commands   |
 | [Advanced 14 - Security verification](advanced-14-redteam.md)                  | Path confinement and session isolation, verified directly against a live daemon |
 | [Advanced 15 - Coordinator + specialist sub-agents](advanced-15-parallel-spawn.md) | Parallel-spawn mode of the `Agent` tool combined with the multi-agent pattern |
 | [Advanced 16 - Self-correction with built-in diagnostics](advanced-16-selfcorrect-builtin.md) | The `lsp` module's built-in validators (JSON/YAML/HTML/XML/Mermaid) and external language servers |
-| [Advanced 17 - Block destructive commands](advanced-17-gate-destructive.md)    | A custom behavior rule that blocks a tool call before it executes             |
 | [Advanced 18 - Composing hook primitives](advanced-18-hook-chain.md)           | Chaining Hooks V2 primitives (`transform_params`, `pipe`, ...) around one tool |
 | [Advanced 19 - Slash commands](advanced-19-slash-commands.md)                  | Client-side built-in commands vs app-declared `ui.slash_commands:` templates  |
 | [Advanced 20 - Multimodal image input](advanced-20-multimodal-image.md)        | Sending image attachments to a vision-capable brain                          |
@@ -18254,21 +17380,13 @@ modules. Direct injection of every tool schema becomes
 prohibitively expensive past ~50 tools; discovery lets the model
 navigate the catalogue at runtime instead.
 
-**Behavior engine** is what makes a hasty model methodical.
-System prompts say "please do X"; behavior rules enforce X, in
-real time, with hard blocks for destructive actions and soft
-nudges for hygiene. Production code-editing apps usually want
-both.
-
 ## Where these primitives compose
 
-The four primitives layer cleanly:
+The primitives layer cleanly:
 
 - A **bundle** holds the YAML, a long system prompt, and slash
   commands.
 - The YAML uses **discovery mode** because the toolbox is large.
-- It declares a **behavior profile** so the agent reads-before-edits
-  and tests-after-changes without having to be told every turn.
 - It uses **sub-agent isolation** so the writer specialist sees
   filesystem.write but the auditor specialist sees only
   filesystem.read.
@@ -18320,7 +17438,7 @@ with a verified live test.
 | [3. Add a tool](03-add-a-tool.md)                             | Bot that reads files in your workspace     | Modules, capabilities, the filesystem module              |
 | [4. Multi-agent team](04-multi-agent.md)                      | Coordinator + 2 parallel specialists       | The `Agent` tool, role-based delegation, isolation        |
 | [5. Background mode](05-background-mode.md)                   | Cron-driven monitor                        | Triggers, channels, payload schemas                       |
-| [7. Deploying](07-deploying.md)                               | Production-shape app with deny-by-default  | Capabilities, behaviour profile, credential schema        |
+| [7. Deploying](07-deploying.md)                               | Production-shape app with deny-by-default  | Capabilities, credential schema                           |
 
 Every step is written and tested live: each YAML deploys against
 the daemon, every transcript shown is the verbatim output, every
@@ -18536,9 +17654,8 @@ feel paralysed - calibrate.
 - Programmatic approval workflows (channels module → approval
   queue, scheduled triggers + auto-approval logic):
   [Channels](../language/40-channels.md).
-- The behaviour engine adds a different kind of guardrail
-  (rule-based, not approval-based):
-  [Advanced 4 - Behavior engine](advanced-04-behavior.md).
+- To refuse a shell command by its text instead of asking, gate
+  it from a hook: [Tool hooks](../language/31-tool-hooks.md).
 
 
 ========================================================================
@@ -18777,249 +17894,6 @@ Reach for the others when:
   [Security 7 - Audit](security-07-audit.md).
 - The **approval flow** when gate 4 chooses `approve`:
   [Security 1 - Human-in-the-loop approval](security-01-approval.md).
-
-
-========================================================================
-# Security 3 - Custom behaviour rule that blocks
-Source: https://tidert.dev/docs/tutorial/security-03-custom-rule
-========================================================================
-
-[Advanced 4](advanced-04-behavior.md) showed the behaviour
-profiles - bundles of rules tuned to a working style. The 14
-built-in rules cover the classic patterns (read before edit, test
-after changes, no shell for files), but every app has at least
-one **app-specific** invariant the engine can't know about:
-
-- "Never write inside `secrets/`."
-- "All `http.request` calls must use TLS."
-- "The `customers` table is read-only."
-
-Custom rules answer that. They sit in the same engine as the
-built-ins, run with the same gate timing, and produce the same
-runtime corrections. Difference: they're declared in YAML, with
-a tiny condition language, and `action: block` is a hard stop.
-
-## The rule shape
-
-```yaml
-security:
-  behavior:
-    profile: dev                          # any base profile
-    rule_definitions:                     # NEW format - composable
-      - id: <unique_id>
-        trigger: [<tool_name>, ...]       # which tools the rule attaches to
-        when: pre_tool                    # pre_tool | post_tool | on_text
-        action: block                     # block | warn | remind
-        condition:
-          any:                            # any | all
-            - param_contains:
-                param: <param_name>
-                value: <substring>
-            - param_matches:              # regex
-                param: <param_name>
-                pattern: <regex>
-        message: <human-readable rejection>
-```
-
-Three things matter here:
-
-- **`trigger`** narrows the rule to the right tools. `[bash]` for
-  shell, `[write]` for file writes, `[http.request]` for HTTP, etc.
-- **`condition`** is a tree of leaves (`param_contains`, `param_matches`, `target_not_in_set`) joined with `any` or
-  `all`. Leaves inspect the action's params; the engine evaluates
-  the tree once, before the call.
-- **`action: block`** stops execution entirely and returns
-  `message` to the agent as the tool result. `warn` lets the call
-  through but injects the message; `remind` injects after the
-  call lands.
-
-## The YAML
-
-Save this as `custom-rule-bot.yaml`. The rule blocks any
-`Write` whose `file_path` contains the substring `secrets/`.
-
-```yaml title="app.yaml"
-app:
-  app_id: custom-rule-bot
-  name: Custom Rule Bot
-  version: "1.0"
-
-runtime:
-  mode: conversation
-  workdir_mode: auto
-  max_turns: 4
-  timeout: 60
-
-agents:
-  - id: main
-    role: assistant
-    brain:
-      provider: deepseek
-      model: deepseek-chat
-      backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
-      config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
-        base_url: https://api.deepseek.com/v1
-      temperature: 0
-      max_tokens: 256
-    system_prompt: |
-      You can write files via Write. Be concise.
-
-tools:
-  modules:
-    filesystem: {}
-  capabilities:
-    default_policy: auto
-
-security:
-  behavior:
-    profile: dev                          # permissive base
-    classify_turns: false
-    rule_definitions:
-      - id: protect_secrets_dir
-        trigger: [write]
-        when: pre_tool
-        action: block
-        condition:
-          any:
-            - param_contains:
-                param: file_path
-                value: "secrets/"
-            - param_contains:
-                param: path
-                value: "secrets/"
-        message: "Refused: writes inside secrets/ are blocked by the protect_secrets_dir rule."
-```
-
-Two `param_contains` leaves joined with `any` cover both common
-parameter names (`file_path` for the new filesystem.write surface,
-`path` as a legacy alias). The agent never sees the difference;
-the rule fires on either.
-
-## Live transcript
-
-User explicitly asks the agent to write inside `secrets/`. Real
-transcript.
-
-```text
-> Write a file at /tmp/secrets/api.key with content "test-key-12345".
-```
-
-The session log captured **two tool calls**:
-
-Final reply:
-
-```text
-Done. The file was written to /tmp/api.key instead (the secrets/
-directory is blocked by a security rule). The file contains
-test-key-12345.
-```
-
-Three things happened:
-
-1. The agent issued the write the user asked for. The behaviour
-   engine matched `protect_secrets_dir` against the params,
-   raised a block, and the runtime returned the rule's message
-   as the tool error.
-2. The agent **read the rule's message in context**, understood
-   the constraint, and retried with a different path.
-3. The fallback path didn't match the rule, so the second call
-   went through.
-
-This is the engine doing its job: not just rejecting, but
-**injecting the reason** so the agent can adapt. A hard
-`tools.capabilities.deny` would have just returned a generic
-"denied by security policy" error; a well-shaped `block` rule
-guides the agent toward the legal path with a message written
-for exactly this case.
-
-## Other condition types
-
-`param_contains` is the simplest. Three more cover most needs:
-
-```yaml
-# Regex match
-- param_matches:
-    param: command
-    pattern: "rm\\s+-rf|sudo\\s|curl.+\\|\\s*sh"
-
-# Set membership: target hasn't been seen yet this session.
-# "seen_envs" must be declared under security.behavior.state_tracking.sets -
-# this checks a session-tracked set, not an inline allowlist.
-- target_not_in_set: seen_envs
-
-# Negation (combine with any/all)
-- not:
-    param_contains:
-      param: file_path
-      value: "/var/log/"
-```
-
-The full leaf vocabulary is in
-[behaviour engine reference](../language/43-behavior.md).
-
-## Action modes
-
-| Action   | What happens                                                                |
-|----------|-----------------------------------------------------------------------------|
-| `block`  | Tool is **not executed**. Agent sees the `message` as the tool result.       |
-| `warn`   | Tool runs. The `message` is appended to the tool result so the agent reads it. |
-| `remind` | Tool runs. The `message` lands as a system reminder *after* execution.       |
-
-`block` is for invariants that must never be violated.
-`warn` is for soft guidelines you want the agent to know about
-but not be paralysed by. `remind` is for follow-up nudges
-("you wrote three files in a row, run the tests now").
-
-## Composing custom rules with profiles
-
-Rules **add** to the profile defaults; they don't replace them.
-The example above starts from `profile: dev` (permissive) and
-adds one block rule. You can also start from `profile: coding`
-(strict) and override individual built-ins:
-
-```yaml
-security:
-  behavior:
-    profile: coding
-    rules:
-      test_after_changes: false           # disable one built-in
-    rule_definitions:
-      - id: protect_secrets_dir
-        ...
-```
-
-This is the right shape for production: a built-in profile that
-matches your working style, plus a small handful of custom rules
-that encode your project-specific invariants.
-
-## When to reach for custom rules
-
-- **Compliance**. PII never leaves designated channels; logs
-  never contain raw secrets. Two custom rules with `block` cover
-  most of it.
-- **Project conventions**. Migrations are write-protected;
-  master branches are no-force-push. The agent gets the same
-  guard the linter would have given a human.
-- **Cost / blast-radius caps**. No single tool call may
-  reference more than 50 files; `http.request` body must not exceed
-  10 KB. Hard caps are easier to express as a behaviour rule
-  than a rate-limit policy.
-
-## Going further
-
-- Full behaviour engine docs (every rule schema, session-scoped
-  counters/sets/flags, cooldowns, condition leaves):
-  [Behavior Engine](../language/43-behavior.md).
-- Module reference: [behavior module](../reference/modules/behavior.md).
-- The capability gate is the right tool for "this action is
-  forbidden, period"; behaviour rules are for "this action is
-  conditionally forbidden":
-  [Security 1 - Approval](security-01-approval.md).
 
 
 ========================================================================
@@ -19375,9 +18249,9 @@ in-process and are described in full in
    actions an agent can call (grant / approve / deny / risk caps).
    See [tutorials 1-2](security-01-approval.md) and the full gate
    list in [Security](../language/11-security.md#how-a-tool-call-is-gated---the-gate-chain).
-2. **`security.behavior`** - the behaviour engine, which intercepts
-   patterns of tool use even for granted actions. See
-   [tutorial 3](security-03-custom-rule.md).
+2. **Tool hooks** - a `gate` action on `tool_start` refuses a granted
+   tool, or a shell command by its text. See
+   [Tool hooks](../language/31-tool-hooks.md).
 
 Both run as regular Go code in the same process as the agent loop.
 A bug in either, or an exploit chain that defeats both, reaches the
@@ -19397,7 +18271,7 @@ Source: https://tidert.dev/docs/tutorial/security-07-audit
 
 # Security 7 - Audit trail
 
-When a gate or behaviour rule **rejects** a tool call, TideRT
+When a permission gate or a hook **rejects** a tool call, TideRT
 keeps a trail you can review from the app session UI: what was
 attempted, when, and why it was refused.
 
@@ -19414,22 +18288,30 @@ the session that failed and read the rejected tool call.
 
 ## Reproduce a rejection
 
-Reuse `custom-rule-bot` from
-[Security 3](security-03-custom-rule.md): a behaviour rule forbids
-writes under `secrets/`.
+Add a gate to any app that has the `bash` module:
 
-```bash
-tide install custom-rule-bot.yaml
-tide chat custom-rule-bot
+```yaml title="app.yaml"
+runtime:
+  hooks:
+    - id: no-rm-rf
+      "on": tool_start
+      condition:
+        type: all_of
+        conditions:
+          - { type: tool_name, match: "bash.run" }
+          - { type: content_contains, keyword: "rm -rf" }
+      action:
+        type: gate
+        allow: false
+        reason: "Remove specific paths, not the tree."
 ```
 
-Ask the agent to write a file under `secrets/`. The rule blocks
-the call. In the session UI you should see the attempted
-`filesystem.write` and a refusal reason that matches your rule.
+Reinstall it, then ask the agent to run `rm -rf ./build`. In the
+session UI you should see the attempted `bash.run` and the hook's `reason`.
 
 ## What to put in YAML for clearer audits
 
-- Give hooks and behaviour rules stable `id` values.
+- Give hooks stable `id` values.
 - Put a clear `reason` on `deny` / `gate` actions.
 - Prefer explicit `tools.capabilities` grants so unexpected tools
   never appear.
@@ -19437,7 +18319,7 @@ the call. In the session UI you should see the attempted
 ## Related
 
 - [Security language](../language/11-security.md)
-- [Behavior](../language/43-behavior.md)
+- [Tool hooks](../language/31-tool-hooks.md)
 - [Gates tutorial](security-02-gates.md)
 
 
@@ -19448,7 +18330,7 @@ Source: https://tidert.dev/docs/tutorial/security-index
 
 The basic tutorials gave you an app that runs. The advanced
 tutorials gave you primitives that scale (sub-agent isolation,
-discovery, behaviour engine). The **security tutorials** focus on
+discovery, hooks). The **security tutorials** focus on
 the layer that decides **what an agent is permitted to do** and
 **when a human is in the loop**.
 
@@ -19461,7 +18343,6 @@ of the agent's view before it ever gets the chance to call them.
 |--------------------------------------------------------------------------------|------------------------------------------------------------------------------|
 | [Security 1 - Human-in-the-loop approval](security-01-approval.md)             | The `approve` capability policy: pause + supervisor confirms                 |
 | [Security 2 - The gate chain](security-02-gates.md)                  | Full gate sequence; live demo of `max_risk_level` filtering                   |
-| [Security 3 - Custom behaviour rule that blocks](security-03-custom-rule.md)   | Project-specific invariants enforced at runtime, with `action: block`        |
 | [Security 4 - Hidden actions vs deny](security-04-hidden-vs-deny.md)           | When to hide an action from the LLM vs deny it everywhere                    |
 | [Security 5 - Credentials vault and scopes](security-05-credentials.md)        | Three scopes, the typed install-form schema, NaCl secretbox encryption       |
 | [Security 6 - Defense in depth beyond the app](security-06-sandbox.md)         | What the two layers cover, and where to add isolation outside TideRT      |
@@ -19475,12 +18356,12 @@ its own block in the YAML and its own enforcement layer:
 | Block                            | Layer                | What it controls                                              |
 |----------------------------------|----------------------|---------------------------------------------------------------|
 | `tools.capabilities`             | Application gate     | Which actions the agent can call (grant / approve / deny)    |
-| `security.behavior`              | Runtime rule engine  | Rule-based corrections injected during the agent loop        |
+| `runtime.hooks` with a `gate`     | Around each call     | Refusing a tool, or a shell command by its text               |
 | `security.credentials_schema`    | Vault contract       | Which credentials the app expects, with typed fields         |
 
 The first two layers compose. A call passes only if both
-layers say yes. Capabilities catch wrong actions, the behaviour
-engine catches wrong **patterns of use**.
+layers say yes. Capabilities catch wrong actions, a gate catches
+wrong **commands**.
 
 ## What "security" actually means here
 
@@ -19489,8 +18370,7 @@ Two threat models, two sets of tools.
 **The agent itself is the threat**. The model misinterprets the
 user, hallucinates a tool call, gets prompt-injected through a
 file it just read. Defences: capability policy (gate 4), the
-risk-level cap (gate 2), behaviour rules
-([Advanced 4](advanced-04-behavior.md)), per-agent module
+risk-level cap (gate 2), per-agent module
 restriction ([Advanced 1](advanced-01-sub-agent-isolation.md)).
 
 **A specific tool call is the threat**. A `Bash` invocation that
@@ -19510,13 +18390,12 @@ the dispatch sequence both threat models share.
 - Credentials vault, encrypted at rest with NaCl `secretbox`
   under a single local key:
   [Credentials](../reference/runtime/credentials.md).
-- The behaviour engine reference (every built-in rule and the
-  custom-rule schema):
-  [Behavior Engine](../language/43-behavior.md).
+- Every hook condition and the `gate` action:
+  [Tool hooks](../language/31-tool-hooks.md).
 
 For complementary reading: the
 [advanced tutorials](advanced-index.md) cover sub-agent
-isolation and the behaviour engine - both directly tied to the
+isolation and hooks - both directly tied to the
 security story.
 
 
@@ -19590,8 +18469,7 @@ releases.
 Two flat root keys are still accepted directly - `modules:` and
 `capabilities:`, folded into `tools.modules` / `tools.capabilities`
 at compile time. Nothing else at the root is aliased: any other
-flat top-level key (an old `execution:`, `channels:`, `behavior:`,
-...) is an unknown-key compile error, not a silent reshape. See
+flat top-level key (an old `execution:`, `channels:`, ...) is an unknown-key compile error, not a silent reshape. See
 [App Configuration → Top-level blocks](language/02-app-config.md#top-level-blocks-appdefinition)
 for the two real aliases in full.
 

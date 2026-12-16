@@ -26,7 +26,7 @@ Whitespace inside the braces is trimmed. The expression itself is
 one of:
 
 - A **plain name** (matches a key in `dev.variables`).
-- A **namespaced reference** (`env.X`, `secret.X`, `sys.X`, `app.X`, `prompt.X`, `skill.X`, `behavior.X`, `asset.X`, `asset_b64.X`, `include:path`).
+- A **namespaced reference** (`env.X`, `secret.X`, `sys.X`, `app.X`, `prompt.X`, `skill.X`, `asset.X`, `asset_b64.X`, `include:path`).
 - A **quoted literal** (`'foo'` or `"foo"`).
 - A **fallback expression** (`<expr> ?? <fallback>`).
 - Anything else - passed through unchanged for runtime resolution
@@ -45,7 +45,6 @@ Resolution time = compile time unless noted "runtime passthrough".
 | App | `{{app.id}}`, `{{app.name}}`, `{{app.version}}`, `{{app.author}}`, `{{app.description}}` | `app:` block | Compile |
 | Prompt file | `{{prompt.X}}` → `prompts/X.md` | Bundle dir | Compile (file content inlined) |
 | Skill file | `{{skill.X}}` → `skills/X.md` | Bundle dir | Compile (file content inlined) |
-| Behavior profile | `{{behavior.X}}` → `behavior/X.yaml` | Bundle dir | Compile (parsed dict as JSON string) |
 | Asset URL | `{{asset.X}}` → a stable asset URL for that app | Bundle dir | Compile (URL substitution) |
 | Asset (base64) | `{{asset_b64.X}}` | Bundle dir | Compile (file inlined as base64) |
 | Include | `{{include:path/to/file}}` | Bundle dir | Compile (file content inlined) |

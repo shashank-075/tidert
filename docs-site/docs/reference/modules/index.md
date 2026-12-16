@@ -41,7 +41,6 @@ up there rather than trusting any hand-written list.
 |--------|-----------|
 | [memory](memory.md) | Cognitive memory: goal, todos, facts (system catalog module). |
 | [agent_spawn](agent_spawn.md) | Spawn sub-agents (modes via one `Agent` tool). |
-| [behavior](behavior.md) | Runtime rule engine: pre/post-tool checks, semantic classifier. |
 | [context_builder](context_builder.md) | Auto-loaded. Tool index, discovery meta-tools, prompt assembly. |
 | [decide](decide.md) | Calibrated yes/no, choice and score decisions from a small model. |
 | [scheduler](scheduler.md) | Recurring session wake-up (`schedule` → tide-background). |
@@ -85,8 +84,7 @@ list is `catalog.list_modules`.)
 
 **System catalog modules (built into the runtime directly, not a
 separate registered module):** `memory`, `agent_spawn`,
-`context_builder`, `channels` (manifest for background), `behavior`
-(configured via `security.behavior`, not `tools.modules`).
+`context_builder`, `channels` (manifest for background).
 
 ## YAML aliases
 

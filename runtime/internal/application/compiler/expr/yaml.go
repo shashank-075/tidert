@@ -121,8 +121,6 @@ func codeFor(err error) diagnostic.Code {
 		return diagnostic.CodeMissingPromptFile
 	case strings.Contains(s, "skills/"):
 		return diagnostic.CodeMissingSkillFile
-	case strings.Contains(s, "behavior/"):
-		return diagnostic.CodeMissingBehaviorFile
 	case strings.Contains(s, "asset"):
 		return diagnostic.CodeMissingAssetFile
 	case strings.Contains(s, "include:"):

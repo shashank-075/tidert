@@ -527,7 +527,6 @@ func (c *Compiler) newEngine(b *bundle.Bundle, meta map[string]string, vars map[
 	e.Register("secret", expr.SecretResolver(nil))
 	e.Register("prompt", bundle.PromptResolver(b))
 	e.Register("skill", bundle.SkillResolver(b))
-	e.Register("behavior", bundle.BehaviorResolver(b))
 	e.Register("asset", bundle.AssetResolver(b, meta["id"]))
 	e.Register("asset_b64", bundle.AssetBase64Resolver(b))
 	e.SetIncludeResolver(bundle.IncludeResolver(b))

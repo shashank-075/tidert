@@ -21,7 +21,7 @@ schema exactly.
 | `runtime` | no | Modes, workdir, hooks, injection |
 | `agents` | no | Agent list |
 | `tools` | no | `modules`, `capabilities`, `channels` |
-| `security` | no | `behavior`, credentials schema |
+| `security` | no | Credentials schema |
 | `ui` | no | Client manifest |
 | `dev` | no | Variables, skills, secrets helpers |
 | `flow` | no | Declarative flow graph |
@@ -206,18 +206,10 @@ rewritten to `filesystem`. The Git module remains registered as
 
 ```yaml
 security:
-  behavior:
-    profile: coding          # dev|coding|research|data|creative|assistant
-    classify_turns: true
-    rules: {}                # boolean / threshold overrides
-    rule_definitions: []     # declarative rules
-    state_tracking: {}
-    classifier: {}
-    brain: {}                # optional classifier brain
   credentials_schema: {}
 ```
 
-Full behavior: [Behavior](43-behavior.md).
+See [Credentials](../reference/runtime/credentials.md).
 
 ## Minimal valid sketch
 

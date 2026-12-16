@@ -202,5 +202,3 @@ middleware is limited to the nine built-in names above.
   [Middleware Pipeline](../../language/17-middleware.md)
 - Hooks (different mechanism - fires on agent-loop events,
   not LLM calls): [hooks.md](hooks.md)
-- Behaviour engine (per-tool runtime checks):
-  [Behavior Engine](../../language/43-behavior.md)
