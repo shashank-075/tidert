@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -25,20 +27,43 @@ type mcpCatalog struct {
 	oauth    *mcpoauth.Service
 	managed  *mcpservers.Store
 
-	mu    sync.RWMutex
-	byApp map[string][]policy.AvailableAction
-	// bySpec is keyed like byApp, then by tool: another app's server of the
-	// same name never decides the risk of this app's tools.
-	bySpec map[string]map[string]*tool.Spec
+	mu sync.RWMutex
+	// users holds one small entry per (app, user); the tools themselves are in sets, one per distinct toolset of an
+	// app, shared by every user who has exactly those tools. Most users of an app have the same ones: 327 tools take
+	// 512 KB, which each user used to hold for as long as the process ran.
+	users     map[string]*mcpUser
+	sets      map[string]*mcpToolset
+	lastSweep time.Time
 
-	fetchedAt  map[string]time.Time
-	refreshing map[string]bool
-	// seenAt is when each MCP server (its module id) last listed tools, per cache key: a server that does not answer
-	// a listing keeps its last tools for mcpKeepUnreachable
-	seenAt   map[string]map[string]time.Time
 	now      func() time.Time
 	onChange func(appID string)
 }
+
+// mcpToolset is read-only once shared. Its specs are its own app's: another app's server of the same name never
+// decides the risk of this app's tools.
+type mcpToolset struct {
+	key     string
+	actions []policy.AvailableAction
+	specs   map[string]*tool.Spec
+	users   int
+}
+
+type mcpUser struct {
+	set        *mcpToolset
+	fetchedAt  time.Time
+	usedAt     time.Time
+	refreshing bool
+	// seenAt is when each MCP server (its module id) last listed tools: a server that does not answer a listing keeps
+	// its last tools for mcpKeepUnreachable.
+	seenAt map[string]time.Time
+}
+
+// mcpForgetUser is how long the tools of a user who sends nothing are remembered. Past it their next message lists
+// them again, as their first one did.
+const mcpForgetUser = 24 * time.Hour
+
+// mcpSweepEvery bounds how often the idle users are looked for, so that a wave of new users does not pay for it.
+const mcpSweepEvery = time.Minute
 
 const mcpCatalogFresh = 2 * time.Minute
 
@@ -54,12 +79,9 @@ const mcpRelistAfter = 15 * time.Second
 func newMCPCatalog(reg *module.Registry, apps appmgr.Manager, oauth *mcpoauth.Service, managed *mcpservers.Store) *mcpCatalog {
 	return &mcpCatalog{
 		registry: reg, apps: apps, oauth: oauth, managed: managed,
-		byApp:      map[string][]policy.AvailableAction{},
-		bySpec:     map[string]map[string]*tool.Spec{},
-		fetchedAt:  map[string]time.Time{},
-		refreshing: map[string]bool{},
-		seenAt:     map[string]map[string]time.Time{},
-		now:        time.Now,
+		users: map[string]*mcpUser{},
+		sets:  map[string]*mcpToolset{},
+		now:   time.Now,
 	}
 }
 
@@ -100,81 +122,139 @@ func (mc *mcpCatalog) forApp(appID, userID string) []policy.AvailableAction {
 		return nil
 	}
 	cacheKey := appID + "\x00" + userID
+	now := mc.now()
 	mc.mu.Lock()
-	cached, ok := mc.byApp[cacheKey]
-	stale := ok && mc.now().Sub(mc.fetchedAt[cacheKey]) >= mcpCatalogFresh && !mc.refreshing[cacheKey]
-	if stale {
-		mc.refreshing[cacheKey] = true
+	u := mc.users[cacheKey]
+	var actions []policy.AvailableAction
+	stale := false
+	if u != nil {
+		actions = u.set.actions
+		u.usedAt = now
+		stale = now.Sub(u.fetchedAt) >= mcpCatalogFresh && !u.refreshing
+		u.refreshing = u.refreshing || stale
 	}
 	mc.mu.Unlock()
 	if stale {
 		safego.Go("server.refresh", func() { mc.refresh(appID, userID, cacheKey) })
 	}
-	if ok {
-		return cached
+	if u != nil {
+		return actions
 	}
-	actions := mc.fetch(appID, userID)
-	mc.store(cacheKey, actions)
-	return actions
+	return mc.store(cacheKey, mc.fetch(appID, userID)).actions
 }
 
 func (mc *mcpCatalog) refresh(appID, userID, cacheKey string) {
 	actions := mc.fetch(appID, userID)
 	mc.mu.RLock()
-	before := actionsSignature(mc.byApp[cacheKey])
+	before := ""
+	if u := mc.users[cacheKey]; u != nil {
+		before = u.set.key
+	}
 	mc.mu.RUnlock()
-	mc.store(cacheKey, actions)
-	mc.mu.Lock()
-	delete(mc.refreshing, cacheKey)
+	set := mc.store(cacheKey, actions)
+	mc.mu.RLock()
 	onChange := mc.onChange
-	mc.mu.Unlock()
-	if onChange != nil && actionsSignature(actions) != before {
+	mc.mu.RUnlock()
+	if onChange != nil && set.key != before {
 		onChange(appID)
 	}
 }
 
-func (mc *mcpCatalog) store(cacheKey string, actions []policy.AvailableAction) {
+// store keeps the tools a listing returned for one user, and returns the toolset they now share.
+func (mc *mcpCatalog) store(cacheKey string, actions []policy.AvailableAction) *mcpToolset {
 	now := mc.now()
-	mc.mu.Lock()
 	seen := make(map[string]time.Time)
 	for i := range actions {
 		seen[actions[i].Module] = now
 	}
-	before := mc.seenAt[cacheKey]
-	for _, a := range mc.byApp[cacheKey] {
-		if _, listed := seen[a.Module]; listed {
-			continue
+	mc.mu.RLock()
+	if u := mc.users[cacheKey]; u != nil {
+		for _, a := range u.set.actions {
+			if _, listed := seen[a.Module]; listed {
+				continue
+			}
+			if at, ok := u.seenAt[a.Module]; ok && now.Sub(at) < mcpKeepUnreachable {
+				actions = append(actions, a) // its server did not answer this listing: keep its last tools
+			}
 		}
-		if at, ok := before[a.Module]; ok && now.Sub(at) < mcpKeepUnreachable {
-			actions = append(actions, a) // its server did not answer this listing: keep its last tools
-		}
-	}
-	for mod, at := range before {
-		if _, listed := seen[mod]; !listed && now.Sub(at) < mcpKeepUnreachable {
-			seen[mod] = at
-		}
-	}
-	mc.seenAt[cacheKey] = seen
-	mc.mu.Unlock()
-	specs := make(map[string]*tool.Spec, len(actions))
-	for i := range actions {
-		if actions[i].Spec != nil {
-			specs[actions[i].Spec.Name] = actions[i].Spec
+		for mod, at := range u.seenAt {
+			if _, listed := seen[mod]; !listed && now.Sub(at) < mcpKeepUnreachable {
+				seen[mod] = at
+			}
 		}
 	}
+	mc.mu.RUnlock()
+
+	appID, _, _ := strings.Cut(cacheKey, "\x00")
+	key := appID + "\x00" + digestToolset(actions) // outside the lock: it reads every definition
+
 	mc.mu.Lock()
-	mc.byApp[cacheKey] = actions
-	mc.bySpec[cacheKey] = specs
-	mc.fetchedAt[cacheKey] = mc.now()
-	mc.mu.Unlock()
+	defer mc.mu.Unlock()
+	set := mc.sets[key]
+	if set == nil {
+		set = &mcpToolset{key: key, actions: actions, specs: make(map[string]*tool.Spec, len(actions))}
+		for i := range actions {
+			if actions[i].Spec != nil {
+				set.specs[actions[i].Spec.Name] = actions[i].Spec
+			}
+		}
+		mc.sets[key] = set
+	}
+	set.users++
+	if old := mc.users[cacheKey]; old != nil {
+		mc.release(old.set)
+	}
+	mc.users[cacheKey] = &mcpUser{set: set, fetchedAt: now, usedAt: now, seenAt: seen}
+	mc.forgetIdle(now)
+	return set
 }
 
-func actionsSignature(actions []policy.AvailableAction) string {
-	raw, err := json.Marshal(actions)
-	if err != nil {
-		return ""
+// release drops a toolset once no user has it. The caller holds the lock.
+func (mc *mcpCatalog) release(set *mcpToolset) {
+	if set.users--; set.users <= 0 {
+		delete(mc.sets, set.key)
 	}
-	return string(raw)
+}
+
+// forgetIdle drops the users unseen for mcpForgetUser. The caller holds the lock.
+func (mc *mcpCatalog) forgetIdle(now time.Time) {
+	if now.Sub(mc.lastSweep) < mcpSweepEvery {
+		return
+	}
+	mc.lastSweep = now
+	for k, u := range mc.users {
+		if now.Sub(u.usedAt) >= mcpForgetUser {
+			mc.release(u.set)
+			delete(mc.users, k)
+		}
+	}
+}
+
+// digestToolset identifies a toolset by every tool's whole definition, whatever the order its servers answered in,
+// and leaves each definition's own digest on it. Definitions kept from an earlier listing already carry theirs: they
+// are shared and are not written again.
+func digestToolset(actions []policy.AvailableAction) string {
+	all := make([]string, 0, len(actions))
+	for i := range actions {
+		a := actions[i]
+		d := ""
+		if a.Spec != nil {
+			if a.Spec.Digest == "" {
+				raw, _ := json.Marshal(a.Spec)
+				sum := sha256.Sum256(raw)
+				a.Spec.Digest = string(sum[:])
+			}
+			d = a.Spec.Digest
+		}
+		all = append(all, a.Module+"\x00"+a.Action+"\x00"+d)
+	}
+	sort.Strings(all)
+	h := sha256.New()
+	for _, l := range all {
+		h.Write([]byte(l))
+		h.Write([]byte{'\n'})
+	}
+	return string(h.Sum(nil))
 }
 
 func (mc *mcpCatalog) lookupSpec(appID, userID, moduleID, action string) *tool.Spec {
@@ -187,9 +267,10 @@ func (mc *mcpCatalog) lookupSpec(appID, userID, moduleID, action string) *tool.S
 		return s
 	}
 	mc.mu.Lock()
-	due := mc.now().Sub(mc.fetchedAt[key]) >= mcpRelistAfter && !mc.refreshing[key]
-	if due {
-		mc.refreshing[key] = true
+	u := mc.users[key]
+	due := u == nil || (mc.now().Sub(u.fetchedAt) >= mcpRelistAfter && !u.refreshing)
+	if due && u != nil {
+		u.refreshing = true
 	}
 	mc.mu.Unlock()
 	if !due {
@@ -202,7 +283,10 @@ func (mc *mcpCatalog) lookupSpec(appID, userID, moduleID, action string) *tool.S
 func (mc *mcpCatalog) spec(key, name string) *tool.Spec {
 	mc.mu.RLock()
 	defer mc.mu.RUnlock()
-	return mc.bySpec[key][name]
+	if u := mc.users[key]; u != nil {
+		return u.set.specs[name]
+	}
+	return nil
 }
 
 func (mc *mcpCatalog) invalidate(appID string) {
@@ -211,20 +295,11 @@ func (mc *mcpCatalog) invalidate(appID string) {
 	}
 	mc.mu.Lock()
 	defer mc.mu.Unlock()
-	if appID == "" {
-		mc.byApp = map[string][]policy.AvailableAction{}
-		mc.bySpec = map[string]map[string]*tool.Spec{}
-		mc.fetchedAt = map[string]time.Time{}
-		mc.seenAt = map[string]map[string]time.Time{}
-		return
-	}
 	prefix := appID + "\x00"
-	for k := range mc.byApp {
-		if k == appID || strings.HasPrefix(k, prefix) {
-			delete(mc.byApp, k)
-			delete(mc.bySpec, k)
-			delete(mc.fetchedAt, k)
-			delete(mc.seenAt, k)
+	for k, u := range mc.users {
+		if appID == "" || strings.HasPrefix(k, prefix) {
+			mc.release(u.set)
+			delete(mc.users, k)
 		}
 	}
 }

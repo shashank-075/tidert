@@ -2,9 +2,8 @@ package wiring
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
+	"hash/maphash"
 	"log/slog"
 	"slices"
 	"sort"
@@ -69,6 +68,8 @@ type Builder struct {
 	AppFunctions func(appID, bundleDir string) []llm.ToolSpec
 
 	cache sync.Map
+	// latest finds an entry by app, agent and toolset alone: search and every tool call read the index that way.
+	latest sync.Map // indexKey -> *cacheEntry
 
 	builds atomic.Int64
 }
@@ -158,12 +159,17 @@ type cacheKey struct {
 	// Toolset is the fingerprint of the tools this user may reach in the app (toolsetFingerprint). Users whose MCP
 	// servers give them different tools get different entries, so one user's index, search results and execute_tool
 	// targets never come from another user's toolset; users with the same tools share one entry.
-	Toolset string
+	Toolset toolsetID
 }
 
 // EntryIdle is how long a built toolset stays in memory without a turn using it. Building one again takes
 // milliseconds: its vectors are kept apart, per application.
 var EntryIdle = time.Hour
+
+type indexKey struct {
+	app, agent string
+	toolset    toolsetID
+}
 
 type cacheEntry struct {
 	used      atomic.Int64 // unix nanoseconds of the last turn
@@ -200,6 +206,9 @@ func (b *Builder) BuildFor(ctx context.Context, in runtime.ContextRequest) (runt
 		entry.idx, entry.tools, entry.focus, entry.mode, entry.sections, entry.dynamic, entry.err = b.buildArtifacts(ctx, in, universe)
 		entry.reachable = injection.SpecsOf(entry.focus)
 	})
+	if !known && entry.err == nil && entry.idx != nil {
+		b.latest.Store(indexKey{key.AppID, key.AgentID, key.Toolset}, entry)
+	}
 	if entry.err != nil {
 		return runtime.ContextResult{}, entry.err
 	}
@@ -435,27 +444,50 @@ func (b *Builder) universeFor(appID, userID string) []policy.AvailableAction {
 	return universe
 }
 
-// toolsetFingerprint identifies a toolset by every tool's name, description, risk and discovery flag, so two users
-// share a cache entry only when they may reach exactly the same tools.
-func toolsetFingerprint(universe []policy.AvailableAction) string {
-	lines := make([]string, 0, len(universe))
-	for _, a := range universe {
-		line := a.Module + "." + a.Action
-		if a.DiscoveryOnly {
-			line += "\x00discovery"
+// toolsetID identifies a toolset inside this process.
+type toolsetID [2]uint64
+
+var toolsetSeeds = [2]maphash.Seed{maphash.MakeSeed(), maphash.MakeSeed()}
+
+// toolsetFingerprint identifies a toolset by every tool's definition, whatever their order, so two users share a cache
+// entry only when they may reach exactly the same tools. It runs on every turn and every tool call, so it allocates
+// nothing: a tool whose lister computed a digest is read through it, the others through what the index keeps of them.
+// The seeds are drawn at start-up and never leave the process: nobody can craft two toolsets that collide.
+func toolsetFingerprint(universe []policy.AvailableAction) toolsetID {
+	id := toolsetID{uint64(len(universe)), 0}
+	for i := range toolsetSeeds {
+		var h maphash.Hash
+		h.SetSeed(toolsetSeeds[i])
+		for k := range universe {
+			a := &universe[k]
+			h.Reset()
+			h.WriteString(a.Module)
+			h.WriteByte(0)
+			h.WriteString(a.Action)
+			h.WriteByte(0)
+			if a.DiscoveryOnly {
+				h.WriteByte(1)
+			}
+			if a.Spec != nil {
+				h.WriteByte(2)
+				if a.Spec.Digest != "" {
+					h.WriteString(a.Spec.Digest)
+				} else {
+					h.WriteString(string(a.Spec.RiskLevel))
+					h.WriteByte(0)
+					h.WriteString(a.Spec.Description)
+					for j := range a.Spec.Params {
+						h.WriteByte(0)
+						h.WriteString(a.Spec.Params[j].Name)
+						h.WriteByte(0)
+						h.WriteString(a.Spec.Params[j].Description)
+					}
+				}
+			}
+			id[i] += h.Sum64()
 		}
-		if a.Spec != nil {
-			line += "\x00" + string(a.Spec.RiskLevel) + "\x00" + a.Spec.Description
-		}
-		lines = append(lines, line)
 	}
-	sort.Strings(lines)
-	h := sha256.New()
-	for _, l := range lines {
-		h.Write([]byte(l))
-		h.Write([]byte{'\n'})
-	}
-	return hex.EncodeToString(h.Sum(nil))
+	return id
 }
 
 func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest, universe []policy.AvailableAction) (*index.ToolIndex, []llm.ToolSpec, []injection.Candidate, string, []domainmodule.PromptSection, map[string]string, error) {
@@ -606,6 +638,9 @@ func (b *Builder) IndexFor(appID, agentID, userID string) *index.ToolIndex {
 		return nil
 	}
 	toolset := toolsetFingerprint(b.universeFor(appID, userID))
+	if e, ok := b.latest.Load(indexKey{appID, agentID, toolset}); ok {
+		return e.(*cacheEntry).idx
+	}
 	var found *index.ToolIndex
 	b.cache.Range(func(k, v any) bool {
 		ck := k.(cacheKey)
@@ -628,17 +663,23 @@ func (b *Builder) dropIdle() {
 	before := time.Now().Add(-EntryIdle).UnixNano()
 	b.cache.Range(func(k, v any) bool {
 		if used := v.(*cacheEntry).used.Load(); used != 0 && used < before {
-			b.cache.CompareAndDelete(k, v)
+			b.drop(k.(cacheKey), v)
 		}
 		return true
 	})
+}
+
+// drop forgets one entry, and the direct way to it when it leads there.
+func (b *Builder) drop(k cacheKey, entry any) {
+	b.cache.CompareAndDelete(k, entry)
+	b.latest.CompareAndDelete(indexKey{k.AppID, k.AgentID, k.Toolset}, entry)
 }
 
 func (b *Builder) Invalidate(appID, appVersion, agentID string) {
 	if b == nil {
 		return
 	}
-	b.cache.Range(func(k, _ any) bool {
+	b.cache.Range(func(k, v any) bool {
 		ck := k.(cacheKey)
 		if appID != "" && ck.AppID != appID {
 			return true
@@ -649,7 +690,7 @@ func (b *Builder) Invalidate(appID, appVersion, agentID string) {
 		if agentID != "" && ck.AgentID != agentID {
 			return true
 		}
-		b.cache.Delete(k)
+		b.drop(ck, v)
 		return true
 	})
 }

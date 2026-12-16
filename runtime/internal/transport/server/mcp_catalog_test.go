@@ -302,8 +302,7 @@ func TestMCPCatalog_CacheDoesNotLeakBetweenUsers(t *testing.T) {
 func TestMCPCatalog_AnotherAppDoesNotDecideTheRiskOfATool(t *testing.T) {
 	mc := newMCPCatalog(nil, nil, nil, nil)
 	for app, risk := range map[string]tool.RiskLevel{"app1": tool.RiskHigh, "app2": tool.RiskLow} {
-		mc.byApp[app+"\x00anna"] = []policy.AvailableAction{{Module: "mcp_host", Action: "pay"}}
-		mc.bySpec[app+"\x00anna"] = map[string]*tool.Spec{"mcp_host.pay": {Name: "mcp_host.pay", RiskLevel: risk}}
+		mc.store(app+"\x00anna", []policy.AvailableAction{{Module: "mcp_host", Action: "pay", Spec: &tool.Spec{Name: "mcp_host.pay", RiskLevel: risk}}})
 	}
 	mc.registry = mcpRegistry(t, nil)
 	if got := mc.lookupSpec("app1", "anna", "mcp_host", "pay"); got == nil || got.RiskLevel != tool.RiskHigh {
