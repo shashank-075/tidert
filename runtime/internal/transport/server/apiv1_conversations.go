@@ -279,6 +279,10 @@ func (d *Daemon) v1ConversationViewFor(r *http.Request, sid, agent string) map[s
 		out["last_seq"] = snap.LastSeq
 		if snap.ActiveMode != "" {
 			out["mode"] = snap.ActiveMode
+		} else if r != nil {
+			if dm := d.v1DefaultAgentMode(r.Context(), agent); dm != "" {
+				out["mode"] = dm
+			}
 		}
 		if snap.ReasoningEffort != "" {
 			out["reasoning_effort"] = snap.ReasoningEffort
@@ -514,6 +518,9 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(req.Workdir) != "" && (p.Kind != v1Account || d.hostIssuer(p.Account) != nil) {
 		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "workdir_forbidden", Message: "working directories are managed by the server for project users"})
+		return
+	}
+	if !d.v1ValidateAgentMode(w, r, req.Agent, strings.TrimSpace(req.Mode)) {
 		return
 	}
 	if req.Model != "" && p.ClientToken && !d.v1ClientModelAllowed(r.Context(), req.Agent, req.Model) {
@@ -923,6 +930,9 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	files, ok := d.v1Attachments(w, r, req.Attachments)
 	if !ok {
+		return
+	}
+	if !d.v1ValidateAgentMode(w, r, agent, strings.TrimSpace(req.Mode)) {
 		return
 	}
 	mergedCtx := v1MergeClientContext(req.Context, req.Client)

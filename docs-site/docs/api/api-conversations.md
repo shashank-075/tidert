@@ -55,7 +55,7 @@ curl https://agents.example.com/v1/conversations \
 | `model` | Optional model override. Server credentials (`sk_`, `ut_`) may select any gateway model; client tokens (`eut_`) may only select models declared by the agent (`403 model_not_allowed` otherwise). |
 | `title` | Optional conversation title, up to 200 characters. |
 | `workdir` | Optional absolute working directory path for local developer daemons or admin accounts (`ak_`). Rejected with `403 workdir_forbidden` for project/client tokens (`sk_`, `eut_`) or paths outside the caller's allowed area on a shared server. |
-| `mode` | Optional initial mode ID from `GET /v1/agents/{agent}` (`interface.modes`, such as `"plan"` or `"build"`). |
+| `mode` | Optional initial mode ID dynamically declared in the agent's `app.yaml` (`runtime.modes`) and discovered from `GET /v1/agents/{agent}` (`interface.modes`). Rejected with `422 invalid_request` if the mode is not declared by the agent. |
 | `skill` | Optional skill name to activate explicitly on the opening turn. |
 | `message` | Optional opening user message, up to 100,000 characters. |
 | `client_message_id` | Optional caller correlation ID (1 to 128 visible ASCII characters) for the opening message. |
@@ -98,7 +98,7 @@ curl -N https://agents.example.com/v1/conversations/34428ad3-.../messages \
 | Field | Rules |
 | --- | --- |
 | `message` | User text (up to 100,000 characters). `content` is accepted as an alias for backward compatibility. Required unless `attachments` is non-empty. |
-| `mode` | Optional mode switch for this turn (for example `"plan"` or `"build"`). |
+| `mode` | Optional dynamic mode ID from `interface.modes` to switch the conversation into on this turn. Rejected with `422 invalid_request` if the mode is not declared by the agent. |
 | `skill` | Optional skill name to invoke explicitly on this turn. |
 | `mid_turn_mode` | Optional behavior when a turn is already running: `"queue"` (run after current turn), `"inject"` (deliver into the running turn), or `"answer"` (answer a waiting question or approval card immediately). |
 | `attachments` | Up to 10 file references uploaded via `POST /v1/files`. |

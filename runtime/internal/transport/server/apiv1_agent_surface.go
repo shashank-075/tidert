@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
+	"github.com/tidert/tidert/runtime/internal/application/mode"
 	"github.com/tidert/tidert/runtime/internal/application/usersnippets"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/functions"
 	"github.com/tidert/tidert/runtime/internal/transport/server/mcpoauth"
@@ -174,52 +175,35 @@ func (d *Daemon) v1BuildAgentInterface(ctx context.Context, appID string) map[st
 	out["workdir_mode"] = workdirMode
 
 	var modesList []map[string]any
-	if def.Runtime != nil && len(def.Runtime.Modes) > 0 {
-		order := append([]string(nil), def.Runtime.ModesOrder...)
-		seenModes := map[string]bool{}
-		for _, id := range order {
-			if _, ok := def.Runtime.Modes[id]; ok {
-				seenModes[id] = true
-			}
+	order, defaultMode := v1ManifestModes(def)
+	for _, id := range order {
+		md, ok := def.Runtime.Modes[id]
+		if !ok {
+			continue
 		}
-		var extraIDs []string
-		for id := range def.Runtime.Modes {
-			if !seenModes[id] {
-				extraIDs = append(extraIDs, id)
-			}
+		row := map[string]any{
+			"id":      id,
+			"default": id == defaultMode,
 		}
-		sort.Strings(extraIDs)
-		order = append(order, extraIDs...)
-		defaultMode := def.Runtime.DefaultMode
-		if defaultMode == "" && len(order) > 0 {
-			defaultMode = order[0]
+		if md.Label != "" {
+			row["label"] = md.Label
 		}
-		for _, id := range order {
-			md, ok := def.Runtime.Modes[id]
-			if !ok {
-				continue
-			}
-			row := map[string]any{
-				"id":      id,
-				"default": id == defaultMode,
-			}
-			if md.Label != "" {
-				row["label"] = md.Label
-			}
-			if md.Description != "" {
-				row["description"] = md.Description
-			}
-			if md.Icon != "" {
-				row["icon"] = md.Icon
-			}
-			if md.Accent != "" {
-				row["accent"] = md.Accent
-			}
-			modesList = append(modesList, row)
+		if md.Description != "" {
+			row["description"] = md.Description
 		}
-		if defaultMode != "" {
-			out["default_mode"] = defaultMode
+		if md.Icon != "" {
+			row["icon"] = md.Icon
 		}
+		if md.Accent != "" {
+			row["accent"] = md.Accent
+		}
+		if len(md.I18n) > 0 {
+			row["i18n"] = md.I18n
+		}
+		modesList = append(modesList, row)
+	}
+	if defaultMode != "" {
+		out["default_mode"] = defaultMode
 	}
 	if modesList == nil {
 		modesList = []map[string]any{}
@@ -248,14 +232,15 @@ func (d *Daemon) v1BuildAgentInterface(ctx context.Context, appID string) map[st
 	sort.Strings(requiredConnectors)
 
 	features := map[string]any{
-		"show_work":           showWork,
-		"thinking":            thinkingVisible && showWork,
-		"subagents":           hasSubagents,
-		"workspace":           hasWorkspace,
-		"user_skills":         userSkills,
-		"voice":               hasVoice,
-		"one_shot":            def.Runtime != nil && def.Runtime.Mode == "one_shot",
-		"connectors_required": nonNil(requiredConnectors),
+		"show_work":             showWork,
+		"thinking":              thinkingVisible && showWork,
+		"subagents":             hasSubagents,
+		"workspace":             hasWorkspace,
+		"user_skills":           userSkills,
+		"voice":                 hasVoice,
+		"one_shot":              def.Runtime != nil && def.Runtime.Mode == "one_shot",
+		"agent_can_switch_mode": def.Runtime != nil && len(def.Runtime.Modes) > 0 && def.Runtime.AgentCanSwitchMode,
+		"connectors_required":   nonNil(requiredConnectors),
 	}
 	if def.UI != nil && len(def.UI.Theme) > 0 {
 		out["theme"] = def.UI.Theme
@@ -264,6 +249,61 @@ func (d *Daemon) v1BuildAgentInterface(ctx context.Context, appID string) map[st
 	}
 	out["features"] = features
 	return out
+}
+
+func v1ManifestModes(def *schema.AppDefinition) ([]string, string) {
+	if def == nil || def.Runtime == nil || len(def.Runtime.Modes) == 0 {
+		return nil, ""
+	}
+	order := make([]string, 0, len(def.Runtime.Modes))
+	seen := map[string]bool{}
+	for _, id := range def.Runtime.ModesOrder {
+		if _, ok := def.Runtime.Modes[id]; ok && !seen[id] {
+			seen[id] = true
+			order = append(order, id)
+		}
+	}
+	var extra []string
+	for id := range def.Runtime.Modes {
+		if !seen[id] {
+			extra = append(extra, id)
+		}
+	}
+	sort.Strings(extra)
+	order = append(order, extra...)
+	return order, mode.DefaultModeID(def.Runtime.Modes, order, def.Runtime.DefaultMode)
+}
+
+func (d *Daemon) v1DefaultAgentMode(ctx context.Context, appID string) string {
+	if d.appMgr == nil {
+		return ""
+	}
+	def, err := d.appMgr.GetManifest(ctx, appID)
+	if err != nil || def == nil {
+		return ""
+	}
+	_, dm := v1ManifestModes(def)
+	return dm
+}
+
+func (d *Daemon) v1ValidateAgentMode(w http.ResponseWriter, r *http.Request, appID, modeID string) bool {
+	if modeID == "" || d.appMgr == nil {
+		return true
+	}
+	def, err := d.appMgr.GetManifest(r.Context(), appID)
+	if err != nil || def == nil {
+		return true
+	}
+	if def.Runtime == nil || len(def.Runtime.Modes) == 0 {
+		v1Invalid(w, r, "mode", "this agent does not declare modes")
+		return false
+	}
+	if _, ok := def.Runtime.Modes[modeID]; !ok {
+		order, _ := v1ManifestModes(def)
+		v1Invalid(w, r, "mode", "must be one of the modes declared by this agent: "+strings.Join(order, ", "))
+		return false
+	}
+	return true
 }
 
 func (d *Daemon) v1AgentIcon(w http.ResponseWriter, r *http.Request) {

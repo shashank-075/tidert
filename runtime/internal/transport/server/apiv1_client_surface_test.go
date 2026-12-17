@@ -501,19 +501,29 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 						{ID: "main", Brain: schema.Brain{Model: "anthropic/claude-sonnet-4-6"}},
 					},
 					Runtime: &schema.RuntimeBlock{
-						WorkdirMode: "required",
-						DefaultMode: "build",
-						ModesOrder:  []string{"plan", "build"},
+						WorkdirMode:        "required",
+						AgentCanSwitchMode: true,
+						ModesOrder:         []string{"audit", "auto", "execute"},
 						Modes: map[string]schema.ModeDef{
-							"plan": {
-								Label:        "Plan",
-								Description:  "Inspect code without modifying files",
-								SystemPrompt: "SECRET_PLAN_PROMPT_NEVER_LEAK",
+							"audit": {
+								Label:        "Audit",
+								Description:  "Read-only review",
+								Icon:         "shield",
+								Accent:       "cyan",
+								SystemPrompt: "SECRET_AUDIT_PROMPT_NEVER_LEAK",
+								I18n: map[string]schema.ModeI18n{
+									"fr": {Label: "Audit", Description: "Revue en lecture seule"},
+								},
 							},
-							"build": {
-								Label:        "Build",
+							"auto": {
+								Label:        "Auto",
+								Description:  "Autonomous mode",
+								SystemPrompt: "SECRET_AUTO_PROMPT_NEVER_LEAK",
+							},
+							"execute": {
+								Label:        "Execute",
 								Description:  "Edit files and run tests",
-								SystemPrompt: "SECRET_BUILD_PROMPT_NEVER_LEAK",
+								SystemPrompt: "SECRET_EXEC_PROMPT_NEVER_LEAK",
 							},
 						},
 					},
@@ -523,15 +533,22 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 	}
 
 	iface := x.d.v1BuildAgentInterface(context.Background(), "coder")
-	if iface["workdir_mode"] != "required" || iface["default_mode"] != "build" {
+	if iface["workdir_mode"] != "required" || iface["default_mode"] != "auto" {
 		t.Fatalf("unexpected workdir_mode or default_mode: %v", iface)
 	}
+	feats, _ := iface["features"].(map[string]any)
+	if feats["agent_can_switch_mode"] != true {
+		t.Fatalf("expected features.agent_can_switch_mode=true: %v", feats)
+	}
 	modesList, _ := iface["modes"].([]map[string]any)
-	if len(modesList) != 2 || modesList[0]["id"] != "plan" || modesList[0]["default"] != false || modesList[1]["id"] != "build" || modesList[1]["default"] != true {
+	if len(modesList) != 3 || modesList[0]["id"] != "audit" || modesList[1]["id"] != "auto" || modesList[1]["default"] != true || modesList[2]["id"] != "execute" {
 		t.Fatalf("unexpected modes list: %v", modesList)
 	}
+	if modesList[0]["i18n"] == nil {
+		t.Fatalf("expected i18n on dynamic mode: %v", modesList[0])
+	}
 	rawIface, _ := json.Marshal(iface)
-	if strings.Contains(string(rawIface), "SECRET_PLAN_PROMPT_NEVER_LEAK") || strings.Contains(string(rawIface), "SECRET_BUILD_PROMPT_NEVER_LEAK") {
+	if strings.Contains(string(rawIface), "SECRET_AUDIT_PROMPT_NEVER_LEAK") || strings.Contains(string(rawIface), "SECRET_EXEC_PROMPT_NEVER_LEAK") {
 		t.Fatalf("mode system_prompt leaked in public agent interface: %s", string(rawIface))
 	}
 
@@ -590,14 +607,18 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 		t.Fatalf("project key acting for end user was allowed to pass workdir: %d %v", rec.Code, out)
 	}
 
-	rec, created := x.do(t, "POST", "/v1/conversations", localDevAuth, `{"agent":"coder","workdir":"`+localRepo+`","mode":"plan","skill":"audit"}`)
+	if rec, out := x.do(t, "POST", "/v1/conversations", localDevAuth, `{"agent":"coder","workdir":"`+localRepo+`","mode":"undeclared_mode"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("undeclared dynamic mode was accepted on create: %d %v", rec.Code, out)
+	}
+
+	rec, created := x.do(t, "POST", "/v1/conversations", localDevAuth, `{"agent":"coder","workdir":"`+localRepo+`","mode":"audit","skill":"audit"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("local operator conversation creation failed: %d %v", rec.Code, created)
 	}
-	if createdSessionBody["workdir"] != localRepo || createdSessionBody["mode"] != "plan" || createdSessionBody["skill"] != "audit" {
+	if createdSessionBody["workdir"] != localRepo || createdSessionBody["mode"] != "audit" || createdSessionBody["skill"] != "audit" {
 		t.Fatalf("session creation body missing workdir/mode/skill: %v", createdSessionBody)
 	}
-	if created["workdir"] != localRepo || created["mode"] != "plan" {
+	if created["workdir"] != localRepo || created["mode"] != "audit" {
 		t.Fatalf("local operator conversation view missing workdir or mode: %v", created)
 	}
 
@@ -612,8 +633,11 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 	if rec, out := x.do(t, "POST", "/v1/conversations/conv-coder-local/messages", localDevAuth, `{"message":"Hold on","mid_turn_mode":"bogus"}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid mid_turn_mode accepted: %d %v", rec.Code, out)
 	}
-	rec, _ = x.do(t, "POST", "/v1/conversations/conv-coder-local/messages", localDevAuth, `{"message":"Switch to build","mode":"build","skill":"fix","mid_turn_mode":"inject"}`)
-	if rec.Code != http.StatusOK || postedMessageBody["mode"] != "build" || postedMessageBody["skill"] != "fix" || postedMessageBody["mid_turn_mode"] != "inject" {
+	if rec, out := x.do(t, "POST", "/v1/conversations/conv-coder-local/messages", localDevAuth, `{"message":"Hold on","mode":"not_in_manifest"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("undeclared dynamic mode accepted on message: %d %v", rec.Code, out)
+	}
+	rec, _ = x.do(t, "POST", "/v1/conversations/conv-coder-local/messages", localDevAuth, `{"message":"Switch to execute","mode":"execute","skill":"fix","mid_turn_mode":"inject"}`)
+	if rec.Code != http.StatusOK || postedMessageBody["mode"] != "execute" || postedMessageBody["skill"] != "fix" || postedMessageBody["mid_turn_mode"] != "inject" {
 		t.Fatalf("send message did not forward mode/skill/mid_turn_mode: %d %v", rec.Code, postedMessageBody)
 	}
 
@@ -746,7 +770,7 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 	agLLMSRec := httptest.NewRecorder()
 	x.api.ServeHTTP(agLLMSRec, agLLMSReq)
 	agTxt := agLLMSRec.Body.String()
-	if agLLMSRec.Code != http.StatusOK || !strings.Contains(agTxt, "Workdir mode: `required`") || !strings.Contains(agTxt, `"build"`) || strings.ContainsRune(agTxt, '—') || strings.ContainsRune(agTxt, '–') {
+	if agLLMSRec.Code != http.StatusOK || !strings.Contains(agTxt, "Workdir mode: `required`") || !strings.Contains(agTxt, `"execute"`) || strings.ContainsRune(agTxt, '—') || strings.ContainsRune(agTxt, '–') {
 		t.Fatalf("unexpected /v1/agents/coder/llms.txt (%d):\n%s", agLLMSRec.Code, agTxt)
 	}
 }
