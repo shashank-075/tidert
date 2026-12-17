@@ -69,7 +69,6 @@ import (
 	"github.com/tidert/tidert/runtime/internal/infrastructure/objstore"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/db"
 	persistdb "github.com/tidert/tidert/runtime/internal/infrastructure/persistence/db"
-	"github.com/tidert/tidert/runtime/internal/infrastructure/tokenizer"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/worker"
 	"github.com/tidert/tidert/runtime/internal/platform/config"
 	"github.com/tidert/tidert/runtime/internal/platform/errsink"
@@ -125,15 +124,16 @@ type Daemon struct {
 	gatewayTokens *GatewayTokens
 	authValidator AuthValidator
 
-	workerMgr         *worker.Manager
-	llmClient         *llm.Client
-	llmService        interface{ Shutdown() }
-	embeddingsClient  *embeddings.Client
-	tokenizerClient   *tokenizer.Client
-	serviceGateway    *gateway.Server
-	gatewayAddr       string
-	gatewaySecret     string
-	contextBG         atomic.Pointer[contextsvc.Background]
+	workerMgr        *worker.Manager
+	llmClient        *llm.Client
+	llmService       interface{ Shutdown() }
+	embeddingsClient *embeddings.Client
+	serviceGateway   *gateway.Server
+	gatewayAddr      string
+	gatewaySecret    string
+	contextBG        atomic.Pointer[contextsvc.Background]
+	// windowTried is when each model's window was last looked for in the background.
+	windowTried       sync.Map
 	summaryMaintainer *summaryMaintainer
 	summarySlider     *summarySlider
 	contextTracker    *contextsvc.Tracker

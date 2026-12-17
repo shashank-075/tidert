@@ -90,7 +90,7 @@ func newHotPathRig(t *testing.T, publicAPI bool) *hotPathRig {
 	if lvl := os.Getenv("TIDE_HOT_PATH_LOG"); lvl != "" {
 		cfg.Logging.Level = lvl
 	}
-	cfg.Workers.Embeddings.Count, cfg.Workers.Tokenizer.Count = 0, 0
+	cfg.Workers.Embeddings.Count = 0
 	cfg.Workers.LLM.Count = 1
 	cfg.Workers.LLM.BinaryPath = worker
 	cfg.Workers.LLM.GatewayURL = llm.URL + "/v1"

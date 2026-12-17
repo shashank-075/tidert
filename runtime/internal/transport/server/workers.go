@@ -32,7 +32,6 @@ import (
 	"github.com/tidert/tidert/runtime/internal/infrastructure/module/gateway"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/module/proxy"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/ocr"
-	"github.com/tidert/tidert/runtime/internal/infrastructure/tokenizer"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/worker"
 	"github.com/tidert/tidert/runtime/internal/platform/config"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
@@ -62,12 +61,7 @@ func (d *Daemon) startWorkers(ctx context.Context) {
 				slog.String("err", err.Error()))
 		}
 	}
-	if d.cfg.Workers.Tokenizer.Count > 0 {
-		if err := d.startTokenizerWorker(ctx); err != nil {
-			d.logger.Error("daemon: tokenizer worker setup failed; context occupancy keeps the provider anchor",
-				slog.String("err", err.Error()))
-		}
-	}
+	d.startTokenCounting()
 	d.startOCR()
 	d.startServiceGateway()
 }
@@ -221,52 +215,22 @@ func (d *Daemon) startEmbeddingsWorker(ctx context.Context) error {
 	return nil
 }
 
-func (d *Daemon) startTokenizerWorker(ctx context.Context) error {
-	cfg := d.cfg.Workers.Tokenizer
-	binary, err := resolveWorkerBinary(cfg.BinaryPath, "tide-worker-tokenizer")
-	if err != nil {
-		return fmt.Errorf("locate binary: %w", err)
-	}
-
-	client := tokenizer.NewClient(d.workerMgr)
-	if cfg.ClientTimeout > 0 {
-		client = client.WithTimeout(cfg.ClientTimeout)
-	}
-	d.tokenizerClient = client
-
-	tokenizerHTTP := &http.Client{Timeout: 10 * time.Second}
+// startTokenCounting starts the background count of the sessions' messages. The process counts by itself; only a model
+// without a public tokenizer asks its provider.
+func (d *Daemon) startTokenCounting() {
+	client := &http.Client{Timeout: 10 * time.Second}
 	counter := &hybridCounter{
-		worker:           client,
-		anthropic:        tokencount.NewAnthropicCounter(tokenizerHTTP),
-		gemini:           tokencount.NewGeminiCounter(tokenizerHTTP),
-		gateway:          tokencount.NewGatewayCounter(tokenizerHTTP),
-		ollama:           tokencount.NewOllamaResolver(tokenizerHTTP),
+		anthropic:        tokencount.NewAnthropicCounter(client),
+		gemini:           tokencount.NewGeminiCounter(client),
+		gateway:          tokencount.NewGatewayCounter(client),
+		ollama:           tokencount.NewOllamaResolver(client),
 		gatewayURL:       d.cfg.Workers.LLM.GatewayURL,
 		gatewayRealModel: d.gatewayRealModelID,
 		logger:           d.logger,
 	}
-	bg := contextsvc.NewBackground(counter, &contextViewSource{d: d}, d.onContextRecomputed).
-		WithLogger(d.logger).
-		WithConversationCounter(counter)
+	bg := contextsvc.NewBackground(counter, &contextViewSource{d: d}, d.onContextRecomputed).WithLogger(d.logger)
 	bg.Start(4)
 	d.contextBG.Store(bg)
-
-	d.spawnPoolAsync(ctx, worker.Spec{
-		Kind:         tokenizer.Kind,
-		Binary:       binary,
-		Count:        cfg.Count,
-		StartTimeout: cfg.StartTimeout,
-		StopTimeout:  cfg.StopTimeout,
-		BackoffMin:   cfg.BackoffMin,
-		BackoffMax:   cfg.BackoffMax,
-		MaxFailures:  cfg.MaxFailures,
-		HealthEvery:  cfg.HealthEvery,
-	}, func() {
-		d.logger.Info("daemon: tokenizer worker pool ready",
-			slog.Int("count", cfg.Count),
-			slog.String("binary", binary))
-	})
-	return nil
 }
 
 func (d *Daemon) touchContext(sessionID string) {
@@ -286,6 +250,19 @@ func (d *Daemon) preWarmContext(sessionID, appID string) {
 		eng.PreWarmSession(sessionID, appID)
 	}
 	d.touchContext(sessionID)
+}
+
+const warmWindowRetryAfter = time.Minute
+
+// warmModelWindowOnce looks for a model's window in the background. The window is the model's, not the user's, and asking
+// reads the user's credentials from the database: one try a minute for a model is enough, whoever its users are.
+func (d *Daemon) warmModelWindowOnce(userID, model string) {
+	now := time.Now()
+	if last, tried := d.windowTried.Load(model); tried && now.Sub(last.(time.Time)) < warmWindowRetryAfter {
+		return
+	}
+	d.windowTried.Store(model, now)
+	safego.Go("server.warmModelWindowFor", func() { d.warmModelWindowFor(userID, model) })
 }
 
 func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
@@ -334,7 +311,7 @@ func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
 	// window and the ring's pressure diverged (doubled) from the POST/poll.
 	res := contextsvc.ResolveWithRuntimeAndGateway(snap, resBrain, 0, d.gatewayModelWindow(resBrain.Model))
 	if !res.WindowKnown && resBrain.Model != "" {
-		safego.Go("server.warmModelWindowFor", func() { d.warmModelWindowFor(snap.UserID, resBrain.Model) })
+		d.warmModelWindowOnce(snap.UserID, resBrain.Model)
 	}
 	resThr := d.sessionCompactionThreshold(snap)
 	pressure := res.Pressure
@@ -565,14 +542,7 @@ func (d *Daemon) recordContextParts(sessionID string, system []string, tools []l
 
 const ollamaDefaultBaseURL = "http://localhost:11434"
 
-// tokenWorker is the tokenizer worker as the counter uses it.
-type tokenWorker interface {
-	CountEach(ctx context.Context, texts []string, provider, model string) ([]int, error)
-	CountConversation(ctx context.Context, model string, system, tools []string, messages []tokenizer.ChatMessage) (int, bool, error)
-}
-
 type hybridCounter struct {
-	worker           tokenWorker
 	anthropic        *tokencount.AnthropicCounter
 	gemini           *tokencount.GeminiCounter
 	gateway          *tokencount.GatewayCounter
@@ -610,25 +580,17 @@ func (h *hybridCounter) log() *slog.Logger {
 }
 
 func (h *hybridCounter) CountEach(ctx context.Context, texts []string, provider, model string, auth contextsvc.Auth) ([]int, error) {
-	// Local-first. The worker holds exact OFFLINE tokenizers for most families
-	// (openai/kimi/deepseek/glm/qwen/mimo); try it before ANY network call so
-	// those models never pay a round-trip — and we stop hammering the gateway's
-	// count_tokens with requests it rejects 501 for openai-compat models. Only
-	// when there's no local tokenizer (Anthropic/Gemini) do we fall through to
-	// the provider's count_tokens API below.
-	// The gateway names the tokenizer of a model it serves under an alias: count with it first, so the worker does not
-	// try the alias, which no tokenizer is published under.
+	// The process counts every model with a public tokenizer. Only the others ask their provider, below.
+	if counts, ok := countEachHere(texts, model); ok {
+		return counts, nil
+	}
+	// The gateway names the model behind an alias the engine does not know.
 	alias := model
 	model = h.realModel(ctx, model, auth)
-	var workerErr error
-	if h.worker != nil {
-		counts, err := h.worker.CountEach(ctx, texts, provider, model)
-		if err == nil {
+	if model != alias {
+		if counts, ok := countEachHere(texts, model); ok {
 			return counts, nil
 		}
-		workerErr = err
-	} else {
-		workerErr = errors.New("tokencount: no tokenizer worker")
 	}
 
 	if auth.APIKey != "" {
@@ -668,12 +630,25 @@ func (h *hybridCounter) CountEach(ctx context.Context, texts []string, provider,
 		if baseURL == "" {
 			baseURL = ollamaDefaultBaseURL
 		}
-		if repo, ok := h.ollama.ResolveHFRepo(ctx, baseURL, model); ok && repo != model && h.worker != nil {
-			h.log().Info("tokencount: resolved ollama model to hf repo", slog.String("model", model), slog.String("repo", repo))
-			return h.worker.CountEach(ctx, texts, provider, repo)
+		if repo, ok := h.ollama.ResolveHFRepo(ctx, baseURL, model); ok && repo != model {
+			if counts, ok := countEachHere(texts, repo); ok {
+				return counts, nil
+			}
 		}
 	}
-	return nil, workerErr
+	return nil, fmt.Errorf("tokencount: nobody can count tokens for model %q", alias)
+}
+
+func countEachHere(texts []string, model string) ([]int, bool) {
+	out := make([]int, len(texts))
+	for i, t := range texts {
+		n, ok := tokencount.OfflineExactCount(t, model)
+		if !ok {
+			return nil, false
+		}
+		out[i] = n
+	}
+	return out, true
 }
 
 // realModel is the tokenizer repository the gateway names for an alias, or the alias itself.
@@ -685,35 +660,6 @@ func (h *hybridCounter) realModel(ctx context.Context, alias string, auth contex
 		return real
 	}
 	return alias
-}
-
-func (h *hybridCounter) CountConversation(ctx context.Context, provider, model string, auth contextsvc.Auth, system, tools []string, messages []contextsvc.Msg) (int, bool) {
-	model = h.realModel(ctx, model, auth)
-	if strings.EqualFold(provider, "ollama") && h.ollama != nil {
-		baseURL := auth.BaseURL
-		if baseURL == "" {
-			baseURL = ollamaDefaultBaseURL
-		}
-		if repo, ok := h.ollama.ResolveHFRepo(ctx, baseURL, model); ok {
-			model = repo
-		}
-	}
-	msgs := make([]tokenizer.ChatMessage, 0, len(messages))
-	for _, m := range messages {
-		msgs = append(msgs, tokenizer.ChatMessage{Role: m.Role, Content: m.Text})
-	}
-	if h.worker == nil {
-		return 0, false
-	}
-	total, ok, err := h.worker.CountConversation(ctx, model, system, tools, msgs)
-	if err != nil {
-		h.log().Warn("tokencount: count conversation failed", slog.String("model", model), slog.String("err", err.Error()))
-		return 0, false
-	}
-	if ok {
-		h.log().Info("tokencount: counted via real chat template", slog.String("model", model))
-	}
-	return total, ok
 }
 
 type contextViewSource struct{ d *Daemon }
@@ -761,6 +707,10 @@ func (v *contextViewSource) ContextView(sessionID string) (contextsvc.View, bool
 	}
 	var byok bool
 	view.Provider, view.Model, byok = v.brain(snap.AppID, snap.EntryAgent)
+	// Credentials are read from the database, and only a model its provider must count needs them.
+	if _, here := tokencount.OfflineExactCount("", view.Model); here {
+		return view, true
+	}
 	if byok && v.d.credResolver != nil && snap.UserID != "" {
 		if apiKey, baseURL, ok := v.d.credResolver.Lookup(context.Background(), snap.UserID, view.Provider); ok {
 			view.Auth.APIKey, view.Auth.BaseURL = apiKey, baseURL

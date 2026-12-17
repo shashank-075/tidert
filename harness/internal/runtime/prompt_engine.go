@@ -156,10 +156,10 @@ func promptCeiling(window int, brain schema.Brain) int {
 func (l *promptLedger) costOf(p promptPiece) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if n, ok := l.lookup(p.key); ok {
-		return n
+	if n, ok := l.count(p); ok {
+		return l.weigh(n)
 	}
-	return l.uncounted(len(p.text()))
+	return l.uncounted(l.nearest(p.key, p.text()), p.key.size)
 }
 
 func (pp preparedPrompt) clampOutput(req *llm.ChatRequest) {

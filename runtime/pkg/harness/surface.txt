@@ -362,7 +362,10 @@ subagent internal/application/subagent
 	Settings
 
 tokencount internal/application/tokencount
+	NearestCount
 	OfflineExactCount
+	Prefix
+	Suffix
 
 toolname internal/application/toolname
 	Canonicalize

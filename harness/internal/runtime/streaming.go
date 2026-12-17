@@ -38,9 +38,7 @@ func (e *Engine) chatOrStream(
 			// display-only: billing/quota stay gateway-owned.
 			complTok := resp.Usage.CompletionTokens
 			if complTok == 0 && resp.Content != "" {
-				if n, ok := tokencount.OfflineExactCount(resp.Content, resp.Model); ok {
-					complTok = n
-				}
+				complTok = tokencount.NearestCount(resp.Content, resp.Model)
 			}
 			r.AddLLMCall(resp.Usage.PromptTokens, complTok)
 			for _, tc := range resp.ToolCalls {
@@ -79,10 +77,7 @@ func (e *Engine) callLLM(
 		ttftLogged       bool
 	)
 	liveOutOf := func() int {
-		if n, ok := tokencount.OfflineExactCount(contentBuilder.String()+toolArgsBuilder.String(), req.Model); ok {
-			return n
-		}
-		return liveOut
+		return tokencount.NearestCount(contentBuilder.String()+toolArgsBuilder.String(), req.Model)
 	}
 	liveTools := map[int]*liveToolCall{}
 	var reasoningStartedAt, reasoningEndedAt int64
@@ -245,7 +240,7 @@ func (e *Engine) callLLM(
 					toolArgsBuilder.WriteString(chunk.ToolCallDeltas[i].Args)
 				}
 				liveOut = liveOutOf()
-				e.emitToolCallStreamDeltas(ctx, tr, in, liveTools, chunk.ToolCallDeltas, liveOut)
+				e.emitToolCallStreamDeltas(ctx, tr, in, liveTools, chunk.ToolCallDeltas, liveOut, req.Model)
 			}
 			if len(chunk.ToolCalls) > 0 {
 				emitReasoningEnd()
@@ -265,6 +260,7 @@ type liveToolCall struct {
 	id           string
 	name         string
 	argChars     int
+	args         strings.Builder
 	argsPrefix   string
 	detail       string
 	detailSent   bool
@@ -305,7 +301,7 @@ const streamToolEmitChars = 256
 
 func (e *Engine) emitToolCallStreamDeltas(
 	ctx context.Context, tr *turn.Turn, in TurnInput,
-	live map[int]*liveToolCall, deltas []llm.ChatToolCallDelta, liveOut int,
+	live map[int]*liveToolCall, deltas []llm.ChatToolCallDelta, liveOut int, model string,
 ) {
 	for i := range deltas {
 		d := &deltas[i]
@@ -321,6 +317,7 @@ func (e *Engine) emitToolCallStreamDeltas(
 			lt.name = d.Name
 		}
 		lt.argChars += d.ArgsChars
+		lt.args.WriteString(d.Args)
 		if lt.detail == "" && d.Args != "" && len(lt.argsPrefix) < streamDetailPrefixCap {
 			room := streamDetailPrefixCap - len(lt.argsPrefix)
 			if len(d.Args) > room {
@@ -354,7 +351,7 @@ func (e *Engine) emitToolCallStreamDeltas(
 				CallID:     lt.id,
 				Name:       lt.name,
 				Status:     "streaming",
-				LiveTokens: (lt.argChars + 3) / 4,
+				LiveTokens: tokencount.NearestCount(lt.args.String(), model),
 				Detail:     lt.detail,
 			},
 		}

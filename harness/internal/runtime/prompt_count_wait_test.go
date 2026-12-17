@@ -40,7 +40,7 @@ func TestPromptCeiling_ATurnNeverWaitsForACountAndTheNextOneIsExact(t *testing.T
 
 	lc := &ceilingLLM{lastAsk: ask}
 	counter := &heldTokenizer{release: make(chan struct{}), done: make(chan struct{}, 1)}
-	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e := newEngine(t, &stubApps{app: closedModelApp()}, sess, lc)
 	e.ModelWindowLookup = func(string) int { return window }
 	e.PromptCounter = counter
 
@@ -92,7 +92,7 @@ func TestPromptCeiling_ALargeUncountedMessageNeverFailsTheTurn(t *testing.T) {
 	seedLongConversation(t, sess, sid, 165, "and then?")
 	lc := &ceilingLLM{lastAsk: "and then?"}
 	counter := &heldTokenizer{release: make(chan struct{}), done: make(chan struct{}, 1)}
-	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e := newEngine(t, &stubApps{app: closedModelApp()}, sess, lc)
 	e.ModelWindowLookup = func(string) int { return window }
 	e.PromptCounter = counter
 	run := func() {

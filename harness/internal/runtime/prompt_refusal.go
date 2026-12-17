@@ -30,7 +30,7 @@ func (e *Engine) refused(ctx context.Context, in TurnInput, agent *schema.Agent,
 	if stated > 0 && e.resolvedModelWindow(*snap, agent.Brain) <= 0 {
 		e.learnModelWindow(ctx, in, agent, req.Model, stated)
 	}
-	pp.ledger.refuse(stated, room)
+	pp.ledger.refuse(stated, room, pp.measure, pp.window)
 	e.Logger.Warn("runtime: the provider refused the request as too long",
 		slog.String("session_id", in.SessionID), slog.String("model", req.Model), slog.Int("refusals", refusals),
 		slog.Int("measured", pp.measure.total()), slog.Int("stated_window", stated), slog.String("cause", cause.Error()))

@@ -52,8 +52,6 @@ type ChatScreen struct {
 
 	thinkBuf string
 
-	turnChars int
-
 	turnTokens      int
 	turnTokensExact bool
 
@@ -1291,7 +1289,6 @@ func (s *ChatScreen) handleEnvelope(env client.Envelope) {
 
 		delta := payloadPartsText(env.Payload)
 		s.streamBuf += delta
-		s.turnChars += len([]rune(delta))
 		if env.LiveOutputTokens > 0 {
 
 			s.turnTokens = s.turnTokensBase + env.LiveOutputTokens
@@ -1306,7 +1303,6 @@ func (s *ChatScreen) handleEnvelope(env client.Envelope) {
 	case "turn_started":
 		s.pendingTurn = true
 		s.currentPhase = "running"
-		s.turnChars = 0
 		s.turnTokens = 0
 		s.turnTokensBase = 0
 		s.turnRounds = 0

@@ -178,6 +178,6 @@ func TestIntegration_WorkerLLM_CountTokensIsUnimplemented(t *testing.T) {
 		grpc.CallContentSubtype(llm.CodecName),
 	)
 	if status.Code(err) != codes.Unimplemented {
-		t.Fatalf("CountTokens must answer Unimplemented so callers use the tokenizer worker, got %v", err)
+		t.Fatalf("CountTokens must answer Unimplemented so callers count elsewhere, got %v", err)
 	}
 }

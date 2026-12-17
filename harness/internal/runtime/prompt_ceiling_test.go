@@ -10,11 +10,21 @@ import (
 	"testing"
 
 	"github.com/tidert/tidert/harness/internal/runtime"
+	"github.com/tidert/tidert/runtime/pkg/harness/appmgr"
 	"github.com/tidert/tidert/runtime/pkg/harness/llm"
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
+	"github.com/tidert/tidert/runtime/pkg/harness/tokencount"
 )
 
-func fourBytesPerToken(s string) int { return (len(s) + 3) / 4 }
+// countTokens is what the model of these tests counts: the same as the engine, which is exact for it.
+func countTokens(s string) int { return tokencount.NearestCount(s, "gpt-4o-mini") }
+
+// closedModelApp runs a model whose maker publishes no tokenizer: only its provider can count for it.
+func closedModelApp() *appmgr.RuntimeApp {
+	app := realDispatchApp()
+	app.Definition.Agents[0].Brain.Model = "claude-sonnet-5-5"
+	return app
+}
 
 type fakeTokenizer struct{ calls atomic.Int32 }
 
@@ -22,7 +32,7 @@ func (f *fakeTokenizer) CountTexts(_ context.Context, _, _, _ string, texts []st
 	f.calls.Add(1)
 	out := make([]int, len(texts))
 	for i, t := range texts {
-		out[i] = fourBytesPerToken(t)
+		out[i] = countTokens(t)
 	}
 	return out, nil
 }
@@ -39,18 +49,18 @@ type ceilingLLM struct {
 func requestSize(req *llm.ChatRequest) int {
 	n := 0
 	for _, m := range req.Messages {
-		n += 6 + fourBytesPerToken(m.Content)
+		n += 6 + countTokens(m.Content)
 		for _, p := range m.Parts {
-			n += fourBytesPerToken(p.Text)
+			n += countTokens(p.Text)
 		}
 		for _, tc := range m.ToolCalls {
 			raw, _ := json.Marshal(tc.Arguments)
-			n += fourBytesPerToken(tc.Name) + fourBytesPerToken(string(raw))
+			n += countTokens(tc.Name) + countTokens(string(raw))
 		}
 	}
 	for _, t := range req.Tools {
 		raw, _ := json.Marshal(t.Parameters)
-		n += fourBytesPerToken(t.Name) + fourBytesPerToken(t.Description) + fourBytesPerToken(string(raw))
+		n += countTokens(t.Name) + countTokens(t.Description) + countTokens(string(raw))
 	}
 	return n
 }
@@ -138,8 +148,8 @@ func TestPromptCeiling_ARequestNeverExceedsTheModelLimit(t *testing.T) {
 			t.Fatalf("call %d asked for %d output tokens on top of %d input in a %d window", i, out, lc.sizes[i], window)
 		}
 	}
-	if counter.calls.Load() == 0 {
-		t.Fatal("the exact counter was never asked for a count")
+	if n := counter.calls.Load(); n != 0 {
+		t.Fatalf("a model with a public tokenizer is counted in the process, the provider's counter was asked %d times", n)
 	}
 }
 
@@ -170,7 +180,7 @@ func TestPromptCeiling_WithoutAnExactCounterTheBoundStillHolds(t *testing.T) {
 	seedLongConversation(t, sess, sid, 300, ask)
 
 	lc := &ceilingLLM{lastAsk: ask}
-	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e := newEngine(t, &stubApps{app: closedModelApp()}, sess, lc)
 	e.ModelWindowLookup = func(string) int { return window }
 	if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
 		t.Fatal(err)
@@ -199,7 +209,7 @@ func TestPromptCeiling_TheProvidersCountIsTheMeasure(t *testing.T) {
 	st, _ := sess.State(sid)
 	for _, m := range st.Snapshot().Messages {
 		for _, part := range m.Parts {
-			real += 6 + fourBytesPerToken(part.Text)
+			real += 6 + countTokens(part.Text)
 		}
 	}
 	if bytes := 4 * real; bytes < window || real > window/2 {

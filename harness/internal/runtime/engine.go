@@ -1592,19 +1592,15 @@ func (e *Engine) runtimeMaxTokens(appID string) int {
 	return rt.Definition.Runtime.Context.MaxTokens
 }
 
-const safetyCharsPerToken = 3
-
-func (e *Engine) msgByteCap(sessionID string, snap sessionstore.SessionSnapshot, brain schema.Brain) int {
-	capBytes := maxMessageBytes
+// msgTokenCap is the most tokens one message may hold in the model's window, 0 when the window is unknown.
+func (e *Engine) msgTokenCap(sessionID string, snap sessionstore.SessionSnapshot, brain schema.Brain) int {
 	cv := e.freshContextView(sessionID, snap, brain)
 	if cv.Limit > 0 {
 		if budget := cv.Limit - cv.System - cv.Tools - 256; budget > 256 {
-			if b := budget * safetyCharsPerToken; b < capBytes {
-				capBytes = b
-			}
+			return budget
 		}
 	}
-	return capBytes
+	return 0
 }
 
 // defaultMaxOutputTokens is the per-request output ceiling sent when neither the
@@ -1662,7 +1658,7 @@ func (e *Engine) viewMessages(snap sessionstore.SessionSnapshot, brain schema.Br
 func (e *Engine) convertView(ctx context.Context, conv *adapter.Converter, snap sessionstore.SessionSnapshot, systemPrompt, sessionID string, brain schema.Brain, viewMsgs []sessionstore.Message) []llm.ChatMessage {
 	msgs := conv.Convert(ctx, viewMsgs)
 	applyImagePolicy(msgs, brain)
-	snipOversizedMessages(msgs, e.msgByteCap(sessionID, snap, brain))
+	snipOversizedMessages(msgs, maxMessageBytes, e.msgTokenCap(sessionID, snap, brain), brain.Model)
 	if systemPrompt != "" {
 		msgs = append([]llm.ChatMessage{{Role: "system", Content: systemPrompt}}, msgs...)
 	}

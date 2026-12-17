@@ -13,7 +13,7 @@ import (
 
 func TestCTX7_AnchorDrivesCompactionViaRealEngine(t *testing.T) {
 	app := realDispatchApp()
-	app.Definition.Agents[0].Brain.Context = &schema.ContextConfig{MaxTokens: 1000}
+	app.Definition.Agents[0].Brain.Context = &schema.ContextConfig{MaxTokens: 1500}
 	apps := &stubApps{app: app}
 	sess := newProjectingSessions("sess-ctx7")
 	ctx := context.Background()
@@ -56,7 +56,7 @@ func TestCTX7_AnchorDrivesCompactionViaRealEngine(t *testing.T) {
 	if full.ContextCompaction == nil || full.ContextCompaction.CutoffSeq == 0 {
 		t.Fatalf("no real compaction marker after turn 2: %+v", full.ContextCompaction)
 	}
-	t.Logf("PROVEN: engine emitted usage anchor (gauge=950) → turn-2 pressure 0.95>0.5 → real compaction (cutoffSeq=%d), zero manual seeding", full.ContextCompaction.CutoffSeq)
+	t.Logf("PROVEN: engine emitted usage anchor (gauge=950) → turn-2 pressure 0.63>0.5 → real compaction (cutoffSeq=%d), zero manual seeding", full.ContextCompaction.CutoffSeq)
 }
 
 func TestCTX7_GaugeIsOccupancyNotCumulativeCost(t *testing.T) {

@@ -422,7 +422,7 @@ func (s *Service) Embed(ctx context.Context, req *llm.EmbedRequest) (*llm.EmbedR
 }
 
 func (s *Service) CountTokens(ctx context.Context, req *llm.CountTokensRequest) (*llm.CountTokensResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "bifrost: CountTokens is not backed by an exact tokenizer here; use the daemon's tokenizer worker or gateway /v1/count_tokens")
+	return nil, status.Error(codes.Unimplemented, "bifrost: CountTokens is not backed by an exact tokenizer here; the daemon counts by itself, or asks the gateway's /v1/count_tokens for a model without a public tokenizer")
 }
 
 func (s *Service) ListProviders(ctx context.Context, _ *llm.ListProvidersRequest) (*llm.ListProvidersResponse, error) {

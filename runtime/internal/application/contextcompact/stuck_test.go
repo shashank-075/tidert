@@ -29,7 +29,7 @@ func TestStuck_AnOrphanResultFromLongAgoDoesNotBlockEveryCut(t *testing.T) {
 	msgs := history(100, 1000)
 	// a result whose call is in no message at all (an approval answered after its turn was cancelled, a lost call)
 	msgs[len(msgs)-30].Parts = append(msgs[len(msgs)-30].Parts, sessionstore.MessagePart{Type: sessionstore.PartTypeToolResult, ToolResult: &sessionstore.ToolResultSpec{ToolCallID: "call_gone"}})
-	if cut := SafeSplitIndexBudget(msgs, 6, 30_000); cut == 0 {
+	if cut := SafeSplitIndexBudget(msgs, 6, 30_000, "gpt-4o"); cut == 0 {
 		t.Fatalf("cut = 0 on %d messages of %d tokens: one result whose call exists nowhere stops every compaction", len(msgs), sumTokens(msgs))
 	}
 }
@@ -39,7 +39,7 @@ func TestStuck_MessagesNotCountedYetStillGetCut(t *testing.T) {
 	for i := range msgs {
 		msgs[i].Content = string(make([]byte, 4000))
 	}
-	if cut := SafeSplitIndexBudget(msgs, 6, 30_000); cut == 0 {
+	if cut := SafeSplitIndexBudget(msgs, 6, 30_000, "gpt-4o"); cut == 0 {
 		t.Fatalf("cut = 0 on %d messages whose tokens are not counted yet: nothing is ever cut", len(msgs))
 	}
 }

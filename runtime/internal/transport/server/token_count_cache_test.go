@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/tidert/tidert/runtime/internal/application/contextsvc"
 	"github.com/tidert/tidert/runtime/internal/application/tokencount"
-	"github.com/tidert/tidert/runtime/internal/infrastructure/tokenizer"
 	"github.com/tidert/tidert/runtime/internal/platform/config"
 )
 
@@ -27,7 +25,7 @@ func TestTokenCount_AModelTheGatewayCannotCountIsNotAskedAgain(t *testing.T) {
 	h := &hybridCounter{gateway: tokencount.NewGatewayCounter(gw.Client()), gatewayURL: gw.URL}
 	auth := contextsvc.Auth{UserJWT: "jwt"}
 	for i := 0; i < 5; i++ {
-		_, _ = h.CountEach(context.Background(), []string{"hello"}, "generic", "mimo-v2.5-free", auth)
+		_, _ = h.CountEach(context.Background(), []string{"hello"}, "generic", "house-model", auth)
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("the gateway is asked once, then remembered as unable to count this model, got %d calls", calls.Load())
@@ -38,39 +36,28 @@ func TestTokenCount_AModelTheGatewayCannotCountIsNotAskedAgain(t *testing.T) {
 	}
 }
 
-type recordingWorker struct{ asked []string }
-
-func (w *recordingWorker) CountEach(_ context.Context, texts []string, _, model string) ([]int, error) {
-	w.asked = append(w.asked, model)
-	if model != "deepseek-ai/DeepSeek-V4.1-Flash" {
-		return nil, errors.New("no tokenizer.json for " + model)
-	}
-	return make([]int, len(texts)), nil
-}
-
-func (w *recordingWorker) CountConversation(context.Context, string, []string, []string, []tokenizer.ChatMessage) (int, bool, error) {
-	return 0, false, nil
-}
-
-// The gateway serves models under aliases no tokenizer is published under: the worker counts with the tokenizer the
-// gateway names, at once, without a failed try on the alias nor a call to the gateway's count_tokens.
-func TestTokenCount_TheTokenizerTheGatewayNamesIsUsedFirst(t *testing.T) {
+// The process counts a model with a public tokenizer by itself, under the name it is asked with or under the one the
+// gateway gives for an alias, and never asks the gateway's count_tokens for it.
+func TestTokenCount_APublicTokenizerIsNeverAskedOverTheNetwork(t *testing.T) {
 	var gatewayCalls atomic.Int32
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gatewayCalls.Add(1)
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer gw.Close()
-	worker := &recordingWorker{}
-	h := &hybridCounter{worker: worker, gateway: tokencount.NewGatewayCounter(gw.Client()), gatewayURL: gw.URL,
+	h := &hybridCounter{gateway: tokencount.NewGatewayCounter(gw.Client()), gatewayURL: gw.URL,
 		gatewayRealModel: func(_ context.Context, _, alias string) (string, bool) {
-			return map[string]string{"deepseek/deepseek-v4.1-flash": "deepseek-ai/DeepSeek-V4.1-Flash"}[alias], true
+			return map[string]string{"house-fast": "deepseek-ai/DeepSeek-V4.1-Flash"}[alias], true
 		}}
-	if _, err := h.CountEach(context.Background(), []string{"hello"}, "openai", "deepseek/deepseek-v4.1-flash", contextsvc.Auth{UserJWT: "jwt"}); err != nil {
-		t.Fatal(err)
+	for _, model := range []string{"deepseek/deepseek-v4.1-flash", "house-fast"} {
+		got, err := h.CountEach(context.Background(), []string{"'Documents hello"}, "openai", model, contextsvc.Auth{UserJWT: "jwt"})
+		want, _ := tokencount.OfflineExactCount("'Documents hello", "deepseek-chat")
+		if err != nil || len(got) != 1 || got[0] != want {
+			t.Fatalf("%s: %v, %v; want %d", model, got, err, want)
+		}
 	}
-	if len(worker.asked) != 1 || worker.asked[0] != "deepseek-ai/DeepSeek-V4.1-Flash" || gatewayCalls.Load() != 0 {
-		t.Fatalf("worker asked %v, gateway called %d times; want one count with the named tokenizer", worker.asked, gatewayCalls.Load())
+	if gatewayCalls.Load() != 0 {
+		t.Fatalf("the gateway was asked %d times", gatewayCalls.Load())
 	}
 }
 

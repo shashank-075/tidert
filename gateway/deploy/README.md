@@ -93,8 +93,8 @@ go build -o gateway-go ./cmd/gateway
 # See cmd/gateway/PGO.md for capturing default.pgo.
 go build -pgo=auto -o gateway-go ./cmd/gateway
 
-# Production: strip debug symbols + disable CGO for static binary.
-CGO_ENABLED=0 go build -pgo=auto -trimpath -ldflags="-s -w" \
+# Production: strip debug symbols. CGO links the token counter, for linux and macOS.
+CGO_ENABLED=1 go build -pgo=auto -trimpath -ldflags="-s -w" \
     -o gateway-go ./cmd/gateway
 ```
 

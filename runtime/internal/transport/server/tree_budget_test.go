@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 )
 
 func TestTreeBudget_AfterACompactionTheRecapAndTheKeptMessagesFitTheTargetAndTheRecapUsesItsShare(t *testing.T) {
@@ -29,7 +29,7 @@ func TestTreeBudget_AfterACompactionTheRecapAndTheKeptMessagesFitTheTargetAndThe
 		}
 	}
 	node := func(ctx context.Context, sid, jwt, system, user string, maxTokens int) (string, string, error) {
-		return strings.Repeat("a fact kept by the summary node. ", 27), "fake-model", nil
+		return strings.Repeat("a fact kept by the summary node. ", 60), "fake-model", nil
 	}
 	b := newTreeBuilder(bus, node, discardLog(), treeTestSettings(), 2)
 	defer b.Stop()
@@ -50,11 +50,11 @@ func TestTreeBudget_AfterACompactionTheRecapAndTheKeptMessagesFitTheTargetAndThe
 		t.Fatal("the tree was ready, no model call is expected")
 	}
 	snap := mustSnap(t, bus, sid)
-	recap := contextcompact.TextTokens(snap.ContextCompaction.Summary)
+	recap := tokencount.NearestCount(snap.ContextCompaction.Summary, "gpt-4o")
 	kept := 0
 	block := 0
 	for i := range snap.Messages {
-		n := contextcompact.TextTokens(snap.Messages[i].Content)
+		n := tokencount.NearestCount(snap.Messages[i].Content, "gpt-4o")
 		kept += n
 		block = max(block, n)
 	}

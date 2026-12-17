@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 )
 
 const (
@@ -92,6 +93,8 @@ type Summarizer interface {
 
 type SummaryOptions struct {
 	FactsRecalled bool
+	// Model is the model the recap is written for: its tokenizer measures the recap.
+	Model string
 }
 
 func Summarize(ctx context.Context, msgs []sessionstore.Message, keepRecent int, s Summarizer, maxTokens int, goal, priorSummary string, opts ...SummaryOptions) Result {
@@ -122,14 +125,14 @@ func SummarizeAt(ctx context.Context, msgs []sessionstore.Message, cut int, s Su
 	if err != nil || strings.TrimSpace(summary) == "" {
 		return truncateAt(msgs, cut, goal)
 	}
-	if prior := strings.TrimSpace(unframeHandoff(priorSummary)); prior != "" && fitsRecap(prior, maxTokens) {
+	if prior := strings.TrimSpace(unframeHandoff(priorSummary)); prior != "" && fitsRecap(prior, maxTokens, o.Model) {
 		_, lost := summaryDroppedFact(prior, summary)
 		if lost || len(strings.TrimSpace(summary)) < len(prior)/2 {
 			summary = prior
 		}
 	}
 	if !o.FactsRecalled {
-		summary = appendMissingSourceFactsWithin(summary, dropped, maxTokens)
+		summary = appendMissingSourceFactsWithin(summary, dropped, maxTokens, o.Model)
 	}
 	body := frameHandoff(summary)
 	return Result{
@@ -323,31 +326,23 @@ func ExtractNewKeyFacts(summary string, existing []string) []string {
 	return out
 }
 
-func fitsRecap(recap string, maxTokens int) bool {
-	return maxTokens <= 0 || TextTokens(recap) <= maxTokens
+func fitsRecap(recap string, maxTokens int, model string) bool {
+	return maxTokens <= 0 || tokencount.NearestCount(recap, model) <= maxTokens
 }
 
-func appendMissingSourceFactsWithin(summary string, dropped []sessionstore.Message, maxTokens int) string {
+func appendMissingSourceFactsWithin(summary string, dropped []sessionstore.Message, maxTokens int, model string) string {
 	full := appendMissingSourceFacts(summary, dropped)
-	if full == summary || fitsRecap(full, maxTokens) {
+	if full == summary || fitsRecap(full, maxTokens, model) {
 		return full
 	}
-	room := maxTokens*safetyCharsPerToken - len(summary) - len(missingFactsHeader)
-	if maxTokens <= 0 || room <= 0 {
+	facts := strings.Split(full[len(summary)+len(missingFactsHeader):], ", ")
+	kept := sort.Search(len(facts), func(n int) bool {
+		return !fitsRecap(summary+missingFactsHeader+strings.Join(facts[:n+1], ", "), maxTokens, model)
+	})
+	if kept == 0 {
 		return summary
 	}
-	var kept []string
-	for _, f := range strings.Split(full[len(summary)+len(missingFactsHeader):], ", ") {
-		if room < len(f)+2 {
-			break
-		}
-		room -= len(f) + 2
-		kept = append(kept, f)
-	}
-	if len(kept) == 0 {
-		return summary
-	}
-	return summary + missingFactsHeader + strings.Join(kept, ", ")
+	return summary + missingFactsHeader + strings.Join(facts[:kept], ", ")
 }
 
 const missingFactsHeader = "\n\nADDITIONAL FACTS (preserved verbatim from the conversation): "

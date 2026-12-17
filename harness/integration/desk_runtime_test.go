@@ -59,7 +59,7 @@ func startDesk(t *testing.T, home string, model *scriptedModel, files map[string
 	cfg.Apps.Root, cfg.Apps.Install = filepath.Join(home, "apps"), []string{source}
 	cfg.Background.Manage = false
 	cfg.Logging.Level = "error"
-	cfg.Workers.Embeddings.Count, cfg.Workers.Tokenizer.Count = 0, 0
+	cfg.Workers.Embeddings.Count = 0
 	for _, f := range setup {
 		f(&cfg)
 	}

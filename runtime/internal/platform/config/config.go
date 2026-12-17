@@ -154,7 +154,6 @@ type RetiredModel struct {
 type Workers struct {
 	LLM        WorkerLLM        `koanf:"llm"`
 	Embeddings WorkerEmbeddings `koanf:"embeddings"`
-	Tokenizer  WorkerTokenizer  `koanf:"tokenizer"`
 	OCR        OCR              `koanf:"ocr"`
 	Pools      []WorkerPool     `koanf:"pools"`
 }
@@ -168,18 +167,6 @@ type OCR struct {
 	MaxPages  int               `koanf:"max_pages"`
 	Timeout   time.Duration     `koanf:"timeout"`
 	Headers   map[string]string `koanf:"headers"`
-}
-
-type WorkerTokenizer struct {
-	Count         int           `koanf:"count"`
-	BinaryPath    string        `koanf:"binary_path"`
-	StartTimeout  time.Duration `koanf:"start_timeout"`
-	StopTimeout   time.Duration `koanf:"stop_timeout"`
-	BackoffMin    time.Duration `koanf:"backoff_min"`
-	BackoffMax    time.Duration `koanf:"backoff_max"`
-	MaxFailures   int           `koanf:"max_failures"`
-	HealthEvery   time.Duration `koanf:"health_every"`
-	ClientTimeout time.Duration `koanf:"client_timeout"`
 }
 
 type WorkerEmbeddings struct {

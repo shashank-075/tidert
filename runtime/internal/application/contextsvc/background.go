@@ -21,10 +21,6 @@ type TokenCounter interface {
 	CountTotal(ctx context.Context, texts []string, provider, model string, auth Auth) (int, error)
 }
 
-type ConversationCounter interface {
-	CountConversation(ctx context.Context, provider, model string, auth Auth, system, tools []string, messages []Msg) (total int, ok bool)
-}
-
 type Msg struct {
 	Seq    uint64
 	Role   string
@@ -70,12 +66,11 @@ type Result struct {
 const maxCountPerPass = 64
 
 type Background struct {
-	counter     TokenCounter
-	convCounter ConversationCounter
-	view        ViewSource
-	onResult    func(Result)
-	timeout     time.Duration
-	logger      *slog.Logger
+	counter  TokenCounter
+	view     ViewSource
+	onResult func(Result)
+	timeout  time.Duration
+	logger   *slog.Logger
 
 	cache   *textCache
 	mu      sync.Mutex
@@ -103,11 +98,6 @@ func NewBackground(counter TokenCounter, view ViewSource, onResult func(Result))
 
 func (b *Background) WithLogger(l *slog.Logger) *Background {
 	b.logger = l
-	return b
-}
-
-func (b *Background) WithConversationCounter(c ConversationCounter) *Background {
-	b.convCounter = c
 	return b
 }
 
@@ -201,33 +191,6 @@ func (b *Background) recompute(sid string) {
 	gen := b.genSeq.Add(1)
 	ctx, cancel := context.WithTimeout(context.Background(), b.timeout)
 	defer cancel()
-
-	if b.convCounter != nil {
-		if total, ok := b.convCounter.CountConversation(ctx, v.Provider, v.Model, v.Auth, v.System, v.Tools, v.Messages); ok {
-			sys, tools := 0, 0
-			if sysTools, err := b.countEach(ctx, append(append([]string{}, v.System...), v.Tools...), v.Provider, v.Model, v.Auth); err == nil {
-				for i := range v.System {
-					sys += sysTools[i]
-				}
-				for i := len(v.System); i < len(sysTools); i++ {
-					tools += sysTools[i]
-				}
-			}
-			msgs := total - sys - tools
-			if msgs < 0 {
-				msgs = 0
-			}
-			if b.onResult != nil {
-				b.onResult(Result{
-					SessionID: sid, System: sys, Tools: tools, Messages: msgs,
-					Total: total, Model: v.Model,
-					Exact:      true,
-					Generation: gen,
-				})
-			}
-			return
-		}
-	}
 
 	// Only what carries no count for this vocabulary. A message is tokenised
 	// once in its life, so a session of a million tokens costs the message that

@@ -2,8 +2,10 @@ package contextcompact
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 )
 
 // SafeSplitIndexBudget returns the cut index (messages before it are dropped/
@@ -14,7 +16,7 @@ import (
 // FEWER than. The cut only ever moves EARLIER (keeps more) to avoid leaving an
 // orphaned tool result with no matching call, never later, so the tail stays a
 // valid, self-contained transcript.
-func SafeSplitIndexBudget(msgs []sessionstore.Message, keepRecent, tokenBudget int) int {
+func SafeSplitIndexBudget(msgs []sessionstore.Message, keepRecent, tokenBudget int, model string) int {
 	n := len(msgs)
 	if n == 0 {
 		return 0
@@ -27,7 +29,7 @@ func SafeSplitIndexBudget(msgs []sessionstore.Message, keepRecent, tokenBudget i
 	acc := 0
 	cut := 0
 	for i := n - 1; i >= 0; i-- {
-		t := tokensOf(&msgs[i])
+		t := tokensOf(&msgs[i], model)
 		if acc+t > tokenBudget && i < n-1 {
 			cut = i + 1
 			break
@@ -44,7 +46,7 @@ func SafeSplitIndexBudget(msgs []sessionstore.Message, keepRecent, tokenBudget i
 		if floorCut < 0 {
 			floorCut = 0
 		}
-		if floorCut < cut && sumTokensRange(msgs, floorCut, cut) <= tokenBudget {
+		if floorCut < cut && sumTokensRange(msgs, floorCut, cut, model) <= tokenBudget {
 			cut = floorCut
 		}
 	}
@@ -55,49 +57,49 @@ func SafeSplitIndexBudget(msgs []sessionstore.Message, keepRecent, tokenBudget i
 	return pairSafeCut(msgs, cut)
 }
 
-func sumTokensRange(msgs []sessionstore.Message, from, to int) int {
+func sumTokensRange(msgs []sessionstore.Message, from, to int, model string) int {
 	s := 0
 	for i := from; i < to && i < len(msgs); i++ {
-		s += tokensOf(&msgs[i])
+		s += tokensOf(&msgs[i], model)
 	}
 	return s
 }
 
-// tokensOf is a message's exact count once the background recount has run. Until then it is the message's size at
-// safetyCharsPerToken characters a token: more than it holds, so the split errs towards cutting. Counting an uncounted
-// message as 0 meant a long conversation never reached the budget, and was never cut.
-func tokensOf(m *sessionstore.Message) int {
-	if m.Tokens > 0 {
+// tokensOf is a message's count: the one stored with it when it was made for this model, and otherwise its text counted
+// now. Counting an uncounted message as 0 meant a long conversation never reached the budget, and was never cut.
+func tokensOf(m *sessionstore.Message, model string) int {
+	if m.Tokens > 0 && (model == "" || m.TokensModel == "" || m.TokensModel == model) {
 		return m.Tokens
 	}
-	size := len(m.Content)
+	return tokencount.NearestCount(textOf(m), model)
+}
+
+func textOf(m *sessionstore.Message) string {
+	var b strings.Builder
 	for i := range m.Parts {
-		size += partSize(&m.Parts[i])
+		writePart(&b, &m.Parts[i])
 	}
-	return size/safetyCharsPerToken + 1
+	if b.Len() == 0 {
+		return m.Content
+	}
+	return b.String()
 }
 
-const safetyCharsPerToken = 3
-
-func TextTokens(s string) int {
-	return len(s)/safetyCharsPerToken + 1
-}
-
-func partSize(p *sessionstore.MessagePart) int {
-	size := len(p.Text) + len(p.URL)
+func writePart(b *strings.Builder, p *sessionstore.MessagePart) {
+	b.WriteString(p.Text)
+	b.WriteString(p.URL)
 	if p.ToolCall != nil {
-		size += len(p.ToolCall.Name)
-		if b, err := json.Marshal(p.ToolCall.Args); err == nil {
-			size += len(b)
+		b.WriteString(p.ToolCall.Name)
+		if raw, err := json.Marshal(p.ToolCall.Args); err == nil {
+			b.Write(raw)
 		}
 	}
 	if p.ToolResult != nil {
-		size += len(p.ToolResult.Error)
+		b.WriteString(p.ToolResult.Error)
 		for i := range p.ToolResult.Parts {
-			size += partSize(&p.ToolResult.Parts[i])
+			writePart(b, &p.ToolResult.Parts[i])
 		}
 	}
-	return size
 }
 
 // pairSafeCut moves cut earlier until no tool result after it has its call before it. Only a result the cut would
@@ -153,8 +155,8 @@ func resultCallIDs(m *sessionstore.Message) []string {
 	return ids
 }
 
-func TruncateBudget(msgs []sessionstore.Message, keepRecent, tokenBudget int, goal string) Result {
-	cut := SafeSplitIndexBudget(msgs, keepRecent, tokenBudget)
+func TruncateBudget(msgs []sessionstore.Message, keepRecent, tokenBudget int, goal, model string) Result {
+	cut := SafeSplitIndexBudget(msgs, keepRecent, tokenBudget, model)
 	if cut == 0 {
 		return Result{Messages: msgs, Dropped: 0, Strategy: StrategyTruncate}
 	}

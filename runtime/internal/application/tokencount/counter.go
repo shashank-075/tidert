@@ -1,169 +1,91 @@
+// Package tokencount counts tokens. Every model whose tokenizer is public is counted in the process, exactly, by one
+// engine; the others are counted by their provider's own count endpoint.
 package tokencount
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
+	"sort"
 	"strings"
-	"sync"
-
-	"github.com/tiktoken-go/tokenizer"
+	"unicode/utf8"
 )
 
-type Counter struct {
-	cache   *countCache
-	localHF *LocalHF
-}
+// closedFamilies are the models whose maker publishes no tokenizer. The engine answers for them with a neighbour's
+// vocabulary, so its count is close but is never presented as exact.
+var closedFamilies = []string{"claude", "gemini", "grok", "amazon/nova", "nova-pro", "nova-lite", "nova-micro", "nova-premier"}
 
-func New() *Counter {
-	return &Counter{
-		cache:   newCountCache(defaultCacheMaxEntries),
-		localHF: NewLocalHF(defaultTokenizerCacheDir()),
-	}
-}
+// nearestModel names the vocabulary used for the size of a text when the model is unknown to the engine.
+const nearestModel = "openai/gpt-4o"
 
-func defaultTokenizerCacheDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".tide", "tools", "tokenizers")
-}
-
-func (c *Counter) Count(text, provider, model string) (int, error) {
-	if text == "" {
-		return 0, nil
-	}
-	if enc, exact := encodingFor(model); exact {
-		famKey := string(enc)
-		if n, hit := c.cache.get(famKey, text); hit {
-			return n, nil
-		}
-		if n, ok := OfflineExactCount(text, model); ok {
-			c.cache.put(famKey, text, n)
-			return n, nil
-		}
-	}
-	// Embedded tiktoken-vocab families (e.g. Kimi): pure-Go, exact, no CGO —
-	// tried before the HF (daulet) path since these models ship a tiktoken vocab,
-	// not a tokenizer.json.
-	if ct, ok := customFamilyFor(model); ok {
-		famKey := "tt:" + model
-		if n, hit := c.cache.get(famKey, text); hit {
-			return n, nil
-		}
-		n, err := ct.Count(text)
-		if err != nil {
-			return 0, fmt.Errorf("tokencount: no exact tokenizer for model %q: %w", model, err)
-		}
-		c.cache.put(famKey, text, n)
-		return n, nil
-	}
-
-	// Embedded HuggingFace tokenizer.json families (deepseek/glm/qwen/mimo):
-	// exact, self-contained (no HF download), no gateway dependency. Present only
-	// in localtok builds; nil otherwise (falls through to the download path).
-	if countEmbeddedHF != nil {
-		if n, ok, err := countEmbeddedHF(model, text, c.cache); ok {
-			if err != nil {
-				return 0, fmt.Errorf("tokencount: no exact tokenizer for model %q: %w", model, err)
-			}
-			return n, nil
-		}
-	}
-
-	famKey := "hf:" + model
-	if n, hit := c.cache.get(famKey, text); hit {
-		return n, nil
-	}
-	n, err := c.localHF.Count(text, model)
-	if err != nil {
-		return 0, fmt.Errorf("tokencount: no exact tokenizer for model %q: %w", model, err)
-	}
-	c.cache.put(famKey, text, n)
-	return n, nil
-}
-
-func (c *Counter) CountConversation(model string, messages []ChatMessage, toolSchemas []string) (int, bool) {
-	return c.localHF.CountConversation(model, messages, toolSchemas)
-}
-
-var codecCache sync.Map
-
-func codecFor(enc tokenizer.Encoding) (tokenizer.Codec, bool) {
-	if v, ok := codecCache.Load(enc); ok {
-		return v.(tokenizer.Codec), true
-	}
-	built, err := tokenizer.Get(enc)
-	if err != nil {
-		return nil, false
-	}
-	v, _ := codecCache.LoadOrStore(enc, built)
-	return v.(tokenizer.Codec), true
-}
-
-// offlineCache backs the standalone OfflineExactCount, which (unlike *Counter)
-// has no cache of its own to borrow — countEmbeddedHF requires a non-nil one.
-var offlineCache = newCountCache(defaultCacheMaxEntries)
-
-// OfflineExactCount counts tokens for `model` using ONLY self-contained,
-// no-network tokenizers, mirroring the offline families of *Counter.Count:
-// OpenAI tiktoken, the embedded tiktoken-vocab families (Kimi), and — in localtok
-// builds — the embedded HuggingFace families (deepseek/glm/qwen/mimo). It returns
-// ok=false only when none of these covers the model.
-//
-// It previously tried OpenAI alone, so EVERY non-OpenAI model reported "inexact".
-// The tool-injection planner treats an inexact count as a hard signal to fall
-// back to discovery mode (search_tools/execute_tool) — so kimi/deepseek/glm/qwen
-// agents were forced into discovery even with a handful of tools, making them
-// flail on tool lookup instead of just calling their tools directly.
-func OfflineExactCount(text, model string) (int, bool) {
-	if text == "" {
-		return 0, true
-	}
-	// OpenAI tiktoken families.
-	if enc, ok := encodingFor(model); ok {
-		if codec, ok := codecFor(enc); ok {
-			if n, err := codec.Count(text); err == nil {
-				return n, true
-			}
-		}
-	}
-	// Embedded tiktoken-vocab families (e.g. Kimi): pure-Go, exact, no CGO.
-	if ct, ok := customFamilyFor(model); ok {
-		if n, err := ct.Count(text); err == nil {
-			return n, true
-		}
-	}
-	// Embedded HuggingFace tokenizer.json families — present only in localtok
-	// builds (nil otherwise, so this is skipped without one).
-	if countEmbeddedHF != nil {
-		if n, ok, err := countEmbeddedHF(model, text, offlineCache); ok && err == nil {
-			return n, true
-		}
-	}
-	return 0, false
-}
-
-func encodingFor(model string) (tokenizer.Encoding, bool) {
-	m := strings.ToLower(strings.TrimSpace(model))
-	if i := strings.LastIndex(m, "/"); i >= 0 {
-		m = m[i+1:]
-	}
-	switch {
-	case hasAnyPrefix(m, "gpt-4o", "chatgpt-4o", "gpt-4.1", "gpt-5", "o1", "o3", "o4"):
-		return tokenizer.O200kBase, true
-	case hasAnyPrefix(m, "gpt-4", "gpt-3.5", "gpt-35"):
-		return tokenizer.Cl100kBase, true
-	}
-	return "", false
-}
-
-func hasAnyPrefix(s string, prefixes ...string) bool {
-	for _, p := range prefixes {
-		if strings.HasPrefix(s, p) {
+func closed(model string) bool {
+	m := strings.ToLower(model)
+	for _, f := range closedFamilies {
+		if strings.Contains(m, f) {
 			return true
 		}
 	}
 	return false
+}
+
+// OfflineExactCount is the number of tokens of text for model, counted in the process. ok is false when the model has no
+// public tokenizer, or when the engine does not know it: the count then belongs to its provider.
+func OfflineExactCount(text, model string) (int, bool) {
+	model = strings.TrimSpace(model)
+	if model == "" || closed(model) {
+		return 0, false
+	}
+	return engineCount(text, model)
+}
+
+// NearestCount is the exact count when there is one, and otherwise the count of the closest vocabulary the engine has. It
+// is what a budget uses for a model only its provider can count, until the provider has answered.
+func NearestCount(text, model string) int {
+	if text == "" {
+		return 0
+	}
+	if model = strings.TrimSpace(model); model != "" {
+		if n, ok := engineCount(text, model); ok {
+			return n
+		}
+	}
+	if n, ok := engineCount(text, nearestModel); ok {
+		return n
+	}
+	return withoutEngine(text)
+}
+
+// Prefix is the longest beginning of text that holds at most limit tokens, cut between two characters.
+func Prefix(text, model string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if len(text) <= limit || NearestCount(text, model) <= limit {
+		return text
+	}
+	end := sort.Search(len(text), func(n int) bool { return NearestCount(text[:runeStart(text, n)], model) > limit })
+	return text[:runeStart(text, max(end-1, 0))]
+}
+
+// Suffix is the longest end of text that holds at most limit tokens, cut between two characters.
+func Suffix(text, model string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if len(text) <= limit || NearestCount(text, model) <= limit {
+		return text
+	}
+	start := sort.Search(len(text), func(n int) bool { return NearestCount(text[runeEnd(text, n):], model) <= limit })
+	return text[runeEnd(text, start):]
+}
+
+func runeStart(s string, i int) int {
+	for i > 0 && i < len(s) && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return i
+}
+
+func runeEnd(s string, i int) int {
+	for i < len(s) && !utf8.RuneStart(s[i]) {
+		i++
+	}
+	return i
 }

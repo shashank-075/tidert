@@ -109,7 +109,7 @@ jobs:
           out="$PWD/bin"
           mkdir -p "$out"
           ldflags="-s -w -X ${PKG}/internal/platform/version.Version=${VERSION} -X ${PKG}/internal/platform/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          for target in tided tide-background tide-worker tide-worker-llm tide-worker-tokenizer; do
+          for target in tided tide-background tide-worker tide-worker-llm; do
             echo "::group::${target}"
             if [[ -f "runtime/cmd/${target}/go.mod" ]]; then
               CGO_ENABLED=1 go build -C "runtime/cmd/${target}" -trimpath -tags treesitter -ldflags "${ldflags}" -o "${out}/${target}${EXT}" .
@@ -118,16 +118,12 @@ jobs:
             fi
             echo "::endgroup::"
           done
-          if [[ "${GOOS}" == "linux" || "${GOOS}" == "darwin" ]]; then
-            runtime/scripts/fetch-tokenizers.sh "${GOOS}" "${GOARCH}" "${RUNNER_TEMP}/tokenizers"
-            CGO_ENABLED=1 CGO_LDFLAGS="-L${RUNNER_TEMP}/tokenizers" go build -C runtime -trimpath -tags "treesitter localtok" -ldflags "${ldflags}" -o "${out}/tide-worker-tokenizer${EXT}" ./cmd/tide-worker-tokenizer
-          fi
           if [[ "${GOOS}" == "linux" ]]; then
             CGO_ENABLED=1 go build -C runtime -trimpath -tags "treesitter onnx" -ldflags "${ldflags}" -o "${out}/tide-worker-embeddings" ./cmd/tide-worker-embeddings
             # ONNX Runtime beside the worker, which loads it from its own folder.
             runtime/scripts/fetch-onnxruntime.sh "${GOOS}" "${GOARCH}" "${out}"
           fi
-          CGO_ENABLED=0 go build -C gateway -trimpath -ldflags "-s -w" -o "${out}/tide-gateway${EXT}" ./cmd/gateway
+          CGO_ENABLED=1 go build -C gateway -trimpath -ldflags "-s -w" -o "${out}/tide-gateway${EXT}" ./cmd/gateway
           CGO_ENABLED=0 go build -C clients/cli -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "${out}/tide${EXT}" ./cmd/tide
           cp runtime/config.example.yaml LICENSE LICENSING.md NOTICE "${out}/"
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 )
 
 func roundMessages(round int) []sessionstore.Message {
@@ -25,8 +26,8 @@ func TestRecap_StaysWithinSummaryMaxTokensAfterManyCompactions(t *testing.T) {
 	for round := 1; round <= 30; round++ {
 		res := SummarizeAt(context.Background(), roundMessages(round), 8, s, maxTokens, "goal", prior)
 		recap := unframeHandoff(res.Summary)
-		if TextTokens(recap) > maxTokens {
-			t.Fatalf("after %d compactions the recap takes %d tokens, above summary_max_tokens %d", round, TextTokens(recap), maxTokens)
+		if tokencount.NearestCount(recap, "gpt-4o") > maxTokens {
+			t.Fatalf("after %d compactions the recap takes %d tokens, above summary_max_tokens %d", round, tokencount.NearestCount(recap, "gpt-4o"), maxTokens)
 		}
 		prior = res.Summary
 	}
@@ -52,7 +53,7 @@ func TestRecap_AnOversizedRecapFromBeforeIsReplacedAtTheNextCompaction(t *testin
 	giant := frameHandoff("KEY FACTS: " + strings.Repeat("contract CT-2290 renewed; ", 20000))
 	s := &stubSummarizer{out: "KEY FACTS: contract renewed, the user ordered paper."}
 	res := SummarizeAt(context.Background(), roundMessages(1), 8, s, 2048, "goal", giant)
-	if TextTokens(unframeHandoff(res.Summary)) > 2048 {
+	if tokencount.NearestCount(unframeHandoff(res.Summary), "gpt-4o") > 2048 {
 		t.Fatalf("a recap of %d bytes kept growing instead of being replaced by the new summary (%d bytes)", len(giant), len(res.Summary))
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/contextsvc"
 	"github.com/tidert/tidert/runtime/internal/application/credentials"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/llm"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 )
@@ -67,13 +68,13 @@ func newContextCompactor(store *sessionstore.Bus, apps appmgr.Manager, client ch
 // lastUserMessageIndex returns the index of the most recent user message, or -1
 // if there is none. That message is the current turn's instruction; compaction
 // never cuts past it.
-func truncateKeepingInstruction(snap sessionstore.SessionSnapshot, keepRecent, budget int, pin bool) contextcompact.Result {
-	res := contextcompact.TruncateBudget(snap.Messages, keepRecent, budget, snap.Goal)
+func truncateKeepingInstruction(snap sessionstore.SessionSnapshot, keepRecent, budget int, pin bool, model string) contextcompact.Result {
+	res := contextcompact.TruncateBudget(snap.Messages, keepRecent, budget, snap.Goal, model)
 	if pin {
 		return res
 	}
 	if lastUser := lastUserMessageIndex(snap.Messages); lastUser >= 0 && res.CutoffSeq >= snap.Messages[lastUser].Seq {
-		res = contextcompact.TruncateBudget(snap.Messages, keepRecent, 0, snap.Goal)
+		res = contextcompact.TruncateBudget(snap.Messages, keepRecent, 0, snap.Goal, model)
 	}
 	return res
 }
@@ -137,7 +138,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 		treeRecap = int(float64(total) * c.treeShare)
 		msgBudget = max(total-treeRecap, minMessageBudget)
 	}
-	cut := contextcompact.SafeSplitIndexBudget(snap.Messages, keepRecent, msgBudget)
+	cut := contextcompact.SafeSplitIndexBudget(snap.Messages, keepRecent, msgBudget, brain.Model)
 
 	// Never cut past the last user message: that message is the instruction the
 	// current turn is executing, so it must stay in the view. Capping the cut
@@ -197,7 +198,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	case contextcompact.StrategySummarize:
 		applied := false
 		if c.tree != nil {
-			if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, treeRecap); ok {
+			if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, treeRecap, brain.Model); ok {
 				res, applied = r, true
 			}
 		}
@@ -212,7 +213,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			if sliding {
 				budget = contextMessageBudgetAt(cfg, brain, snap, c.modelWindow, c.slideKeep)
 			}
-			res, applied = truncateKeepingInstruction(snap, keepRecent, budget, c.pin), true
+			res, applied = truncateKeepingInstruction(snap, keepRecent, budget, c.pin, brain.Model), true
 			recover = true
 			if prev := snap.ContextCompaction; prev != nil {
 				summarizedSeq = prev.SummarizedUpTo()
@@ -228,10 +229,10 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			if snap.ContextCompaction != nil {
 				prior = snap.ContextCompaction.Summary
 			}
-			res = contextcompact.SummarizeAt(ctx, snap.Messages, cut, s, summaryMax, snap.Goal, prior, c.summaryOptions())
+			res = contextcompact.SummarizeAt(ctx, snap.Messages, cut, s, summaryMax, snap.Goal, prior, c.summaryOptions(brain.Model))
 		}
 	default:
-		res = truncateKeepingInstruction(snap, keepRecent, msgBudget, c.pin)
+		res = truncateKeepingInstruction(snap, keepRecent, msgBudget, c.pin, brain.Model)
 	}
 
 	if ctx.Err() != nil && res.Dropped == 0 {
@@ -382,8 +383,8 @@ func (c *contextCompactor) windowOf(brain schema.Brain, cfg *schema.ContextConfi
 	return contextsvc.PickWindow(brain.Model, snap.EntryModelWindow, gw, brainMax, 0)
 }
 
-func (c *contextCompactor) summaryOptions() contextcompact.SummaryOptions {
-	return contextcompact.SummaryOptions{FactsRecalled: c != nil && c.recalled}
+func (c *contextCompactor) summaryOptions(model string) contextcompact.SummaryOptions {
+	return contextcompact.SummaryOptions{FactsRecalled: c != nil && c.recalled, Model: model}
 }
 
 func contextMessageBudget(cfg *schema.ContextConfig, brain schema.Brain, snap sessionstore.SessionSnapshot, modelWindow func(string) int) int {
@@ -674,8 +675,8 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 		return "", err
 	}
 	limit := s.transcriptLimit(maxTokens)
-	if limit <= 0 || limit > len(transcript) {
-		limit = len(transcript)
+	if size := tokencount.NearestCount(transcript, s.brain.Model); limit <= 0 || limit > size {
+		limit = size
 	}
 	for halved := 0; ; halved++ {
 		out, err := s.summarizeWithin(ctx, dropped, transcript, limit, maxTokens)
@@ -688,13 +689,13 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 
 const maxSummaryHalvings = 3
 
-// summarizeWithin summarizes the transcript in pieces of at most limit characters, each with the recap of those before.
+// summarizeWithin summarizes the transcript in pieces of at most limit tokens, each with the recap of those before.
 func (s *llmSummarizer) summarizeWithin(ctx context.Context, dropped []sessionstore.Message, transcript string, limit, maxTokens int) (string, error) {
-	if len(transcript) <= limit {
+	if tokencount.NearestCount(transcript, s.brain.Model) <= limit {
 		return s.complete(ctx, s.prompt(maxTokens), summarizeInstruction+transcript, maxTokens)
 	}
 	recap := ""
-	for _, piece := range transcriptPieces(dropped, limit) {
+	for _, piece := range transcriptPieces(dropped, limit, s.brain.Model) {
 		text := piece
 		if recap != "" {
 			text = "Prior recap:\n" + recap + "\n\n" + piece
@@ -708,7 +709,7 @@ func (s *llmSummarizer) summarizeWithin(ctx context.Context, dropped []sessionst
 	return recap, nil
 }
 
-// transcriptLimit is how many characters of transcript one summary call may
+// transcriptLimit is how many tokens of transcript one summary call may
 // carry so the call fits the model's window: room is kept for its answer, for
 // the recap of the previous piece and for its instructions. 0 when the window
 // is unknown.
@@ -716,11 +717,7 @@ func (s *llmSummarizer) transcriptLimit(maxTokens int) int {
 	if s.window <= 0 {
 		return 0
 	}
-	room := s.window - 2*summaryBudget(maxTokens) - summaryOverheadTokens
-	if room <= 0 {
-		return 0
-	}
-	return room * charsPerTokenFloor
+	return max(s.window-2*summaryBudget(maxTokens)-summaryOverheadTokens, 0)
 }
 
 // summaryBudget is the output allowed to a summary call: the summary's own
@@ -733,35 +730,41 @@ func summaryBudget(maxTokens int) int {
 	return budget
 }
 
-const (
-	summaryOverheadTokens = 2000
-	charsPerTokenFloor    = 3
-)
+const summaryOverheadTokens = 2000
 
-// transcriptPieces cuts the messages into transcripts of at most limit
-// characters each, keeping messages whole unless one alone is longer.
-func transcriptPieces(msgs []sessionstore.Message, limit int) []string {
+// transcriptPieces cuts the messages into transcripts of at most limit tokens each, keeping messages whole unless one
+// alone is longer.
+func transcriptPieces(msgs []sessionstore.Message, limit int, model string) []string {
 	var pieces []string
 	var cur strings.Builder
-	for i := range msgs {
-		one := renderTranscript(msgs[i : i+1])
-		for len(one) > limit {
-			if cur.Len() > 0 {
-				pieces = append(pieces, cur.String())
-				cur.Reset()
-			}
-			pieces = append(pieces, one[:limit])
-			one = one[limit:]
-		}
-		if cur.Len()+len(one) > limit && cur.Len() > 0 {
+	size := 0
+	flush := func() {
+		if cur.Len() > 0 {
 			pieces = append(pieces, cur.String())
 			cur.Reset()
+			size = 0
+		}
+	}
+	for i := range msgs {
+		one := renderTranscript(msgs[i : i+1])
+		n := tokencount.NearestCount(one, model)
+		for n > limit {
+			flush()
+			head := tokencount.Prefix(one, model, limit)
+			if head == "" {
+				break
+			}
+			pieces = append(pieces, head)
+			one = one[len(head):]
+			n = tokencount.NearestCount(one, model)
+		}
+		if size+n > limit {
+			flush()
 		}
 		cur.WriteString(one)
+		size += n
 	}
-	if cur.Len() > 0 {
-		pieces = append(pieces, cur.String())
-	}
+	flush()
 	return pieces
 }
 

@@ -10,6 +10,8 @@ type AllowedToolPayload = sessionstore.AllowedToolPayload
 
 var Apply = sessionstore.Apply
 
+const ApprovalAnswered = sessionstore.ApprovalAnswered
+
 type ApprovalPayload = sessionstore.ApprovalPayload
 type ApprovalState = sessionstore.ApprovalState
 type BackgroundTaskPayload = sessionstore.BackgroundTaskPayload
@@ -26,7 +28,6 @@ type Event = sessionstore.Event
 
 const EventAgentProgress = sessionstore.EventAgentProgress
 const EventAgentResult = sessionstore.EventAgentResult
-const ApprovalAnswered = sessionstore.ApprovalAnswered
 const EventApprovalDenied = sessionstore.EventApprovalDenied
 const EventApprovalGranted = sessionstore.EventApprovalGranted
 const EventApprovalRequest = sessionstore.EventApprovalRequest

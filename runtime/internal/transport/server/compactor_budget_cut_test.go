@@ -18,7 +18,7 @@ func TestCompactor_ASummaryKeepsWhatTheBudgetLeavesRoomFor(t *testing.T) {
 
 	snap := mustSnap(t, bus, sid)
 	cfg, brain, _, _ := c.resolveContextConfig(context.Background(), snap.AppID, sid)
-	want := contextcompact.SafeSplitIndexBudget(snap.Messages, 2, contextMessageBudget(cfg, brain, snap, c.modelWindow))
+	want := contextcompact.SafeSplitIndexBudget(snap.Messages, 2, contextMessageBudget(cfg, brain, snap, c.modelWindow), brain.Model)
 	if want <= 0 || want >= 10 {
 		t.Fatalf("test setup: the budget cut is %d, want one between 1 and 9", want)
 	}

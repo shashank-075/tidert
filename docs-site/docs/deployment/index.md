@@ -122,26 +122,30 @@ strategy and whether its memory is shared across a user's conversations.
 
 ### Exact token counts
 
-The daemon measures each request against the model's window. Messages
-are counted in the background by the tokenizer worker, the most recent
-first, and a turn never waits for them. Text that has no count yet is
-taken as one token for four bytes, and the provider has the last word: if
-it refuses a request as too long, the session is compacted with the
-strategy of the app, a summary by default, and the request is sent again.
-The worker counts on the machine, for
-OpenAI and Kimi models in every build, and for DeepSeek, Qwen, GLM and
-MiMo when it is built with the `localtok` tag, as the Docker image and
-the Linux and macOS release binaries are. Anthropic and Gemini models
-are counted by their provider's count endpoint.
+The daemon counts every request before it sends it, with the model's own
+tokenizer, and measures it against the model's window. It does so in its
+own process, with no service to run and no network call: a text is
+counted once, then remembered. A conversation of one million tokens
+takes a few tens of milliseconds the first time, and nothing after.
 
-To build the worker with `localtok` yourself, fetch the pinned native
-library and link it:
+This covers every model whose tokenizer is public: OpenAI, DeepSeek,
+Qwen, GLM, Kimi, MiMo, Llama, Mistral, and the other models the engine
+knows ([anytok](https://github.com/mbathe/anytok)).
 
-```bash
-cd runtime
-scripts/fetch-tokenizers.sh linux amd64 "$HOME/.tide/tools/lib"
-make build-workers
-```
+Anthropic, Gemini, Nova and Grok publish no tokenizer. Anthropic and
+Gemini models are counted by their provider's own count endpoint, in the
+background, and a turn never waits for it. Until that count arrives, the
+text is measured with the closest vocabulary the engine has.
+
+The provider has the last word: if it refuses a request as too long, the
+session is compacted with the strategy of the app, a summary by default,
+and the request is sent again. If a provider counts more than the engine,
+the daemon follows the provider.
+
+The engine is part of the binary on Linux and macOS, for `amd64` and
+`arm64`, when it is built with cgo, as the Docker images and the release
+binaries are. On Windows, or without cgo, a text is taken as one token
+for four bytes until the provider has counted it.
 
 ## Knowledge bases
 

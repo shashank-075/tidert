@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -39,12 +40,12 @@ func TestEmitToolCallStreamDeltas_NameThenGrowingTokens(t *testing.T) {
 	live := map[int]*liveToolCall{}
 
 	e.emitToolCallStreamDeltas(context.Background(), tr, in, live, []llm.ChatToolCallDelta{
-		{Index: 0, ID: "call_1", Name: "filesystem.write", ArgsChars: 8},
-	}, 12)
+		{Index: 0, ID: "call_1", Name: "filesystem.write", ArgsChars: 8, Args: `{"path":`},
+	}, 12, "gpt-4o")
 
 	e.emitToolCallStreamDeltas(context.Background(), tr, in, live, []llm.ChatToolCallDelta{
-		{Index: 0, ArgsChars: 400},
-	}, 120)
+		{Index: 0, ArgsChars: 400, Args: strings.Repeat("a word ", 60)},
+	}, 120, "gpt-4o")
 
 	cap.mu.Lock()
 	defer cap.mu.Unlock()
@@ -75,7 +76,7 @@ func TestEmitToolCallStreamDeltas_NoEmitUntilID(t *testing.T) {
 	live := map[int]*liveToolCall{}
 	e.emitToolCallStreamDeltas(context.Background(), &turn.Turn{ID: "c"},
 		TurnInput{SessionID: "s", AppID: "a"}, live,
-		[]llm.ChatToolCallDelta{{Index: 0, ArgsChars: 50}}, 12)
+		[]llm.ChatToolCallDelta{{Index: 0, ArgsChars: 50}}, 12, "gpt-4o")
 	if len(cap.events) != 0 {
 		t.Fatalf("must not emit before the call id is known, got %d", len(cap.events))
 	}

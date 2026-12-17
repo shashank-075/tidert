@@ -70,7 +70,7 @@ func TestPromptRefusal_ARequestTheProviderRefusesIsSummarizedAndSentAgain(t *tes
 	sess := newProjectingSessions(sid)
 	seedLongConversation(t, sess, sid, 100, "and then?")
 	lc := &strictLLM{limit: window}
-	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e := newEngine(t, &stubApps{app: closedModelApp()}, sess, lc)
 	e.ModelWindowLookup = func(string) int { return window }
 	comp := &strategyCompactor{recordingCompactor: recordingCompactor{sess: sess}}
 	e.Compactor = comp
@@ -94,7 +94,7 @@ func TestPromptRefusal_TheProvidersCountWinsOverTheEstimate(t *testing.T) {
 	sess := newProjectingSessions(sid)
 	seedLongConversation(t, sess, sid, 30, "and then?")
 	lc := &strictLLM{limit: window}
-	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e := newEngine(t, &stubApps{app: closedModelApp()}, sess, lc)
 	e.ModelWindowLookup = func(string) int { return window }
 	run := func() {
 		t.Helper()
@@ -122,7 +122,7 @@ func TestPromptRefusal_AConversationThatCannotBeSummarizedStillGetsAnAnswer(t *t
 			sess := newProjectingSessions(sid)
 			seedLongConversation(t, sess, sid, 100, "and then?")
 			lc := &strictLLM{limit: 40_000, vague: vague}
-			e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+			e := newEngine(t, &stubApps{app: closedModelApp()}, sess, lc)
 			e.Compactor = compactor
 			if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
 				t.Errorf("%s (vague=%v): the turn failed: %v, requests of %v tokens", name, vague, err, lc.sizes)
@@ -137,7 +137,7 @@ func TestPromptRefusal_TheWindowTheProviderStatesHoldsForTheNextTurns(t *testing
 	sess := newProjectingSessions(sid)
 	seedLongConversation(t, sess, sid, 100, "and then?")
 	lc := &strictLLM{limit: 40_000}
-	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e := newEngine(t, &stubApps{app: closedModelApp()}, sess, lc)
 	e.ModelWindowLookup = func(string) int { return 200_000 }
 	e.Compactor = idleCompactor{}
 	for range 3 {
@@ -155,7 +155,7 @@ func TestPromptRefusal_ALongTurnRecoversEveryTime(t *testing.T) {
 	sess := newProjectingSessions(sid)
 	seedLongConversation(t, sess, sid, 100, "and then?")
 	lc := &shrinkingLLM{strictLLM: strictLLM{limit: 40_000, tools: 2}}
-	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e := newEngine(t, &stubApps{app: closedModelApp()}, sess, lc)
 	e.Compactor = idleCompactor{}
 	if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
 		t.Fatalf("the turn recovered once and failed the next time: %v, requests of %v tokens", err, lc.sizes)
@@ -189,4 +189,28 @@ func TestPromptRefusal_ASecretStaysMaskedInTheRequestSentAgain(t *testing.T) {
 			t.Fatalf("the secret reached the model after a refusal: %q", m.Content)
 		}
 	}
+}
+
+// A name can hide another vocabulary than the one the engine counts with. Once the provider has refused a request the
+// engine measured as fitting, or counted much more than the engine, its counts weigh as the provider's.
+func TestPromptRefusal_AProviderThatCountsMoreThanTheEngineIsRefusedOnlyOnceOrTwice(t *testing.T) {
+	sid := "sess-drift"
+	sess := newProjectingSessions(sid)
+	seedLongConversation(t, sess, sid, 100, "and then?")
+	lc := &strictLLM{limit: 40_000}
+	e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+	e.ModelWindowLookup = func(string) int { return 40_000 }
+	e.Compactor = idleCompactor{}
+	for range 4 {
+		if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+			t.Fatalf("%v, requests of %v tokens", err, lc.sizes)
+		}
+	}
+	if n := lc.refused(); n > 2 {
+		t.Fatalf("%d requests refused: %v", n, lc.sizes)
+	}
+	if last := lc.sizes[len(lc.sizes)-1]; last > 40_000 || last < 20_000 {
+		t.Fatalf("the window must be used without going over it, the last request holds %d tokens: %v", last, lc.sizes)
+	}
+	t.Logf("requests: %v", lc.sizes)
 }

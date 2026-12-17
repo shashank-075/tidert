@@ -9,13 +9,14 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/internal/application/summarytree"
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 )
 
 func treePiece(n sessionstore.TreeNode) string {
 	return fmt.Sprintf("[messages seq %d to %d] %s", n.FromSeq, n.ToSeq, strings.TrimSpace(n.Text))
 }
 
-func (b *treeBuilder) cut(snap *sessionstore.SessionSnapshot, wantUpTo uint64, budget int) (contextcompact.Result, bool) {
+func (b *treeBuilder) cut(snap *sessionstore.SessionSnapshot, wantUpTo uint64, budget int, model string) (contextcompact.Result, bool) {
 	if b == nil || wantUpTo == 0 || budget <= 0 {
 		return contextcompact.Result{}, false
 	}
@@ -34,9 +35,9 @@ func (b *treeBuilder) cut(snap *sessionstore.SessionSnapshot, wantUpTo uint64, b
 		if !ok {
 			return 0, false
 		}
-		return contextcompact.TextTokens(treePiece(n) + "\n\n"), true
+		return tokencount.NearestCount(treePiece(n)+"\n\n", model), true
 	}
-	budget -= contextcompact.TextTokens(contextcompact.FrameSummary(""))
+	budget -= tokencount.NearestCount(contextcompact.FrameSummary(""), model)
 	bounds := shape.Boundaries()
 	for i := len(bounds) - 1; i >= 0; i-- {
 		upTo := bounds[i]
