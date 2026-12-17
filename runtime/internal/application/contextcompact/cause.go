@@ -41,6 +41,11 @@ type Cause struct {
 	Provider int
 }
 
+// OverLimit reports whether a turn waits for this compaction with a request that cannot be sent as it is.
+func (c Cause) OverLimit() bool {
+	return c.Reason == CauseProviderRefused || c.Reason == CauseThreshold && c.Limit > 0 && c.Measured > c.Limit
+}
+
 type causeKey struct{}
 
 // WithCause says why the compaction started with ctx fires. It is recorded with the compaction.

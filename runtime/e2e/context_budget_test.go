@@ -52,6 +52,8 @@ type budgetRun struct {
 	lookBack int
 	// unseen is what the provider counts for each tool call beyond the text, as it does for the reasoning sent back.
 	unseen int
+	// slowSummaries makes each summary outlast several messages, so that a message finds a compaction still running.
+	slowSummaries bool
 	// config is added to the runtime's configuration.
 	config string
 }
@@ -74,6 +76,9 @@ func runBudget(t *testing.T, b budgetRun) {
 	}
 	rt.llm.mu.Lock()
 	rt.llm.tokenizer, rt.llm.scale, rt.llm.window, rt.llm.unseen = tokenizer, b.scale, window, b.unseen
+	if b.slowSummaries {
+		rt.llm.summaryFault = func(int) string { return "late" }
+	}
 	rt.llm.mu.Unlock()
 	agent := strings.Replace(rt.agent("main", "worker", ""), "model: mock,", fmt.Sprintf("model: %s, context: {max_tokens: %d%s},", b.model, window, os.Getenv("TIDE_E2E_CONTEXT")), 1)
 	body := ""
@@ -172,6 +177,10 @@ func runBudget(t *testing.T, b budgetRun) {
 
 func TestContextBudget_ALongConversationOfRealTexts(t *testing.T) {
 	runBudget(t, budgetRun{model: "deepseek-chat", messages: 60})
+}
+
+func TestContextBudget_AMessageDuringACompactionLosesNothing(t *testing.T) {
+	runBudget(t, budgetRun{model: "deepseek-chat", messages: 60, slowSummaries: true})
 }
 
 func TestContextBudget_WithRecallAndTheSummaryTree(t *testing.T) {

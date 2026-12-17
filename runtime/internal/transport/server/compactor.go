@@ -56,8 +56,9 @@ type contextCompactor struct {
 	// inFlight serializes compaction per session. Any caller (the turn's
 	// synchronous guard, the proactive background path, emergency) that tries to
 	// compact a session already being compacted skips immediately, so the
-	// "3 compactions in parallel" concurrency can't happen — one at a time.
-	inFlight  sync.Map // sessionID -> struct{}
+	// "3 compactions in parallel" concurrency can't happen — one at a time. A request that does not fit waits for the
+	// running one instead: without it, messages would leave the request with no summary.
+	inFlight  sync.Map // sessionID -> chan struct{}, closed when the compaction ends
 	tree      *treeBuilder
 	recalled  bool
 	treeShare float64
@@ -96,11 +97,30 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	}
 	// Serialize per session: if a compaction is already running for this session,
 	// skip this one instead of running a concurrent one. LoadOrStore is atomic,
-	// so exactly one caller wins the lock; the rest return immediately.
-	if _, busy := c.inFlight.LoadOrStore(sessionID, struct{}{}); busy {
-		return nil
+	// so exactly one caller wins the lock.
+	done := make(chan struct{})
+	for {
+		running, busy := c.inFlight.LoadOrStore(sessionID, done)
+		if !busy {
+			break
+		}
+		if !contextcompact.CauseOf(ctx).OverLimit() {
+			return nil
+		}
+		before := c.cutoffOf(sessionID)
+		select {
+		case <-running.(chan struct{}):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if c.cutoffOf(sessionID) > before {
+			return nil
+		}
 	}
-	defer c.inFlight.Delete(sessionID)
+	defer func() {
+		c.inFlight.Delete(sessionID)
+		close(done)
+	}()
 	state, err := c.store.State(sessionID)
 	if err != nil || state == nil {
 		return err
@@ -1178,6 +1198,17 @@ func (c *contextCompactor) tokensAfter(snap sessionstore.SessionSnapshot, res co
 }
 
 // causeOf is why this compaction fires. The sizes its caller did not give are the session's own.
+func (c *contextCompactor) cutoffOf(sessionID string) uint64 {
+	st, err := c.store.State(sessionID)
+	if err != nil || st == nil {
+		return 0
+	}
+	if cc := st.Snapshot().ContextCompaction; cc != nil {
+		return cc.CutoffSeq
+	}
+	return 0
+}
+
 func (c *contextCompactor) causeOf(ctx context.Context, snap sessionstore.SessionSnapshot, cfg *schema.ContextConfig, brain schema.Brain) contextcompact.Cause {
 	cause := contextcompact.CauseOf(ctx)
 	if cause.Measured == 0 {

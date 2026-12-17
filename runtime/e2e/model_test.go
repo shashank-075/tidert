@@ -59,7 +59,7 @@ type model struct {
 	scale float64
 	// unseen is added for each tool call sent back: text the provider counts and the runtime does not.
 	unseen int
-	// summaryFault says how the nth summary call goes wrong: "error", "empty", "cut" at the length limit, "slow", or "".
+	// summaryFault says how the nth summary call goes wrong: "error", "empty", "cut" at the length limit, "slow", "late" by 150 ms, or "".
 	summaryFault func(n int) string
 	refused      int
 	sizes        []int
@@ -308,6 +308,8 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 			reply = ""
 		case "cut":
 			reply, finish = reply[:len(reply)/3], "length"
+		case "late":
+			time.Sleep(150 * time.Millisecond)
 		case "slow":
 			time.Sleep(3 * time.Second)
 		}

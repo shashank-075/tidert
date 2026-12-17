@@ -162,3 +162,37 @@ func TestCompactionGain_TheRecallsBesideTheMessagesWeighToo(t *testing.T) {
 		t.Fatal("12,000 tokens of recalls fill the context and nothing was compacted")
 	}
 }
+
+// A message sent right after a long answer finds the compaction of the last turn still running. A request that does not
+// fit waits for it: otherwise the engine takes messages out of the request and nothing sums them up.
+func TestCompactionGain_ARequestThatDoesNotFitWaitsForTheRunningCompaction(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		measured int
+		waits    bool
+	}{{"over the limit", 16_000, true}, {"over the compaction point only", 12_200, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGainCase(t, "SUMMARY")
+			g.llm.sleep = 400 * time.Millisecond
+			ended := make(chan error, 1)
+			go func() { ended <- g.c.CompactSession(byItself(false, 15_000), g.sid, "summarize", 2) }()
+			for g.llm.callCount() == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			start := time.Now()
+			if err := g.c.CompactSession(byItself(true, tc.measured), g.sid, "summarize", 2); err != nil {
+				t.Fatal(err)
+			}
+			compacted := mustSnap(t, g.bus, g.sid).ContextCompaction != nil
+			if compacted != tc.waits {
+				t.Fatalf("after %v the context is compacted: %v, want %v", time.Since(start), compacted, tc.waits)
+			}
+			if err := <-ended; err != nil {
+				t.Fatal(err)
+			}
+			if n := g.llm.callCount(); n != 1 {
+				t.Fatalf("%d summaries written, want 1", n)
+			}
+		})
+	}
+}
