@@ -253,6 +253,10 @@ func v1Status(running bool, pending []v1Approval) string {
 }
 
 func (d *Daemon) v1ConversationView(sid, agent string) map[string]any {
+	return d.v1ConversationViewFor(nil, sid, agent)
+}
+
+func (d *Daemon) v1ConversationViewFor(r *http.Request, sid, agent string) map[string]any {
 	running, _, pending := d.v1Progress(sid, 0)
 	out := map[string]any{"id": v1PublicID(sid), "agent": agent, "status": v1Status(running, pending), "pending_approvals": nonNil(pending)}
 	if root, _, isRun := v1SplitRun(sid); isRun {
@@ -273,6 +277,17 @@ func (d *Daemon) v1ConversationView(sid, agent string) map[string]any {
 		out["title"] = snap.Title
 		out["created_at"] = v1Nano(snap.StartedAtNano)
 		out["last_seq"] = snap.LastSeq
+		if snap.ActiveMode != "" {
+			out["mode"] = snap.ActiveMode
+		}
+		if snap.ReasoningEffort != "" {
+			out["reasoning_effort"] = snap.ReasoningEffort
+		}
+		if r != nil && snap.Workdir != "" {
+			if p := v1PrincipalOf(r.Context()); p != nil && p.Kind == v1Account && d.hostIssuer(p.Account) == nil && d.mayActOnHost(r.Context()) {
+				out["workdir"] = snap.Workdir
+			}
+		}
 		if len(snap.ModelOverrides) > 0 {
 			if m := snap.ModelOverrides[snap.EntryAgent]; m != "" {
 				out["model"] = m
@@ -294,6 +309,12 @@ func (d *Daemon) v1ConversationView(sid, agent string) map[string]any {
 			}
 			if todos := v1TodosOf(snap.Todos); len(todos) > 0 {
 				out["todos"] = todos
+			}
+			if len(snap.Widgets) > 0 {
+				out["widgets"] = snap.Widgets
+			}
+			if len(snap.Previews) > 0 {
+				out["previews"] = snap.Previews
 			}
 		}
 	}
@@ -409,17 +430,21 @@ func (d *Daemon) v1Watch(sid string) (<-chan struct{}, func()) {
 }
 
 type v1CreateConversationReq struct {
-	Agent       string                `json:"agent"`
-	Model       string                `json:"model"`
-	Title       string                `json:"title"`
-	Message     string                `json:"message"`
-	Context     map[string]any        `json:"context"`
-	Focus       *harness.FocusRequest `json:"focus"`
-	Client      *v1ClientInfo         `json:"client"`
-	Wait        int                   `json:"wait"`
-	Stream      bool                  `json:"stream"`
-	Agents      string                `json:"agents"`
-	Attachments []v1Attachment        `json:"attachments"`
+	Agent           string                `json:"agent"`
+	Model           string                `json:"model"`
+	Title           string                `json:"title"`
+	Workdir         string                `json:"workdir"`
+	Mode            string                `json:"mode"`
+	Skill           string                `json:"skill"`
+	Message         string                `json:"message"`
+	ClientMessageID string                `json:"client_message_id"`
+	Context         map[string]any        `json:"context"`
+	Focus           *harness.FocusRequest `json:"focus"`
+	Client          *v1ClientInfo         `json:"client"`
+	Wait            int                   `json:"wait"`
+	Stream          bool                  `json:"stream"`
+	Agents          string                `json:"agents"`
+	Attachments     []v1Attachment        `json:"attachments"`
 }
 
 func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
@@ -436,6 +461,18 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	case len(req.Title) > v1MaxTitle:
 		v1Invalid(w, r, "title", "at most 200 characters")
+		return
+	case len(req.Workdir) > 1024:
+		v1Invalid(w, r, "workdir", "at most 1024 characters")
+		return
+	case len(req.Mode) > 64:
+		v1Invalid(w, r, "mode", "at most 64 characters")
+		return
+	case len(req.Skill) > 128:
+		v1Invalid(w, r, "skill", "at most 128 characters")
+		return
+	case req.ClientMessageID != "" && !v1ClientIDRe.MatchString(req.ClientMessageID):
+		v1Invalid(w, r, "client_message_id", "1 to 128 visible ASCII characters")
 		return
 	case len(req.Message) > v1MaxContent:
 		v1Invalid(w, r, "message", "at most 100000 characters")
@@ -475,6 +512,10 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "agent_not_found", Message: "no agent with this id for this key"})
 		return
 	}
+	if strings.TrimSpace(req.Workdir) != "" && (p.Kind != v1Account || d.hostIssuer(p.Account) != nil) {
+		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "workdir_forbidden", Message: "working directories are managed by the server for project users"})
+		return
+	}
 	if req.Model != "" && p.ClientToken && !d.v1ClientModelAllowed(r.Context(), req.Agent, req.Model) {
 		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "model_not_allowed", Message: "this model is not offered by this agent"})
 		return
@@ -482,6 +523,15 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{"title": req.Title}
 	if req.Model != "" {
 		body["model"] = req.Model
+	}
+	if wdir := strings.TrimSpace(req.Workdir); wdir != "" {
+		body["workdir"] = wdir
+	}
+	if m := strings.TrimSpace(req.Mode); m != "" {
+		body["mode"] = m
+	}
+	if sk := strings.TrimSpace(req.Skill); sk != "" {
+		body["skill"] = sk
 	}
 	if mergedCtx != nil {
 		body["client_context"] = mergedCtx
@@ -492,6 +542,10 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	x := d.v1Call(creator, http.MethodPost, "/api/apps/"+url.PathEscape(req.Agent)+"/sessions", nil, body)
 	if x.Status != http.StatusCreated && x.Status != http.StatusOK {
+		if x.Status == http.StatusForbidden && strings.TrimSpace(req.Workdir) != "" {
+			v1Relay(w, r, x)
+			return
+		}
 		if x.Status == http.StatusForbidden || x.Status == http.StatusNotFound {
 			v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "agent_not_found", Message: "no agent with this id for this key"})
 			return
@@ -506,14 +560,19 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
 		return
 	}
-	out := d.v1ConversationView(made.SessionID, req.Agent)
+	out := d.v1ConversationViewFor(r, made.SessionID, req.Agent)
 	if p.User != nil {
 		out["user"] = v1UserOf(p.User, p.UserCreated)
+	}
+	postOpts := v1PostOpts{
+		ClientMessageID: req.ClientMessageID,
+		Mode:            strings.TrimSpace(req.Mode),
+		Skill:           strings.TrimSpace(req.Skill),
 	}
 	if req.Stream {
 		family := req.Agents == "all" || r.URL.Query().Get("agents") == "all"
 		d.v1StreamFromStartOpts(w, r, made.SessionID, out, family, func() map[string]any {
-			_, fail := d.v1Post(r, made.SessionID, req.Agent, req.Message, "", mergedCtx, req.Focus, 0, files)
+			_, fail := d.v1PostWithOpts(r, made.SessionID, req.Agent, req.Message, postOpts, mergedCtx, req.Focus, 0, files)
 			if fail != nil {
 				delete(fail, "status")
 			}
@@ -522,7 +581,7 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Message != "" {
-		res, fail := d.v1Post(r, made.SessionID, req.Agent, req.Message, "", mergedCtx, req.Focus, req.Wait, files)
+		res, fail := d.v1PostWithOpts(r, made.SessionID, req.Agent, req.Message, postOpts, mergedCtx, req.Focus, req.Wait, files)
 		if fail != nil {
 			delete(fail, "status")
 			out["message_error"] = fail
@@ -669,7 +728,7 @@ func (d *Daemon) v1GetConversation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v1OK(w, http.StatusOK, d.v1ConversationView(sid, agent))
+	v1OK(w, http.StatusOK, d.v1ConversationViewFor(r, sid, agent))
 }
 
 func (d *Daemon) v1DeleteConversation(w http.ResponseWriter, r *http.Request) {
@@ -691,6 +750,9 @@ func (d *Daemon) v1DeleteConversation(w http.ResponseWriter, r *http.Request) {
 type v1SendReq struct {
 	Content            string                `json:"content"`
 	Message            string                `json:"message"`
+	Mode               string                `json:"mode"`
+	Skill              string                `json:"skill"`
+	MidTurnMode        string                `json:"mid_turn_mode"`
 	Context            map[string]any        `json:"context"`
 	Focus              *harness.FocusRequest `json:"focus"`
 	Client             *v1ClientInfo         `json:"client"`
@@ -702,12 +764,32 @@ type v1SendReq struct {
 	Attachments        []v1Attachment        `json:"attachments"`
 }
 
+type v1PostOpts struct {
+	ClientMessageID string
+	Mode            string
+	Skill           string
+	MidTurnMode     string
+}
+
 func (d *Daemon) v1Post(r *http.Request, sid, agent, content, clientMsgID string, ctx map[string]any, focus *harness.FocusRequest, wait int, files []sessionstore.BlobRef) (map[string]any, map[string]any) {
-	cid := clientMsgID
+	return d.v1PostWithOpts(r, sid, agent, content, v1PostOpts{ClientMessageID: clientMsgID}, ctx, focus, wait, files)
+}
+
+func (d *Daemon) v1PostWithOpts(r *http.Request, sid, agent, content string, opts v1PostOpts, ctx map[string]any, focus *harness.FocusRequest, wait int, files []sessionstore.BlobRef) (map[string]any, map[string]any) {
+	cid := opts.ClientMessageID
 	if cid == "" {
 		cid = uuid.NewString()
 	}
 	body := map[string]any{"content": content, "client_message_id": cid}
+	if opts.Mode != "" {
+		body["mode"] = opts.Mode
+	}
+	if opts.Skill != "" {
+		body["skill"] = opts.Skill
+	}
+	if opts.MidTurnMode != "" {
+		body["mid_turn_mode"] = opts.MidTurnMode
+	}
 	if len(files) > 0 {
 		body["attachments"] = files
 	}
@@ -734,8 +816,8 @@ func (d *Daemon) v1Post(r *http.Request, sid, agent, content, clientMsgID string
 	}
 	_ = x.decode(&sent)
 	msgView := map[string]any{"id": strconv.FormatUint(sent.Seq, 10), "role": "user", "queued": sent.Status == "queued"}
-	if clientMsgID != "" {
-		msgView["client_message_id"] = clientMsgID
+	if opts.ClientMessageID != "" {
+		msgView["client_message_id"] = opts.ClientMessageID
 	}
 	out := map[string]any{"message": msgView}
 	queuedID := ""
@@ -823,6 +905,15 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 	case req.Agents != "" && req.Agents != "all":
 		v1Invalid(w, r, "agents", "omit or set to all")
 		return
+	case len(req.Mode) > 64:
+		v1Invalid(w, r, "mode", "at most 64 characters")
+		return
+	case len(req.Skill) > 128:
+		v1Invalid(w, r, "skill", "at most 128 characters")
+		return
+	case req.MidTurnMode != "" && req.MidTurnMode != "queue" && req.MidTurnMode != "inject" && req.MidTurnMode != "answer":
+		v1Invalid(w, r, "mid_turn_mode", "queue, inject or answer")
+		return
 	case !v1ValidateClient(w, r, req.Client):
 		return
 	case !v1Context(w, r, v1MergeClientContext(req.Context, req.Client)):
@@ -838,6 +929,12 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 	if req.SupersedeApprovals {
 		d.v1SupersedePendingApprovals(r, sid, agent)
 	}
+	postOpts := v1PostOpts{
+		ClientMessageID: req.ClientMessageID,
+		Mode:            strings.TrimSpace(req.Mode),
+		Skill:           strings.TrimSpace(req.Skill),
+		MidTurnMode:     strings.TrimSpace(req.MidTurnMode),
+	}
 	if req.Stream {
 		family := req.Agents == "all" || r.URL.Query().Get("agents") == "all"
 		beforeSeq := d.v1LastSeq(sid)
@@ -846,19 +943,19 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer stop()
-		res, fail := d.v1Post(r, sid, agent, text, req.ClientMessageID, mergedCtx, req.Focus, 0, files)
+		res, fail := d.v1PostWithOpts(r, sid, agent, text, postOpts, mergedCtx, req.Focus, 0, files)
 		if fail != nil {
 			v1WritePostFail(w, fail)
 			return
 		}
-		header := d.v1ConversationView(sid, agent)
+		header := d.v1ConversationViewFor(r, sid, agent)
 		header["status"] = "running"
 		header["message"] = res["message"]
 		d.v1RunPreparedStream(w, r, sid, beforeSeq, family, header, l)
 		return
 	}
 	v1HoldOpen(w, req.Wait)
-	res, fail := d.v1Post(r, sid, agent, text, req.ClientMessageID, mergedCtx, req.Focus, req.Wait, files)
+	res, fail := d.v1PostWithOpts(r, sid, agent, text, postOpts, mergedCtx, req.Focus, req.Wait, files)
 	if fail != nil {
 		v1WritePostFail(w, fail)
 		return

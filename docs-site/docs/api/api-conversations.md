@@ -54,7 +54,11 @@ curl https://agents.example.com/v1/conversations \
 | `agent` | Required. Agent ID from `GET /v1/agents`. |
 | `model` | Optional model override. Server credentials (`sk_`, `ut_`) may select any gateway model; client tokens (`eut_`) may only select models declared by the agent (`403 model_not_allowed` otherwise). |
 | `title` | Optional conversation title, up to 200 characters. |
+| `workdir` | Optional absolute working directory path for local developer daemons or admin accounts (`ak_`). Rejected with `403 workdir_forbidden` for project/client tokens (`sk_`, `eut_`) or paths outside the caller's allowed area on a shared server. |
+| `mode` | Optional initial mode ID from `GET /v1/agents/{agent}` (`interface.modes`, such as `"plan"` or `"build"`). |
+| `skill` | Optional skill name to activate explicitly on the opening turn. |
 | `message` | Optional opening user message, up to 100,000 characters. |
+| `client_message_id` | Optional caller correlation ID (1 to 128 visible ASCII characters) for the opening message. |
 | `attachments` | Optional array of up to 10 uploaded blobs (`{ "hash": "...", "name": "..." }`) from `POST /v1/files`. |
 | `context` | Optional JSON object (up to 16 KB) visible to the agent for this turn and forwarded to MCP tools with `forward_context: true`. |
 | `client` | Optional `{ "surface": "web" \| "desktop" \| "terminal" \| "mobile" \| "api", "tools": ["..."] }`. |
@@ -73,8 +77,8 @@ followed by live turn events until `turn.ended` or `approval.requested`.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /v1/conversations` | List the user's conversations, newest first. Query parameters: `agent`, `q` (case-insensitive title and content search), `limit` (1 to 100), `cursor`. |
-| `GET /v1/conversations/{id}` | Read conversation metadata: `status`, `title`, `model`, `last_seq`, `pending_approvals`, `context_window` (`used_tokens`, `max_tokens`, `ratio`, `compactions`), `goal`, `todos`, and `last_error`. |
-| `PATCH /v1/conversations/{id}` | Update `title` (1 to 200 chars) and/or `model` (idle conversations only). |
+| `GET /v1/conversations/{id}` | Read conversation metadata: `status`, `title`, `model`, `mode`, `reasoning_effort`, `workdir` (local/admin host callers only), `last_seq`, `pending_approvals`, `context_window` (`used_tokens`, `max_tokens`, `ratio`, `compactions`), `goal`, `todos`, `widgets`, `previews`, and `last_error`. |
+| `PATCH /v1/conversations/{id}` | Update `title` (1 to 200 chars), `model`, and/or `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) on idle conversations. |
 | `DELETE /v1/conversations/{id}` | Permanently delete the conversation and all of its sub-agent conversations (`204` or `{"deleted": true}`). |
 
 ## Send a message (`POST /v1/conversations/{id}/messages`)
@@ -94,6 +98,9 @@ curl -N https://agents.example.com/v1/conversations/34428ad3-.../messages \
 | Field | Rules |
 | --- | --- |
 | `message` | User text (up to 100,000 characters). `content` is accepted as an alias for backward compatibility. Required unless `attachments` is non-empty. |
+| `mode` | Optional mode switch for this turn (for example `"plan"` or `"build"`). |
+| `skill` | Optional skill name to invoke explicitly on this turn. |
+| `mid_turn_mode` | Optional behavior when a turn is already running: `"queue"` (run after current turn), `"inject"` (deliver into the running turn), or `"answer"` (answer a waiting question or approval card immediately). |
 | `attachments` | Up to 10 file references uploaded via `POST /v1/files`. |
 | `context` | Optional per-turn JSON object (up to 16 KB). |
 | `client` | Optional `{ "surface": "...", "tools": [...] }`. |

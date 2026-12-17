@@ -404,7 +404,11 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- `text.delta`: assistant answer chunk (`text`).\n")
 	b.WriteString("- `message`: recorded message (`role`, `content`, `client_message_id`, `attachments`, `from`).\n")
 	b.WriteString("- `tool.call`: `id`, `tool` (clean name), `server`, `intent`, `arguments`.\n")
-	b.WriteString("- `tool.result`: `id`, `tool`, `server`, `status` (`completed` or `errored`), `result` (parsed JSON), `error`.\n")
+	b.WriteString("- `tool.progress`: live tool progress or streaming command output (`id`, `tool`, `server`, `status`, `detail`, `output`, `live_tokens`).\n")
+	b.WriteString("- `tool.result`: `id`, `tool`, `server`, `status` (`completed` or `errored`), `result` (parsed JSON), `diff` (unified diff on file edits), `error`.\n")
+	b.WriteString("- `turn.retry`: automatic provider retry backoff (`attempt`, `max`, `message`, `retry_in_ms`, `code`).\n")
+	b.WriteString("- `mode.changed`: active mode switched (`mode`, `label`).\n")
+	b.WriteString("- `widget.updated` / `preview.updated`: declarative UI widget state (`id`, `kind`, `state`) and live preview URL (`id`, `url`, `status`).\n")
 	b.WriteString("- `plan.updated`: `goal` or `todo` (`id`, `title`, `status`).\n")
 	b.WriteString("- `approval.requested`: `id`, `kind` (`tool_call`, `question`, `client_tool`), `tool`, `call_id`, `params`, `card`, `guard`, `question`, `choices`, `allow_custom`.\n")
 	b.WriteString("- `approval.resolved`: `id`, `decision` (`approved`, `denied`, `answered`), `reason`.\n")
@@ -417,7 +421,8 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- File attachments: `POST /v1/files?name=doc.pdf` (raw binary or `multipart/form-data`), `GET /v1/files/{hash}?conversation={id}`.\n")
 	b.WriteString("- Speech dictation and live voice: `POST /v1/audio/transcriptions`, `POST /v1/conversations/{id}/voice`.\n")
 	b.WriteString("- Workspace files, editor and diffs: `GET /v1/conversations/{id}/files?q=...`, `GET|PUT /v1/conversations/{id}/files/content?path=...`, `POST .../files/ops`, `POST .../files/link`, `GET .../files/diff`, `POST .../files/review`.\n")
-	b.WriteString("- Conversation controls: `GET /v1/conversations?q=...`, `PATCH /v1/conversations/{id}` (`title`, `model`), `POST .../cancel`, `POST .../fork`, `POST .../compact`, `GET .../export?format=markdown|json`, `GET|DELETE .../queue[/{entry}]`, `GET|POST .../tasks[/{task}/cancel]`, `GET .../memory`, `POST .../feedback`, `GET|POST .../pins`.\n")
+	b.WriteString("- Conversation controls: `GET /v1/conversations?q=...`, `PATCH /v1/conversations/{id}` (`title`, `model`, `reasoning_effort`), `POST .../cancel`, `POST .../fork`, `POST .../compact`, `GET .../export?format=markdown|json`, `GET|DELETE .../queue[/{entry}]`, `GET|POST .../tasks[/{task}/cancel]`, `GET .../memory`, `POST .../feedback`, `GET|POST .../pins`.\n")
+	b.WriteString("- Coding & local workspace controls: `workdir` (local/admin account sessions), `mode` (e.g. `plan` vs `build`), `skill`, and `mid_turn_mode` (`queue`, `inject`, `answer`) on conversation creation and messages.\n")
 	b.WriteString("- Stateless calls and screen functions: `POST /v1/agents/{agent}/invoke`, `POST /v1/agents/{agent}/functions/{function}`.\n")
 	b.WriteString("- User skills, snippets and OAuth connectors: `/v1/agents/{agent}/skills`, `/v1/agents/{agent}/snippets`, `/v1/agents/{agent}/connectors`.\n")
 	b.WriteString("- Knowledge bases: `GET /v1/knowledge`, `POST /v1/knowledge/{kb}/search`, `GET|POST|DELETE /v1/knowledge/{kb}/documents[/{doc}]`.\n")
@@ -452,6 +457,13 @@ func (d *Daemon) v1AgentLLMSTxt(w http.ResponseWriter, r *http.Request) {
 		b.WriteString("## Agent Manifest & Capabilities\n\n")
 		if g, _ := iface["greeting"].(string); g != "" {
 			fmt.Fprintf(&b, "- Greeting: %q\n", g)
+		}
+		if wm, _ := iface["workdir_mode"].(string); wm != "" {
+			fmt.Fprintf(&b, "- Workdir mode: `%s`\n", wm)
+		}
+		if modes, ok := iface["modes"].([]map[string]any); ok && len(modes) > 0 {
+			rawModes, _ := json.Marshal(modes)
+			fmt.Fprintf(&b, "- Modes: `%s`\n", rawModes)
 		}
 		if feat, ok := iface["features"].(map[string]any); ok {
 			rawFeat, _ := json.Marshal(feat)

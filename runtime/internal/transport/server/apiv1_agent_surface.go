@@ -163,12 +163,75 @@ func (d *Daemon) v1BuildAgentInterface(ctx context.Context, appID string) map[st
 	}
 	out["models"] = modelsList
 
+	workdirMode := "auto"
+	if def.Runtime != nil {
+		if def.Runtime.WorkdirMode != "" {
+			workdirMode = string(def.Runtime.WorkdirMode)
+		} else if def.Runtime.Mode == "one_shot" {
+			workdirMode = "none"
+		}
+	}
+	out["workdir_mode"] = workdirMode
+
+	var modesList []map[string]any
+	if def.Runtime != nil && len(def.Runtime.Modes) > 0 {
+		order := append([]string(nil), def.Runtime.ModesOrder...)
+		seenModes := map[string]bool{}
+		for _, id := range order {
+			if _, ok := def.Runtime.Modes[id]; ok {
+				seenModes[id] = true
+			}
+		}
+		var extraIDs []string
+		for id := range def.Runtime.Modes {
+			if !seenModes[id] {
+				extraIDs = append(extraIDs, id)
+			}
+		}
+		sort.Strings(extraIDs)
+		order = append(order, extraIDs...)
+		defaultMode := def.Runtime.DefaultMode
+		if defaultMode == "" && len(order) > 0 {
+			defaultMode = order[0]
+		}
+		for _, id := range order {
+			md, ok := def.Runtime.Modes[id]
+			if !ok {
+				continue
+			}
+			row := map[string]any{
+				"id":      id,
+				"default": id == defaultMode,
+			}
+			if md.Label != "" {
+				row["label"] = md.Label
+			}
+			if md.Description != "" {
+				row["description"] = md.Description
+			}
+			if md.Icon != "" {
+				row["icon"] = md.Icon
+			}
+			if md.Accent != "" {
+				row["accent"] = md.Accent
+			}
+			modesList = append(modesList, row)
+		}
+		if defaultMode != "" {
+			out["default_mode"] = defaultMode
+		}
+	}
+	if modesList == nil {
+		modesList = []map[string]any{}
+	}
+	out["modes"] = modesList
+
 	showWork := !d.appHidesWork(appID)
 	thinkingVisible := false
 	if def.UI != nil && def.UI.Thinking != nil && def.UI.Thinking.Visible != nil {
 		thinkingVisible = *def.UI.Thinking.Visible
 	}
-	hasWorkspace := def.Runtime != nil && def.Runtime.WorkdirMode != "" && def.Runtime.WorkdirMode != "none"
+	hasWorkspace := workdirMode != "none"
 	userSkills, _ := d.appDevSkills(ctx, appID)
 	hasVoice := def.Voice != nil
 	hasSubagents := len(def.Agents) > 1

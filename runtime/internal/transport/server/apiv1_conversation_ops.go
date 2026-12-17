@@ -28,14 +28,15 @@ func (d *Daemon) v1PatchConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Title *string `json:"title"`
-		Model *string `json:"model"`
+		Title           *string `json:"title"`
+		Model           *string `json:"model"`
+		ReasoningEffort *string `json:"reasoning_effort"`
 	}
 	if !v1Decode(w, r, &req) {
 		return
 	}
-	if req.Title == nil && req.Model == nil {
-		v1Invalid(w, r, "title", "provide title and/or model")
+	if req.Title == nil && req.Model == nil && req.ReasoningEffort == nil {
+		v1Invalid(w, r, "title", "provide title, model and/or reasoning_effort")
 		return
 	}
 	if req.Title != nil {
@@ -50,18 +51,40 @@ func (d *Daemon) v1PatchConversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Model != nil {
-		m := strings.TrimSpace(*req.Model)
-		if m != "" && !v1ModelRe.MatchString(m) {
-			v1Invalid(w, r, "model", "a model id the gateway knows, such as anthropic/claude-haiku-5.5")
-			return
+	if req.Model != nil || req.ReasoningEffort != nil {
+		m := ""
+		if req.Model != nil {
+			m = strings.TrimSpace(*req.Model)
+			if m != "" && !v1ModelRe.MatchString(m) {
+				v1Invalid(w, r, "model", "a model id the gateway knows, such as anthropic/claude-haiku-5.5")
+				return
+			}
+		} else if d.sessionStore != nil {
+			if st, err := d.sessionStore.State(sid); err == nil && st != nil {
+				snap := st.Snapshot()
+				m = snap.ModelOverrides[snap.EntryAgent]
+			}
+		}
+		effort := ""
+		if req.ReasoningEffort != nil {
+			effort = strings.TrimSpace(*req.ReasoningEffort)
+			switch effort {
+			case "", "none", "minimal", "low", "medium", "high", "xhigh":
+			default:
+				v1Invalid(w, r, "reasoning_effort", "none, minimal, low, medium, high or xhigh")
+				return
+			}
+		} else if d.sessionStore != nil {
+			if st, err := d.sessionStore.State(sid); err == nil && st != nil {
+				effort = st.Snapshot().ReasoningEffort
+			}
 		}
 		p := v1PrincipalOf(r.Context())
-		if p.ClientToken && !d.v1ClientModelAllowed(r.Context(), agent, m) {
+		if req.Model != nil && p.ClientToken && !d.v1ClientModelAllowed(r.Context(), agent, m) {
 			v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "model_not_allowed", Message: "this model is not offered by this agent"})
 			return
 		}
-		rawBody, _ := json.Marshal(map[string]any{"model": m})
+		rawBody, _ := json.Marshal(map[string]any{"model": m, "reasoning_effort": effort})
 		rctx := chi.NewRouteContext()
 		rctx.URLParams.Add("app_id", agent)
 		rctx.URLParams.Add("session_id", sid)
@@ -74,7 +97,7 @@ func (d *Daemon) v1PatchConversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v1OK(w, http.StatusOK, d.v1ConversationView(sid, agent))
+	v1OK(w, http.StatusOK, d.v1ConversationViewFor(r, sid, agent))
 }
 
 func (d *Daemon) v1ClientModelAllowed(ctx context.Context, agent, model string) bool {

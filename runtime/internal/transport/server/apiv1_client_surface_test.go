@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/tidert/tidert/runtime/internal/application/appmgr"
 	"github.com/tidert/tidert/runtime/internal/application/blobstore"
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
@@ -460,4 +461,292 @@ func TestV1_OpenAPICoversEveryMountedRouteAndLLMSTxtHasNoEmDashes(t *testing.T) 
 	}
 
 	_ = schema.ClientTool{}
+}
+
+func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
+	x := newV1Harness(t)
+	_, bus, _, paths, cleanup := setupBridge(t)
+	defer cleanup()
+	x.d.sessionStore = bus
+	x.d.sessionPaths = paths
+
+	authSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["api_key"] != "dk_local_coder" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(apiKeyExchangeResponse{
+			AccessToken: "jwt-local",
+			ExpiresIn:   3600,
+			UserID:      "dev-local",
+			Email:       "dev@example.com",
+			DisplayName: "Local Dev",
+			Roles:       []string{"admin"},
+			Permissions: []string{"apps:invoke"},
+		})
+	}))
+	defer authSrv.Close()
+	x.d.cfg.Auth.ServiceURL = authSrv.URL
+
+	x.d.appMgr = &fakeAppMgr{
+		apps: map[string]*appmgr.RuntimeApp{
+			"coder": {
+				Meta: &appmgr.App{AppID: "coder", Enabled: true, OwnerUserID: "dev-local"},
+				Definition: &schema.AppDefinition{
+					App: schema.AppMeta{AppID: "coder", Name: "Coder", Version: "1.0"},
+					Agents: []schema.Agent{
+						{ID: "main", Brain: schema.Brain{Model: "anthropic/claude-sonnet-4-6"}},
+					},
+					Runtime: &schema.RuntimeBlock{
+						WorkdirMode: "required",
+						DefaultMode: "build",
+						ModesOrder:  []string{"plan", "build"},
+						Modes: map[string]schema.ModeDef{
+							"plan": {
+								Label:        "Plan",
+								Description:  "Inspect code without modifying files",
+								SystemPrompt: "SECRET_PLAN_PROMPT_NEVER_LEAK",
+							},
+							"build": {
+								Label:        "Build",
+								Description:  "Edit files and run tests",
+								SystemPrompt: "SECRET_BUILD_PROMPT_NEVER_LEAK",
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	iface := x.d.v1BuildAgentInterface(context.Background(), "coder")
+	if iface["workdir_mode"] != "required" || iface["default_mode"] != "build" {
+		t.Fatalf("unexpected workdir_mode or default_mode: %v", iface)
+	}
+	modesList, _ := iface["modes"].([]map[string]any)
+	if len(modesList) != 2 || modesList[0]["id"] != "plan" || modesList[0]["default"] != false || modesList[1]["id"] != "build" || modesList[1]["default"] != true {
+		t.Fatalf("unexpected modes list: %v", modesList)
+	}
+	rawIface, _ := json.Marshal(iface)
+	if strings.Contains(string(rawIface), "SECRET_PLAN_PROMPT_NEVER_LEAK") || strings.Contains(string(rawIface), "SECRET_BUILD_PROMPT_NEVER_LEAK") {
+		t.Fatalf("mode system_prompt leaked in public agent interface: %s", string(rawIface))
+	}
+
+	projID, sk, _ := x.project(t, `{"enabled":true}`)
+	x.d.gdb.Model(&models.PublicProject{}).Where("id = ?", projID).Update("agents", `["coder"]`)
+	serverAuth := map[string]string{"Authorization": "Bearer " + sk}
+	_, minted := x.do(t, "POST", "/v1/users/eve/token", serverAuth, `{}`)
+	eut := minted["token"].(string)
+	clientAuth := map[string]string{"Authorization": "Bearer " + eut}
+	projectUserAuth := map[string]string{"Authorization": "Bearer " + sk, v1UserHeader: "eve"}
+	localDevAuth := map[string]string{"Authorization": "Bearer dk_local_coder"}
+
+	localRepo := t.TempDir()
+	var createdSessionBody map[string]any
+	var postedMessageBody map[string]any
+	ctx := context.Background()
+
+	inner := chi.NewRouter()
+	inner.Get("/api/apps", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"apps": []map[string]any{{"app_id": "coder", "name": "Coder", "enabled": true}}})
+	})
+	inner.Post("/api/apps/coder/sessions", func(w http.ResponseWriter, r *http.Request) {
+		createdSessionBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&createdSessionBody)
+		sid := "conv-coder-local"
+		wdir, _ := createdSessionBody["workdir"].(string)
+		_, _ = bus.AppendDurable(ctx, sessionstore.Event{
+			Type:      sessionstore.EventSessionStarted,
+			SessionID: sid,
+			AppID:     "coder",
+			UserID:    "dev-local",
+			Meta:      &sessionstore.MetaPayload{Title: "Local coding", Workdir: wdir},
+		})
+		if modeID, _ := createdSessionBody["mode"].(string); modeID != "" {
+			_, _ = bus.AppendDurable(ctx, sessionstore.Event{
+				Type:      sessionstore.EventSystemMessage,
+				SessionID: sid,
+				AppID:     "coder",
+				UserID:    "dev-local",
+				Message:   &sessionstore.MessagePayload{Role: "system", Content: "directive", Extra: map[string]any{"source": "mode_switch", "mode_id": modeID, "mode_label": "Plan"}},
+			})
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"session_id": sid})
+	})
+	inner.Post("/api/apps/coder/sessions/conv-coder-local/messages", func(w http.ResponseWriter, r *http.Request) {
+		postedMessageBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&postedMessageBody)
+		writeJSON(w, http.StatusAccepted, map[string]any{"seq": 2, "status": "accepted"})
+	})
+	x.d.v1Handler = inner
+
+	if rec, out := x.do(t, "POST", "/v1/conversations", clientAuth, `{"agent":"coder","workdir":"`+localRepo+`"}`); rec.Code != http.StatusForbidden || errCodeOf(out) != "workdir_forbidden" {
+		t.Fatalf("client token was allowed to pass workdir: %d %v", rec.Code, out)
+	}
+	if rec, out := x.do(t, "POST", "/v1/conversations", projectUserAuth, `{"agent":"coder","workdir":"`+localRepo+`"}`); rec.Code != http.StatusForbidden || errCodeOf(out) != "workdir_forbidden" {
+		t.Fatalf("project key acting for end user was allowed to pass workdir: %d %v", rec.Code, out)
+	}
+
+	rec, created := x.do(t, "POST", "/v1/conversations", localDevAuth, `{"agent":"coder","workdir":"`+localRepo+`","mode":"plan","skill":"audit"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("local operator conversation creation failed: %d %v", rec.Code, created)
+	}
+	if createdSessionBody["workdir"] != localRepo || createdSessionBody["mode"] != "plan" || createdSessionBody["skill"] != "audit" {
+		t.Fatalf("session creation body missing workdir/mode/skill: %v", createdSessionBody)
+	}
+	if created["workdir"] != localRepo || created["mode"] != "plan" {
+		t.Fatalf("local operator conversation view missing workdir or mode: %v", created)
+	}
+
+	if rec, out := x.do(t, "PATCH", "/v1/conversations/conv-coder-local", localDevAuth, `{"reasoning_effort":"ultra"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid reasoning_effort accepted: %d %v", rec.Code, out)
+	}
+	rec, patched := x.do(t, "PATCH", "/v1/conversations/conv-coder-local", localDevAuth, `{"reasoning_effort":"high"}`)
+	if rec.Code != http.StatusOK || patched["reasoning_effort"] != "high" {
+		t.Fatalf("PATCH reasoning_effort failed: %d %v", rec.Code, patched)
+	}
+
+	if rec, out := x.do(t, "POST", "/v1/conversations/conv-coder-local/messages", localDevAuth, `{"message":"Hold on","mid_turn_mode":"bogus"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid mid_turn_mode accepted: %d %v", rec.Code, out)
+	}
+	rec, _ = x.do(t, "POST", "/v1/conversations/conv-coder-local/messages", localDevAuth, `{"message":"Switch to build","mode":"build","skill":"fix","mid_turn_mode":"inject"}`)
+	if rec.Code != http.StatusOK || postedMessageBody["mode"] != "build" || postedMessageBody["skill"] != "fix" || postedMessageBody["mid_turn_mode"] != "inject" {
+		t.Fatalf("send message did not forward mode/skill/mid_turn_mode: %d %v", rec.Code, postedMessageBody)
+	}
+
+	var eve models.PublicEndUser
+	x.d.gdb.First(&eve, "project_id = ? AND external_id = ?", projID, "eve")
+	eveOwner := embedUserPrefix + eve.ID
+	eveSID := "conv-coder-eve"
+	appendEve := func(ev sessionstore.Event) {
+		t.Helper()
+		ev.SessionID = eveSID
+		ev.AppID = "coder"
+		ev.UserID = eveOwner
+		if _, err := bus.AppendDurable(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unified := "--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-fmt.Println(\"old\")\n+fmt.Println(\"new\")"
+	appendEve(sessionstore.Event{
+		Type: sessionstore.EventSessionStarted,
+		Meta: &sessionstore.MetaPayload{Title: "SaaS coding", Workdir: "/srv/secret/tenant/eve"},
+	})
+	appendEve(sessionstore.Event{
+		Type:    sessionstore.EventUserMessage,
+		Message: &sessionstore.MessagePayload{Role: "user", Content: "Fix main.go and run tests"},
+	})
+	appendEve(sessionstore.Event{
+		Type: sessionstore.EventToolProgress,
+		Tool: &sessionstore.ToolPayload{CallID: "c-int", Name: "context_builder__search_tools", Status: "running", Output: "internal"},
+	})
+	appendEve(sessionstore.Event{
+		Type: sessionstore.EventToolCall,
+		Tool: &sessionstore.ToolPayload{CallID: "c-edit", Name: "filesystem__edit", Arguments: map[string]any{"path": "main.go"}, Status: "pending"},
+	})
+	appendEve(sessionstore.Event{
+		Type: sessionstore.EventToolProgress,
+		Tool: &sessionstore.ToolPayload{CallID: "c-edit", Name: "filesystem__edit", Status: "running", Detail: "applying patch", Output: "patching main.go", LiveTokens: 28},
+	})
+	appendEve(sessionstore.Event{
+		Type: sessionstore.EventToolResult,
+		Tool: &sessionstore.ToolPayload{
+			CallID:      "c-edit",
+			Name:        "filesystem__edit",
+			Status:      "completed",
+			Output:      `{"ok":true}`,
+			UnifiedDiff: unified,
+			Parts:       []sessionstore.MessagePart{{Type: "text", Text: `{"ok":true}`}},
+		},
+	})
+	appendEve(sessionstore.Event{
+		Type:  sessionstore.EventTurnRetry,
+		Retry: &sessionstore.RetryPayload{Attempt: 1, Max: 3, Message: "Rate limited", Code: "rate_limited", RetryInMs: 500},
+	})
+	appendEve(sessionstore.Event{
+		Type:    sessionstore.EventSystemMessage,
+		Message: &sessionstore.MessagePayload{Role: "system", Content: "HIDDEN_MODE_DIRECTIVE", Extra: map[string]any{"source": "mode_switch", "mode_id": "build", "mode_label": "Build"}},
+	})
+	appendEve(sessionstore.Event{
+		Type:   sessionstore.EventWidget,
+		Widget: &sessionstore.WidgetPayload{ID: "w-tests", Kind: "test_summary", State: map[string]any{"passed": 12}},
+	})
+	appendEve(sessionstore.Event{
+		Type:    sessionstore.EventPreview,
+		Preview: &sessionstore.PreviewPayload{ID: "p-dev", URL: "https://preview.example.com", Status: "ready"},
+	})
+	appendEve(sessionstore.Event{
+		Type: sessionstore.EventAssistantMessage,
+		Message: &sessionstore.MessagePayload{
+			Role:        "assistant",
+			Content:     "Updated main.go.",
+			ToolCallIDs: []string{"c-edit"},
+		},
+	})
+
+	rec, eveConv := x.do(t, "GET", "/v1/conversations/"+eveSID, clientAuth, "")
+	if rec.Code != http.StatusOK || eveConv["mode"] != "build" {
+		t.Fatalf("GET SaaS conversation failed: %d %v", rec.Code, eveConv)
+	}
+	if _, leakedWorkdir := eveConv["workdir"]; leakedWorkdir {
+		t.Fatalf("server filesystem workdir leaked to client token: %v", eveConv)
+	}
+	if eveConv["widgets"] == nil || eveConv["previews"] == nil {
+		t.Fatalf("expected widgets and previews on conversation view: %v", eveConv)
+	}
+
+	rec, eveMsgs := x.do(t, "GET", "/v1/conversations/"+eveSID+"/messages?include=parts", clientAuth, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET rich messages failed: %d %v", rec.Code, eveMsgs)
+	}
+	parts := eveMsgs["data"].([]any)[1].(map[string]any)["parts"].([]any)
+	foundDiff := false
+	for _, rawP := range parts {
+		pm := rawP.(map[string]any)
+		if pm["type"] == "tool" && pm["id"] == "c-edit" && pm["diff"] == unified {
+			foundDiff = true
+		}
+	}
+	if !foundDiff {
+		t.Fatalf("expected unified diff on assembled tool part: %v", parts)
+	}
+
+	evReq := httptest.NewRequest(http.MethodGet, "/v1/conversations/"+eveSID+"/events?until=now", nil)
+	evReq.Header.Set("Authorization", "Bearer "+eut)
+	evRec := httptest.NewRecorder()
+	x.api.ServeHTTP(evRec, evReq)
+	sse := evRec.Body.String()
+	for _, must := range []string{
+		"event: tool.progress",
+		`"patching main.go"`,
+		`"live_tokens":28`,
+		`--- a/main.go`,
+		"event: turn.retry",
+		`"retry_in_ms":500`,
+		"event: mode.changed",
+		`"mode":"build"`,
+		"event: widget.updated",
+		`"test_summary"`,
+		"event: preview.updated",
+		`"https://preview.example.com"`,
+	} {
+		if !strings.Contains(sse, must) {
+			t.Fatalf("SSE stream missing %s:\n%s", must, sse)
+		}
+	}
+	if strings.Contains(sse, "context_builder__search_tools") || strings.Contains(sse, "HIDDEN_MODE_DIRECTIVE") || strings.Contains(sse, "/srv/secret/tenant/eve") {
+		t.Fatalf("SSE stream leaked internal tool, system directive, or server workdir:\n%s", sse)
+	}
+
+	agLLMSReq := httptest.NewRequest(http.MethodGet, "/v1/agents/coder/llms.txt", nil)
+	agLLMSReq.Header.Set("Authorization", "Bearer "+eut)
+	agLLMSRec := httptest.NewRecorder()
+	x.api.ServeHTTP(agLLMSRec, agLLMSReq)
+	agTxt := agLLMSRec.Body.String()
+	if agLLMSRec.Code != http.StatusOK || !strings.Contains(agTxt, "Workdir mode: `required`") || !strings.Contains(agTxt, `"build"`) || strings.ContainsRune(agTxt, '—') || strings.ContainsRune(agTxt, '–') {
+		t.Fatalf("unexpected /v1/agents/coder/llms.txt (%d):\n%s", agLLMSRec.Code, agTxt)
+	}
 }

@@ -35,6 +35,22 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		return "", nil, false
 	}
 	switch view.Type {
+	case sessionstore.EventSystemMessage:
+		if view.Message == nil || view.Message.Extra == nil {
+			return "", nil, false
+		}
+		if src, _ := view.Message.Extra["source"].(string); src == "mode_switch" {
+			modeID, _ := view.Message.Extra["mode_id"].(string)
+			if modeID == "" {
+				return "", nil, false
+			}
+			out := map[string]any{"mode": modeID}
+			if label, _ := view.Message.Extra["mode_label"].(string); label != "" {
+				out["label"] = label
+			}
+			return "mode.changed", out, true
+		}
+		return "", nil, false
 	case sessionstore.EventUserMessage, sessionstore.EventAssistantMessage:
 		m := view.Message
 		if m == nil {
@@ -83,6 +99,28 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		}
 		name, args := v1ShownTool(t.Name, t.Arguments)
 		return "tool.call", map[string]any{"id": t.CallID, "name": name, "arguments": nonNilMap(args)}, true
+	case sessionstore.EventToolProgress:
+		t := view.Tool
+		if t == nil {
+			return "", nil, false
+		}
+		name, _ := v1ShownTool(t.Name, t.Arguments)
+		out := map[string]any{"id": t.CallID, "name": name}
+		if t.Status != "" {
+			out["status"] = t.Status
+		}
+		if t.Detail != "" {
+			out["detail"] = t.Detail
+		}
+		if text := v1PartsText(t.Parts); text != "" {
+			out["output"] = text
+		} else if s, ok := t.Output.(string); ok && s != "" {
+			out["output"] = s
+		}
+		if t.LiveTokens > 0 {
+			out["live_tokens"] = t.LiveTokens
+		}
+		return "tool.progress", out, true
 	case sessionstore.EventToolResult:
 		t := view.Tool
 		if t == nil {
@@ -92,6 +130,11 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		out := map[string]any{"id": t.CallID, "name": name, "status": t.Status}
 		if text := v1PartsText(t.Parts); text != "" {
 			out["output"] = text
+		}
+		if t.UnifiedDiff != "" {
+			out["diff"] = t.UnifiedDiff
+		} else if t.Diff != "" {
+			out["diff"] = t.Diff
 		}
 		if t.Error != "" {
 			out["error"] = t.Error
@@ -120,6 +163,16 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		if a.Kind == "question" {
 			out["question"] = a.Reason
 			for _, k := range []string{"choices", "allow_custom", "default", "placeholder", "multiline"} {
+				if v, ok := a.Payload[k]; ok {
+					out[k] = v
+				}
+			}
+		}
+		if a.Kind == "mode_switch" {
+			if a.Reason != "" {
+				out["reason"] = a.Reason
+			}
+			for _, k := range []string{"from", "to", "from_label", "to_label", "timeout_ms"} {
 				if v, ok := a.Payload[k]; ok {
 					out[k] = v
 				}
@@ -207,6 +260,40 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 			out["error"] = view.Background.Error
 		}
 		return "task.updated", out, true
+	case sessionstore.EventTurnRetry:
+		if view.Retry == nil {
+			return "", nil, false
+		}
+		out := map[string]any{
+			"attempt":     view.Retry.Attempt,
+			"max":         view.Retry.Max,
+			"message":     view.Retry.Message,
+			"retry_in_ms": view.Retry.RetryInMs,
+		}
+		if view.Retry.Code != "" {
+			out["code"] = view.Retry.Code
+		}
+		return "turn.retry", out, true
+	case sessionstore.EventWidget:
+		if view.Widget == nil || view.Widget.ID == "" {
+			return "", nil, false
+		}
+		return "widget.updated", map[string]any{"id": view.Widget.ID, "kind": view.Widget.Kind, "state": nonNilMap(view.Widget.State)}, true
+	case sessionstore.EventPreview:
+		if view.Preview == nil || view.Preview.ID == "" {
+			return "", nil, false
+		}
+		out := map[string]any{"id": view.Preview.ID}
+		if view.Preview.URL != "" {
+			out["url"] = view.Preview.URL
+		}
+		if view.Preview.Status != "" {
+			out["status"] = view.Preview.Status
+		}
+		if len(view.Preview.Payload) > 0 {
+			out["payload"] = view.Preview.Payload
+		}
+		return "preview.updated", out, true
 	case sessionstore.EventError:
 		e := view.Error
 		if e == nil {

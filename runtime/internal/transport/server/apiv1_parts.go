@@ -147,6 +147,18 @@ func v1DecorateEventData(kind string, data map[string]any, folder string, showIn
 			}
 		}
 		data["arguments"] = args
+	case "tool.progress":
+		name, _ := data["name"].(string)
+		if !showInternal && v1IsInternalRuntimeTool(name) {
+			return false
+		}
+		srv, tl := v1SplitToolName(name)
+		if tl != "" {
+			data["tool"] = tl
+		}
+		if srv != "" {
+			data["server"] = srv
+		}
 	case "tool.result":
 		name, _ := data["name"].(string)
 		if !showInternal && v1IsInternalRuntimeTool(name) {
@@ -509,6 +521,9 @@ func v1ToolPartOf(tc *sessionstore.ToolCallState, folder string) map[string]any 
 		if out != nil {
 			part["result"] = out
 		}
+	}
+	if tc.UnifiedDiff != "" {
+		part["diff"] = tc.UnifiedDiff
 	}
 	if tc.Error != "" {
 		part["error"] = tc.Error

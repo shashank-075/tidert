@@ -181,7 +181,12 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 | `text.delta` | `text` | Append streaming text to the active assistant message. |
 | `message` | `id`, `role`, `content`, `client_message_id`, `attachments`, `from` | Finalize the user or assistant message (`content` holds the full text streamed by `text.delta`). |
 | `tool.call` | `id`, `name`, `tool`, `server`, `intent`, `arguments` | Show a tool step using `intent` (when present) or `tool` and `server`. |
-| `tool.result` | `id`, `name`, `tool`, `server`, `status`, `output`, `result`, `error` | Mark the tool step `completed` or `errored`. `result` is already parsed when `output` is JSON. |
+| `tool.progress` | `id`, `name`, `tool`, `server`, `status`, `detail`, `output`, `live_tokens` | Stream live command output or progress updates inside the active tool card. |
+| `tool.result` | `id`, `name`, `tool`, `server`, `status`, `output`, `result`, `diff`, `error` | Mark the tool step `completed` or `errored`. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. |
+| `turn.retry` | `attempt`, `max`, `message`, `retry_in_ms`, `code` | Show a transient provider retry notice. |
+| `mode.changed` | `mode`, `label` | Update the active mode selector in the composer. |
+| `widget.updated` | `id`, `kind`, `state` | Render or update a declarative UI widget. |
+| `preview.updated` | `id`, `url`, `status`, `payload` | Open or refresh a live preview pane. |
 | `plan.updated` | `goal` or `todo` (`{id, title, status}`) | Update the task checklist or goal banner. |
 | `approval.requested` | `id`, `kind`, `action`, `tool`, `server`, `call_id`, `params`, `card`, `guard`, `question`, `choices`, `allow_custom` | Render an approval card, multiple-choice question, or run a client tool. Stream closes when `until=settled` or `stream: true`. |
 | `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `reason` | Collapse the interactive controls and show the recorded outcome. |

@@ -31,6 +31,8 @@ The `interface` object on `GET /v1/agents/{agent}` contains:
 - `slash_commands`: `[{ "command": "/...", "description": "...", "template": "..." }]`.
 - `client_tools`: `[{ "name": "...", "description": "...", "display": false, "timeout": 60, "parameters": {...} }]`.
 - `attachments`: `{ "enabled": true, "categories": ["image", "document"], "max_file_bytes": 33554432, "max_files": 10 }`.
+- `workdir_mode`: `"none"`, `"auto"`, `"fixed"`, or `"required"` (when `"required"`, a local CLI/IDE caller passes `"workdir"` on `POST /v1/conversations`).
+- `modes`: `[{ "id": "plan", "label": "Plan", "description": "...", "default": false }, { "id": "build", "label": "Build", "default": true }]` (plus `default_mode` when modes are declared).
 - `models`: `[{ "id": "...", "default": true }]`.
 - `features`: `{ "show_work", "thinking", "subagents", "workspace", "user_skills", "voice", "one_shot", "connectors_required" }`.
 - `theme`: optional theme dictionary declared in `app.yaml`.
