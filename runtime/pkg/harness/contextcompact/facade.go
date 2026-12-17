@@ -29,7 +29,6 @@ var RequestedFromOverflow = contextcompact.RequestedFromOverflow
 const StrategySummarize = contextcompact.StrategySummarize
 const StrategyTruncate = contextcompact.StrategyTruncate
 
-var StripKeyFactsSection = contextcompact.StripKeyFactsSection
 var Truncate = contextcompact.Truncate
 var WindowFromOverflow = contextcompact.WindowFromOverflow
 var WithCause = contextcompact.WithCause

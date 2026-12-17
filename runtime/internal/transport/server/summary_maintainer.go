@@ -376,8 +376,11 @@ func (m *summaryMaintainer) recoverFromLog(sid string, snap sessionstore.Session
 	cc := snap.ContextCompaction
 	prior := ""
 	if cc.SummarizedSeq > 0 {
-		prior = cc.Summary
+		prior = contextcompact.WithoutNotes(cc.Summary)
 	}
+	fctx, fcancel := context.WithTimeout(m.base, 5*time.Second)
+	_ = m.store.FlushSession(fctx, sid)
+	fcancel()
 	full, err := m.store.Transcript(sid)
 	if err != nil && len(full) == 0 {
 		return

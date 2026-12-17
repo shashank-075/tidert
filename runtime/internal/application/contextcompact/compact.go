@@ -62,11 +62,13 @@ func hasOrphanToolResult(slice []sessionstore.Message) bool {
 }
 
 type Result struct {
-	Messages  []sessionstore.Message
-	Dropped   int
-	CutoffSeq uint64
-	Summary   string
-	Strategy  string
+	// SummaryFailed is true when the model gave no summary: the messages are only cut.
+	SummaryFailed bool
+	Messages      []sessionstore.Message
+	Dropped       int
+	CutoffSeq     uint64
+	Summary       string
+	Strategy      string
 }
 
 func Truncate(msgs []sessionstore.Message, keepRecent int, goal string) Result {
@@ -123,13 +125,12 @@ func SummarizeAt(ctx context.Context, msgs []sessionstore.Message, cut int, s Su
 	}
 	summary, err := s.Summarize(ctx, dropped, maxTokens)
 	if err != nil || strings.TrimSpace(summary) == "" {
-		return truncateAt(msgs, cut, goal)
+		res := truncateAt(msgs, cut, goal)
+		res.SummaryFailed = true
+		return res
 	}
-	if prior := strings.TrimSpace(unframeHandoff(priorSummary)); prior != "" && fitsRecap(prior, maxTokens, o.Model) {
-		_, lost := summaryDroppedFact(prior, summary)
-		if lost || len(strings.TrimSpace(summary)) < len(prior)/2 {
-			summary = prior
-		}
+	if prior := strings.TrimSpace(unframeHandoff(priorSummary)); prior != "" {
+		summary = carryForward(prior, summary, maxTokens, o.Model)
 	}
 	if !o.FactsRecalled {
 		summary = appendMissingSourceFactsWithin(summary, dropped, maxTokens, o.Model)
@@ -165,21 +166,23 @@ func unframeHandoff(s string) string {
 
 var notableTokenRe = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9._/-]*[A-Za-z0-9]`)
 
+// A heading is at the start of a line: a fact that speaks of a commission or of work in progress does not end the section.
+var (
+	keyFactsHeadingRe = regexp.MustCompile(`(?im)^[ \t#*>_]*key facts`)
+	otherHeadingRe    = regexp.MustCompile(`(?im)^[ \t#*>_]*(?:mission|task (?:&|and)|progress|files (?:&|and)|open items|pitfalls|customer|what they want|orders (?:&|and)|bookings|agreed (?:&|and)|last customer message)\b[^\n]{0,40}?:`)
+)
+
 func keyFactsSection(s string) string {
-	low := strings.ToLower(s)
-	start := strings.Index(low, "key facts")
-	if start < 0 {
+	start := -1
+	if at := keyFactsHeadingRe.FindStringIndex(s); at != nil {
+		start = at[0]
+	} else if start = strings.Index(strings.ToLower(s), "key facts"); start < 0 {
 		return ""
 	}
-	end := len(s)
-	for _, h := range []string{"mission", "task &", "task and", "progress", "files &", "files and", "open items", "pitfalls"} {
-		if i := strings.Index(low[start+9:], h); i >= 0 {
-			if cand := start + 9 + i; cand < end {
-				end = cand
-			}
-		}
+	if at := otherHeadingRe.FindStringIndex(s[start:]); at != nil {
+		return s[start : start+at[0]]
 	}
-	return s[start:end]
+	return s[start:]
 }
 
 func isStructuredToken(w string) bool {
@@ -263,18 +266,6 @@ func structuredTokensIn(s string, into map[string]struct{}) {
 			into[strings.ToLower(w)] = struct{}{}
 		}
 	}
-}
-
-func StripKeyFactsSection(s string) string {
-	kf := keyFactsSection(s)
-	if strings.TrimSpace(kf) == "" {
-		return s
-	}
-	out := strings.Replace(s, kf, "", 1)
-	for strings.Contains(out, "\n\n\n") {
-		out = strings.ReplaceAll(out, "\n\n\n", "\n\n")
-	}
-	return out
 }
 
 var bulletRe = regexp.MustCompile(`^\s*(?:[-*•]\s+|\d+[.)]\s+)`)

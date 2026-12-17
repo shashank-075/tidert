@@ -56,10 +56,12 @@ type model struct {
 	// and the model reports them as a provider does.
 	tokenizer string
 	// scale makes the provider count more than its tokenizer, as a provider whose vocabulary is not published does.
-	scale     float64
-	refused   int
-	sizes     []int
-	summaries int
+	scale float64
+	// summaryFault says how the nth summary call goes wrong: "error", "empty", "cut" at the length limit, "slow", or "".
+	summaryFault func(n int) string
+	refused      int
+	sizes        []int
+	summaries    int
 	// delay holds each answer back, so a test can act while a turn runs.
 	delay time.Duration
 	calls int
@@ -252,8 +254,27 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	finish := "stop"
 	if tokenizer != "" && len(req.Messages) > 0 && strings.Contains(textOf(req.Messages[0].Content), "You are compacting") {
 		reply = summaryOf(text)
+		m.mu.Lock()
+		fault := ""
+		if m.summaryFault != nil {
+			fault = m.summaryFault(m.summaries)
+		}
+		m.mu.Unlock()
+		switch fault {
+		case "error":
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSONBody(w, map[string]any{"error": map[string]any{"message": "the model is overloaded", "type": "server_error"}})
+			return
+		case "empty":
+			reply = ""
+		case "cut":
+			reply, finish = reply[:len(reply)/3], "length"
+		case "slow":
+			time.Sleep(3 * time.Second)
+		}
 	}
 	if limit := max(req.MaxTokens, req.MaxCompletionTokens); limit > 0 && len(reply) > limit*4 {
 		reply = reply[:limit*4]
@@ -263,16 +284,15 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 		out, _ := tokencount.OfflineExactCount(reply, tokenizer)
 		usage = map[string]int{"prompt_tokens": size, "completion_tokens": out, "total_tokens": size + out}
 	}
-	writeCompletion(w, req.Stream, reply, tool, args, usage)
+	writeCompletion(w, req.Stream, reply, tool, args, usage, finish)
 }
 
-func writeCompletion(w http.ResponseWriter, stream bool, reply, tool string, args map[string]any, usage map[string]int) {
+func writeCompletion(w http.ResponseWriter, stream bool, reply, tool string, args map[string]any, usage map[string]int, finish string) {
 	id := fmt.Sprintf("chatcmpl-%d", time.Now().UnixNano())
 	argText, _ := json.Marshal(args)
 	call := map[string]any{"id": id + "-call", "type": "function", "function": map[string]any{"name": tool, "arguments": string(argText)}}
 	if !stream {
 		msg := map[string]any{"role": "assistant", "content": reply}
-		finish := "stop"
 		if tool != "" {
 			msg = map[string]any{"role": "assistant", "content": nil, "tool_calls": []any{call}}
 			finish = "tool_calls"
@@ -295,7 +315,7 @@ func writeCompletion(w http.ResponseWriter, stream bool, reply, tool string, arg
 		send(map[string]any{}, "tool_calls", true)
 	} else {
 		send(map[string]any{"role": "assistant", "content": reply}, nil, false)
-		send(map[string]any{}, "stop", true)
+		send(map[string]any{}, finish, true)
 	}
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
@@ -307,14 +327,25 @@ func writeJSONBody(w http.ResponseWriter, v any) {
 
 var messageIDRe = regexp.MustCompile(`message_id ([0-9a-f-]{36})`)
 
-// summaryOf is what a model writes when it compacts: a few hundred words, whatever the size of what it read.
+var rememberRe = regexp.MustCompile(`the backstage word of night \d+ is [a-z]+-[a-z]+`)
+
+// summaryOf is what a careful model writes when it compacts: a few hundred words whatever the size of what it read, and
+// at their end everything it was asked to remember.
 func summaryOf(transcript string) string {
 	words := strings.Fields(transcript)
 	var b strings.Builder
-	b.WriteString("MISSION: keep the conversation going.\nKEY FACTS:\n")
+	b.WriteString("MISSION: keep the conversation going.\nPROGRESS:\n")
 	for i := 0; i < len(words) && b.Len() < 3200; i += max(len(words)/400, 1) {
 		b.WriteString(words[i])
 		b.WriteByte(' ')
+	}
+	b.WriteString("\nKEY FACTS:\n")
+	seen := map[string]bool{}
+	for _, f := range rememberRe.FindAllString(transcript, -1) {
+		if !seen[f] {
+			seen[f] = true
+			b.WriteString("- " + f + "\n")
+		}
 	}
 	return b.String()
 }

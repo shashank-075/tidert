@@ -4459,6 +4459,17 @@ the messages that can leave the context hold less than that, none is
 made: the conversation would be summarized again at the next turn for
 nothing.
 
+A recap never loses what the one before it held: a fact the model leaves
+out is carried over, under its own heading. When the model cannot write
+a summary (an error, an empty answer, one cut at the length limit):
+
+- while the next request still fits, no message leaves the context, and
+  the model is asked again a minute later;
+- when it no longer fits, the oldest messages leave the context, and the
+  model goes on with the last recap and the beginning of everything the
+  user said since. Those messages are summarized from the session's log
+  as soon as the model answers again.
+
 Each compaction records its reason and the sizes it was decided on, in
 its `context_compacted` event, in the `context compacted` log line and
 on the turn's trace:

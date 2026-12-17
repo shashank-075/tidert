@@ -1645,9 +1645,6 @@ func (e *Engine) viewMessages(snap sessionstore.SessionSnapshot, brain schema.Br
 	viewMsgs := snap.Messages
 	if cc := snap.ContextCompaction; cc != nil && cc.CutoffSeq > 0 {
 		recap, _ := contextcompact.EffectiveSummary(snap)
-		if len(snap.Facts) > 0 {
-			recap = contextcompact.StripKeyFactsSection(recap)
-		}
 		viewMsgs = contextcompact.ApplyViewPinned(snap.Messages, cc.CutoffSeq, recap, cc.PinnedSeqs)
 	}
 	if e.MicroCompactView {

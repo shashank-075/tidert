@@ -73,7 +73,7 @@ func (g *gainCase) events() []sessionstore.ContextCompactPayload {
 	return out
 }
 
-func automatic(hot bool, measured int) context.Context {
+func byItself(hot bool, measured int) context.Context {
 	ctx := context.Background()
 	reason := contextcompact.CauseThresholdAtRest
 	if hot {
@@ -87,14 +87,14 @@ func TestCompactionGain_APreparedSummaryThatFreesTooLittleIsNotApplied(t *testin
 	g := newGainCase(t, "SUMMARY")
 	first := mustSnap(t, g.bus, g.sid).Messages[0].Seq
 	injectPrepared(t, g.bus, g.sid, strings.Repeat("recap ", 990), first)
-	if err := g.c.CompactSession(automatic(true, 12_000), g.sid, "summarize", 2); err != nil {
+	if err := g.c.CompactSession(byItself(true, 12_000), g.sid, "summarize", 2); err != nil {
 		t.Fatal(err)
 	}
 	ev := g.events()
 	if snap := mustSnap(t, g.bus, g.sid); snap.ContextCompaction != nil || snap.CompactionInflight || len(ev) != 0 || g.llm.callCount() != 0 {
 		t.Fatalf("while the request fits, a turn neither waits nor loses messages for nothing: %+v, %d events, %d calls", snap.ContextCompaction, len(ev), g.llm.callCount())
 	}
-	if err := g.c.CompactSession(automatic(true, 16_000), g.sid, "summarize", 2); err != nil {
+	if err := g.c.CompactSession(byItself(true, 16_000), g.sid, "summarize", 2); err != nil {
 		t.Fatal(err)
 	}
 	ev = g.events()
@@ -113,7 +113,7 @@ func TestCompactionGain_NothingIsSummarizedWhenThereIsNothingToGain(t *testing.T
 	g.add(t, sessionstore.Event{Type: sessionstore.EventUserMessage, Message: &sessionstore.MessagePayload{Role: "user", Content: strings.Repeat("big ", 13_000)}})
 	g.events()
 	for range 5 {
-		if err := g.c.CompactSession(automatic(false, 14_500), g.sid, "summarize", 2); err != nil {
+		if err := g.c.CompactSession(byItself(false, 14_500), g.sid, "summarize", 2); err != nil {
 			t.Fatal(err)
 		}
 	}

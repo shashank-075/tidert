@@ -148,7 +148,6 @@ contextcompact internal/application/contextcompact
 	RequestedFromOverflow
 	StrategySummarize
 	StrategyTruncate
-	StripKeyFactsSection
 	Truncate
 	WindowFromOverflow
 	WithCause
