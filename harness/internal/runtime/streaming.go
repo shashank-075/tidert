@@ -282,12 +282,33 @@ var streamDetailRe = func() map[string]*regexp.Regexp {
 	return m
 }()
 
+var (
+	streamUserinfoRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s@]+@)`)
+	streamQuerySecRe = regexp.MustCompile(`(?i)([?&](?:api[_-]?key|key|token|access_token|refresh_token|secret|password|passwd|sig|signature|auth)=)([^&\s"']+)`)
+	streamAuthHdrRe  = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*`)
+	streamKeyPrefRe  = regexp.MustCompile(`\b(sk-[A-Za-z0-9_-]{8,}|dk_[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b`)
+	streamKVSecRe    = regexp.MustCompile(`(?i)((?:--?(?:password|passwd|token|api-key|apikey|secret)|password|passwd|api_key|apikey|secret|access_token)\s*[=:]\s*["']?)([^\s"';&,]+)`)
+)
+
+func redactStreamDetail(s string) string {
+	if s == "" {
+		return ""
+	}
+	s = streamUserinfoRe.ReplaceAllString(s, "${1}[REDACTED]@")
+	s = streamQuerySecRe.ReplaceAllString(s, "${1}[REDACTED]")
+	s = streamAuthHdrRe.ReplaceAllString(s, "$1 [REDACTED]")
+	s = streamKeyPrefRe.ReplaceAllString(s, "[REDACTED]")
+	s = streamKVSecRe.ReplaceAllString(s, "${1}[REDACTED]")
+	return s
+}
+
 func extractStreamDetail(prefix string) string {
 	for _, k := range streamDetailKeys {
 		if m := streamDetailRe[k].FindStringSubmatch(prefix); m != nil && m[1] != "" {
 			s := m[1]
 			s = strings.ReplaceAll(s, `\\`, `\`)
 			s = strings.ReplaceAll(s, `\"`, `"`)
+			s = redactStreamDetail(s)
 			if len(s) > 200 {
 				s = s[:200]
 			}

@@ -2,11 +2,18 @@ package commands
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +24,12 @@ import (
 	"github.com/creativeprojects/go-selfupdate"
 	"github.com/spf13/cobra"
 	"golang.org/x/mod/semver"
+)
+
+const (
+	maxUpgradeArchiveBytes   = 512 << 20
+	maxUpgradeExtractedBytes = 1 << 30
+	maxUpgradeSingleFile     = 512 << 20
 )
 
 func NewUpgrade() *cobra.Command {
@@ -88,8 +101,14 @@ func runUpgrade(ctx context.Context, checkOnly bool) error {
 
 	fmt.Printf("Downloading %s...\n", assetName)
 	tarball := filepath.Join(tmpDir, assetName)
-	if err := downloadFile(ctx, tarball, downloadURL); err != nil {
+	if err := downloadFile(ctx, tarball, downloadURL, maxUpgradeArchiveBytes); err != nil {
 		return fmt.Errorf("download: %w", err)
+	}
+
+	checksumsURL := fmt.Sprintf("https://github.com/tidert/tidert/releases/download/%s/checksums-%s.txt", latestVer, versionDir)
+	fallbackChecksumsURL := fmt.Sprintf("https://github.com/tidert/tidert/releases/download/%s/checksums.txt", latestVer)
+	if err := verifyReleaseChecksum(ctx, tarball, assetName, checksumsURL, fallbackChecksumsURL, downloadURL+".sha256"); err != nil {
+		return fmt.Errorf("integrity check: %w", err)
 	}
 
 	verDir := filepath.Join(instDir, versionDir)
@@ -197,14 +216,40 @@ func copyFile(src, dst string) error {
 	return err
 }
 
-func downloadFile(ctx context.Context, dst, url string) error {
-	out, err := os.Create(dst)
+func validateDownloadURL(rawURL string) error {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("invalid download url %q", rawURL)
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return nil
+	}
+	if strings.EqualFold(u.Scheme, "http") {
+		h := strings.ToLower(u.Hostname())
+		if h == "localhost" {
+			return nil
+		}
+		if a, perr := netip.ParseAddr(h); perr == nil && a.Unmap().IsLoopback() {
+			return nil
+		}
+	}
+	return fmt.Errorf("download url must use https: %q", rawURL)
+}
+
+func downloadFile(ctx context.Context, dst, rawURL string, maxBytes int64) error {
+	if err := validateDownloadURL(rawURL); err != nil {
+		return err
+	}
+	if maxBytes <= 0 {
+		maxBytes = maxUpgradeArchiveBytes
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
 	defer out.Close()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
 	}
@@ -219,11 +264,136 @@ func downloadFile(ctx context.Context, dst, url string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("HTTP %s", resp.Status)
 	}
-	_, err = io.Copy(out, resp.Body)
-	return err
+	n, err := io.Copy(out, io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return err
+	}
+	if n > maxBytes {
+		return errors.New("downloaded archive exceeds maximum allowed size")
+	}
+	return nil
+}
+
+func fetchTextBody(ctx context.Context, rawURL string, maxBytes int64) (string, int, error) {
+	if err := validateDownloadURL(rawURL); err != nil {
+		return "", 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return "", 0, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", resp.StatusCode, fmt.Errorf("HTTP %s", resp.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return "", resp.StatusCode, err
+	}
+	if int64(len(b)) > maxBytes {
+		return "", resp.StatusCode, errors.New("checksum manifest exceeds maximum size")
+	}
+	return string(b), resp.StatusCode, nil
+}
+
+func parseChecksumForAsset(manifest, assetName string) (string, error) {
+	sc := bufio.NewScanner(strings.NewReader(manifest))
+	var bareCandidate string
+	lineCount := 0
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		lineCount++
+		fields := strings.Fields(line)
+		if len(fields) == 1 && len(fields[0]) == 64 {
+			bareCandidate = strings.ToLower(fields[0])
+			continue
+		}
+		if len(fields) >= 2 && len(fields[0]) == 64 {
+			name := filepath.Base(strings.TrimPrefix(fields[1], "*"))
+			if name == assetName {
+				if _, err := hex.DecodeString(fields[0]); err == nil {
+					return strings.ToLower(fields[0]), nil
+				}
+			}
+		}
+	}
+	if lineCount == 1 && bareCandidate != "" {
+		if _, err := hex.DecodeString(bareCandidate); err == nil {
+			return bareCandidate, nil
+		}
+	}
+	return "", fmt.Errorf("sha256 digest for %s not found in release manifest", assetName)
+}
+
+func verifyFileSHA256(path, expectedHex string) error {
+	want, err := hex.DecodeString(strings.ToLower(strings.TrimSpace(expectedHex)))
+	if err != nil || len(want) != sha256.Size {
+		return errors.New("invalid expected sha256 digest")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	got := h.Sum(nil)
+	if subtle.ConstantTimeCompare(got, want) != 1 {
+		return fmt.Errorf("sha256 mismatch: got %s, want %s", hex.EncodeToString(got), hex.EncodeToString(want))
+	}
+	return nil
+}
+
+func verifyReleaseChecksum(ctx context.Context, filePath, assetName string, candidateURLs ...string) error {
+	var manifest string
+	var lastErr error
+	for _, u := range candidateURLs {
+		if strings.TrimSpace(u) == "" {
+			continue
+		}
+		body, status, err := fetchTextBody(ctx, u, 1<<20)
+		if err == nil {
+			manifest = body
+			lastErr = nil
+			break
+		}
+		lastErr = err
+		if status != http.StatusNotFound {
+			break
+		}
+	}
+	if lastErr != nil {
+		return fmt.Errorf("fetching release checksums: %w", lastErr)
+	}
+	if manifest == "" {
+		return errors.New("no release checksum manifest URL provided")
+	}
+	expected, err := parseChecksumForAsset(manifest, assetName)
+	if err != nil {
+		return err
+	}
+	return verifyFileSHA256(filePath, expected)
 }
 
 func extractTarball(src, dst string) error {
+	dstClean, err := filepath.Abs(filepath.Clean(dst))
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dstClean, 0o755); err != nil {
+		return err
+	}
+	dstPrefix := dstClean + string(filepath.Separator)
+
 	f, err := os.Open(src)
 	if err != nil {
 		return err
@@ -236,6 +406,7 @@ func extractTarball(src, dst string) error {
 	}
 	defer gz.Close()
 
+	var totalExtracted int64
 	tr := tar.NewReader(gz)
 	for {
 		hdr, err := tr.Next()
@@ -246,29 +417,75 @@ func extractTarball(src, dst string) error {
 			return err
 		}
 
-		parts := strings.SplitN(hdr.Name, "/", 2)
-		if len(parts) < 2 {
+		if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
+			return fmt.Errorf("unsupported tar entry type %d for %q", hdr.Typeflag, hdr.Name)
+		}
+
+		normName := strings.ReplaceAll(hdr.Name, "\\", "/")
+		parts := strings.SplitN(strings.TrimPrefix(normName, "./"), "/", 2)
+		if len(parts) < 2 || parts[1] == "" {
 			continue
 		}
-		relPath := parts[1]
-		fullPath := filepath.Join(dst, relPath)
+		relRaw := parts[1]
+		if strings.HasPrefix(relRaw, "/") || filepath.IsAbs(relRaw) {
+			return fmt.Errorf("unsafe tar path %q", hdr.Name)
+		}
+		cleanRel := filepath.Clean(filepath.FromSlash(relRaw))
+		if cleanRel == "." || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("tar path traversal refused: %q", hdr.Name)
+		}
+		fullPath := filepath.Join(dstClean, cleanRel)
+		if !strings.HasPrefix(fullPath, dstPrefix) {
+			return fmt.Errorf("tar path escapes destination: %q", hdr.Name)
+		}
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(fullPath, 0755); err != nil {
+			if fi, lerr := os.Lstat(fullPath); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+				return fmt.Errorf("refusing symlink directory target %q", fullPath)
+			}
+			if err := os.MkdirAll(fullPath, 0o755); err != nil {
 				return err
 			}
-		case tar.TypeReg:
-			os.MkdirAll(filepath.Dir(fullPath), 0755)
-			of, err := os.OpenFile(fullPath, os.O_CREATE|os.O_WRONLY, os.FileMode(hdr.Mode))
+		case tar.TypeReg, tar.TypeRegA:
+			if hdr.Size < 0 || hdr.Size > maxUpgradeSingleFile {
+				return fmt.Errorf("tar entry %q exceeds maximum file size", hdr.Name)
+			}
+			if totalExtracted+hdr.Size > maxUpgradeExtractedBytes {
+				return errors.New("archive exceeds maximum total extracted size")
+			}
+			if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+				return err
+			}
+			if fi, lerr := os.Lstat(fullPath); lerr == nil {
+				if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+					return fmt.Errorf("refusing to overwrite non-regular file %q", fullPath)
+				}
+			}
+			perm := (os.FileMode(hdr.Mode) & 0o755) | 0o600
+			of, err := os.OpenFile(fullPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(of, tr); err != nil {
-				of.Close()
+			limit := int64(maxUpgradeSingleFile) + 1
+			if rem := maxUpgradeExtractedBytes - totalExtracted; rem < limit {
+				limit = rem + 1
+			}
+			n, copyErr := io.Copy(of, io.LimitReader(tr, limit))
+			closeErr := of.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+			totalExtracted += n
+			if n > maxUpgradeSingleFile || totalExtracted > maxUpgradeExtractedBytes {
+				return errors.New("archive exceeds maximum extracted size")
+			}
+			if err := os.Chmod(fullPath, perm); err != nil {
 				return err
 			}
-			of.Close()
 		}
 	}
 	return nil

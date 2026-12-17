@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +37,31 @@ type Client struct {
 	bearer string
 }
 
+func isLoopbackEndpointHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" {
+		return true
+	}
+	if addr, err := netip.ParseAddr(h); err == nil {
+		return addr.Unmap().IsLoopback()
+	}
+	return false
+}
+
+func ValidateTransportURL(u *url.URL) error {
+	if u == nil || u.Scheme == "" || u.Host == "" {
+		return errors.New("client: BaseURL must be absolute")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("client: unsupported BaseURL scheme %q", u.Scheme)
+	}
+	if scheme == "http" && !isLoopbackEndpointHost(u.Hostname()) && os.Getenv("TIDE_INSECURE_HTTP") != "1" {
+		return fmt.Errorf("client: refusing cleartext http:// for remote host %q (use https:// or set TIDE_INSECURE_HTTP=1)", u.Hostname())
+	}
+	return nil
+}
+
 func New(opts Options) (*Client, error) {
 	if opts.BaseURL == "" {
 		return nil, errors.New("client: BaseURL required (try client.Discover())")
@@ -45,6 +72,9 @@ func New(opts Options) (*Client, error) {
 	}
 	if u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("client: BaseURL must be absolute, got %q", opts.BaseURL)
+	}
+	if err := ValidateTransportURL(u); err != nil {
+		return nil, err
 	}
 	httpC := opts.HTTPClient
 	if httpC == nil {
@@ -104,7 +134,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
 		return fmt.Errorf("client: read body: %w", err)
 	}

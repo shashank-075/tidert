@@ -1,8 +1,9 @@
 name: tide
 
 x-local: &local
-  network_mode: host
   restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
 
 services:
   runtime:
@@ -12,8 +13,10 @@ services:
     build:
       context: ../..
       dockerfile: runtime/Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
     environment:
-      TIDE_SERVER__HOST: 127.0.0.1
+      TIDE_SERVER__HOST: 0.0.0.0
       TIDE_SERVER__PORT: "8000"
       TIDE_SERVER__PUBLIC_BASE_URL: http://127.0.0.1:8000
       TIDE_AUTH__ENABLED: "false"
@@ -21,7 +24,7 @@ services:
       TIDE_AUTH__GATEWAY_TOKENS__KEY_FILE: /data/auth/gateway-signing-key.pem
       TIDE_DATABASE__DRIVER: sqlite
       TIDE_DATABASE__DSN: /data/tide.db
-      TIDE_WORKERS__LLM__GATEWAY_URL: http://127.0.0.1:8002
+      TIDE_WORKERS__LLM__GATEWAY_URL: http://gateway:8002
     volumes:
       - runtime-data:/data
 
@@ -30,12 +33,15 @@ services:
     image: ghcr.io/tidert/gateway:${TIDE_VERSION:-latest}
     build:
       context: ../../gateway
+    ports:
+      - "127.0.0.1:8002:8002"
     environment:
-      TIDE_GATEWAY_ADDR: 127.0.0.1:8002
+      TIDE_GATEWAY_ADDR: 0.0.0.0:8002
       TIDE_GATEWAY_DATABASE_URL: sqlite:/data/gateway.db
       TIDE_GATEWAY_ADMIN_KEY: ${TIDE_GATEWAY_ADMIN_KEY:?run ./up.sh}
       TIDE_GATEWAY_MASTER_KEY: ${TIDE_GATEWAY_MASTER_KEY:?run ./up.sh}
-      TIDE_GATEWAY_AUTH_ISSUERS: '[{"issuer":"http://127.0.0.1:8000","jwks_url":"http://127.0.0.1:8000/.well-known/jwks.json","audience":"runtime-gateway"}]'
+      TIDE_GATEWAY_ALLOWED_PRIVATE_HOSTS: runtime
+      TIDE_GATEWAY_AUTH_ISSUERS: '[{"issuer":"http://127.0.0.1:8000","jwks_url":"http://runtime:8000/.well-known/jwks.json","audience":"runtime-gateway"}]'
       TIDE_GATEWAY_CORS_ALLOW_ORIGINS: http://127.0.0.1:8080,http://localhost:8080
       TIDE_GATEWAY_MODAL_PROXY_URL: ""
     volumes:
@@ -46,8 +52,10 @@ services:
     image: ghcr.io/tidert/dashboard:${TIDE_VERSION:-latest}
     build:
       context: ../../dashboard
+    ports:
+      - "127.0.0.1:8080:8080"
     environment:
-      DASHBOARD_LISTEN: 127.0.0.1:8080
+      DASHBOARD_LISTEN: 8080
       GATEWAY_URL: http://127.0.0.1:8002
       BRAND_NAME: ${BRAND_NAME:-Gateway}
       BRAND_TAGLINE: ${BRAND_TAGLINE:-Administration}

@@ -43,7 +43,7 @@ create_user() {
 
 create_dirs() {
     echo "==> creating directories"
-    install -d -o "${SERVICE_USER}" -g "${SERVICE_USER}" -m 0755 "${INSTALL_DIR}"
+    install -d -o root -g "${SERVICE_USER}" -m 0755 "${INSTALL_DIR}"
     install -d -o "${SERVICE_USER}" -g "${SERVICE_USER}" -m 0750 "${LOG_DIR}"
     install -d -o root -g "${SERVICE_USER}" -m 0750 "${ETC_DIR}"
 }
@@ -57,7 +57,7 @@ install_binary() {
         exit 1
     fi
     echo "==> installing gateway-go binary"
-    install -m 0755 -o "${SERVICE_USER}" -g "${SERVICE_USER}" \
+    install -m 0755 -o root -g root \
         "${src}" "${INSTALL_DIR}/gateway-go"
 }
 
@@ -82,12 +82,14 @@ install_env_template() {
         return
     fi
     echo "==> creating env template at ${target}"
-    cat >"${target}" <<'EOF'
+    (
+        umask 077
+        cat >"${target}" <<'EOF'
 # gateway-go runtime config. Restart `tide-gateway` after edits.
 # Keep this file 0640 owned by root:tide.
 
-# --- bind ---
-TIDE_GATEWAY_ADDR=:8002
+# --- bind (loopback by default; terminate TLS via Caddy/nginx in front) ---
+TIDE_GATEWAY_ADDR=127.0.0.1:8002
 
 # --- TLS (only if you terminate TLS at the gateway itself; if Caddy
 #         is in front, leave these empty)
@@ -105,11 +107,15 @@ TIDE_GATEWAY_MASTER_KEY=REPLACE_ME_WITH_32_RANDOM_BYTES_B64URL
 TIDE_GATEWAY_AUTH_JWKS_URL=https://auth.example.com/.well-known/jwks.json
 TIDE_GATEWAY_AUTH_ISSUER=tide
 TIDE_GATEWAY_AUTH_ACCEPT_ISSUERS=["https://auth.example.com"]
+GATEWAY_REQUIRE_TOKEN_EXP=true
+GATEWAY_ADMIN_REQUIRE_MFA=true
 
 # --- per-IP rate limit (pre-auth) ---
+# Flip TIDE_GATEWAY_TRUST_PROXY_HEADERS=1 only after placing Caddy/nginx on 127.0.0.1 in front.
 TIDE_GATEWAY_PREAUTH_IP_RPS=200
 TIDE_GATEWAY_PREAUTH_IP_BURST=400
-TIDE_GATEWAY_TRUST_PROXY_HEADERS=1
+TIDE_GATEWAY_TRUST_PROXY_HEADERS=0
+TIDE_GATEWAY_TRUSTED_PROXIES=127.0.0.1,::1
 
 # --- per-user rate limit ---
 TIDE_GATEWAY_USER_RPS=5000
@@ -131,6 +137,7 @@ TIDE_GATEWAY_CORS_ALLOW_ORIGINS=http://localhost:5173,http://localhost:3000,http
 # --- log level ---
 TIDE_GATEWAY_LOG_LEVEL=info
 EOF
+    )
     chmod 0640 "${target}"
     chown "root:${SERVICE_USER}" "${target}"
     echo "    -> edit ${target} now, then re-run this script (or just systemctl restart)"

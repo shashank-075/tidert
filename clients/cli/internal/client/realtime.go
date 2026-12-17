@@ -92,6 +92,9 @@ func NewRealtime(opts RealtimeOptions) (*Realtime, error) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("realtime: unsupported scheme %q", u.Scheme)
 	}
+	if err := ValidateTransportURL(u); err != nil {
+		return nil, err
+	}
 	if opts.UserID == "" {
 		return nil, errors.New("realtime: UserID is required")
 	}
