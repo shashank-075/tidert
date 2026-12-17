@@ -67,6 +67,8 @@ type model struct {
 	calls int
 	// inputs holds, for each request, the text of all its messages.
 	inputs []string
+	// heads holds, for each request, its first message and its last one.
+	heads [][2]string
 }
 
 func newModel() *model {
@@ -137,6 +139,19 @@ func (m *model) inputWith(text string) string {
 	return ""
 }
 
+// without counts the conversation requests that end with a message holding last and do not start with text.
+func (m *model) without(text, last string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, r := range m.heads {
+		if strings.HasPrefix(r[1], last) && !strings.Contains(r[0], text) {
+			n++
+		}
+	}
+	return n
+}
+
 func (m *model) seenAuth() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -204,6 +219,9 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 	delay := m.delay
 	m.sizes = append(m.sizes, size)
 	m.inputs = append(m.inputs, input.String())
+	if n := len(req.Messages); n > 0 {
+		m.heads = append(m.heads, [2]string{textOf(req.Messages[0].Content), textOf(req.Messages[n-1].Content)})
+	}
 	if window > 0 && size > window {
 		m.refused++
 	}

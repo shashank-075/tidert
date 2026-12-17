@@ -51,19 +51,6 @@ func BenchmarkNormalize_OneFix(b *testing.B) {
 	}
 }
 
-// BenchmarkNormalize_AnthropicExtractSystem fires the system-extraction
-// rule. The rule allocates one string per merge.
-// Target: < 1 µs marginal cost.
-func BenchmarkNormalize_AnthropicExtractSystem(b *testing.B) {
-	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		b.StopTimer()
-		req := buildRequestWithSystemMessages(10)
-		b.StartTimer()
-		Normalize(req, "anthropic", "claude-sonnet-4-7")
-	}
-}
-
 // BenchmarkNormalize_O1RenameAndStrip exercises the o1/o3 path:
 // rename max_tokens, strip blocked params, fold system into user.
 // Target: < 1.5 µs marginal cost.
@@ -170,24 +157,6 @@ func buildRequestWithMissingContent(n int) *Request {
 		},
 	})
 	return &Request{Model: "deepseek-chat", Messages: msgs}
-}
-
-// buildRequestWithSystemMessages forces the Anthropic extract-system
-// path to fire.
-func buildRequestWithSystemMessages(n int) *Request {
-	msgs := []Message{
-		{Role: "system", Content: "First system block."},
-		{Role: "system", Content: "Second system block."},
-		{Role: "user", Content: "Hi."},
-	}
-	for i := 0; i < n-3; i++ {
-		msgs = append(msgs, Message{Role: "user", Content: "more"})
-	}
-	return &Request{
-		Model:    "claude-sonnet-4-7",
-		Messages: msgs,
-		Params:   map[string]any{},
-	}
 }
 
 // buildO1HostileRequest carries every param o1 rejects + a system

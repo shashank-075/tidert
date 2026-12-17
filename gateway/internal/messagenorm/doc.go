@@ -14,8 +14,6 @@
 //     it requires the arguments to be a JSON-encoded string.
 //   - OpenAI's o1/o3 family rejects `max_tokens`; it requires
 //     `max_completion_tokens` instead.
-//   - Anthropic requires a top-level `system` field; an embedded
-//     `{role: "system"}` message is silently ignored.
 //   - OpenRouter rejects requests without an `HTTP-Referer` header.
 //
 // Patching these case by case is unsustainable: providers ship new

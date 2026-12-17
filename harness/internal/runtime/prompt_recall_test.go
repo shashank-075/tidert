@@ -106,6 +106,30 @@ func TestPromptRecall_AnOldFactOutOfViewComesBackVerbatimUnderTheCeiling(t *test
 	}
 }
 
+func TestPromptRecall_NoMessageLeavesTheViewToMakeRoomForARecall(t *testing.T) {
+	ask := "and the second one?"
+	run := func(sid string, window int) *recallLLM {
+		sess := newProjectingSessions(sid)
+		seedLongConversation(t, sess, sid, 60, ask)
+		lc := &recallLLM{ceilingLLM: ceilingLLM{lastAsk: ask}}
+		e := newEngine(t, &stubApps{app: realDispatchApp()}, sess, lc)
+		e.ModelWindowLookup = func(string) int { return window }
+		e.PromptCounter = &fakeTokenizer{}
+		e.RecallMaxHits, e.RecallShare, e.RecallMaxBytes = 4, 0.1, 64_000
+		e.Recall = func(string, string, int) ([]runtime.RecallHit, bool) { return nil, true }
+		if _, err := e.Run(context.Background(), runtime.TurnInput{AppID: "rt3-app", SessionID: sid, UserID: "u"}); err != nil {
+			t.Fatal(err)
+		}
+		return lc
+	}
+	whole := run("sess-whole", 1_000_000)
+	size := whole.sizes[0]
+	tight := run("sess-tight", size+size*12/100+4096)
+	if tight.withNote != 0 || tight.sizes[0] != size {
+		t.Fatalf("a request of %d tokens under its limit was cut to %d to make room for a recall", size, tight.sizes[0])
+	}
+}
+
 func TestPromptRecall_NothingIsAddedWhenTheWholeConversationIsInView(t *testing.T) {
 	sid := "sess-recall-fits"
 	sess := newProjectingSessions(sid)

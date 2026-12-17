@@ -36,12 +36,6 @@ type Request struct {
 	Params   map[string]any
 	Headers  map[string]string
 
-	// System is the canonical "system prompt" extracted from the
-	// messages slice when normalisation requires it (Anthropic puts
-	// system at the top level, not in messages[]). Rules that extract
-	// stash here; the dispatcher reads at send time.
-	System string
-
 	// providerID is set by Normalize() before the rule chain runs so
 	// each rule can read it without re-parsing the slug.
 	providerID ProviderID

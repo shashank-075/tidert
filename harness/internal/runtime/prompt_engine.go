@@ -88,11 +88,11 @@ func (e *Engine) preparePrompt(ctx context.Context, in TurnInput, agent *schema.
 
 	window := l.window(e.resolvedModelWindow(*snap, brain))
 	ceiling := l.ceiling(promptCeiling(window, brain))
-	fitCeiling := ceiling
-	if e.Recall != nil && ceiling > 0 {
-		fitCeiling = ceiling - e.recallRoom(ceiling, 0)
-	}
-	if ceiling > 0 && m.total() > fitCeiling {
+	if ceiling > 0 && m.total() > ceiling {
+		fitCeiling := ceiling
+		if e.Recall != nil {
+			fitCeiling = ceiling - e.recallRoom(ceiling, 0)
+		}
 		e.countLater(in.SessionID, brain.Provider, brain.Model, l, m.missing)
 		before := m.total()
 		fixedCost := 0

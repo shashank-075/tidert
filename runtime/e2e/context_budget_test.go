@@ -46,6 +46,8 @@ type budgetRun struct {
 	scale    float64
 	tools    bool
 	messages int
+	// config is added to the runtime's configuration.
+	config string
 }
 
 // runBudget holds a long conversation of real texts under a window the provider enforces in its own tokens, and says
@@ -56,7 +58,7 @@ func runBudget(t *testing.T, b budgetRun) {
 		window = w
 	}
 	texts := realTexts(t, b.messages)
-	rt := startRuntime(t)
+	rt := startRuntimeWith(t, b.config)
 	tokenizer := b.model
 	if b.scale > 0 {
 		tokenizer = "openai/gpt-4o"
@@ -128,6 +130,12 @@ func runBudget(t *testing.T, b budgetRun) {
 			t.Errorf("an automatic compaction fires at the compaction point and frees a tenth of the limit: %s", line)
 		}
 	}
+	if refused == 0 && fitted > 0 {
+		t.Errorf("%d requests lost messages without a compaction", fitted)
+	}
+	if n := rt.llm.without("You are main.", "part "); n > 0 && !b.tools {
+		t.Errorf("%d requests of the agent went without its system prompt", n)
+	}
 	allowed := 0
 	if b.scale > 0 {
 		allowed = 1
@@ -142,6 +150,10 @@ func runBudget(t *testing.T, b budgetRun) {
 
 func TestContextBudget_ALongConversationOfRealTexts(t *testing.T) {
 	runBudget(t, budgetRun{model: "deepseek-chat", messages: 60})
+}
+
+func TestContextBudget_WithRecallAndTheSummaryTree(t *testing.T) {
+	runBudget(t, budgetRun{model: "deepseek-chat", messages: 60, config: "runtime:\n  context:\n    recall: true\n    tree: true\n"})
 }
 
 func TestContextBudget_ToolResultsOfRealDocuments(t *testing.T) {

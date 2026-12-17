@@ -169,10 +169,7 @@ var ruleDedupConsecutiveSystem = Rule{
 				len(out) > 0 &&
 				out[len(out)-1].Role == "system" {
 				// Merge into the previous system message.
-				a, _ := out[len(out)-1].Content.(string)
-				b, _ := req.Messages[i].Content.(string)
-				merged := a + "\n\n" + b
-				out[len(out)-1].Content = merged
+				out[len(out)-1].Content = joinContent(out[len(out)-1].Content, req.Messages[i].Content)
 				continue
 			}
 			out = append(out, req.Messages[i])
