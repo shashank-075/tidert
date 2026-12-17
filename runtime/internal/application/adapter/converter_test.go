@@ -123,3 +123,18 @@ func BenchmarkConverter_Turn(b *testing.B) {
 		}
 	})
 }
+
+func TestConverter_AMessageShortenedInTheViewIsSentShortened(t *testing.T) {
+	result := func(text string) sessionstore.Message {
+		return sessionstore.Message{Seq: 7, Role: "tool", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeToolResult,
+			ToolResult: &sessionstore.ToolResultSpec{ToolCallID: "c1", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: text}}}}}}
+	}
+	call := sessionstore.Message{Seq: 6, Role: "assistant", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeToolCall, ToolCall: &sessionstore.ToolCallSpec{ID: "c1", Name: "read"}}}}
+	c := adapter.NewConverter(adapter.Options{})
+	for _, text := range []string{"the whole result", "the result", "the result\n\n<recalled>a fact</recalled>", "the whole result"} {
+		out := c.Convert(context.Background(), []sessionstore.Message{call, result(text)})
+		if got := out[len(out)-1].Content; got != text {
+			t.Fatalf("the view holds %q and the model gets %q", text, got)
+		}
+	}
+}

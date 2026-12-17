@@ -57,6 +57,8 @@ type model struct {
 	tokenizer string
 	// scale makes the provider count more than its tokenizer, as a provider whose vocabulary is not published does.
 	scale float64
+	// unseen is added for each tool call sent back: text the provider counts and the runtime does not.
+	unseen int
 	// summaryFault says how the nth summary call goes wrong: "error", "empty", "cut" at the length limit, "slow", or "".
 	summaryFault func(n int) string
 	refused      int
@@ -152,6 +154,19 @@ func (m *model) without(text, last string) int {
 	return n
 }
 
+// quoting counts the requests that hold a text of the given form.
+func (m *model) quoting(re *regexp.Regexp) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, in := range m.inputs {
+		if re.MatchString(in) {
+			n++
+		}
+	}
+	return n
+}
+
 func (m *model) seenAuth() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -186,13 +201,16 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 	size := 0
 	var input strings.Builder
 	m.mu.Lock()
-	tokenizer, scale := m.tokenizer, m.scale
+	tokenizer, scale, unseen := m.tokenizer, m.scale, m.unseen
 	m.mu.Unlock()
 	if scale == 0 {
 		scale = 1
 	}
 	for _, msg := range req.Messages {
 		text := textOf(msg.Content)
+		if msg.Role == "tool" {
+			size += unseen
+		}
 		if tokenizer != "" {
 			n, _ := tokencount.OfflineExactCount(text, tokenizer)
 			size += int(float64(n)*scale) + 4

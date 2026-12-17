@@ -251,7 +251,7 @@ func (m *summaryMaintainer) prepare(sid string) {
 	}
 
 	cfg, brain, agentID, byok := m.compactor.resolveContextConfig(context.Background(), snap.AppID, sid)
-	snap.Messages = contextcompact.Sized(snap.Messages, contextcompact.ObsParamsOf(cfg), brain.Model)
+	snap.Messages = contextcompact.Sized(snap.Messages, snap.Recalls, contextcompact.ObsParamsOf(cfg), brain.Model)
 	keep := 0
 	if cfg != nil {
 		keep = cfg.KeepRecent

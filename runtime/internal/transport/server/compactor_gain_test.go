@@ -137,3 +137,28 @@ func TestCompactionGain_ARecapAsLargeAsWhatItReplacesIsNotApplied(t *testing.T) 
 		t.Fatalf("the announced compaction is closed as not applied: %+v", ev)
 	}
 }
+
+// The passages recalled beside the messages leave with them: short messages that carry long recalls are worth a compaction.
+func TestCompactionGain_TheRecallsBesideTheMessagesWeighToo(t *testing.T) {
+	g := &gainCase{bus: newCompactorTestBus(t), sid: "recalls", llm: &fakeLLM{reply: "SUMMARY"}}
+	block := strings.Repeat("recalled ", 1000)
+	for i := range 12 {
+		role, kind := "user", sessionstore.EventUserMessage
+		if i%2 == 1 {
+			role, kind = "assistant", sessionstore.EventAssistantMessage
+		}
+		seq := g.add(t, sessionstore.Event{Type: kind, Message: &sessionstore.MessagePayload{Role: role, Content: "a short message"}})
+		g.add(t, sessionstore.Event{Type: sessionstore.EventContextRecalled, Recall: &sessionstore.RecallPayload{TargetSeq: seq, Text: block}})
+	}
+	apps := &fakeApps{app: &appmgr.RuntimeApp{Definition: &schema.AppDefinition{
+		Agents: []schema.Agent{{Brain: schema.Brain{Provider: "fake", Model: "gpt-4o", Context: &schema.ContextConfig{MaxTokens: 20_000, CompressionTrigger: 0.7}}}},
+	}}}
+	g.c = newContextCompactor(g.bus, apps, g.llm, discardLog())
+	if err := g.c.CompactSession(byItself(true, 12_200), g.sid, "summarize", 2); err != nil {
+		t.Fatal(err)
+	}
+	snap := mustSnap(t, g.bus, g.sid)
+	if snap.ContextCompaction == nil || snap.ContextCompaction.CutoffSeq == 0 {
+		t.Fatal("12,000 tokens of recalls fill the context and nothing was compacted")
+	}
+}

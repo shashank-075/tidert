@@ -49,3 +49,19 @@ func TestPromptLedger_ACountFarBelowTheTextIsNotTheSizeOfTheRequest(t *testing.T
 		t.Fatalf("the same after a restart: %d, want %d", got, sent.total())
 	}
 }
+
+// A request the provider counts half as large again as the engine teaches a correction. What an earlier request had set
+// aside as its own must not be added on top of it.
+func TestPromptLedger_ALearnedCorrectionDoesNotCountTheSameGapTwice(t *testing.T) {
+	l := &promptLedger{model: "gpt-4o", bySeq: map[uint64]sized{}, byHash: map[uint64]sized{}, counting: map[pieceKey]struct{}{}, prior: 16}
+	fixed := []promptPiece{textPiece(strings.Repeat("hello ", 20_000))}
+	msgs := []sessionstore.Message{{Seq: 1, Role: "user", Content: "hi"}}
+	first := l.measure(fixed, msgs)
+	l.learn(first, first.counted+900)
+	real := first.counted * 3 / 2
+	l.learn(l.measure(fixed, msgs), real)
+	l.anchor = nil
+	if got := l.measure(fixed, msgs).total(); got < real*99/100 || got > real*102/100 {
+		t.Fatalf("the provider counted %d and the same request is measured at %d", real, got)
+	}
+}

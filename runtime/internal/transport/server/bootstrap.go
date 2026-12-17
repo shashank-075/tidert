@@ -1160,7 +1160,6 @@ func (d *Daemon) Start(ctx context.Context) error {
 		}
 	}
 	d.mirrorAttachments()
-	d.followRecall()
 	for _, keys := range d.keySets {
 		if err := keys.Start(ctx); err != nil {
 			return fmt.Errorf("daemon: jwks of %s: %w", keys.cfg.Issuer, err)
@@ -1171,6 +1170,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 	d.startWorkers(ctx)
 	d.buildEngine()
+	d.followRecall()
 	safego.Go("server.runSignInPrune", func() { d.runSignInPrune(ctx) })
 	d.subscribeToEventBus()
 	d.subscribeBrowserFrames()

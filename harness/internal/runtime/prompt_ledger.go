@@ -383,11 +383,15 @@ func (l *promptLedger) learn(sent promptMeasure, real int) {
 		return
 	}
 	if size := sent.counted + l.prior*sent.messages; size >= minPlausibleTokens && sent.images == 0 && float64(real) > float64(size)*driftFrom {
-		l.drift = math.Min(float64(real)/float64(size), maxScale)
+		// The drift explains the whole gap: what was set aside as the request's own would be counted twice.
+		l.drift, l.base, l.frame, l.learned = math.Min(float64(real)/float64(size), maxScale), 0, 0, false
 		return
 	}
 	l.drift = 0
 	rest := real - sent.counted - l.base
+	if rest < 0 {
+		l.base = max(l.base+rest, 0)
+	}
 	if sent.images == 0 {
 		f := ceilDiv(rest, sent.messages)
 		if f > maxMessageFrame {

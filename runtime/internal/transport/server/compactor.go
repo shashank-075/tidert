@@ -116,7 +116,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 
 	cfg, brain, agentID, byok := c.resolveContextConfig(ctx, snap.AppID, sessionID)
 
-	snap.Messages = contextcompact.Sized(snap.Messages, contextcompact.ObsParamsOf(cfg), brain.Model)
+	snap.Messages = contextcompact.Sized(snap.Messages, snap.Recalls, contextcompact.ObsParamsOf(cfg), brain.Model)
 
 	keepRecent := keepLast
 	if keepRecent <= 0 && cfg != nil {
@@ -179,13 +179,13 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	if strategy == contextcompact.StrategySummarize {
 		effectiveStrategy = contextcompact.StrategySummarize
 	}
+	need := leastGain(cause)
 	tokensBefore := viewTokens(snap, brain.Model)
 	sliding := c.nonBlocking && c.slide && contextcompact.IsHotPath(ctx)
 	var ready *contextcompact.Result
 	if strategy == contextcompact.StrategySummarize && !sliding {
-		ready = c.readyCut(snap, cut, treeRecap, brain.Model)
+		ready = c.readyCut(snap, cut, treeRecap, need, brain.Model)
 	}
-	need := leastGain(cause)
 	if ready != nil && tokensBefore-c.tokensAfter(snap, *ready, brain.Model) < need {
 		ready = nil
 		// What is ready frees too little. While the next request still fits, a turn does not wait for a better summary:
@@ -1038,18 +1038,23 @@ func plainText(m sessionstore.Message) string {
 
 // readyCut is the compaction that needs no model call: a cut of the summary tree, or the summary prepared in the
 // background.
-func (c *contextCompactor) readyCut(snap sessionstore.SessionSnapshot, cut, treeRecap int, model string) *contextcompact.Result {
+func (c *contextCompactor) readyCut(snap sessionstore.SessionSnapshot, cut, treeRecap, need int, model string) *contextcompact.Result {
+	var fromTree *contextcompact.Result
 	if c.tree != nil {
 		if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, treeRecap, model); ok {
-			return &r
+			fromTree = &r
 		}
+	}
+	if fromTree != nil && viewTokens(snap, model)-c.tokensAfter(snap, *fromTree, model) >= need {
+		return fromTree
 	}
 	if c.nonBlocking {
-		if r, ok := c.tryApplyPrepared(snap); ok {
+		// The tree can be behind the conversation: the prepared summary may reach further.
+		if r, ok := c.tryApplyPrepared(snap); ok && (fromTree == nil || r.CutoffSeq > fromTree.CutoffSeq) {
 			return &r
 		}
 	}
-	return nil
+	return fromTree
 }
 
 // autoGainShare is the least share of the limit an automatic compaction must free. Under it, the context is back at its
