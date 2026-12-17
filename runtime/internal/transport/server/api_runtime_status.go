@@ -31,10 +31,17 @@ func (d *Daemon) runtimeStatus() runtimeStatusSnap {
 }
 
 func (d *Daemon) getRuntimeStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, d.runtimeStatus())
+	snap := d.runtimeStatus()
+	if (d.isolatesAgents() || d.jwtVerifier != nil) && !callerIsAdmin(r.Context()) {
+		snap.LLMBinary = ""
+	}
+	writeJSON(w, http.StatusOK, snap)
 }
 
 func (d *Daemon) retryLLMWorker(w http.ResponseWriter, r *http.Request) {
+	if !d.requireDaemonAdmin(w, r) {
+		return
+	}
 	if err := d.startLLMWorker(context.Background()); err != nil {
 		writeError(w, http.StatusInternalServerError, "retry_failed", err.Error())
 		return

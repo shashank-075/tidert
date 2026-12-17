@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	nethttp "net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -74,7 +75,8 @@ func New(opts Options, logger *slog.Logger) *Server {
 	// (v1.2.1) predates PNA and never sets this header. Without it, the
 	// bounce page's own-port discovery silently fails and "Configure"
 	// never flips to "Connected" even after a real OAuth grant.
-	r.Use(allowPrivateNetwork)
+	r.Use(allowPrivateNetwork(opts.CORSOrigins, opts.ProjectOrigin))
+	r.Use(crossOriginMutationGuard(opts.CORSOrigins, opts.ProjectOrigin))
 	corsMethods := []string{"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"}
 	corsExposed := []string{"Link", "X-Request-ID"}
 	staticCORS := cors.Handler(cors.Options{
@@ -121,13 +123,70 @@ func New(opts Options, logger *slog.Logger) *Server {
 	return s
 }
 
-func allowPrivateNetwork(next nethttp.Handler) nethttp.Handler {
-	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
-			w.Header().Set("Access-Control-Allow-Private-Network", "true")
-		}
-		next.ServeHTTP(w, r)
-	})
+func isSameHostOrigin(r *nethttp.Request, origin string) bool {
+	if r.Host == "" || origin == "" {
+		return false
+	}
+	return strings.EqualFold(origin, "http://"+r.Host) || strings.EqualFold(origin, "https://"+r.Host)
+}
+
+func isBrowserOriginAllowed(r *nethttp.Request, origin string, corsOrigins []string, projectOrigin func(string) bool) bool {
+	if origin == "" || strings.EqualFold(origin, "null") {
+		return false
+	}
+	if isSameHostOrigin(r, origin) {
+		return true
+	}
+	if len(corsOrigins) > 0 && staticOriginAllowed(corsOrigins, origin) {
+		return true
+	}
+	if projectOrigin != nil && projectOrigin(origin) {
+		return true
+	}
+	return false
+}
+
+func allowPrivateNetwork(corsOrigins []string, projectOrigin func(string) bool) func(nethttp.Handler) nethttp.Handler {
+	return func(next nethttp.Handler) nethttp.Handler {
+		return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+			if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
+				if isBrowserOriginAllowed(r, r.Header.Get("Origin"), corsOrigins, projectOrigin) {
+					w.Header().Set("Access-Control-Allow-Private-Network", "true")
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func crossOriginMutationGuard(corsOrigins []string, projectOrigin func(string) bool) func(nethttp.Handler) nethttp.Handler {
+	return func(next nethttp.Handler) nethttp.Handler {
+		return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+			switch r.Method {
+			case nethttp.MethodGet, nethttp.MethodHead, nethttp.MethodOptions:
+				next.ServeHTTP(w, r)
+				return
+			}
+			if strings.HasPrefix(r.URL.Path, "/api/public/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			origin := strings.TrimSpace(r.Header.Get("Origin"))
+			secSite := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
+			if origin == "" && secSite != "cross-site" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if isBrowserOriginAllowed(r, origin, corsOrigins, projectOrigin) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			writeJSON(w, nethttp.StatusForbidden, map[string]string{
+				"error":   "cross_origin_forbidden",
+				"message": "cross-origin browser requests are not permitted from this origin",
+			})
+		})
+	}
 }
 
 func (s *Server) Router() chi.Router { return s.router }

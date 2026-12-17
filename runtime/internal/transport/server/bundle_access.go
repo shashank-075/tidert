@@ -99,6 +99,10 @@ func (d *Daemon) requireAppOwner(w http.ResponseWriter, r *http.Request) bool {
 // Returns false and writes the response when access is denied.
 func (d *Daemon) requirePerUserSecretAccess(w http.ResponseWriter, r *http.Request) bool {
 	appID := chi.URLParam(r, "app_id")
+	if appID == bgAuthApp || strings.HasPrefix(appID, "__") {
+		writeError(w, http.StatusNotFound, "app_not_found", "app not found")
+		return false
+	}
 	app, err := d.appMgr.GetApp(r.Context(), appID)
 	if err != nil {
 		writeError(w, appMgrErrStatus(err), "app_not_found", err.Error())

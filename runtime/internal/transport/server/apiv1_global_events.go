@@ -45,6 +45,16 @@ func (d *Daemon) v1StreamAll(w http.ResponseWriter, r *http.Request, owner strin
 	defer sub.Cancel()
 	v1OpenStream(w)
 	flusher.Flush()
+	folderOf := func(sid string) string {
+		st, err := d.sessionStore.State(sid)
+		if err != nil {
+			return ""
+		}
+		st.RLock()
+		wd := st.Workdir
+		st.RUnlock()
+		return wd
+	}
 	send := func(ev sessionstore.Event) {
 		if !agentAllowed(ev.AppID) {
 			return
@@ -52,6 +62,11 @@ func (d *Daemon) v1StreamAll(w http.ResponseWriter, r *http.Request, owner strin
 		kind, data, ok := v1PublicEvent(ev)
 		if !ok || (kind == "text.delta" && !deltas) {
 			return
+		}
+		if kind == "approval.requested" {
+			data["params"] = paramsInFolder(data["params"], folderOf(ev.SessionID))
+		} else if kind == "tool.call" {
+			data["arguments"] = paramsInFolder(data["arguments"], folderOf(ev.SessionID))
 		}
 		conversation := v1PublicID(ev.SessionID)
 		data["seq"], data["conversation"], data["agent"] = ev.Seq, conversation, ev.AppID

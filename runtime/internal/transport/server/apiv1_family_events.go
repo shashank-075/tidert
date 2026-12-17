@@ -58,6 +58,8 @@ func v1FamilySender(w io.Writer, root string, folder func(string) string, since 
 		}
 		if kind == "approval.requested" {
 			data["params"] = paramsInFolder(data["params"], folder(ev.SessionID))
+		} else if kind == "tool.call" {
+			data["arguments"] = paramsInFolder(data["arguments"], folder(ev.SessionID))
 		}
 		data["seq"] = ev.Seq
 		data["conversation"] = v1PublicID(ev.SessionID)

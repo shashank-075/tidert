@@ -765,9 +765,16 @@ func (c *Config) Validate() error {
 	if err := c.Auth.validateGatewayTokens(); err != nil {
 		return err
 	}
-	if c.Auth.Enabled && !c.Auth.DevMode &&
-		c.Auth.JWKSURL == "" && c.Auth.Issuer == "" && c.Auth.ServiceURL == "" && len(c.Auth.Issuers) == 0 {
-		return fmt.Errorf("config: auth.enabled requires one of auth.jwks_url, auth.issuer, auth.service_url, auth.issuers (or auth.dev_mode)")
+	if c.Auth.Enabled && !c.Auth.DevMode {
+		if c.Auth.JWKSURL != "" && !jwksURLAllowed(c.Auth.JWKSURL) {
+			return fmt.Errorf("config: auth.jwks_url %q must use https (or http on loopback)", c.Auth.JWKSURL)
+		}
+		if c.Auth.JWKSURL == "" && c.Auth.Issuer != "" && !jwksURLAllowed(c.Auth.Issuer) {
+			return fmt.Errorf("config: auth.issuer %q must use https (or http on loopback)", c.Auth.Issuer)
+		}
+		if c.Auth.JWKSURL == "" && c.Auth.Issuer == "" && c.Auth.ServiceURL == "" && len(c.Auth.Issuers) == 0 {
+			return fmt.Errorf("config: auth.enabled requires one of auth.jwks_url, auth.issuer, auth.service_url, auth.issuers (or auth.dev_mode)")
+		}
 	}
 	for _, o := range c.Server.CORSOrigins {
 		if o == "*" && len(c.Server.CORSOrigins) > 1 {

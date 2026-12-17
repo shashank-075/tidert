@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -48,6 +49,25 @@ type discoveredAuth struct {
 }
 
 var wwwAuthResourceRe = regexp.MustCompile(`(?i)resource_metadata\s*=\s*"([^"]+)"`)
+
+func oauthEndpointSecure(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	if u.Scheme != "http" {
+		return false
+	}
+	host := strings.Trim(u.Hostname(), "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
 
 func parseWWWAuthenticate(header string) string {
 	if m := wwwAuthResourceRe.FindStringSubmatch(header); m != nil {
@@ -111,6 +131,13 @@ func (d *discoverer) discover(ctx context.Context, serverURL string) (discovered
 	}
 	if meta.Issuer == "" {
 		meta.Issuer = issuer
+	} else if strings.TrimRight(meta.Issuer, "/") != strings.TrimRight(issuer, "/") {
+		return discoveredAuth{}, fmt.Errorf("mcpoauth: issuer mismatch: expected %q, got %q", issuer, meta.Issuer)
+	}
+	for _, ep := range []string{meta.AuthorizationEndpoint, meta.TokenEndpoint, meta.RegistrationEndpoint, meta.RevocationEndpoint} {
+		if ep != "" && !oauthEndpointSecure(ep) {
+			return discoveredAuth{}, fmt.Errorf("mcpoauth: insecure OAuth endpoint %q", ep)
+		}
 	}
 	out := discoveredAuth{meta: meta, resourceScopes: resourceScopes, resource: resource}
 

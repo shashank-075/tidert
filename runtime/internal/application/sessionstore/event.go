@@ -656,7 +656,11 @@ func (e Event) ClientView() (Event, bool) {
 		e.Message = &msg
 	}
 	if WorkHidden != nil && e.AppID != "" && WorkHidden(e.AppID) {
-		if e.Type == EventAssistantReasoningDelta || e.Type == EventAssistantDelta {
+		switch e.Type {
+		case EventAssistantReasoningDelta, EventAssistantDelta,
+			EventMemoryRemember, EventMemoryFactAdded,
+			EventGoalSet, EventTodoAdded, EventTodoUpdated, EventToolAllowed,
+			EventContextCompacted, EventContextSummaryPrepared:
 			return e, false
 		}
 		e = e.withoutWork()
@@ -705,6 +709,11 @@ func shownApproval(payload map[string]any) map[string]any {
 }
 
 func (e Event) withoutWork() Event {
+	if e.Meta != nil && e.Meta.ContextExtra != "" {
+		meta := *e.Meta
+		meta.ContextExtra = ""
+		e.Meta = &meta
+	}
 	if e.Tool != nil {
 		e.Tool = &ToolPayload{CallID: e.Tool.CallID, Name: e.Tool.Name, Status: e.Tool.Status, LiveTokens: e.Tool.LiveTokens, DurationMs: e.Tool.DurationMs, Parts: shownParts(e.Tool.Parts)}
 	}

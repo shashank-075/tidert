@@ -3,8 +3,14 @@ package http
 import (
 	"net"
 	"net/http"
+	"os"
 	"strings"
 )
+
+func trustPrivateProxy() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("TIDE_TRUST_PRIVATE_PROXY")))
+	return v != "0" && v != "false" && v != "no"
+}
 
 func proxiedClientIP(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -25,10 +31,12 @@ func forwardedClientIP(r *http.Request) string {
 		host = r.RemoteAddr
 	}
 	ip := net.ParseIP(host)
-	if ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
-		parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-		if hop := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); hop != nil {
-			ip = hop
+	if ip != nil && (ip.IsLoopback() || (ip.IsPrivate() && trustPrivateProxy())) {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			parts := strings.Split(xff, ",")
+			if hop := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); hop != nil {
+				ip = hop
+			}
 		}
 	}
 	if ip != nil && isCloudflare(ip) {

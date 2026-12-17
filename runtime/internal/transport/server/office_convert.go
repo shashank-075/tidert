@@ -187,7 +187,7 @@ func (d *Daemon) serveOfficePDF(w http.ResponseWriter, r *http.Request, abs stri
 		defer f.Close()
 		name := filepath.Base(abs) + ".pdf"
 		w.Header().Set("Content-Type", "application/pdf")
-		w.Header().Set("Content-Disposition", "inline; filename=\""+name+"\"")
+		w.Header().Set("Content-Disposition", formatContentDisposition("inline", name))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		http.ServeContent(w, r, name, fi.ModTime(), f)
 	case convPending:

@@ -96,6 +96,11 @@ func (d *Daemon) installApp(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func isRemoteAppSource(src string) bool {
+	s := strings.ToLower(strings.TrimSpace(src))
+	return strings.HasPrefix(s, "hub://") || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
+}
+
 func (d *Daemon) upgradeApp(w http.ResponseWriter, r *http.Request) {
 	if !d.requireAppOwner(w, r) {
 		return
@@ -105,6 +110,18 @@ func (d *Daemon) upgradeApp(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
+	}
+	if !d.mayActOnHost(r.Context()) {
+		src := strings.TrimSpace(req.Source)
+		if src == "" {
+			if cur, gerr := d.appMgr.GetApp(r.Context(), appID); gerr == nil && cur != nil {
+				src = strings.TrimSpace(cur.Source)
+			}
+		}
+		if src == "" || !isRemoteAppSource(src) {
+			writeError(w, http.StatusForbidden, "admin_only", "upgrading from a path on the server is reserved to administrators")
+			return
+		}
 	}
 	app, err := d.appMgr.Upgrade(r.Context(), appID, req.Source, bearerToken(r))
 	if err != nil {
@@ -575,22 +592,31 @@ func resolveDocsMarkdownPath(bundle, rel string) (string, error) {
 
 func (d *Daemon) serveIcon(w http.ResponseWriter, r *http.Request) {
 	appID := chi.URLParam(r, "app_id")
+	if !d.appVisibleGate(w, r, appID) {
+		return
+	}
 	app, err := d.appMgr.GetApp(r.Context(), appID)
 	if err != nil {
 		writeError(w, appMgrErrStatus(err), "icon_failed", err.Error())
 		return
 	}
-	bundle := filepath.Join(d.cfg.Apps.Root, appID)
-
-	w.Header().Set("Cache-Control", "no-cache")
-
-	if app.Icon != "" && isImageRef(app.Icon) {
-		serveBundleFile(w, r, bundle, filepath.Join(bundle, "assets", app.Icon))
+	bundle, ok := withinDir(d.cfg.Apps.Root, filepath.Join(d.cfg.Apps.Root, appID))
+	if !ok || bundle == filepath.Clean(d.cfg.Apps.Root) {
+		writeError(w, http.StatusForbidden, "forbidden", "invalid app id")
 		return
 	}
-	matches, _ := filepath.Glob(filepath.Join(bundle, "assets", "icon.*"))
+
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	assetsDir := filepath.Join(bundle, "assets")
+	if app.Icon != "" && isImageRef(app.Icon) {
+		serveBundleFile(w, r, assetsDir, filepath.Join(assetsDir, filepath.Clean("/"+app.Icon)), false)
+		return
+	}
+	matches, _ := filepath.Glob(filepath.Join(assetsDir, "icon.*"))
 	if len(matches) > 0 {
-		serveBundleFile(w, r, bundle, matches[0])
+		serveBundleFile(w, r, assetsDir, matches[0], false)
 		return
 	}
 	svg := renderBrandTileSVG(appID, app.Name, app.Color)
@@ -603,6 +629,7 @@ func (d *Daemon) serveIcon(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 	_, _ = w.Write([]byte(svg))
 }
 
@@ -732,19 +759,24 @@ func (d *Daemon) listFiles(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "app_not_found", "app \""+appID+"\" is not installed or not enabled")
 		return
 	}
-	bundle := filepath.Join(d.cfg.Apps.Root, appID)
+	bundle, ok := withinDir(d.cfg.Apps.Root, filepath.Join(d.cfg.Apps.Root, appID))
+	if !ok || bundle == filepath.Clean(d.cfg.Apps.Root) {
+		writeError(w, http.StatusForbidden, "forbidden", "invalid app id")
+		return
+	}
 	subdir := r.URL.Query().Get("subdir")
 	target := bundle
 	if subdir != "" {
-		target = filepath.Join(bundle, filepath.Clean(subdir))
-		if !strings.HasPrefix(target, bundle) {
+		resolved, ok := withinDir(bundle, filepath.Join(bundle, subdir))
+		if !ok {
 			writeError(w, http.StatusForbidden, "forbidden", "subdir escapes bundle")
 			return
 		}
+		target = resolved
 	}
 	entries, err := listDir(target)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "files_failed", err.Error())
+		writeError(w, http.StatusNotFound, "files_failed", "directory not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -761,40 +793,54 @@ func (d *Daemon) serveAsset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "asset path required")
 		return
 	}
-	if _, err := d.appMgr.GetApp(r.Context(), appID); err != nil {
-		writeError(w, appMgrErrStatus(err), "asset_failed", err.Error())
+	if !d.appVisibleGate(w, r, appID) {
 		return
 	}
-	bundle := filepath.Join(d.cfg.Apps.Root, appID)
-	target := filepath.Join(bundle, "assets", filepath.Clean(rest))
-	if !strings.HasPrefix(target, filepath.Join(bundle, "assets")) {
+	bundle, ok := withinDir(d.cfg.Apps.Root, filepath.Join(d.cfg.Apps.Root, appID))
+	if !ok || bundle == filepath.Clean(d.cfg.Apps.Root) {
+		writeError(w, http.StatusForbidden, "forbidden", "invalid app id")
+		return
+	}
+	assetsRoot := filepath.Join(bundle, "assets")
+	target, ok := withinDir(assetsRoot, filepath.Join(assetsRoot, rest))
+	if !ok {
 		writeError(w, http.StatusForbidden, "forbidden", "asset path escapes assets dir")
 		return
 	}
-	serveBundleFile(w, r, bundle, target)
+	serveBundleFile(w, r, assetsRoot, target, false)
 }
 
 func (d *Daemon) serveAppWeb(w http.ResponseWriter, r *http.Request) {
 	appID := chi.URLParam(r, "app_id")
-	if _, err := d.appMgr.GetApp(r.Context(), appID); err != nil {
-		writeError(w, appMgrErrStatus(err), "web_failed", err.Error())
+	app, err := d.appMgr.GetApp(r.Context(), appID)
+	if err != nil || app == nil {
+		writeError(w, appMgrErrStatus(err), "web_failed", "app not found")
 		return
 	}
-	bundle := filepath.Join(d.cfg.Apps.Root, appID)
+	if d.isolatesAgents() && !d.appVisible(r.Context(), app, userIDOf(r.Context())) {
+		writeError(w, http.StatusNotFound, "app_not_found", "app \""+appID+"\" is not installed or not enabled")
+		return
+	}
+	bundle, ok := withinDir(d.cfg.Apps.Root, filepath.Join(d.cfg.Apps.Root, appID))
+	if !ok || bundle == filepath.Clean(d.cfg.Apps.Root) {
+		writeError(w, http.StatusForbidden, "forbidden", "invalid app id")
+		return
+	}
 	root := filepath.Join(bundle, "web", "dist")
 	rest := strings.TrimPrefix(filepath.Clean("/"+chi.URLParam(r, "*")), "/")
 	if rest == "" || rest == "." {
 		rest = "index.html"
 	}
-	target := filepath.Join(root, rest)
-	if !strings.HasPrefix(target, root) {
+	target, ok := withinDir(root, filepath.Join(root, rest))
+	if !ok {
 		writeError(w, http.StatusForbidden, "forbidden", "path escapes web dir")
 		return
 	}
 	if fi, err := os.Stat(target); err != nil || fi.IsDir() {
 		target = filepath.Join(root, "index.html")
 	}
-	serveBundleFile(w, r, bundle, target)
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'self' 'unsafe-inline' data: blob:")
+	serveBundleFile(w, r, root, target, true)
 }
 
 func (d *Daemon) getIndex(w http.ResponseWriter, r *http.Request) {
@@ -842,23 +888,23 @@ func appMgrErrStatus(err error) int {
 
 func bearerToken(r *http.Request) string { return apihttp.BearerToken(r) }
 
-func serveBundleFile(w http.ResponseWriter, r *http.Request, bundle, path string) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "abs_failed", err.Error())
-		return
-	}
-	bundleAbs, err := filepath.Abs(bundle)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "abs_failed", err.Error())
-		return
-	}
-	if !strings.HasPrefix(abs, bundleAbs) {
+func serveBundleFile(w http.ResponseWriter, r *http.Request, bundle, path string, allowInlineHTML bool) {
+	abs, ok := withinDir(bundle, path)
+	if !ok {
 		writeError(w, http.StatusForbidden, "forbidden", "path escapes bundle")
 		return
 	}
-	if ct := mime.TypeByExtension(filepath.Ext(abs)); ct != "" {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	ext := filepath.Ext(abs)
+	ct := mime.TypeByExtension(ext)
+	if ct != "" {
 		w.Header().Set("Content-Type", ct)
+	}
+	if isSVGContent(ct, ext) {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	} else if !allowInlineHTML && isActiveWebContent(ct, ext) {
+		w.Header().Set("Content-Disposition", formatContentDisposition("attachment", filepath.Base(abs)))
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	}
 	http.ServeFile(w, r, abs)
 }

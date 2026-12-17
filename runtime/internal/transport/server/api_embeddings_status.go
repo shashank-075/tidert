@@ -58,10 +58,17 @@ func (d *Daemon) embeddingsStatus() embeddingsStatusSnap {
 }
 
 func (d *Daemon) getEmbeddingsStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, d.embeddingsStatus())
+	snap := d.embeddingsStatus()
+	if (d.isolatesAgents() || d.jwtVerifier != nil) && !callerIsAdmin(r.Context()) {
+		snap.ModelDir = ""
+	}
+	writeJSON(w, http.StatusOK, snap)
 }
 
 func (d *Daemon) retryEmbeddingsDownload(w http.ResponseWriter, r *http.Request) {
+	if !d.requireDaemonAdmin(w, r) {
+		return
+	}
 	cfg := d.cfg.Workers.Embeddings
 	if cfg.Count <= 0 {
 		writeError(w, http.StatusConflict, "embeddings_disabled",

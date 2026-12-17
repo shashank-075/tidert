@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/gorilla/websocket"
@@ -13,19 +14,46 @@ import (
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 )
 
-const defaultRate = 8000
+const (
+	defaultRate  = 8000
+	maxFrameSize = 1 << 20
+)
+
+func checkOrigin(r *http.Request, allowed []string) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	if strings.EqualFold(origin, "null") {
+		return false
+	}
+	if r.Host != "" && (strings.EqualFold(origin, "http://"+r.Host) || strings.EqualFold(origin, "https://"+r.Host)) {
+		return true
+	}
+	for _, a := range allowed {
+		if a == "*" || strings.EqualFold(a, origin) {
+			return true
+		}
+	}
+	return false
+}
 
 func Handler(onCall func(ctx context.Context, c voice.Call)) http.Handler {
+	return HandlerWithOrigins(onCall, nil)
+}
+
+func HandlerWithOrigins(onCall func(ctx context.Context, c voice.Call), allowedOrigins []string) http.Handler {
 	up := websocket.Upgrader{
 		ReadBufferSize:  4096,
 		WriteBufferSize: 4096,
-		CheckOrigin:     func(*http.Request) bool { return true },
+		CheckOrigin:     func(r *http.Request) bool { return checkOrigin(r, allowedOrigins) },
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := up.Upgrade(w, r, nil)
 		if err != nil {
 			return
 		}
+		conn.SetReadLimit(maxFrameSize)
 		q := r.URL.Query()
 		rate := defaultRate
 		if v, err := strconv.Atoi(q.Get("rate")); err == nil && v > 0 {

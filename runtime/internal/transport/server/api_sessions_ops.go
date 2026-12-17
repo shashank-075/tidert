@@ -215,7 +215,13 @@ func (d *Daemon) exportSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap, _, _ := sessionstore.ReadSnapshot(d.sessionPaths.SessionDir(sid))
-	transcript := sessionstore.ClientMessages(sessionstore.TranscriptFromParts(snap, filterClientHidden(jres.Events)))
+	visible := filterClientHidden(jres.Events)
+	transcript := sessionstore.ClientMessages(sessionstore.TranscriptFromParts(snap, visible))
+	isVisitor := false
+	if e := embedUserOf(r.Context()); e != nil && e.valid() {
+		isVisitor = true
+		_, transcript = visitorView(visible, transcript)
+	}
 
 	state.RLock()
 	appID := state.AppID
@@ -224,6 +230,12 @@ func (d *Daemon) exportSession(w http.ResponseWriter, r *http.Request) {
 	firstSeq := state.FirstSeq
 	lastSeq := state.LastSeq
 	state.RUnlock()
+	if isVisitor {
+		workspace = ""
+	}
+	if d.appHidesWork(appID) {
+		transcript = sanitizeMessagesWithoutWork(transcript, isVisitor)
+	}
 	if title == "" {
 		title = "Untitled Session"
 	}

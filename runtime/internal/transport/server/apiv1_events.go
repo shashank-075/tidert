@@ -248,6 +248,8 @@ func v1EventSender(w io.Writer, sid, folder string, since uint64, settled bool) 
 		}
 		if kind == "approval.requested" {
 			data["params"] = paramsInFolder(data["params"], folder)
+		} else if kind == "tool.call" {
+			data["arguments"] = paramsInFolder(data["arguments"], folder)
 		}
 		data["seq"] = ev.Seq
 		if ev.TsUnixNano > 0 {

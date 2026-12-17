@@ -71,6 +71,10 @@ func (d *Daemon) devToolExecute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) devToolSurface(w http.ResponseWriter, r *http.Request) {
+	if !d.mayActOnHost(r.Context()) {
+		writeError(w, http.StatusForbidden, "forbidden", "administrator access required")
+		return
+	}
 	eng, ok := d.engine.(harness.ToolSurfaceDebugger)
 	if !ok {
 		writeError(w, http.StatusServiceUnavailable, "no_engine", "runtime engine not wired")
@@ -80,7 +84,13 @@ func (d *Daemon) devToolSurface(w http.ResponseWriter, r *http.Request) {
 	if !d.appVisibleGate(w, r, appID) {
 		return
 	}
-	sysPrompt, tools, err := eng.VoiceContextFor(r.Context(), appID, r.URL.Query().Get("agent"), userIDOf(r.Context()), r.URL.Query().Get("session"))
+	targetUser := userIDOf(r.Context())
+	if callerIsAdmin(r.Context()) {
+		if u := r.URL.Query().Get("user"); u != "" {
+			targetUser = u
+		}
+	}
+	sysPrompt, tools, err := eng.VoiceContextFor(r.Context(), appID, r.URL.Query().Get("agent"), targetUser, r.URL.Query().Get("session"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "surface_failed", err.Error())
 		return
@@ -97,7 +107,7 @@ func (d *Daemon) devToolSurface(w http.ResponseWriter, r *http.Request) {
 		"app_id":            appID,
 		"tools":             list,
 		"system_prompt_len": len(sysPrompt),
-		"index_fqns":        eng.ToolIndexFQNs(r.Context(), appID, r.URL.Query().Get("agent"), r.URL.Query().Get("user")),
+		"index_fqns":        eng.ToolIndexFQNs(r.Context(), appID, r.URL.Query().Get("agent"), targetUser),
 	}
 	if c := eng.ContextCacheDebug(); c != nil {
 		resp["index_cache"] = c

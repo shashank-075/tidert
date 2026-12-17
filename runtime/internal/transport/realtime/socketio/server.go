@@ -371,7 +371,7 @@ func corsFromOrigins(origins []string, extra func(string) bool) *siotypes.Cors {
 		}
 		return extra(origin)
 	}
-	return &siotypes.Cors{Origin: allowed, Credentials: true}
+	return &siotypes.Cors{Origin: allowed, Credentials: false}
 }
 
 var _ ports.RealtimeServer = (*Server)(nil)

@@ -137,8 +137,19 @@ func (d *Daemon) metaConnectStart(w http.ResponseWriter, r *http.Request) {
 	if d.refuseChannelConnect(w, r, userID, "facebook") {
 		return
 	}
+	const metaOAuthStateCookie = "tide_meta_oauth"
+	stateVal := metaState(userID, firstNonEmpty(strings.TrimSpace(req.AppID), defaultChannelApp), req.ReturnTo, time.Now().Add(metaStateTTL))
+	http.SetCookie(w, &http.Cookie{
+		Name:     metaOAuthStateCookie,
+		Value:    d.oauthStateTag(stateVal),
+		Path:     "/api/public/meta/callback",
+		MaxAge:   int(metaStateTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   r.TLS != nil || strings.HasPrefix(d.publicAPIBase(), "https://"),
+		SameSite: http.SameSiteLaxMode,
+	})
 	q := url.Values{"client_id": {metaAppID()}, "redirect_uri": {d.metaRedirectURI()}, "response_type": {"code"},
-		"state": {metaState(userID, firstNonEmpty(strings.TrimSpace(req.AppID), defaultChannelApp), req.ReturnTo, time.Now().Add(metaStateTTL))}}
+		"state": {stateVal}}
 	if cfg := strings.TrimSpace(os.Getenv("META_LOGIN_CONFIG_ID")); cfg != "" {
 		q.Set("config_id", cfg)
 		q.Set("override_default_response_type", "true")
@@ -175,7 +186,15 @@ func metaGraphGet(ctx context.Context, path string, q url.Values, out any) error
 
 func (d *Daemon) metaCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	userID, appID, returnTo, ok := metaReadState(q.Get("state"), time.Now())
+	rawState := q.Get("state")
+	if c, cerr := r.Cookie("tide_meta_oauth"); cerr == nil {
+		http.SetCookie(w, &http.Cookie{Name: "tide_meta_oauth", Value: "", Path: "/api/public/meta/callback", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		if !hmac.Equal([]byte(c.Value), []byte(d.oauthStateTag(rawState))) {
+			http.Redirect(w, r, d.webBase(), http.StatusFound)
+			return
+		}
+	}
+	userID, appID, returnTo, ok := metaReadState(rawState, time.Now())
 	if !ok {
 		http.Redirect(w, r, d.webBase(), http.StatusFound)
 		return

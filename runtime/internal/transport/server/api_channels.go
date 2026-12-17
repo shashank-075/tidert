@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -101,16 +102,78 @@ func (d *Daemon) appChannelSecrets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"channels": out, "count": len(out)})
 }
 
+func (d *Daemon) validOpsCaller(r *http.Request) bool {
+	got := strings.TrimSpace(r.Header.Get("X-Tide-Ops-Token"))
+	if got == "" {
+		return false
+	}
+	want := ""
+	if d.cfg != nil {
+		want = strings.TrimSpace(d.cfg.Background.OpsToken)
+	}
+	if want == "" {
+		want = strings.TrimSpace(os.Getenv("TIDE_BG_OPS_TOKEN"))
+	}
+	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+func (d *Daemon) declaredChannelSecretAdapter(ctx context.Context, appID, key string) (string, bool) {
+	if d.appMgr == nil || appID == "" || key == "" {
+		return "", false
+	}
+	def, err := d.appMgr.GetManifest(ctx, appID)
+	if err != nil || def == nil || def.Tools == nil {
+		return "", false
+	}
+	block, ok := def.Tools.Modules["channels"]
+	if !ok {
+		return "", false
+	}
+	providers, _ := block.Config["providers"].(map[string]any)
+	for _, raw := range providers {
+		pm, _ := raw.(map[string]any)
+		if pm == nil {
+			continue
+		}
+		keys := map[string]struct{}{}
+		collectSecretKeys(pm["config"], keys)
+		if _, found := keys[key]; found {
+			adapter, _ := pm["adapter"].(string)
+			return adapter, true
+		}
+	}
+	return "", false
+}
+
 func (d *Daemon) appChannelSecretValue(w http.ResponseWriter, r *http.Request) {
 	appID := chi.URLParam(r, "app_id")
-	uid := userIDOf(r.Context())
+	if appID == bgAuthApp || strings.HasPrefix(appID, "__") {
+		writeError(w, http.StatusNotFound, "app_not_found", "app not found")
+		return
+	}
 	key := r.URL.Query().Get("key")
 	if key == "" {
 		writeError(w, http.StatusBadRequest, "bad_request", "key query param required")
 		return
 	}
-	if uid == "" || uid == "anonymous" {
+	isService := d.validOpsCaller(r) || callerCanImpersonate(ClaimsOf(r.Context()))
+	if !isService {
+		if !d.requirePerUserSecretAccess(w, r) {
+			return
+		}
+	}
+	uid := userIDOf(r.Context())
+	if !isService && (uid == "" || uid == "anonymous") {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+	adapter, declared := d.declaredChannelSecretAdapter(r.Context(), appID, key)
+	if !declared {
+		writeError(w, http.StatusNotFound, "not_found", "channel secret key is not declared by this app")
+		return
+	}
+	if !isService && adapter != "webhook" {
+		writeError(w, http.StatusForbidden, "forbidden", "external channel credentials are write-only")
 		return
 	}
 	v, _ := d.ensureSecretStore().get(uid, appID, key)

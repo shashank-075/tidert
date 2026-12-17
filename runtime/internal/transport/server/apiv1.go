@@ -33,9 +33,10 @@ import (
 // guard, plan, quota and bill applies unchanged. See docs/design/api-v1.md.
 
 const (
-	v1MaxBody       = 1 << 20
-	v1UserHeader    = brand.UserHeader
-	v1InternalToken = 5 * time.Minute
+	v1MaxBody          = 1 << 20
+	v1DefaultReplayMax = 64 << 20
+	v1UserHeader       = brand.UserHeader
+	v1InternalToken    = 5 * time.Minute
 )
 
 type v1Kind string
@@ -219,8 +220,15 @@ func (d *Daemon) v1Entry(next http.Handler) http.Handler {
 		h.Set("X-Trace-Id", trace)
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
-		if r.Body != nil && !(r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, v1ReplaySuffix)) {
-			r.Body = http.MaxBytesReader(w, r.Body, v1MaxBody)
+		if r.Body != nil {
+			limit := int64(v1MaxBody)
+			if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, v1ReplaySuffix) || strings.HasSuffix(r.URL.Path, v1ReplaySuffix+"/history")) {
+				limit = v1DefaultReplayMax
+				if d.cfg != nil && d.cfg.Replay.MaxBytes > 0 {
+					limit = d.cfg.Replay.MaxBytes
+				}
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		defer func() {
 			if rec := recover(); rec != nil {

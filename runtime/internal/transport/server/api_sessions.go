@@ -230,7 +230,7 @@ func (d *Daemon) createSession(w http.ResponseWriter, r *http.Request) {
 	// before any work (no DB, no LLM), one lock-free bucket op. Disabled by
 	// default: the limiter is nil unless an operator sets limits.embed_session_rps,
 	// and Allow(nil) is always true, so this is a strict no-op until then.
-	if !d.embedSessionLimiter.Allow(appID + "|" + r.RemoteAddr) {
+	if !d.embedSessionLimiter.Allow(appID + "|" + clientIP(r)) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited",
 			"Too many new conversations from here right now — wait a moment and try again.")
 		return
@@ -499,7 +499,7 @@ func (d *Daemon) resolveWorkdir(ctx context.Context, appID, userID, sid, userWor
 		AppID:       appID,
 		UserID:      userID,
 		SessionID:   sid,
-		OwnAreaOnly: d.cfg != nil && d.cfg.Server.Cloud,
+		OwnAreaOnly: d.isolatesAgents() && !callerIsAdmin(ctx),
 	}
 	if strings.TrimSpace(userWorkdir) == "" && mode == workdir.ModeAuto && d.appMgr != nil && d.appIsChannel(ctx, appID) {
 		req.Shared = true
@@ -845,7 +845,11 @@ func (d *Daemon) getEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	since := parseUint64Query(r, "since", 0)
 	limit := parseIntQuery(r, "limit", 0)
-	resp := sessionstore.BuildEvents(filterClientHidden(jres.Events), sessionstore.ViewOptions{
+	visible := filterClientHidden(jres.Events)
+	if e := embedUserOf(r.Context()); e != nil && e.valid() {
+		visible, _ = visitorView(visible, nil)
+	}
+	resp := sessionstore.BuildEvents(visible, sessionstore.ViewOptions{
 		IncludePayload: true,
 		StartSeq:       since,
 		MaxEvents:      limit,
@@ -853,12 +857,11 @@ func (d *Daemon) getEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// filterClientHidden is the journal as a client may see it (ClientView of each
-// event). The events with nothing to change are kept as is.
 func filterClientHidden(events []sessionstore.Event) []sessionstore.Event {
+	workHidden := sessionstore.WorkHidden
 	changed := false
 	for i := range events {
-		if events[i].Type == sessionstore.EventSystemMessage || events[i].HiddenFromClient() {
+		if events[i].Type == sessionstore.EventSystemMessage || events[i].HiddenFromClient() || (workHidden != nil && events[i].AppID != "" && workHidden(events[i].AppID)) {
 			changed = true
 			break
 		}
@@ -875,6 +878,23 @@ func filterClientHidden(events []sessionstore.Event) []sessionstore.Event {
 	return out
 }
 
+func sanitizeMessagesWithoutWork(msgs []sessionstore.Message, filterText bool) []sessionstore.Message {
+	out := make([]sessionstore.Message, 0, len(msgs))
+	for i := range msgs {
+		m := msgs[i]
+		if m.Role == "tool" {
+			continue
+		}
+		m.Reasoning = ""
+		m.ToolCallIDs = nil
+		if m.Role == "assistant" && filterText && m.Content != "" {
+			m.Content = withoutInternals(m.Content)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
 func (d *Daemon) getState(w http.ResponseWriter, r *http.Request) {
 	sid := sessionIDParam(r)
 	state, err := d.requireOwnedSession(r.Context(), sid)
@@ -884,6 +904,33 @@ func (d *Daemon) getState(w http.ResponseWriter, r *http.Request) {
 	}
 	snap := state.Snapshot()
 	snap.Messages = sessionstore.ClientMessages(snap.Messages)
+	isVisitor := false
+	if e := embedUserOf(r.Context()); e != nil && e.valid() {
+		isVisitor = true
+		snap.ContextExtra = ""
+		snap.Workdir = ""
+		_, snap.Messages = visitorView(nil, snap.Messages)
+	}
+	if d.appHidesWork(snap.AppID) {
+		snap.Messages = sanitizeMessagesWithoutWork(snap.Messages, isVisitor)
+		snap.ToolCalls = nil
+		snap.Approvals = nil
+		snap.Memory = nil
+		snap.Facts = nil
+		snap.AllowedSignatures = nil
+		snap.Goal = ""
+		snap.Todos = nil
+		snap.Children = nil
+		snap.BackgroundTasks = nil
+		snap.Errors = nil
+		snap.Compactions = nil
+		snap.ContextCompaction = nil
+		snap.PreparedSummary = nil
+		snap.SummarySegments = nil
+		snap.Recalls = nil
+		snap.TreeNodes = nil
+		snap.ContextExtra = ""
+	}
 	writeJSON(w, http.StatusOK, snap)
 }
 
@@ -895,6 +942,7 @@ func (d *Daemon) getMemory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state.RLock()
+	appID := state.AppID
 	mem := make(map[string]string, len(state.Memory))
 	for k, v := range state.Memory {
 		mem[k] = v
@@ -902,6 +950,15 @@ func (d *Daemon) getMemory(w http.ResponseWriter, r *http.Request) {
 	facts := append([]string(nil), state.Facts...)
 	goal := state.Goal
 	state.RUnlock()
+	if d.appHidesWork(appID) || (embedUserOf(r.Context()) != nil && embedUserOf(r.Context()).valid()) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"session_id":     sid,
+			"memory":         map[string]string{},
+			"semantic_facts": []string{},
+			"goal":           "",
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_id":     sid,
 		"memory":         mem,
@@ -918,8 +975,17 @@ func (d *Daemon) getAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state.RLock()
+	appID := state.AppID
 	children := append([]sessionstore.ChildAgent(nil), state.Children...)
 	state.RUnlock()
+	if d.appHidesWork(appID) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"session_id": sid,
+			"children":   []sessionstore.ChildAgent{},
+			"count":      0,
+		})
+		return
+	}
 	resp := map[string]any{
 		"session_id": sid,
 		"children":   children,

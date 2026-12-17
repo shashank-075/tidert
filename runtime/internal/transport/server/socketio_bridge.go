@@ -799,7 +799,14 @@ func (b *SocketIOBridge) authorizeSession(ctx context.Context, userID, appID, se
 	if userID == "" {
 		return errors.New("unauthorized: no user_id")
 	}
-	state, err := b.bus.State(sessionID)
+	targetID := sessionID
+	if parentID, _, isSub := strings.Cut(sessionID, "::agent::"); isSub {
+		if parentID == "" {
+			return errors.New("unauthorized: invalid sub-agent session")
+		}
+		targetID = parentID
+	}
+	state, err := b.bus.State(targetID)
 	if err != nil {
 		return fmt.Errorf("authorize: %w", err)
 	}
@@ -807,9 +814,12 @@ func (b *SocketIOBridge) authorizeSession(ctx context.Context, userID, appID, se
 	owner := state.UserID
 	first := state.FirstSeq
 	state.RUnlock()
-	isSubAgent := strings.Contains(sessionID, "::agent::")
-	if first == 0 && !isSubAgent {
+	if first == 0 {
 		return errors.New("unauthorized: session not found")
+	}
+	_, unauthed := b.auth.(NullAuth)
+	if owner == "" && !unauthed {
+		return errors.New("unauthorized: session has no owner")
 	}
 	if owner != "" && owner != userID {
 		return errors.New("unauthorized: session belongs to another user")

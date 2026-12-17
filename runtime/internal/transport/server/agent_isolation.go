@@ -8,5 +8,9 @@ import "github.com/tidert/tidert/runtime/internal/platform/config"
 // config.Validate keeps on this machine for its one user, runs them directly.
 // Resource limits (cgroups) stay tied to the cloud, which delegates cgroups.
 func isolatesAgents(cfg *config.Config) bool {
-	return cfg.Server.Cloud || cfg.Auth.Enabled
+	return cfg != nil && (cfg.Server.Cloud || cfg.Auth.Enabled)
+}
+
+func (d *Daemon) isolatesAgents() bool {
+	return d != nil && isolatesAgents(d.cfg)
 }

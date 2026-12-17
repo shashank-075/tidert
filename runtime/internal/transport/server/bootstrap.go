@@ -201,6 +201,7 @@ type Daemon struct {
 	streams streamsEnd
 	// stopServices stops what Start started, once the turns are over.
 	stopServices context.CancelFunc
+	cfgMu        sync.RWMutex
 	cfgPath      string
 }
 
@@ -342,7 +343,7 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 		CORSOrigins:     cfg.Server.CORSOrigins,
 		ProjectOrigin:   projectOrigin,
 		Middlewares: []func(nethttp.Handler) nethttp.Handler{
-			httplimit.Middleware(ipLimiter, func(r *nethttp.Request) string { return r.RemoteAddr }),
+			httplimit.Middleware(ipLimiter, clientIP),
 		},
 	}, logger)
 

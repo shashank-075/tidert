@@ -118,7 +118,17 @@ func (d *Daemon) getWorkspaceDiff(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "no_workdir", "session has no workdir")
 		return
 	}
-	data, err := d.invokeWorkspace(r.Context(), "diff", wd, map[string]any{"path": path})
+	if isShadowRel(path) {
+		writeError(w, http.StatusForbidden, "forbidden_path", "path is daemon-internal")
+		return
+	}
+	pp := workdir.NewPolicy(workdir.Options{Root: wd})
+	abs, perr := pp.Enforce(path)
+	if perr != nil || isShadowRel(pp.Rel(abs)) {
+		writeError(w, http.StatusForbidden, "forbidden_path", "path is outside workspace or daemon-internal")
+		return
+	}
+	data, err := d.invokeWorkspace(r.Context(), "diff", wd, map[string]any{"path": filepath.ToSlash(path)})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "workspace_error", err.Error())
 		return
@@ -197,8 +207,9 @@ func (d *Daemon) workspaceFileAction(w http.ResponseWriter, r *http.Request, act
 			writeError(w, http.StatusForbidden, "forbidden_path", "path is daemon-internal")
 			return
 		}
-		if _, perr := pp.Enforce(p); perr != nil {
-			writeError(w, http.StatusForbidden, "forbidden_path", perr.Error())
+		abs, perr := pp.Enforce(p)
+		if perr != nil || isShadowRel(pp.Rel(abs)) {
+			writeError(w, http.StatusForbidden, "forbidden_path", "path is outside workspace or daemon-internal")
 			return
 		}
 		clean = append(clean, filepath.ToSlash(p))
@@ -263,8 +274,9 @@ func (d *Daemon) workspaceHunkAction(w http.ResponseWriter, r *http.Request, act
 		return
 	}
 	pp := workdir.NewPolicy(workdir.Options{Root: wd})
-	if _, perr := pp.Enforce(body.Path); perr != nil {
-		writeError(w, http.StatusForbidden, "forbidden_path", perr.Error())
+	absHunk, perr := pp.Enforce(body.Path)
+	if perr != nil || isShadowRel(pp.Rel(absHunk)) {
+		writeError(w, http.StatusForbidden, "forbidden_path", "path is outside workspace or daemon-internal")
 		return
 	}
 	data, err := d.invokeWorkspace(r.Context(), action, wd, map[string]any{
@@ -340,8 +352,8 @@ func (d *Daemon) getWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 	}
 	pp := workdir.NewPolicy(workdir.Options{Root: wd})
 	abs, err := pp.Enforce(rel)
-	if err != nil {
-		writeError(w, http.StatusForbidden, "forbidden_path", err.Error())
+	if err != nil || isShadowRel(pp.Rel(abs)) {
+		writeError(w, http.StatusForbidden, "forbidden_path", "path is outside workspace or daemon-internal")
 		return
 	}
 	fi, err := os.Stat(abs)
@@ -399,14 +411,16 @@ func (d *Daemon) getWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.Header().Set("Content-Type", ct)
-		// ?download=1 forces a real file download (Save As) with the file's name;
-		// otherwise the file is shown inline. Used by attach_file download chips.
 		disposition := "inline"
 		switch r.URL.Query().Get("download") {
 		case "1", "true", "yes":
 			disposition = "attachment"
 		}
-		w.Header().Set("Content-Disposition", disposition+"; filename=\""+filepath.Base(abs)+"\"")
+		if isActiveWebContent(ct, filepath.Ext(abs)) {
+			disposition = "attachment"
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+		}
+		w.Header().Set("Content-Disposition", formatContentDisposition(disposition, filepath.Base(abs)))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		http.ServeContent(w, r, filepath.Base(abs), fi.ModTime(), f)
 		return
@@ -691,8 +705,9 @@ func (d *Daemon) postWorkspaceRevert(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "forbidden_path", "path is daemon-internal")
 			return
 		}
-		if _, perr := pp.Enforce(p); perr != nil {
-			writeError(w, http.StatusForbidden, "forbidden_path", perr.Error())
+		abs, perr := pp.Enforce(p)
+		if perr != nil || isShadowRel(pp.Rel(abs)) {
+			writeError(w, http.StatusForbidden, "forbidden_path", "path is outside workspace or daemon-internal")
 			return
 		}
 		clean = append(clean, filepath.ToSlash(p))
@@ -926,9 +941,15 @@ func readFileCapped(abs string, cap int64) (data []byte, truncated bool, err err
 }
 
 func isShadowRel(rel string) bool {
-	s := strings.ReplaceAll(rel, "\\", "/")
-	s = strings.TrimPrefix(s, "./")
-	return s == ".tide" || strings.HasPrefix(s, ".tide/")
+	s := strings.ReplaceAll(strings.TrimSpace(rel), "\\", "/")
+	s = strings.TrimLeft(s, "/")
+	s = filepath.ToSlash(filepath.Clean(s))
+	for _, prefix := range []string{".tide", ".tide-git", ".appdb"} {
+		if s == prefix || strings.HasPrefix(s, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func isBinaryContent(data []byte) bool {
