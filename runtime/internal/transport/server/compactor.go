@@ -1197,7 +1197,6 @@ func (c *contextCompactor) tokensAfter(snap sessionstore.SessionSnapshot, res co
 	return messageTokens(contextcompact.ApplyViewPinned(snap.Messages, res.CutoffSeq, res.Summary, c.pinsOf(snap, res)), model)
 }
 
-// causeOf is why this compaction fires. The sizes its caller did not give are the session's own.
 func (c *contextCompactor) cutoffOf(sessionID string) uint64 {
 	st, err := c.store.State(sessionID)
 	if err != nil || st == nil {
@@ -1209,6 +1208,7 @@ func (c *contextCompactor) cutoffOf(sessionID string) uint64 {
 	return 0
 }
 
+// causeOf is why this compaction fires. The sizes its caller did not give are the session's own.
 func (c *contextCompactor) causeOf(ctx context.Context, snap sessionstore.SessionSnapshot, cfg *schema.ContextConfig, brain schema.Brain) contextcompact.Cause {
 	cause := contextcompact.CauseOf(ctx)
 	if cause.Measured == 0 {
