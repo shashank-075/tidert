@@ -152,7 +152,6 @@ func (c *Compiler) compileBundle(b *bundle.Bundle) (*Result, error) {
 	mergeDocsFragment(b, def, bag, engine)
 	mergeAgentInstructionFiles(b, def, bag, engine)
 	checkBundleFileRefs(b, def, bag)
-	injectAutoCompact(def)
 	normalizeModuleAliases(def)
 	cat, err := c.loadCatalog()
 	if err != nil {

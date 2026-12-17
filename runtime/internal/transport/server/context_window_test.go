@@ -240,13 +240,19 @@ func TestWarmModelWindowFor_IsIdempotentAndCheap(t *testing.T) {
 }
 
 func TestCompactionTriggerPoint_KeepsHeadroomOffTheCeiling(t *testing.T) {
-	// Not a plain ratio: below ~52k the fixed buffer bites first, above it the
-	// ratio does. A client recomputing "threshold × max" drifts on both sides.
+	// Not a plain ratio: with the default ratio, a fixed buffer of 13,000 tokens, or a tenth of a smaller window, bites
+	// first below 260k. A ratio an app declares is kept. A client recomputing "threshold × max" drifts on both sides.
 	if got := contextsvc.CompactionTriggerPoint(1_000_000, 0.95); got != 950_000 {
 		t.Fatalf("1M at 0.95: got %d want 950000", got)
 	}
-	if got := contextsvc.CompactionTriggerPoint(100_000, 0.95); got != 87_000 {
-		t.Fatalf("100k at 0.95: got %d want 87000 (buffer wins)", got)
+	if got := contextsvc.CompactionTriggerPoint(200_000, 0.95); got != 187_000 {
+		t.Fatalf("200k at 0.95: got %d want 187000 (buffer wins)", got)
+	}
+	if got := contextsvc.CompactionTriggerPoint(48_000, 0.95); got != 43_200 {
+		t.Fatalf("48k at 0.95: got %d want 43200 (a tenth of the window)", got)
+	}
+	if got := contextsvc.CompactionTriggerPoint(100_000, 0.8); got != 80_000 {
+		t.Fatalf("100k at a declared 0.8: got %d want 80000", got)
 	}
 	if got := contextsvc.CompactionTriggerPoint(0, 0.95); got != 0 {
 		t.Fatalf("no window: got %d want 0", got)

@@ -100,7 +100,7 @@ ContextConfig ::= {
                     [ output_reserved: int ],                  # default 4096
                     [ strategy: ("truncate" | "summarize") ],  # default "summarize"
                     [ keep_recent: int ],                      # default 6
-                    [ compression_trigger: float [0, 1] ],     # default 0.97
+                    [ compression_trigger: float [0, 1] ],     # default 0.95
                     [ compaction_target: float ],              # default 0.30
                     [ summary_max_tokens: int ],               # default 2048
                     [ auto_compact: bool ],                    # default true

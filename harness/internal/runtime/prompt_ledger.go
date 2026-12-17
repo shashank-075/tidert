@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tidert/tidert/runtime/pkg/harness/safego"
+	"github.com/tidert/tidert/runtime/pkg/harness/schema"
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 	"github.com/tidert/tidert/runtime/pkg/harness/tokencount"
 )
@@ -54,6 +55,11 @@ type promptLedger struct {
 	// anchor is what the provider counted for the last request: the exact number of tokens it read, and the pieces
 	// that request was made of. The next request is that count plus what was added since.
 	anchor *promptAnchor
+	// fixed, system and brain are those of the last request prepared: a session at rest is measured with them.
+	fixed  []promptPiece
+	system int
+	brain  schema.Brain
+	ready  bool
 }
 
 type promptAnchor struct {
@@ -376,7 +382,7 @@ func (l *promptLedger) learn(sent promptMeasure, real int) {
 	if !sent.exact() || sent.messages == 0 {
 		return
 	}
-	if size := sent.counted + l.prior*sent.messages; size >= minPlausibleTokens && sent.images == 0 && real > size*5/4 {
+	if size := sent.counted + l.prior*sent.messages; size >= minPlausibleTokens && sent.images == 0 && float64(real) > float64(size)*driftFrom {
 		l.drift = math.Min(float64(real)/float64(size), maxScale)
 		return
 	}
@@ -468,6 +474,10 @@ const (
 	minScaleTokens  = 1024
 	maxScale        = 4
 	refusedMargin   = 1.1
+	// requestedMargin is kept above the count a provider gave when it refused a request.
+	requestedMargin = 1.02
+	// driftFrom is how much more than the engine a provider must count for its counts to weigh on the next requests.
+	driftFrom = 1.05
 )
 
 // weigh is the size of a counted text as this provider counts it.
@@ -493,19 +503,25 @@ func (l *promptLedger) uncounted(nearest, bytes int) int {
 
 // refuse records that the provider found a request too long. stated is the model's window when the provider gave it, and
 // it holds from then on. room bounds the requests sent until one is accepted.
-func (l *promptLedger) refuse(stated, room int, sent promptMeasure, window int) {
+func (l *promptLedger) refuse(stated, room int, sent promptMeasure, window, requested int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if limit := smallestKnown(window, stated); sent.exact() && sent.counted > 0 && sent.total() <= limit {
-		l.drift = math.Min(float64(limit)/float64(sent.counted)*refusedMargin, maxScale)
-	}
-	l.refused = true
 	l.anchor = nil
 	if stated > 0 {
 		l.stated = stated
 	}
 	if room > 0 {
 		l.room = room
+	}
+	if measured := sent.total(); requested > 0 && measured > 0 {
+		f := float64(requested) / float64(measured) * requestedMargin
+		l.drift = math.Min(math.Max(l.drift, 1)*f, maxScale)
+		l.scale = math.Min(math.Max(l.scale, 1)*f, maxScale)
+		return
+	}
+	l.refused = true
+	if limit := smallestKnown(window, stated); sent.exact() && sent.counted > 0 && sent.total() <= limit {
+		l.drift = math.Min(float64(limit)/float64(sent.counted)*refusedMargin, maxScale)
 	}
 }
 

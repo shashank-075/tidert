@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
+	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/internal/domain/tool"
 )
@@ -458,6 +459,7 @@ func runCompactContext(ctx context.Context, params map[string]any, p Payload, de
 	}
 	strategy := stringParam(params, "strategy")
 	keepLast := readActionInt(params, "keep_last")
+	ctx = contextcompact.WithCause(ctx, contextcompact.Cause{Reason: contextcompact.CauseHook})
 	return deps.Compactor.CompactSession(ctx, p.SessionID, strategy, keepLast)
 }
 

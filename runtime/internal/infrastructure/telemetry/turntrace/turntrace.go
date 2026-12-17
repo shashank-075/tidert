@@ -19,6 +19,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/pkg/harness/traceid"
 )
@@ -371,13 +372,25 @@ func contextEvent(ev sessionstore.Event) (string, []attribute.KeyValue, bool) {
 	case sessionstore.EventContextCompacting:
 		if c := ev.CtxCompact; c != nil {
 			return "context compacting", []attribute.KeyValue{
+				attribute.String("tide.compact.reason", c.Reason),
 				attribute.String("tide.compact.strategy", c.Strategy),
 				attribute.Int("tide.compact.messages_dropped", c.MessagesDropped),
 			}, true
 		}
 	case sessionstore.EventContextCompacted:
 		if c := ev.CtxCompact; c != nil {
-			return "context compacted", []attribute.KeyValue{
+			name := "context compacted"
+			if c.Reason == contextcompact.CauseRecapUpdate {
+				name = "recap updated"
+			} else if c.Strategy == contextcompact.OutcomeAborted || c.Strategy == contextcompact.OutcomeUnapplied {
+				name = "compaction not applied"
+			}
+			return name, []attribute.KeyValue{
+				attribute.String("tide.compact.reason", c.Reason),
+				attribute.Int("tide.compact.measured_tokens", c.MeasuredTokens),
+				attribute.Int("tide.compact.trigger_tokens", c.TriggerTokens),
+				attribute.Int("tide.compact.limit_tokens", c.LimitTokens),
+				attribute.Int("tide.compact.provider_tokens", c.ProviderTokens),
 				attribute.Int("tide.compact.tokens_before", c.TokensBefore),
 				attribute.Int("tide.compact.tokens_freed", c.TokensFreed),
 				attribute.Int("tide.compact.tokens_after", c.NewContextTokens),

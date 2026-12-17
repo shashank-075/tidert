@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/tidert/tidert/runtime/internal/application/appmgr"
+	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
 	"github.com/tidert/tidert/runtime/internal/application/contextsvc"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/llm"
 
@@ -597,7 +598,8 @@ func (d *Daemon) putSessionModel(w http.ResponseWriter, r *http.Request) {
 				jwt := d.resolveGatewayJWT(r)
 				go func() {
 					defer safego.Recover("server.putSessionModel")
-					cctx := llm.WithUserJWT(context.Background(), jwt)
+					cctx := contextcompact.WithCause(llm.WithUserJWT(context.Background(), jwt),
+						contextcompact.Cause{Reason: contextcompact.CauseModelChange, Measured: snap.ContextTokens, Trigger: trigger, Limit: maxCtx})
 					if cerr := d.compactor.CompactSession(cctx, sid, "", 0); cerr != nil {
 						d.logger.Warn("putSessionModel: reactive compaction failed",
 							"sid", sid, "err", cerr.Error())

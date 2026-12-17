@@ -1502,6 +1502,7 @@ func (e *Engine) PreWarmSession(sessionID, appID string) {
 		return
 	}
 	e.recordContextParts(sessionID, res.SystemPrompt, res.Tools)
+	e.rememberParts(sessionID, agent.Brain, res.SystemPrompt, res.Tools)
 }
 
 type promptBlocks []string
@@ -1788,7 +1789,8 @@ func (e *Engine) guardContextPressure(
 	if used <= 0 {
 		used = cv.Used
 	}
-	if used < compactionTriggerPoint(cv.Limit, pol.threshold) {
+	trigger := compactionTriggerPoint(cv.Limit, pol.threshold)
+	if used < trigger {
 		return false
 	}
 	// No user-message replay: the compactor caps the cutoff at the last user
@@ -1798,7 +1800,9 @@ func (e *Engine) guardContextPressure(
 	// spurious empty user bubble.
 	k := contextcompact.KeepRecentOrDefault(*keep)
 	cutoffBefore := compactionCutoff(*snap)
-	if cerr := e.Compactor.CompactSession(contextcompact.WithHotPath(ctx), in.SessionID, pol.strategy, k); cerr != nil {
+	cctx := contextcompact.WithCause(contextcompact.WithHotPath(ctx),
+		contextcompact.Cause{Reason: contextcompact.CauseThreshold, Measured: used, Trigger: trigger, Limit: cv.Limit})
+	if cerr := e.Compactor.CompactSession(cctx, in.SessionID, pol.strategy, k); cerr != nil {
 		e.Logger.Warn("runtime: per-round context guard compaction failed (non-fatal)",
 			slog.String("session_id", in.SessionID), slog.String("err", cerr.Error()))
 		return false

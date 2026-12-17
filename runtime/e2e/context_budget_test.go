@@ -1,0 +1,154 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// realTexts are files of this repository, read in a fixed order: code, documentation, configuration and French text.
+func realTexts(t *testing.T, n int) []string {
+	t.Helper()
+	var files []string
+	for _, pat := range []string{"../internal/application/*/*.go", "../../docs-site/docs/*/*.md", "../../docs-site/i18n/fr/*/*/*.md", "../internal/application/compiler/schema/*.go"} {
+		m, _ := filepath.Glob(pat)
+		files = append(files, m...)
+	}
+	sort.Strings(files)
+	var out []string
+	for i := 0; len(out) < n && i < len(files)*3; i++ {
+		b, err := os.ReadFile(files[(i*37)%len(files)])
+		if err != nil || len(b) < 2000 {
+			continue
+		}
+		size := 3000 + (i*7919)%18000
+		out = append(out, string(b[:min(len(b), size)]))
+	}
+	if len(out) < n {
+		t.Fatalf("only %d texts", len(out))
+	}
+	return out
+}
+
+type budgetRun struct {
+	model    string
+	scale    float64
+	tools    bool
+	messages int
+}
+
+// runBudget holds a long conversation of real texts under a window the provider enforces in its own tokens, and says
+// how the runtime kept it: refusals, compactions, requests above the window, how full the requests were, turn times.
+func runBudget(t *testing.T, b budgetRun) {
+	window := 48_000
+	if w, err := strconv.Atoi(os.Getenv("TIDE_E2E_WINDOW")); err == nil {
+		window = w
+	}
+	texts := realTexts(t, b.messages)
+	rt := startRuntime(t)
+	tokenizer := b.model
+	if b.scale > 0 {
+		tokenizer = "openai/gpt-4o"
+	}
+	rt.llm.mu.Lock()
+	rt.llm.tokenizer, rt.llm.scale, rt.llm.window = tokenizer, b.scale, window
+	rt.llm.mu.Unlock()
+	agent := strings.Replace(rt.agent("main", "worker", ""), "model: mock,", fmt.Sprintf("model: %s, context: {max_tokens: %d%s},", b.model, window, os.Getenv("TIDE_E2E_CONTEXT")), 1)
+	body := ""
+	if b.tools {
+		docs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			i, _ := strconv.Atoi(r.URL.Query().Get("doc"))
+			_, _ = w.Write([]byte(texts[i%len(texts)]))
+		}))
+		t.Cleanup(docs.Close)
+		rt.llm.setRules(rule{When: "read document", Tool: "get", Args: func(last string) map[string]any {
+			return map[string]any{"url": docs.URL + "/?doc=" + regexp.MustCompile(`document (\d+)`).FindStringSubmatch(last)[1]}
+		}})
+		body = "tools:\n  modules:\n    http:\n      config: {allow_private_hosts: true}\n  capabilities:\n    default_policy: auto\n    grant:\n      - module: http\n        tools: [get]\n"
+	}
+	rt.install("budget", agent, body)
+	c := call{key: rt.key("budget"), user: "u1"}
+	_, conv := rt.do(c, "POST", "/v1/conversations", map[string]any{"agent": "budget", "message": "start", "wait": 20})
+	id := str(conv["id"])
+	var took []time.Duration
+	for i, text := range texts {
+		msg := fmt.Sprintf("part %d\n%s", i, text)
+		if b.tools {
+			msg = fmt.Sprintf("read document %d and tell me what it says", i)
+		}
+		start := time.Now()
+		code, next := rt.do(c, "POST", "/v1/conversations/"+id+"/messages", map[string]any{"content": msg, "wait": 60})
+		took = append(took, time.Since(start))
+		if code >= 300 || str(next["status"]) != "completed" {
+			refused, sizes := rt.llm.stats()
+			t.Fatalf("message %d: %d %v (%d refused, sizes %v)", i, code, next, refused, sizes)
+		}
+	}
+	time.Sleep(2 * time.Second)
+	refused, sizes := rt.llm.stats()
+	log, _ := os.ReadFile(filepath.Join(rt.home, "tided.log"))
+	if keep := os.Getenv("TIDE_E2E_KEEP_LOG"); keep != "" {
+		_ = os.WriteFile(keep, log, 0o644)
+	}
+	compactions := len(regexp.MustCompile(`context compacted`).FindAll(log, -1))
+	fitted := len(regexp.MustCompile(`above the model's context limit and was fitted`).FindAll(log, -1))
+	over, peak, sum := 0, 0, 0
+	for _, s := range sizes {
+		if s > window {
+			over++
+		}
+		peak = max(peak, s)
+		sum += s
+	}
+	slices.Sort(took)
+	t.Logf("RESULT %s scale %.2f tools %v window %d: %d messages, %d model calls (%d summaries): %d refused, compactions %d, fitted %d, mean request %d tokens (%.0f%% of the window), peak %d; turn median %v, p95 %v, max %v",
+		b.model, b.scale, b.tools, window, b.messages, len(sizes), rt.llm.summaryCount(), refused, compactions, fitted, sum/max(len(sizes), 1), float64(sum)/float64(max(len(sizes), 1))/float64(window)*100, peak,
+		took[len(took)/2], took[len(took)*95/100], took[len(took)-1])
+	for _, line := range regexp.MustCompile(`context compacted.*`).FindAllString(regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(string(log), ""), -1) {
+		f := map[string]string{}
+		for _, kv := range regexp.MustCompile(`(\w+)=(\S+)`).FindAllStringSubmatch(line, -1) {
+			f[kv[1]] = kv[2]
+		}
+		n := func(k string) int { v, _ := strconv.Atoi(f[k]); return v }
+		if f["reason"] != "threshold" && f["reason"] != "threshold_at_rest" && f["reason"] != "provider_refused" {
+			t.Errorf("a compaction nobody asked for: %s", line)
+		}
+		if f["reason"] != "provider_refused" && (n("trigger") <= 0 || n("measured") < n("trigger") || n("freed") < n("limit")/10) {
+			t.Errorf("an automatic compaction fires at the compaction point and frees a tenth of the limit: %s", line)
+		}
+	}
+	allowed := 0
+	if b.scale > 0 {
+		allowed = 1
+	}
+	if refused > allowed {
+		t.Errorf("%d requests refused as too long, %d allowed", refused, allowed)
+	}
+	if refused > 0 && over > refused {
+		t.Errorf("%d requests above the window after the provider said its size", over)
+	}
+}
+
+func TestContextBudget_ALongConversationOfRealTexts(t *testing.T) {
+	runBudget(t, budgetRun{model: "deepseek-chat", messages: 60})
+}
+
+func TestContextBudget_ToolResultsOfRealDocuments(t *testing.T) {
+	runBudget(t, budgetRun{model: "deepseek-chat", tools: true, messages: 60})
+}
+
+// The model's maker publishes no tokenizer and its provider counts a fifth more than the closest vocabulary.
+func TestContextBudget_AModelOnlyItsProviderCounts(t *testing.T) {
+	runBudget(t, budgetRun{model: "claude-sonnet-5-5", scale: 1.2, messages: 60})
+}

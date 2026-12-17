@@ -20,7 +20,7 @@ func TestCompactor_NoEstimateOnSyncPath(t *testing.T) {
 	if snap.ContextCompaction == nil {
 		t.Fatal("compaction must still record the cutoff marker")
 	}
-	if want := exactMessageTokens(snap.Messages); snap.ContextTokens != 0 && snap.ContextTokens != want {
-		t.Fatalf("the occupancy gauge is either left alone or the exact count of the kept messages (%d), never an estimate: got %d", want, snap.ContextTokens)
+	if kept := messageTokens(snap.Messages, ""); snap.ContextTokens != 0 && snap.ContextTokens < kept {
+		t.Fatalf("the occupancy gauge is either left alone or counts the kept messages and the recap (at least %d), never less: got %d", kept, snap.ContextTokens)
 	}
 }

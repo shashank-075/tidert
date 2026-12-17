@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
 	"github.com/tidert/tidert/runtime/pkg/harness"
 
 	"github.com/go-chi/chi/v5"
@@ -1335,6 +1336,7 @@ func (d *Daemon) compactSession(w http.ResponseWriter, r *http.Request) {
 			10*time.Minute,
 		)
 		defer compactCancel()
+		compactCtx = contextcompact.WithCause(compactCtx, contextcompact.Cause{Reason: contextcompact.CauseRequested})
 		if err := d.compactor.CompactSession(compactCtx, sid, "", 0); err != nil {
 			writeError(w, http.StatusInternalServerError, "compact_failed", err.Error())
 			return

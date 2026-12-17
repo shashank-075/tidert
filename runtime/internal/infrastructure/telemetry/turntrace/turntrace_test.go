@@ -353,7 +353,10 @@ func TestTurnTrace_ContextCompactionAndSummariesAreMarkedOnTheTurn(t *testing.T)
 		{Type: sessionstore.EventTurnStarted, SessionID: "s1", TsUnixNano: at(0), Turn: turn},
 		{Type: sessionstore.EventContextTokens, SessionID: "s1", TsUnixNano: at(1), CtxTokens: &sessionstore.ContextTokensPayload{Total: 240000, Limit: 251904, Window: 256000, Pressure: 0.95}},
 		{Type: sessionstore.EventContextCompacting, SessionID: "s1", TsUnixNano: at(2), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize"}},
-		{Type: sessionstore.EventContextCompacted, SessionID: "s1", TsUnixNano: at(3), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize", TokensBefore: 240000, TokensFreed: 0, MessagesDropped: 0}},
+		{Type: sessionstore.EventContextCompacted, SessionID: "s1", TsUnixNano: at(3), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize", TokensBefore: 240000, TokensFreed: 0, MessagesDropped: 0,
+			Reason: "threshold", MeasuredTokens: 240000, TriggerTokens: 238904}},
+		{Type: sessionstore.EventContextCompacted, SessionID: "s1", TsUnixNano: at(3), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize", CutoffSeq: 4, Reason: "recap_update"}},
+		{Type: sessionstore.EventContextCompacted, SessionID: "s1", TsUnixNano: at(3), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "unapplied", Reason: "threshold"}},
 		{Type: sessionstore.EventContextSummaryPrepared, SessionID: "s1", TsUnixNano: at(4), CtxSummary: &sessionstore.ContextSummaryPayload{Summary: "recap", InputTokens: 180000, Model: "m"}},
 		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(5), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
 	} {
@@ -367,10 +370,17 @@ func TestTurnTrace_ContextCompactionAndSummariesAreMarkedOnTheTurn(t *testing.T)
 	for _, e := range ended[0].Events() {
 		got[e.Name] = e
 	}
-	for _, name := range []string{"context measured", "context compacting", "context compacted", "summary prepared"} {
+	for _, name := range []string{"context measured", "context compacting", "context compacted", "recap updated", "compaction not applied", "summary prepared"} {
 		if _, ok := got[name]; !ok {
 			t.Fatalf("the turn has no %q event: %v", name, got)
 		}
+	}
+	facts := map[string]string{}
+	for _, kv := range got["context compacted"].Attributes {
+		facts[string(kv.Key)] = kv.Value.Emit()
+	}
+	if facts["tide.compact.reason"] != "threshold" || facts["tide.compact.measured_tokens"] != "240000" || facts["tide.compact.trigger_tokens"] != "238904" {
+		t.Fatalf("a compaction says why it fired and on which sizes: %v", facts)
 	}
 	freed := int64(-1)
 	for _, kv := range got["context compacted"].Attributes {

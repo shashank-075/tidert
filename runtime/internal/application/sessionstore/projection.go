@@ -501,6 +501,7 @@ func applyLocked(s *SessionState, ev *Event) {
 		}
 		if ctxTok > 0 {
 			s.ContextTokens = ctxTok
+			s.ContextMeasured = false
 			s.ContextProviderTokens = ctxTok
 			s.ContextProviderSeq = 0
 			if ev.Cost.ContextTokens > 0 {
@@ -610,7 +611,8 @@ func applyLocked(s *SessionState, ev *Event) {
 				return
 			}
 			s.ContextTokens = ev.CtxTokens.Total
-			if s.ContextProviderTokens > s.ContextTokens {
+			s.ContextMeasured = ev.CtxTokens.Measured
+			if !ev.CtxTokens.Measured && s.ContextProviderTokens > s.ContextTokens {
 				s.ContextTokens = s.ContextProviderTokens
 			}
 			s.ContextSystemTokens = ev.CtxTokens.System
@@ -738,6 +740,7 @@ func applyLocked(s *SessionState, ev *Event) {
 			// overwrites this with the provider's own count.
 			if ev.CtxCompact.NewContextTokens > 0 {
 				s.ContextTokens = ev.CtxCompact.NewContextTokens
+				s.ContextMeasured = false
 			}
 		}
 		if s.PreparedSummary != nil && ev.CtxCompact.CutoffSeq >= s.PreparedSummary.CoversSeq {

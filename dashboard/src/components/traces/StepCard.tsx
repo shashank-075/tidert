@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bot, Check, ChevronRight, Copy, GitFork, Link2, Sparkles, Wrench, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Step, Trace } from "@/lib/traces/tree";
-import { dur, markOf, tok, usd } from "@/lib/traces/format";
+import { compactionReason, dur, markOf, tok, usd } from "@/lib/traces/format";
 import { freshInput } from "@/lib/traces/insights";
 import { failedUnder, reportOf, reportsUnder } from "@/lib/traces/failures";
 import { ProblemReportDetails, ReportedProblems } from "./ProblemReport";
@@ -213,7 +213,7 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
                 e.name === "context measured"
                   ? `${tok(Number(num("context.tokens") ?? 0))} of ${tok(Number(num("context.limit") ?? 0))} · ${Math.round(Number(num("context.pressure") ?? 0) * 100)}%`
                   : e.name === "context compacted"
-                    ? `${tok(Number(num("compact.tokens_before") ?? 0))} → ${tok(Number(num("compact.tokens_after") ?? 0))}, ${num("compact.messages_dropped") ?? 0} messages dropped`
+                    ? `${tok(Number(num("compact.tokens_before") ?? 0))} → ${tok(Number(num("compact.tokens_after") ?? 0))}, ${num("compact.messages_dropped") ?? 0} messages dropped${num("compact.reason") ? ` · ${compactionReason(String(num("compact.reason")))}, ${tok(Number(num("compact.measured_tokens") ?? 0))} measured for a trigger of ${tok(Number(num("compact.trigger_tokens") ?? 0))}` : ""}`
                     : e.name === "summary prepared" || e.name === "segment summarized"
                       ? `${tok(Number(num("summary.input_tokens") ?? 0))} tokens read`
                       : e.name.startsWith("approval")

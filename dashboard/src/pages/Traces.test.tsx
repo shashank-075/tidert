@@ -304,7 +304,7 @@ describe("Trace detail, runtime events", () => {
             ...x,
             events: [
               { name: "context measured", time_ns: ms(1000), attributes: { "tide.context.tokens": 240000, "tide.context.limit": 251904, "tide.context.pressure": 0.95 } },
-              { name: "context compacted", time_ns: ms(1500), attributes: { "tide.compact.tokens_before": 240000, "tide.compact.tokens_freed": 0, "tide.compact.tokens_after": 240000, "tide.compact.messages_dropped": 0 } },
+              { name: "context compacted", time_ns: ms(1500), attributes: { "tide.compact.tokens_before": 240000, "tide.compact.tokens_freed": 0, "tide.compact.tokens_after": 240000, "tide.compact.messages_dropped": 0, "tide.compact.reason": "threshold", "tide.compact.measured_tokens": 240000, "tide.compact.trigger_tokens": 238904 } },
               { name: "summary prepared", time_ns: ms(8500), attributes: { "tide.summary.input_tokens": 180000 } },
             ],
           }

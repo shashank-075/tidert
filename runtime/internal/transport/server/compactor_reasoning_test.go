@@ -8,6 +8,7 @@ import (
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/llm"
 )
 
@@ -79,9 +80,9 @@ func TestSummarizer_ReasoningWrittenInsideTheTextNeverBecomesTheSummary(t *testi
 type sizeRecordingModel struct{ sizes []int }
 
 func (m *sizeRecordingModel) Chat(_ context.Context, req *llm.ChatRequest) (*llm.ChatResponse, error) {
-	n := 0
+	n := *req.MaxTokens
 	for _, msg := range req.Messages {
-		n += len(msg.Content)
+		n += tokencount.NearestCount(msg.Content, req.Model)
 	}
 	m.sizes = append(m.sizes, n)
 	return &llm.ChatResponse{Content: "recap of the part"}, nil
@@ -102,8 +103,8 @@ func TestSummarize_ATranscriptTooLongForTheModelIsSummarizedInPieces(t *testing.
 		t.Fatalf("a transcript of %d characters for a 32000-token model is cut in pieces, got %d call(s)", 12*36000, len(m.sizes))
 	}
 	for _, n := range m.sizes {
-		if n/3 > 32000 {
-			t.Errorf("a summary call of %d characters does not fit a 32000-token window", n)
+		if n > 32000 {
+			t.Errorf("a summary call of %d tokens, its answer included, does not fit a 32000-token window", n)
 		}
 	}
 

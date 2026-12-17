@@ -23,6 +23,23 @@ type VoiceContextProvider interface {
 	VoiceContextFor(ctx context.Context, appID, agentID, userID, sessionID string) (systemPrompt string, tools []llm.ToolSpec, err error)
 }
 
+// ContextMeasurer measures the request a session's next model call would send, the way that call will measure it. It
+// is the one measure of a session's context: the gauge and every compaction read it. ok is false when the harness has
+// not prepared a request for this session and this model since it started.
+type ContextMeasurer interface {
+	MeasureContext(sessionID, model string) (ContextMeasure, bool)
+}
+
+// ContextMeasure is a request's size in tokens, and its parts. Exact is false when some text could only be counted by
+// the model's provider and is not counted yet.
+type ContextMeasure struct {
+	Total    int
+	System   int
+	Tools    int
+	Messages int
+	Exact    bool
+}
+
 type SessionPrewarmer interface {
 	PreWarmSession(sessionID, appID string)
 }

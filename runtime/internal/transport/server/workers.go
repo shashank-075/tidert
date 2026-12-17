@@ -276,7 +276,13 @@ func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
 	snap := st.Snapshot()
 
 	total, system, tools, messages := r.Total, r.System, r.Tools, r.Messages
-	if snap.ContextProviderTokens > total {
+	measured := false
+	if em, ok := d.engine.(harness.ContextMeasurer); ok {
+		if m, ok := em.MeasureContext(r.SessionID, d.sessionWindowBrain(snap).Model); ok && m.Total > 0 {
+			total, system, tools, messages, measured = m.Total, m.System, m.Tools, m.Messages, true
+		}
+	}
+	if !measured && snap.ContextProviderTokens > total {
 		total = snap.ContextProviderTokens
 	}
 
@@ -327,6 +333,7 @@ func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
 		Type:      sessionstore.EventContextTokens,
 		SessionID: r.SessionID,
 		CtxTokens: &sessionstore.ContextTokensPayload{
+			Measured:    measured,
 			Total:       total,
 			System:      system,
 			Tools:       tools,
@@ -368,7 +375,8 @@ func (d *Daemon) maybeTriggerCompaction(sessionID string, inflight bool, total i
 	if d.sessionRunner != nil && d.sessionRunner.IsRunning(sessionID) {
 		return
 	}
-	if total < contextsvc.CompactionTriggerPoint(maxTokens, threshold) {
+	trigger := contextsvc.CompactionTriggerPoint(maxTokens, threshold)
+	if total < trigger {
 		return
 	}
 	// Cooldown: skip if we attempted a proactive compaction for this session
@@ -385,7 +393,8 @@ func (d *Daemon) maybeTriggerCompaction(sessionID string, inflight bool, total i
 	if d.sessionRunner != nil {
 		jwt = d.sessionRunner.LastJWT(sessionID)
 	}
-	ctx := llm.WithUserJWT(context.Background(), jwt)
+	ctx := contextcompact.WithCause(llm.WithUserJWT(context.Background(), jwt),
+		contextcompact.Cause{Reason: contextcompact.CauseThresholdAtRest, Measured: total, Trigger: trigger, Limit: maxTokens})
 	safego.Go("daemon.proactiveCompaction", func() {
 		if err := d.compactor.CompactSession(ctx, sessionID, "", 0); err != nil {
 			d.logger.Warn("context: proactive compaction failed",

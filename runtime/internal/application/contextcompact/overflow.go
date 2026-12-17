@@ -78,6 +78,30 @@ func WindowFromOverflow(err error) int {
 	return 0
 }
 
+var overflowRequestRes = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\((\d+) in the messages`),
+	regexp.MustCompile(`(?i)your messages resulted in (\d+) tokens`),
+	regexp.MustCompile(`(?i)prompt is too long: (\d+) tokens`),
+	regexp.MustCompile(`(?i)input token count \(?(\d+)\)? exceeds`),
+	regexp.MustCompile(`(?i)exceed context limit: (\d+) \+`),
+}
+
+// RequestedFromOverflow reads, from a provider's "context too long" error, how many tokens the provider counted in the
+// refused request, or 0 when the error does not say.
+func RequestedFromOverflow(err error) int {
+	if err == nil {
+		return 0
+	}
+	for _, re := range overflowRequestRes {
+		if m := re.FindStringSubmatch(err.Error()); m != nil {
+			if n, cerr := strconv.Atoi(m[1]); cerr == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
 func EmergencyKeepRecent(keepRecent int) int {
 	if keepRecent <= 0 {
 		keepRecent = defaultKeepRecent

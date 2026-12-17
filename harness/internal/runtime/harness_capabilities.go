@@ -10,6 +10,7 @@ var (
 	_ harness.ToolExecutor         = (*Engine)(nil)
 	_ harness.VoiceContextProvider = (*Engine)(nil)
 	_ harness.SessionPrewarmer     = (*Engine)(nil)
+	_ harness.ContextMeasurer      = (*Engine)(nil)
 	_ harness.BusinessVarExpander  = (*Engine)(nil)
 )
 

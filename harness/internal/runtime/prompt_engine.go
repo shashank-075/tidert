@@ -72,9 +72,11 @@ func (e *Engine) preparePrompt(ctx context.Context, in TurnInput, agent *schema.
 	if pi.systemPrompt != "" {
 		fixed = append(fixed, textPiece(pi.systemPrompt))
 	}
+	system := len(fixed)
 	if pi.toolsMemo != nil {
 		fixed = append(fixed, pi.toolsMemo.of(pi.tools)...)
 	}
+	l.remember(fixed, system, brain)
 
 	view := e.storedRecalls(snap, e.viewMessages(*snap, brain, *pi.pressure))
 	l.seed(*snap, view)

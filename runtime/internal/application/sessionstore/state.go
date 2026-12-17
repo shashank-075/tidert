@@ -58,6 +58,8 @@ type SessionState struct {
 	ContextProviderTokens int
 	// ContextProviderSeq is the event that brought ContextProviderTokens: the provider read every message before it.
 	ContextProviderSeq uint64
+	// ContextMeasured is true while ContextTokens is the engine's measure of the next request.
+	ContextMeasured bool
 
 	PreparedSummary *PreparedSummaryState
 	SummarySegments []SummarySegment
@@ -450,6 +452,7 @@ func (s *SessionState) Snapshot() SessionSnapshot {
 		ContextMessageTokens:     s.ContextMessageTokens,
 		ContextProviderTokens:    s.ContextProviderTokens,
 		ContextProviderSeq:       s.ContextProviderSeq,
+		ContextMeasured:          s.ContextMeasured,
 		TokensIn:                 s.TokensIn,
 		TokensOut:                s.TokensOut,
 		UsdTotal:                 s.UsdTotal,

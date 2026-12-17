@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 )
 
 // A rule makes the model call a tool when the user's last message contains
@@ -49,7 +51,12 @@ type model struct {
 	auth  []string
 	// window, when set, refuses a request whose messages hold more
 	// characters, the way a provider refuses a context that is too long.
-	window    int
+	window int
+	// tokenizer, when set, measures requests and the window in that model's tokens, four of them framing each message,
+	// and the model reports them as a provider does.
+	tokenizer string
+	// scale makes the provider count more than its tokenizer, as a provider whose vocabulary is not published does.
+	scale     float64
 	refused   int
 	sizes     []int
 	summaries int
@@ -161,11 +168,28 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	size := 0
 	var input strings.Builder
+	m.mu.Lock()
+	tokenizer, scale := m.tokenizer, m.scale
+	m.mu.Unlock()
+	if scale == 0 {
+		scale = 1
+	}
 	for _, msg := range req.Messages {
 		text := textOf(msg.Content)
-		size += len(text)
+		if tokenizer != "" {
+			n, _ := tokencount.OfflineExactCount(text, tokenizer)
+			size += int(float64(n)*scale) + 4
+		} else {
+			size += len(text)
+		}
 		input.WriteString(text)
 		input.WriteString("\n")
+	}
+	for _, t := range req.Tools {
+		if tokenizer != "" {
+			n, _ := tokencount.OfflineExactCount(t.Function.Name, tokenizer)
+			size += n + 8
+		}
 	}
 	m.mu.Lock()
 	m.auth = append(m.auth, r.Header.Get("Authorization"))
@@ -190,8 +214,12 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if window > 0 && size > window {
+		stated, asked := window/4, size/4
+		if tokenizer != "" {
+			stated, asked = window, size
+		}
 		w.WriteHeader(http.StatusBadRequest)
-		writeJSONBody(w, map[string]any{"error": map[string]any{"message": fmt.Sprintf("This model's maximum context length is %d tokens. However, your messages resulted in %d tokens.", window/4, size/4), "type": "invalid_request_error", "code": "context_length_exceeded"}})
+		writeJSONBody(w, map[string]any{"error": map[string]any{"message": fmt.Sprintf("This model's maximum context length is %d tokens. However, your messages resulted in %d tokens.", stated, asked), "type": "invalid_request_error", "code": "context_length_exceeded"}})
 		return
 	}
 
@@ -224,15 +252,22 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if tokenizer != "" && len(req.Messages) > 0 && strings.Contains(textOf(req.Messages[0].Content), "You are compacting") {
+		reply = summaryOf(text)
+	}
 	if limit := max(req.MaxTokens, req.MaxCompletionTokens); limit > 0 && len(reply) > limit*4 {
 		reply = reply[:limit*4]
 	}
-	writeCompletion(w, req.Stream, reply, tool, args)
+	usage := map[string]int{"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25}
+	if tokenizer != "" {
+		out, _ := tokencount.OfflineExactCount(reply, tokenizer)
+		usage = map[string]int{"prompt_tokens": size, "completion_tokens": out, "total_tokens": size + out}
+	}
+	writeCompletion(w, req.Stream, reply, tool, args, usage)
 }
 
-func writeCompletion(w http.ResponseWriter, stream bool, reply, tool string, args map[string]any) {
+func writeCompletion(w http.ResponseWriter, stream bool, reply, tool string, args map[string]any, usage map[string]int) {
 	id := fmt.Sprintf("chatcmpl-%d", time.Now().UnixNano())
-	usage := map[string]int{"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25}
 	argText, _ := json.Marshal(args)
 	call := map[string]any{"id": id + "-call", "type": "function", "function": map[string]any{"name": tool, "arguments": string(argText)}}
 	if !stream {
@@ -271,3 +306,15 @@ func writeJSONBody(w http.ResponseWriter, v any) {
 }
 
 var messageIDRe = regexp.MustCompile(`message_id ([0-9a-f-]{36})`)
+
+// summaryOf is what a model writes when it compacts: a few hundred words, whatever the size of what it read.
+func summaryOf(transcript string) string {
+	words := strings.Fields(transcript)
+	var b strings.Builder
+	b.WriteString("MISSION: keep the conversation going.\nKEY FACTS:\n")
+	for i := 0; i < len(words) && b.Len() < 3200; i += max(len(words)/400, 1) {
+		b.WriteString(words[i])
+		b.WriteByte(' ')
+	}
+	return b.String()
+}

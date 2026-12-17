@@ -67,6 +67,22 @@ func sumTokensRange(msgs []sessionstore.Message, from, to int, model string) int
 
 // tokensOf is a message's count: the one stored with it when it was made for this model, and otherwise its text counted
 // now. Counting an uncounted message as 0 meant a long conversation never reached the budget, and was never cut.
+// Sized gives every message the size it has in the request the model reads: an old tool result weighs what is left of it
+// once shortened (ObsParams), not what it weighed when it came. The text of the messages is untouched.
+func Sized(msgs []sessionstore.Message, p ObsParams, model string) []sessionstore.Message {
+	out := make([]sessionstore.Message, len(msgs))
+	copy(out, msgs)
+	for i, seen := range MicroCompact(msgs, p) {
+		if toolResultTextLen(seen) != toolResultTextLen(msgs[i]) {
+			seen.Tokens = 0
+		}
+		out[i].Tokens, out[i].TokensModel = tokensOf(&seen, model), model
+	}
+	return out
+}
+
+func MessageTokens(m *sessionstore.Message, model string) int { return tokensOf(m, model) }
+
 func tokensOf(m *sessionstore.Message, model string) int {
 	if m.Tokens > 0 && (model == "" || m.TokensModel == "" || m.TokensModel == model) {
 		return m.Tokens

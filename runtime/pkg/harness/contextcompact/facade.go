@@ -7,6 +7,14 @@ import "github.com/tidert/tidert/runtime/internal/application/contextcompact"
 
 var ApplyView = contextcompact.ApplyView
 var ApplyViewPinned = contextcompact.ApplyViewPinned
+
+type Cause = contextcompact.Cause
+
+var CauseOf = contextcompact.CauseOf
+
+const CauseProviderRefused = contextcompact.CauseProviderRefused
+const CauseThreshold = contextcompact.CauseThreshold
+
 var EffectiveSummary = contextcompact.EffectiveSummary
 var EmergencyKeepRecent = contextcompact.EmergencyKeepRecent
 var IsContextOverflow = contextcompact.IsContextOverflow
@@ -16,6 +24,7 @@ var MicroCompact = contextcompact.MicroCompact
 type ObsParams = contextcompact.ObsParams
 
 var ObsParamsOf = contextcompact.ObsParamsOf
+var RequestedFromOverflow = contextcompact.RequestedFromOverflow
 
 const StrategySummarize = contextcompact.StrategySummarize
 const StrategyTruncate = contextcompact.StrategyTruncate
@@ -23,4 +32,5 @@ const StrategyTruncate = contextcompact.StrategyTruncate
 var StripKeyFactsSection = contextcompact.StripKeyFactsSection
 var Truncate = contextcompact.Truncate
 var WindowFromOverflow = contextcompact.WindowFromOverflow
+var WithCause = contextcompact.WithCause
 var WithHotPath = contextcompact.WithHotPath

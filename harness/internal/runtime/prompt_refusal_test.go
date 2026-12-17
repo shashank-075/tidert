@@ -82,6 +82,15 @@ func TestPromptRefusal_ARequestTheProviderRefusesIsSummarizedAndSentAgain(t *tes
 	if len(lc.sizes) != 2 || lc.sizes[0] <= window || lc.sizes[1] > window {
 		t.Fatalf("one request refused, then one accepted, got requests of %v tokens", lc.sizes)
 	}
+	cause := comp.causes[len(comp.causes)-1]
+	if cause.Reason != contextcompact.CauseProviderRefused || cause.Provider != lc.sizes[0] || cause.Measured <= 0 || cause.Limit != window-4096 {
+		t.Fatalf("the compaction says the provider refused %d tokens under a limit of %d: %+v", lc.sizes[0], window-4096, cause)
+	}
+	for _, c := range comp.causes[:len(comp.causes)-1] {
+		if c.Reason != contextcompact.CauseThreshold || c.Measured < c.Trigger || c.Trigger <= 0 {
+			t.Fatalf("a compaction during a turn fires at the compaction point: %+v", c)
+		}
+	}
 	last := comp.strategies[len(comp.strategies)-1]
 	if last != contextcompact.StrategySummarize {
 		t.Fatalf("a refused conversation must be compacted with the app's strategy, got %q", last)

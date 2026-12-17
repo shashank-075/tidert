@@ -34,21 +34,60 @@ func (m *summaryMaintainer) nearCompaction(snap sessionstore.SessionSnapshot, cf
 	if window <= 0 {
 		return false
 	}
+	used := snap.ContextTokens
+	if !snap.ContextMeasured && snap.ContextProviderTokens > 0 {
+		used = snap.ContextProviderTokens
+	}
+	if used == 0 {
+		used = messageTokens(snap.Messages, brain.Model)
+	}
+	return float64(used) >= float64(contextBudgetPoint(cfg, brain, window))*envFloat("TIDE_CONTEXT_BG_SUMMARY_START", 0.5)
+}
+
+// worthRefreshing says whether a prepared summary is worth a model call again: once one exists, the messages it would
+// add must hold a share of the context (TIDE_CONTEXT_BG_SUMMARY_STEP, a tenth by default), or the context must be close
+// to its compaction point (TIDE_CONTEXT_BG_SUMMARY_FRESH of it, 85% by default), where the summary must cover as much as
+// the compaction will cut. A summary made after every turn far from that point was thrown away by the next one.
+func (m *summaryMaintainer) worthRefreshing(snap sessionstore.SessionSnapshot, cfg *schema.ContextConfig, brain schema.Brain, cut int) bool {
+	prep := snap.PreparedSummary
+	if prep == nil {
+		return true
+	}
+	window := m.compactor.windowOf(brain, cfg, snap)
+	if window <= 0 {
+		return true
+	}
+	if float64(snap.ContextTokens) >= float64(contextBudgetPoint(cfg, brain, window))*envFloat("TIDE_CONTEXT_BG_SUMMARY_FRESH", 0.85) {
+		return true
+	}
+	added := 0
+	for i := range snap.Messages[:cut] {
+		if snap.Messages[i].Seq > prep.CoversSeq {
+			added += contextcompact.MessageTokens(&snap.Messages[i], brain.Model)
+		}
+	}
+	return float64(added) >= float64(window)*envFloat("TIDE_CONTEXT_BG_SUMMARY_STEP", 0.1)
+}
+
+// contextBudgetPoint is the compaction point of a session's context.
+func contextBudgetPoint(cfg *schema.ContextConfig, brain schema.Brain, window int) int {
 	trigger := contextsvc.DefaultCompactionThreshold
 	if cfg != nil && cfg.CompressionTrigger > 0 {
 		trigger = cfg.CompressionTrigger
 	}
-	used := snap.ContextProviderTokens
-	if used == 0 {
-		used = snap.ContextTokens
+	return contextsvc.CompactionTriggerPoint(contextLimit(cfg, window), trigger)
+}
+
+// contextLimit is the most a request may hold: the window without the room kept for the answer.
+func contextLimit(cfg *schema.ContextConfig, window int) int {
+	reserved := contextsvc.DefaultOutputReserved
+	if cfg != nil && cfg.OutputReserved > 0 {
+		reserved = cfg.OutputReserved
 	}
-	if counted := 0; used == 0 {
-		for i := range snap.Messages {
-			counted += snap.Messages[i].Tokens
-		}
-		used = counted
+	if window <= reserved {
+		return window
 	}
-	return float64(used) >= float64(window)*trigger*envFloat("TIDE_CONTEXT_BG_SUMMARY_START", 0.5)
+	return window - reserved
 }
 
 // near says whether the session's context is close enough to its compaction point to prepare summaries for it.
@@ -212,6 +251,7 @@ func (m *summaryMaintainer) prepare(sid string) {
 	}
 
 	cfg, brain, agentID, byok := m.compactor.resolveContextConfig(context.Background(), snap.AppID, sid)
+	snap.Messages = contextcompact.Sized(snap.Messages, contextcompact.ObsParamsOf(cfg), brain.Model)
 	keep := 0
 	if cfg != nil {
 		keep = cfg.KeepRecent
@@ -235,7 +275,10 @@ func (m *summaryMaintainer) prepare(sid string) {
 		return
 	}
 
-	cut := contextcompact.SafeSplitIndex(snap.Messages, keepRecent)
+	cut := contextcompact.SafeSplitIndexBudget(snap.Messages, keepRecent, contextMessageBudget(cfg, brain, snap, m.compactor.modelWindow), brain.Model)
+	if lastUser := lastUserMessageIndex(snap.Messages); lastUser >= 0 && cut > lastUser {
+		cut = lastUser
+	}
 	if cut == 0 {
 		return
 	}
@@ -248,6 +291,9 @@ func (m *summaryMaintainer) prepare(sid string) {
 		return
 	}
 	if snap.ContextCompaction != nil && coversSeq <= snap.ContextCompaction.CutoffSeq {
+		return
+	}
+	if !m.worthRefreshing(snap, cfg, brain, cut) {
 		return
 	}
 
@@ -296,9 +342,9 @@ func (m *summaryMaintainer) prepare(sid string) {
 			return
 		}
 		synthetic := append(delta, snap.Messages[cut:]...)
-		res = contextcompact.Summarize(ctx, synthetic, keepRecent, s, summaryMax, snap.Goal, priorSummary, m.compactor.summaryOptions(brain.Model))
+		res = contextcompact.SummarizeAt(ctx, synthetic, len(delta), s, summaryMax, snap.Goal, priorSummary, m.compactor.summaryOptions(brain.Model))
 	} else {
-		res = contextcompact.Summarize(ctx, snap.Messages, keepRecent, s, summaryMax, snap.Goal, "", m.compactor.summaryOptions(brain.Model))
+		res = contextcompact.SummarizeAt(ctx, snap.Messages, cut, s, summaryMax, snap.Goal, "", m.compactor.summaryOptions(brain.Model))
 	}
 
 	if res.Strategy != contextcompact.StrategySummarize || res.CutoffSeq == 0 || strings.TrimSpace(res.Summary) == "" {
@@ -389,6 +435,7 @@ func (m *summaryMaintainer) recoverFromLog(sid string, snap sessionstore.Session
 		AppID:     cur.AppID,
 		UserID:    cur.UserID,
 		CtxCompact: &sessionstore.ContextCompactPayload{
+			Reason:        contextcompact.CauseRecapUpdate,
 			CutoffSeq:     cc.CutoffSeq,
 			Summary:       res.Summary,
 			KeepRecent:    cc.KeepRecent,

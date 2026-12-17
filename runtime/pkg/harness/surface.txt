@@ -134,6 +134,10 @@ schema internal/application/compiler/schema
 contextcompact internal/application/contextcompact
 	ApplyView
 	ApplyViewPinned
+	Cause
+	CauseOf
+	CauseProviderRefused
+	CauseThreshold
 	EffectiveSummary
 	EmergencyKeepRecent
 	IsContextOverflow
@@ -141,11 +145,13 @@ contextcompact internal/application/contextcompact
 	MicroCompact
 	ObsParams
 	ObsParamsOf
+	RequestedFromOverflow
 	StrategySummarize
 	StrategyTruncate
 	StripKeyFactsSection
 	Truncate
 	WindowFromOverflow
+	WithCause
 	WithHotPath
 
 contextsvc internal/application/contextsvc

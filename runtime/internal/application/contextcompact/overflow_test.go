@@ -71,3 +71,18 @@ func TestWindowFromOverflow(t *testing.T) {
 		t.Error("no error, no window")
 	}
 }
+
+func TestRequestedFromOverflow(t *testing.T) {
+	for msg, want := range map[string]int{
+		"This model's maximum context length is 128000 tokens. However, your messages resulted in 130512 tokens.":                                      130512,
+		"This model's maximum context length is 128000 tokens. However, you requested 132608 tokens (128512 in the messages, 4096 in the completion).": 128512,
+		"prompt is too long: 210331 tokens > 200000 maximum":                                                                                           210331,
+		"The input token count (1100000) exceeds the maximum number of tokens allowed (1048576).":                                                      1100000,
+		"exceed context limit: 30000 + 4096 > 32768":                                                                                                   30000,
+		"context_length_exceeded": 0,
+	} {
+		if got := RequestedFromOverflow(errors.New(msg)); got != want {
+			t.Errorf("%q: got %d, want %d", msg, got, want)
+		}
+	}
+}

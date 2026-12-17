@@ -76,3 +76,20 @@ func TestSafeSplitIndexBudget_NeverOrphansToolResult(t *testing.T) {
 		t.Fatalf("budget split orphaned a tool result (cut=%d)", cut)
 	}
 }
+
+func TestSized_AnOldToolResultWeighsWhatTheModelReads(t *testing.T) {
+	var msgs []sessionstore.Message
+	for i := range 6 {
+		msgs = append(msgs, sessionstore.Message{Seq: uint64(i + 1), Role: "tool", Tokens: 5000, TokensModel: "gpt-4o", Parts: []sessionstore.MessagePart{{
+			Type: sessionstore.PartTypeToolResult, ToolResult: &sessionstore.ToolResultSpec{ToolCallID: "c", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: strings.Repeat("word ", 5000)}}}}}})
+	}
+	out := Sized(msgs, ResolveObsParams(ObsParams{KeepRecent: 2, MinChars: 1000, HeadChars: 400, TailChars: 400, ClearBatch: 1}), "gpt-4o")
+	for i, m := range out {
+		if old := i < 4; old && (m.Tokens < 100 || m.Tokens > 400) || !old && m.Tokens != 5000 {
+			t.Errorf("message %d weighs %d tokens", i, m.Tokens)
+		}
+		if toolResultTextLen(m) != 25000 || msgs[i].Tokens != 5000 {
+			t.Errorf("message %d: its text and the caller's messages stay as they are", i)
+		}
+	}
+}
