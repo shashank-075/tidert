@@ -17,10 +17,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tidert/tidert/runtime/internal/application/workdir"
 	domainmodule "github.com/tidert/tidert/runtime/internal/domain/module"
 	"github.com/tidert/tidert/runtime/internal/domain/tool"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/indexer"
 	"github.com/tidert/tidert/runtime/internal/platform/flexjson"
+	"github.com/tidert/tidert/runtime/internal/platform/safehttp"
 	"github.com/tidert/tidert/runtime/pkg/module"
 )
 
@@ -134,7 +136,7 @@ func New() *Module {
 		Description: "Ingest one file into a knowledge base : extract text (txt/md/code/csv/json/html/pdf/docx/xlsx/pptx + legacy office via LibreOffice), chunk, embed and store.",
 		Params: []tool.ParamSpec{
 			{Name: "knowledge_base", Type: "string", Description: "Target knowledge base.", Required: true},
-			{Name: "path", Type: "string", Description: "File path to ingest.", Required: true},
+			{Name: "path", Type: "string", Description: "File path to ingest.", Required: true, Path: true},
 			{Name: "source", Type: "string", Description: "Citation label (defaults to the filename)."},
 		},
 		RiskLevel: tool.RiskLow, Tags: []string{"rag", "ingest"}, CLILabel: "Ingest file", CLIParam: "path",
@@ -145,7 +147,7 @@ func New() *Module {
 		Description: "Ingest every supported file in a directory (chunk, embed, store). Skips unsupported/binary files.",
 		Params: []tool.ParamSpec{
 			{Name: "knowledge_base", Type: "string", Description: "Target knowledge base.", Required: true},
-			{Name: "path", Type: "string", Description: "Directory to ingest.", Required: true},
+			{Name: "path", Type: "string", Description: "Directory to ingest.", Required: true, Path: true},
 			{Name: "recursive", Type: "boolean", Description: "Recurse into sub-directories (default true).", Default: true},
 			{Name: "extensions", Type: "string_list", Description: "Restrict to these extensions (e.g. .md,.pdf). Empty = all supported."},
 			{Name: "max_files", Type: "integer", Description: "Cap on files ingested (default 1000)."},
@@ -162,7 +164,8 @@ func New() *Module {
 			{Name: "source", Type: "string", Description: "Deterministic source id (the document id).", Required: true},
 			{Name: "owner_scope", Type: "string", Description: "Workspace scope namespace."},
 		},
-		RiskLevel: tool.RiskLow, Tags: []string{"rag", "ingest", "admin"}, CLILabel: "Ingest KB file", CLIParam: "path",
+		Internal:  true,
+		RiskLevel: tool.RiskHigh, Tags: []string{"rag", "ingest", "admin"}, CLILabel: "Ingest KB file", CLIParam: "path",
 		Handler: m.ingestKBFileTool,
 	})
 	m.RegisterTool(module.Tool{
@@ -179,7 +182,8 @@ func New() *Module {
 			{Name: "render_js", Type: "boolean", Description: "Render pages in a real browser (SPA sites)."},
 			{Name: "headers", Type: "object", Description: "Auth headers (Cookie/Authorization) for a private site."},
 		},
-		RiskLevel: tool.RiskLow, Tags: []string{"rag", "ingest", "admin"}, CLILabel: "Ingest website", CLIParam: "url",
+		Internal:  true,
+		RiskLevel: tool.RiskHigh, Tags: []string{"rag", "ingest", "admin"}, CLILabel: "Ingest website", CLIParam: "url",
 		Handler: m.ingestWebsiteTool,
 	})
 	m.RegisterTool(module.Tool{
@@ -193,18 +197,21 @@ func New() *Module {
 			{Name: "max_bytes", Type: "integer", Description: "Cap on total text bytes indexed (0 = unlimited)."},
 			{Name: "items", Type: "array", Description: "Resource ids to index (Notion pages/databases…). Empty = index everything the connection can see.", Items: &tool.ParamSpec{Type: "string"}},
 		},
-		RiskLevel: tool.RiskLow, Tags: []string{"rag", "ingest", "admin"}, CLILabel: "Ingest connector", CLIParam: "connector",
+		Internal:  true,
+		RiskLevel: tool.RiskHigh, Tags: []string{"rag", "ingest", "admin"}, CLILabel: "Ingest connector", CLIParam: "connector",
 		Handler: m.ingestConnectorTool,
 	})
 	m.RegisterTool(module.Tool{
 		Name:        "reindex",
 		Description: "Re-index all configured sources now through the indexation service (admin / control-plane). Returns per-source counts.",
+		Internal:    true,
 		RiskLevel:   tool.RiskHigh, Tags: []string{"rag", "admin"}, CLILabel: "Reindex sources",
 		Handler: m.reindex,
 	})
 	m.RegisterTool(module.Tool{
 		Name:        "index_stats",
 		Description: "Indexation service runtime metrics : syncs, docs upserted/deleted, dead-lettered, watch events/errors, lease skips, in-flight, jobs, watches.",
+		Internal:    true,
 		RiskLevel:   tool.RiskLow, Tags: []string{"rag", "admin"}, CLILabel: "Index stats",
 		Handler: m.indexStats,
 	})
@@ -216,6 +223,7 @@ func New() *Module {
 			{Name: "target", Type: "string", Description: "Target knowledge base (default: <source>__<model>)."},
 			{Name: "model", Type: "string", Description: "New embedding model id (default: the configured model)."},
 		},
+		Internal:  true,
 		RiskLevel: tool.RiskMedium, Tags: []string{"rag", "admin"}, CLILabel: "Migrate embeddings", CLIParam: "knowledge_base",
 		Handler: m.migrateEmbeddings,
 	})
@@ -273,13 +281,12 @@ func (m *Module) engineForScope(ctx context.Context, ownerScope string) (*Engine
 		return nil, fmt.Errorf("knowledge base unavailable: set knowledge.vector in the runtime config")
 	}
 	ns := appNS(module.AppID(ctx))
-	// owner_scope is a control-plane privilege: it targets a WORKSPACE namespace
-	// that may not be the caller's app. Honor it ONLY when the call carries no app
-	// identity (i.e. the daemon's control-plane bus.Call). An agent/app call can
-	// never reach another workspace by passing owner_scope — it stays pinned to
-	// its own appNS. This is the hard multi-tenant guard for the raw rag tools.
 	if ownerScope != "" && strings.TrimSpace(module.AppID(ctx)) == "" {
 		ns = ResolveScopeNS(ownerScope)
+	} else if safehttp.EgressGuarded() && !cfg.ACL.Enabled {
+		if uid := strings.TrimSpace(module.UserID(ctx)); uid != "" && uid != "local" && uid != "anonymous" {
+			ns = ns + "__u_" + ResolveScopeNS("user:"+uid)
+		}
 	}
 	key := ns + "\x00" + hashConfig(cfgMap)
 
@@ -457,7 +464,9 @@ func (m *Module) ingestKBFileTool(ctx context.Context, raw json.RawMessage) (too
 	if strings.TrimSpace(p.KnowledgeBase) == "" || strings.TrimSpace(p.Path) == "" || strings.TrimSpace(p.Source) == "" {
 		return fail("knowledge_base, path and source are required"), nil
 	}
-	// Bound heavy extraction (PDF/OCR) so bursts never saturate the box CPU.
+	if module.SessionID(ctx) != "" {
+		return fail("ingest_kb_file is a control-plane operation and cannot be called from an agent session"), nil
+	}
 	release, aerr := acquireHeavy(ctx)
 	if aerr != nil {
 		return fail(aerr.Error()), nil
@@ -504,8 +513,9 @@ func (m *Module) ingestWebsiteTool(ctx context.Context, raw json.RawMessage) (to
 	if strings.TrimSpace(p.KnowledgeBase) == "" || strings.TrimSpace(p.URL) == "" || strings.TrimSpace(p.Source) == "" {
 		return fail("knowledge_base, url and source are required"), nil
 	}
-	// Bound heavy crawling (network + optional JS render) so bursts never saturate
-	// the box; light knowledge.search is never gated.
+	if module.SessionID(ctx) != "" {
+		return fail("ingest_website is a control-plane operation and cannot be called from an agent session"), nil
+	}
 	release, aerr := acquireHeavy(ctx)
 	if aerr != nil {
 		return fail(aerr.Error()), nil
@@ -555,11 +565,17 @@ func (m *Module) ingestConnectorTool(ctx context.Context, raw json.RawMessage) (
 	if strings.TrimSpace(p.KnowledgeBase) == "" || strings.TrimSpace(p.Connector) == "" || strings.TrimSpace(p.Source) == "" {
 		return fail("knowledge_base, connector and source are required"), nil
 	}
-	// The Hub connection is per-USER (same identity the connector tools use), NOT
-	// the KB owner_scope ("user:<id>"/"team:<id>"). Prefer connector_user; else
-	// strip a scope prefix off owner_scope as a fallback.
+	if module.SessionID(ctx) != "" {
+		return fail("ingest_connector is a control-plane operation and cannot be called from an agent session"), nil
+	}
+	callerUID := strings.TrimSpace(module.UserID(ctx))
 	connUser := strings.TrimSpace(p.ConnectorUser)
-	if connUser == "" {
+	if callerUID != "" && callerUID != "local" && callerUID != "anonymous" {
+		if connUser != "" && connUser != callerUID {
+			return fail("connector_user does not match authenticated caller"), nil
+		}
+		connUser = callerUID
+	} else if connUser == "" {
 		connUser = strings.TrimPrefix(trustedScope(ctx, p.OwnerScope), "user:")
 	}
 	release, aerr := acquireHeavy(ctx)
@@ -626,7 +642,10 @@ func (m *Module) ingestFile(ctx context.Context, raw json.RawMessage) (tool.Resu
 	if strings.TrimSpace(p.Path) == "" {
 		return fail("path is required"), nil
 	}
-	path := resolveAppPath(ctx, p.Path)
+	path, perr := enforceRAGPath(ctx, p.Path)
+	if perr != nil {
+		return fail(perr.Error()), nil
+	}
 	loaded, err := LoadFile(path)
 	if err != nil {
 		return fail(err.Error()), nil
@@ -674,7 +693,10 @@ func (m *Module) ingestDirectory(ctx context.Context, raw json.RawMessage) (tool
 		return fail(err.Error()), nil
 	}
 
-	root := resolveAppPath(ctx, p.Path)
+	root, perr := enforceRAGPath(ctx, p.Path)
+	if perr != nil {
+		return fail(perr.Error()), nil
+	}
 	res, walkErr := ingestDir(ctx, eng, kb, root, recursive, maxFiles, allow)
 	if walkErr != nil {
 		return fail(walkErr.Error()), nil
@@ -889,6 +911,20 @@ func (m *Module) migrateEmbeddings(ctx context.Context, raw json.RawMessage) (to
 // directory (session AppDir). Absolute paths are left unchanged. Matches how
 // config sources resolve ./docs under the app install — without this, relative
 // paths fall through to the daemon/worker process CWD.
+func enforceRAGPath(ctx context.Context, raw string) (string, error) {
+	if pp, ok := workdir.PathPolicyFromContext(ctx); ok {
+		return pp.Enforce(raw)
+	}
+	if appDir := module.AppDir(ctx); appDir != "" && !filepath.IsAbs(strings.TrimSpace(raw)) {
+		p := workdir.NewPolicy(workdir.Options{Root: appDir})
+		return p.Enforce(raw)
+	}
+	if safehttp.EgressGuarded() || module.SessionID(ctx) != "" {
+		return "", errors.New("workdir policy is required to ingest local files")
+	}
+	return resolveAppPath(ctx, raw), nil
+}
+
 func resolveAppPath(ctx context.Context, path string) string {
 	clean := filepath.Clean(strings.TrimSpace(path))
 	if clean == "" || filepath.IsAbs(clean) {

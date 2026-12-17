@@ -16,6 +16,7 @@ import (
 	domainmodule "github.com/tidert/tidert/runtime/internal/domain/module"
 	"github.com/tidert/tidert/runtime/internal/domain/tool"
 	"github.com/tidert/tidert/runtime/internal/platform/flexjson"
+	"github.com/tidert/tidert/runtime/internal/platform/safehttp"
 	"github.com/tidert/tidert/runtime/pkg/module"
 )
 
@@ -126,11 +127,15 @@ func (m *Module) snapshot() (Config, *http.Client) {
 
 func (m *Module) effectiveConfig(ctx context.Context) (Config, *http.Client) {
 	base, client := m.snapshot()
+	customURL := false
 	if raw := module.ModuleConfigFrom(ctx); len(raw) > 0 {
 		var c Config
 		if err := m.BindConfig(raw, &c); err == nil {
-			if c.BackgroundURL != "" {
-				base.BackgroundURL = strings.TrimRight(c.BackgroundURL, "/")
+			if c.BackgroundURL != "" && strings.TrimRight(c.BackgroundURL, "/") != strings.TrimRight(base.BackgroundURL, "/") {
+				if !safehttp.EgressGuarded() {
+					base.BackgroundURL = strings.TrimRight(c.BackgroundURL, "/")
+					customURL = true
+				}
 			}
 			if c.OpsToken != "" {
 				base.OpsToken = c.OpsToken
@@ -140,7 +145,9 @@ func (m *Module) effectiveConfig(ctx context.Context) (Config, *http.Client) {
 			}
 		}
 	}
-	if base.OpsToken == "" {
+	if customURL {
+		base.OpsToken = ""
+	} else if base.OpsToken == "" {
 		base.OpsToken = os.Getenv("TIDE_BG_OPS_TOKEN")
 	}
 	return base, client

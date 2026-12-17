@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -14,6 +15,21 @@ import (
 )
 
 var ErrBlockedHost = errors.New("blocked by SSRF guard")
+
+func nat64(ip net.IP) bool {
+	if len(ip) != net.IPv6len || ip.To4() != nil {
+		return false
+	}
+	if ip[0] == 0x00 && ip[1] == 0x64 && ip[2] == 0xff && ip[3] == 0x9b {
+		if ip[4] == 0 && ip[5] == 0 && ip[6] == 0 && ip[7] == 0 && ip[8] == 0 && ip[9] == 0 && ip[10] == 0 && ip[11] == 0 {
+			return true
+		}
+		if ip[4] == 0x00 && ip[5] == 0x01 {
+			return true
+		}
+	}
+	return false
+}
 
 func BlockedIP(ip net.IP) bool {
 	if v4 := ip.To4(); v4 != nil {
@@ -26,6 +42,7 @@ func BlockedIP(ip net.IP) bool {
 		ip.IsMulticast() ||
 		ip.IsUnspecified() ||
 		cgnat(ip) ||
+		nat64(ip) ||
 		ownAddress(ip)
 }
 
@@ -89,9 +106,19 @@ func guardedDial(resolver *net.Resolver, named map[string]bool) func(ctx context
 // Transport returns a new transport, for a caller that changes its settings.
 // Every transport keeps its own connections: a caller that does not change
 // them uses Shared, or each request opens a new connection.
+func proxyFunc(allowPrivate bool) func(*http.Request) (*url.URL, error) {
+	if !allowPrivate && EgressGuarded() && os.Getenv("TIDE_EGRESS_TRUST_PROXY") != "1" {
+		return nil
+	}
+	return http.ProxyFromEnvironment
+}
+
 func Transport(allowPrivate bool) *http.Transport {
+	if EgressGuarded() {
+		allowPrivate = false
+	}
 	tr := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+		Proxy:                 proxyFunc(allowPrivate),
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          100,
 		MaxIdleConnsPerHost:   100,

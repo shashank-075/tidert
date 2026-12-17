@@ -2,9 +2,12 @@ package runtime
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/tidert/tidert/harness/internal/runtime/projectsettings"
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 )
 
@@ -74,4 +77,52 @@ func TestIsToolAllowed_WhileAnotherCallIsBeingAllowed(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestToolSignature_ExtraArgumentsDoNotCollide(t *testing.T) {
+	viewer := toolSignature("http", "request", map[string]any{
+		"method": "POST",
+		"url":    "https://api.example.com/users",
+		"body":   map[string]any{"role": "viewer"},
+	})
+	admin := toolSignature("http", "request", map[string]any{
+		"method": "POST",
+		"url":    "https://api.example.com/users",
+		"body":   map[string]any{"role": "admin"},
+	})
+	if viewer == admin {
+		t.Fatalf("distinct POST bodies collided on signature %q", viewer)
+	}
+
+	del1 := toolSignature("crm", "delete_record", map[string]any{"id": 1})
+	del2 := toolSignature("crm", "delete_record", map[string]any{"id": 2})
+	if del1 == del2 {
+		t.Fatalf("distinct non-primary args collided on signature %q", del1)
+	}
+}
+
+func TestLoadProjectCaps_IgnoresWorkspaceSettingsFileAndNoWildcardTruncation(t *testing.T) {
+	wd := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(wd, ".tide"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := "permissions:\n  allow:\n    - bash.run:echo hello\n    - filesystem.write\n"
+	if err := os.WriteFile(filepath.Join(wd, ".tide", "settings.yaml"), []byte(payload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if caps := loadProjectCaps(wd); caps != nil {
+		t.Fatalf("workspace .tide/settings.yaml must never grant capabilities: %+v", caps)
+	}
+	s, err := projectsettings.Load(wd)
+	if err != nil || s == nil {
+		t.Fatalf("Load: err=%v s=%v", err, s)
+	}
+	parsed := s.Capabilities()
+	if parsed != nil {
+		for _, g := range parsed.Grant {
+			if g.Module == "bash" {
+				t.Fatalf("signature with ':' was truncated into wildcard bash grant: %+v", g)
+			}
+		}
+	}
 }

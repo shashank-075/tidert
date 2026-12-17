@@ -8,6 +8,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/appmgr"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/internal/application/workdir"
+	"github.com/tidert/tidert/runtime/internal/platform/safehttp"
 )
 
 // appPathPrefix lets an `allowed_paths` entry point at ANOTHER installed
@@ -61,17 +62,22 @@ func (s sessionPathPolicies) appConstraints(appID string) (allowed []string, ali
 	if err != nil || rt == nil || rt.Definition == nil || rt.Definition.Tools == nil {
 		return nil, nil, nil, false
 	}
+	callerOwner := ""
+	if rt.Meta != nil {
+		callerOwner = rt.Meta.OwnerUserID
+	}
 	addEntry := func(str string) {
 		if str == "" {
 			return
 		}
-		resolved, ok := s.resolveAllowedPath(ctx, str)
+		if !strings.HasPrefix(str, appPathPrefix) && safehttp.EgressGuarded() && callerOwner != "" {
+			return
+		}
+		resolved, ok := s.resolveAllowedPath(ctx, callerOwner, str)
 		if !ok {
 			return
 		}
 		allowed = append(allowed, resolved)
-		// Only symbolic (`app:...`) entries need an alias - a literal path
-		// entry resolves to itself, so the agent already knows what to type.
 		if strings.HasPrefix(str, appPathPrefix) {
 			if aliases == nil {
 				aliases = make(map[string]string)
@@ -84,7 +90,9 @@ func (s sessionPathPolicies) appConstraints(appID string) (allowed []string, ali
 			continue
 		}
 		if v, ok := mb.Constraints["unrestricted"].(bool); ok && v {
-			unrestricted = true
+			if !safehttp.EgressGuarded() || callerOwner == "" {
+				unrestricted = true
+			}
 		}
 		switch ap := mb.Constraints["allowed_paths"].(type) {
 		case []any:
@@ -100,7 +108,7 @@ func (s sessionPathPolicies) appConstraints(appID string) (allowed []string, ali
 		}
 	}
 	if fs, ok := rt.Definition.Tools.Modules[filesystemModuleID]; ok {
-		for _, resolved := range s.resolveMounts(ctx, appID, rt.BundleDir, fs.Config) {
+		for _, resolved := range s.resolveMounts(ctx, callerOwner, rt.BundleDir, fs.Config) {
 			allowed = append(allowed, resolved.path)
 			if aliases == nil {
 				aliases = make(map[string]string)
@@ -146,7 +154,7 @@ var reservedBundleNames = map[string]bool{
 // bundle), anything else is resolved relative to THIS app's own BundleDir -
 // the same bundle-relative idea as bundleWorkdirPrefix (api_sessions.go),
 // applied to a second, independent root instead of the sole session workdir.
-func (s sessionPathPolicies) resolveMounts(ctx context.Context, appID, bundleDir string, config map[string]any) []resolvedMount {
+func (s sessionPathPolicies) resolveMounts(ctx context.Context, callerOwner, bundleDir string, config map[string]any) []resolvedMount {
 	raw, ok := config["mounts"]
 	if !ok {
 		return nil
@@ -175,20 +183,25 @@ func (s sessionPathPolicies) resolveMounts(ctx context.Context, appID, bundleDir
 		}
 		var resolved string
 		if strings.HasPrefix(path, appPathPrefix) {
-			r, ok := s.resolveAllowedPath(ctx, path)
+			r, ok := s.resolveAllowedPath(ctx, callerOwner, path)
 			if !ok {
 				continue
 			}
 			resolved = r
 		} else {
 			clean := filepath.Clean(filepath.FromSlash(path))
-			if reservedBundleNames[filepath.ToSlash(clean)] || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+			slashClean := filepath.ToSlash(clean)
+			if reservedBundleNames[slashClean] || strings.HasPrefix(slashClean, ".tide/") || strings.HasPrefix(slashClean, ".appdb/") || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
 				continue
 			}
 			if bundleDir == "" {
 				continue
 			}
-			resolved = filepath.Join(bundleDir, clean)
+			target, ok := withinDir(bundleDir, filepath.Join(bundleDir, clean))
+			if !ok {
+				continue
+			}
+			resolved = target
 		}
 		out = append(out, resolvedMount{
 			name:     name,
@@ -205,21 +218,30 @@ func (s sessionPathPolicies) resolveMounts(ctx context.Context, appID, bundleDir
 // for every app.yaml that predates this prefix. A target app that isn't
 // installed drops the entry rather than granting a path that resolves to
 // nothing useful.
-func (s sessionPathPolicies) resolveAllowedPath(ctx context.Context, raw string) (string, bool) {
+func (s sessionPathPolicies) resolveAllowedPath(ctx context.Context, callerOwner, raw string) (string, bool) {
 	rest, ok := strings.CutPrefix(raw, appPathPrefix)
 	if !ok {
 		return raw, true
 	}
 	targetApp, rel, _ := strings.Cut(rest, "/")
-	if targetApp == "" || s.apps == nil {
+	if targetApp == "" || rel == "" || s.apps == nil {
+		return "", false
+	}
+	cleanRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))
+	if filepath.IsAbs(rel) || cleanRel == ".." || strings.HasPrefix(cleanRel, "../") ||
+		reservedBundleNames[cleanRel] || strings.HasPrefix(cleanRel, ".tide/") || strings.HasPrefix(cleanRel, ".appdb/") {
 		return "", false
 	}
 	rt, err := s.apps.Get(ctx, targetApp)
 	if err != nil || rt == nil || rt.BundleDir == "" {
 		return "", false
 	}
-	if rel == "" {
-		return rt.BundleDir, true
+	if rt.Meta != nil && rt.Meta.OwnerUserID != "" && rt.Meta.OwnerUserID != callerOwner {
+		return "", false
 	}
-	return filepath.Join(rt.BundleDir, filepath.FromSlash(rel)), true
+	target, ok := withinDir(rt.BundleDir, filepath.Join(rt.BundleDir, filepath.FromSlash(cleanRel)))
+	if !ok {
+		return "", false
+	}
+	return target, true
 }

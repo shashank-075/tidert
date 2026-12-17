@@ -71,11 +71,15 @@ func CheckFilesystemMounts(file string, def *schema.AppDefinition, bag *diagnost
 				"%s.path: required", path))
 			continue
 		}
-		if strings.HasPrefix(mountPath, "app:") {
-			// Cross-app form: the target app's own existence/bundle is a
-			// runtime concern (it may not be installed on this machine at
-			// all, or yet) - resolveAllowedPath already drops it safely if
-			// the target isn't installed. Nothing more to check here.
+		if rest, isApp := strings.CutPrefix(mountPath, "app:"); isApp {
+			targetApp, rel, _ := strings.Cut(rest, "/")
+			cleanRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))
+			if strings.TrimSpace(targetApp) == "" || strings.TrimSpace(rel) == "" ||
+				filepath.IsAbs(rel) || cleanRel == "." || cleanRel == ".." || strings.HasPrefix(cleanRel, "../") ||
+				reservedMountNames[cleanRel] || strings.HasPrefix(cleanRel, ".tide/") {
+				bag.Add(diagnostic.Errorf(diagnostic.CodeBundleBadStructure, posUnknown,
+					"%s.path %q must use app:<app_id>/<subfolder> and stay inside that bundle", path, mountPath))
+			}
 			continue
 		}
 		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(mountPath)))

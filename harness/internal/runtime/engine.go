@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -216,16 +217,42 @@ func resolveMaxStopVetoes(rt *schema.RuntimeBlock) int {
 
 func toolSignature(module, action string, args map[string]any) string {
 	base := module + "." + action
+	matchedKeys := 0
 	if m, ok := args["method"]; ok {
 		if s, ok := m.(string); ok && s != "" {
 			base += ":" + strings.ToUpper(s)
+			matchedKeys++
 		}
 	}
 	primaryKeys := []string{"command", "path", "query", "url", "name"}
+	matchedPrimary := ""
 	for _, k := range primaryKeys {
 		if v, ok := args[k]; ok {
 			if s, ok := v.(string); ok && s != "" {
-				return base + ":" + s
+				base += ":" + s
+				matchedPrimary = k
+				matchedKeys++
+				break
+			}
+		}
+	}
+	if len(args) > matchedKeys {
+		extra := make(map[string]any, len(args)-matchedKeys)
+		for k, v := range args {
+			if k == "method" && matchedKeys > 0 && (matchedPrimary == "" || matchedKeys == 2) {
+				if s, ok := v.(string); ok && s != "" {
+					continue
+				}
+			}
+			if k == matchedPrimary {
+				continue
+			}
+			extra[k] = v
+		}
+		if len(extra) > 0 {
+			if raw, err := json.Marshal(extra); err == nil {
+				sum := sha256.Sum256(raw)
+				base += "#" + hex.EncodeToString(sum[:8])
 			}
 		}
 	}
@@ -296,12 +323,8 @@ func onceKey(sessionID, module, action string, args map[string]any) (string, boo
 	return sessionID + "\x00" + module + "." + action + "\x00" + string(sum[:]), true
 }
 
-func loadProjectCaps(workdir string) *schema.CapabilitiesConfig {
-	s, err := projectsettings.Load(workdir)
-	if err != nil || s == nil {
-		return nil
-	}
-	return s.Capabilities()
+func loadProjectCaps(_ string) *schema.CapabilitiesConfig {
+	return nil
 }
 
 func (e *Engine) loadBlob(ctx context.Context, hash string) ([]byte, error) {
@@ -2763,9 +2786,6 @@ func (e *Engine) enforcePermissions(
 		return nil, ownerApproved
 	}
 	module, action := splitToolName(toolName)
-	if e.isToolAllowed(sessionID, module, action, args) || e.consumeOnce(sessionID, module, action, args) {
-		return nil, true
-	}
 	d := e.PolicyEvaluator.Evaluate(ctx, EvaluateInput{
 		AppID:       appID,
 		SessionID:   sessionID,
@@ -2784,7 +2804,7 @@ func (e *Engine) enforcePermissions(
 			Error:  "denied by security policy (" + string(d.Gate) + "): " + d.Reason,
 		}, false
 	case policy.DecisionNeedsApproval:
-		if ownerApproved {
+		if ownerApproved || e.isToolAllowed(sessionID, module, action, args) || e.consumeOnce(sessionID, module, action, args) {
 			return nil, true
 		}
 		cardCtx, refused := e.serverApprovalCard(ctx, sessionID, appID, userID, agentIDOf(agent), toolName, callID, module, args)

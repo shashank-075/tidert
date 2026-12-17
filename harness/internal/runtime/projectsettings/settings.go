@@ -96,11 +96,8 @@ func parseGrants(entries []string) []schema.CapabilityGrant {
 		if e == "" {
 			continue
 		}
-		if i := strings.Index(e, "("); i > 0 {
-			e = e[:i]
-		}
-		if i := strings.Index(e, ":"); i > 0 {
-			e = e[:i]
+		if strings.Contains(e, "(") || strings.Contains(e, ":") || strings.Contains(e, "#") {
+			continue
 		}
 		if dot := strings.LastIndex(e, "."); dot > 0 {
 			out = append(out, schema.CapabilityGrant{

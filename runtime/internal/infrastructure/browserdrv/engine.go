@@ -255,8 +255,12 @@ func (e *Engine) acquireTab(ctx context.Context, sessionKey string, profile, all
 	}
 	router := page.HijackRequests()
 	router.MustAdd("*", func(h *rod.Hijack) {
-		host := h.Request.URL().Hostname()
-		if err := requestAllowed(host, allowPrivate, domainOK); err != nil {
+		u := h.Request.URL()
+		if err := urlSchemeAllowed(u); err != nil {
+			h.Response.Fail(proto.NetworkErrorReasonAccessDenied)
+			return
+		}
+		if err := requestAllowed(u.Hostname(), allowPrivate && !safehttp.EgressGuarded(), domainOK); err != nil {
 			h.Response.Fail(proto.NetworkErrorReasonAccessDenied)
 			return
 		}
@@ -351,6 +355,19 @@ type Result struct {
 }
 
 func (e *Engine) Navigate(ctx context.Context, sessionKey, rawURL string, allowPrivate bool, timeout time.Duration, domainOK func(string) error, shot, live, profile bool) (Result, error) {
+	parsed, uerr := normalizeURL(rawURL)
+	if uerr != nil {
+		return Result{}, uerr
+	}
+	if err := urlSchemeAllowed(parsed); err != nil {
+		return Result{}, err
+	}
+	if safehttp.EgressGuarded() {
+		allowPrivate = false
+	}
+	if err := requestAllowed(parsed.Hostname(), allowPrivate, domainOK); err != nil {
+		return Result{}, err
+	}
 	t, err := e.acquireTab(ctx, sessionKey, profile, allowPrivate, domainOK)
 	if err != nil {
 		return Result{}, err
@@ -844,9 +861,27 @@ func closeTabResources(t *sessionTab) {
 	}
 }
 
+func urlSchemeAllowed(u *url.URL) error {
+	if u == nil {
+		return fmt.Errorf("invalid url")
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+		return nil
+	case "about", "data", "blob":
+		if u.Hostname() == "" && u.Scheme != "file" {
+			return nil
+		}
+	}
+	return fmt.Errorf("disallowed browser URL scheme %q", u.Scheme)
+}
+
 func requestAllowed(host string, allowPrivate bool, domainOK func(string) error) error {
+	if safehttp.EgressGuarded() {
+		allowPrivate = false
+	}
 	if host == "" {
-		return fmt.Errorf("empty host")
+		return nil
 	}
 	if domainOK != nil {
 		if err := domainOK(host); err != nil {
@@ -894,13 +929,19 @@ func LooksLikeJSShell(html, visibleText string) bool {
 	return strings.Count(lower, "<script") >= 3 && len(vt) < 200
 }
 
+func browserNeedsNoSandbox() bool {
+	return os.Geteuid() == 0 || os.Getenv("TIDE_BROWSER_NO_SANDBOX") == "1"
+}
+
 func launcherWithDefaults() *launcher.Launcher {
 	l := launcher.New().Headless(true).
-		Set("no-sandbox").
 		Set("disable-gpu").
 		Set("disable-dev-shm-usage").
 		Set("disable-background-networking").
 		Set("mute-audio")
+	if browserNeedsNoSandbox() {
+		l = l.Set("no-sandbox")
+	}
 	if bin, ok := launcher.LookPath(); ok {
 		l = l.Bin(bin)
 	}
@@ -909,13 +950,15 @@ func launcherWithDefaults() *launcher.Launcher {
 
 func launcherWithProfile(dir string) *launcher.Launcher {
 	l := launcher.New().Headless(false).
-		Set("no-sandbox").
 		Set("disable-dev-shm-usage").
 		Set("disable-background-networking").
 		Set("mute-audio").
 		Set("no-first-run").
 		Set("no-default-browser-check").
 		Set("user-data-dir", dir)
+	if browserNeedsNoSandbox() {
+		l = l.Set("no-sandbox")
+	}
 	if bin, ok := launcher.LookPath(); ok {
 		l = l.Bin(bin)
 	}

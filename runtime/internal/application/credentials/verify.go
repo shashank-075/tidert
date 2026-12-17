@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tidert/tidert/runtime/internal/infrastructure/dbaccess"
+	"github.com/tidert/tidert/runtime/internal/platform/safehttp"
 )
 
 const testTimeout = 10 * time.Second
@@ -67,7 +68,7 @@ func RunTest(ctx context.Context, providerName string, fields map[string]string)
 	}
 
 	start := time.Now()
-	resp, err := (&http.Client{Timeout: testTimeout}).Do(req)
+	resp, err := (&http.Client{Timeout: testTimeout, Transport: &http.Transport{DialContext: safehttp.DialContext()}}).Do(req)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
 		return TestResult{OK: false, Detail: "Could not reach the provider: " + err.Error(), LatencyMS: latency}
@@ -104,7 +105,7 @@ func verifyOpenAICompatible(ctx context.Context, base, apiKey string) TestResult
 		if apiKey != "" {
 			req.Header.Set("Authorization", "Bearer "+apiKey)
 		}
-		resp, e := (&http.Client{Timeout: testTimeout}).Do(req)
+		resp, e := (&http.Client{Timeout: testTimeout, Transport: &http.Transport{DialContext: safehttp.DialContext()}}).Do(req)
 		if e != nil {
 			return 0, 0, e
 		}
@@ -160,10 +161,14 @@ func verifyDB(ctx context.Context, connStr string) TestResult {
 	ctx, cancel := context.WithTimeout(ctx, testTimeout)
 	defer cancel()
 	start := time.Now()
+	egress := "open"
+	if safehttp.EgressGuarded() {
+		egress = "guarded"
+	}
 	db, err := dbaccess.Open(ctx, dbaccess.ConnConfig{
 		Kind:     kind,
 		DSN:      connStr,
-		Security: dbaccess.SecurityPolicy{Mode: "read_only", Egress: "open"},
+		Security: dbaccess.SecurityPolicy{Mode: "read_only", Egress: egress},
 	})
 	latency := time.Since(start).Milliseconds()
 	if err != nil {

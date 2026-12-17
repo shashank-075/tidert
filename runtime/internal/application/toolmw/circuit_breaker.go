@@ -47,8 +47,18 @@ func (c *circuitBreaker) Name() string { return "circuit_breaker" }
 
 func (c *circuitBreaker) Handle(ctx context.Context, cc CallContext, next Next) (tool.Result, error) {
 	key := cc.ModuleID
+	if id, ok := tool.IdentityFromContext(ctx); ok && id.UserID != "" {
+		key = id.UserID + "\x00" + cc.ModuleID
+	}
 
 	c.mu.Lock()
+	if len(c.state) > 8192 {
+		for k, s := range c.state {
+			if s.status == cbClosed && s.failures == 0 {
+				delete(c.state, k)
+			}
+		}
+	}
 	st := c.state[key]
 	if st == nil {
 		st = &breakerState{status: cbClosed}

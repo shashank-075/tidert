@@ -30,7 +30,7 @@ func openAppDB(home string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=trusted_schema(0)")
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,87 @@ func returnsRows(stmt string) bool {
 	return strings.Contains(s, " RETURNING ")
 }
 
+func stripAppDBSQL(q string) string {
+	var b strings.Builder
+	rs := []rune(q)
+	for i := 0; i < len(rs); i++ {
+		c := rs[i]
+		switch {
+		case c == '-' && i+1 < len(rs) && rs[i+1] == '-':
+			for i < len(rs) && rs[i] != '\n' {
+				i++
+			}
+			b.WriteByte(' ')
+		case c == '/' && i+1 < len(rs) && rs[i+1] == '*':
+			i += 2
+			for i+1 < len(rs) && !(rs[i] == '*' && rs[i+1] == '/') {
+				i++
+			}
+			i++
+			b.WriteByte(' ')
+		case c == '\'' || c == '"' || c == '`':
+			qch := c
+			i++
+			for i < len(rs) {
+				if rs[i] == qch {
+					if i+1 < len(rs) && rs[i+1] == qch {
+						i += 2
+						continue
+					}
+					break
+				}
+				i++
+			}
+			b.WriteByte(' ')
+		case c == '[':
+			i++
+			for i < len(rs) && rs[i] != ']' {
+				i++
+			}
+			b.WriteByte(' ')
+		default:
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+func guardAppDBSQL(stmt string) error {
+	cleaned := strings.ToUpper(stripAppDBSQL(stmt))
+	for _, part := range strings.Split(cleaned, ";") {
+		fields := strings.FieldsFunc(part, func(r rune) bool {
+			return !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_')
+		})
+		if len(fields) == 0 {
+			continue
+		}
+		for i, tok := range fields {
+			switch tok {
+			case "ATTACH", "DETACH", "LOAD_EXTENSION":
+				return fmt.Errorf("SQLite %s is forbidden in app database", tok)
+			case "VACUUM":
+				for _, next := range fields[i+1:] {
+					if next == "INTO" {
+						return errors.New("SQLite VACUUM INTO is forbidden in app database")
+					}
+				}
+			case "PRAGMA":
+				if i+1 < len(fields) {
+					switch fields[i+1] {
+					case "WRITABLE_SCHEMA", "TRUSTED_SCHEMA", "TEMP_STORE_DIRECTORY", "DATA_STORE_DIRECTORY", "DATABASE_LIST":
+						return fmt.Errorf("SQLite PRAGMA %s is forbidden in app database", fields[i+1])
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func runOnAppDB(ctx context.Context, db *sql.DB, stmt string, params []any) (*appdbmod.SQLResult, error) {
+	if err := guardAppDBSQL(stmt); err != nil {
+		return nil, err
+	}
 	if returnsRows(stmt) {
 		rows, err := db.QueryContext(ctx, stmt, params...)
 		if err != nil {

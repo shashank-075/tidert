@@ -59,6 +59,10 @@ func baseAllow() []string {
 	}
 }
 
+func FilteredEnv(extraAllow ...string) []string {
+	return buildEnv(extraAllow)
+}
+
 func buildEnv(extraAllow []string) []string {
 	ci := runtime.GOOS == "windows"
 	allow := map[string]bool{}

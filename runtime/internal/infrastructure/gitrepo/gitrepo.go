@@ -452,13 +452,76 @@ func (r *Repo) StageAll() error {
 	return r.stageAllOnePassLocked()
 }
 
+func (r *Repo) confineRelPath(raw string) (rel, abs string, err error) {
+	clean := filepath.ToSlash(filepath.Clean(strings.TrimSpace(raw)))
+	if clean == "" || clean == "." || filepath.IsAbs(raw) || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", "", fmt.Errorf("path %q escapes workdir", raw)
+	}
+	if skipPath(clean) || clean == ".appdb" || strings.HasPrefix(clean, ".appdb/") {
+		return "", "", fmt.Errorf("path %q is internal", raw)
+	}
+	wdAbs, err := filepath.Abs(r.workdir)
+	if err != nil {
+		return "", "", err
+	}
+	wdReal := wdAbs
+	if real, rerr := filepath.EvalSymlinks(wdAbs); rerr == nil {
+		wdReal = real
+	}
+	target := filepath.Join(wdReal, filepath.FromSlash(clean))
+	sep := string(filepath.Separator)
+	if target != wdReal && !strings.HasPrefix(target, wdReal+sep) {
+		return "", "", fmt.Errorf("path %q escapes workdir", raw)
+	}
+	cur := wdReal
+	for _, seg := range strings.Split(clean, "/") {
+		cur = filepath.Join(cur, seg)
+		if fi, lerr := os.Lstat(cur); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return "", "", fmt.Errorf("symlink %q not allowed in workspace path", raw)
+		}
+	}
+	return clean, target, nil
+}
+
+func atomicWriteRegular(abs string, data []byte, perm os.FileMode) error {
+	if fi, err := os.Lstat(abs); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to overwrite symlink %q", abs)
+	}
+	dir := filepath.Dir(abs)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".restore-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return os.Rename(tmpName, abs)
+}
+
 func (r *Repo) Restore(paths []string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	originDirty := false
 	for _, p := range paths {
-		rel := filepath.ToSlash(p)
-		abs := filepath.Join(r.workdir, filepath.FromSlash(rel))
+		rel, abs, cerr := r.confineRelPath(p)
+		if cerr != nil {
+			return cerr
+		}
 		if _, ok := r.origin[rel]; ok {
 			delete(r.origin, rel)
 			originDirty = true
@@ -468,10 +531,7 @@ func (r *Repo) Restore(paths []string) error {
 			return err
 		}
 		if atHead {
-			if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+			if err := atomicWriteRegular(abs, []byte(content), 0o644); err != nil {
 				return err
 			}
 			if err := r.wt.AddWithOptions(&git.AddOptions{Path: rel}); err != nil {
@@ -560,10 +620,14 @@ func (r *Repo) FileDiff(path string) (unified string, insertions, deletions int,
 }
 
 func (r *Repo) fileDiffLocked(path string) (unified, oldContent, newContent string, insertions, deletions int, err error) {
-	if b, rerr := os.ReadFile(filepath.Join(r.workdir, filepath.FromSlash(path))); rerr == nil {
+	rel, abs, cerr := r.confineRelPath(path)
+	if cerr != nil {
+		return "", "", "", 0, 0, cerr
+	}
+	if b, rerr := os.ReadFile(abs); rerr == nil {
 		newContent = string(b)
 	}
-	oldContent, err = r.diffBaselineLocked(filepath.ToSlash(path), newContent)
+	oldContent, err = r.diffBaselineLocked(rel, newContent)
 	if err != nil {
 		return "", "", "", 0, 0, err
 	}
@@ -572,7 +636,7 @@ func (r *Repo) fileDiffLocked(path string) (unified, oldContent, newContent stri
 	}
 	diffs := udiff.Do(oldContent, newContent)
 	insertions, deletions = countLines(diffs)
-	unified, err = encodeUnified(filepath.ToSlash(path), oldContent, newContent, diffs)
+	unified, err = encodeUnified(rel, oldContent, newContent, diffs)
 	return unified, oldContent, newContent, insertions, deletions, err
 }
 
@@ -633,7 +697,10 @@ func (r *Repo) RestoreRevision(path string, revision int) error {
 	if revision < 1 {
 		return fmt.Errorf("invalid revision %d", revision)
 	}
-	rel := filepath.ToSlash(path)
+	rel, abs, cerr := r.confineRelPath(path)
+	if cerr != nil {
+		return cerr
+	}
 	ref, err := r.repo.Head()
 	if errors.Is(err, plumbing.ErrReferenceNotFound) {
 		return fmt.Errorf("no history for %s", rel)
@@ -653,11 +720,7 @@ func (r *Repo) RestoreRevision(path string, revision int) error {
 		return fmt.Errorf("revision %d out of range (have %d)", revision, len(commits))
 	}
 	content := fileAtCommit(commits[len(commits)-revision], rel)
-	abs := filepath.Join(r.workdir, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(abs, []byte(content), 0o644)
+	return atomicWriteRegular(abs, []byte(content), 0o644)
 }
 
 type Commit struct {

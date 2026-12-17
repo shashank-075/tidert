@@ -79,9 +79,25 @@ func (c Config) find(name string) (DBConn, bool) {
 	return DBConn{}, false
 }
 
+func forbiddenDSNEnv(name string) bool {
+	u := strings.ToUpper(strings.TrimSpace(name))
+	if u == "" {
+		return true
+	}
+	for _, prefix := range []string{"TIDE_", "AWS_SECRET", "PRIVATE_KEY", "SSL_KEY", "OPENAI_", "ANTHROPIC_", "GEMINI_", "STRIPE_"} {
+		if strings.HasPrefix(u, prefix) {
+			return true
+		}
+	}
+	return u == "DATABASE_URL"
+}
+
 func (d DBConn) toConnConfig() (dbaccess.ConnConfig, error) {
 	dsn := strings.TrimSpace(d.DSN)
 	if d.DSNRef != "" {
+		if forbiddenDSNEnv(d.DSNRef) {
+			return dbaccess.ConnConfig{}, fmt.Errorf("database %q: dsn_ref %q references a protected daemon environment variable", d.Name, d.DSNRef)
+		}
 		if v := strings.TrimSpace(os.Getenv(d.DSNRef)); v != "" {
 			dsn = v
 		}

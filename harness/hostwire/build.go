@@ -140,7 +140,6 @@ func Build(h harness.Host) (harness.Harness, error) {
 		Functions:             h.Functions,
 		ModeSwitch:            h.ModeSwitch,
 		SessionEvents:         h.SessionEvents,
-		AppCaller:             runtime.NewAppCaller(eng),
 		AgentMessenger:        h.AgentMessenger,
 		WebBaseURL:            h.Config.Server.WebBaseURL,
 		KnowledgeSearch:       h.KnowledgeSearch,

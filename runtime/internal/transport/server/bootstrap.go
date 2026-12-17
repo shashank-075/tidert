@@ -216,12 +216,15 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 	if isolatesAgents(cfg) && os.Getenv(bashmod.SandboxEnv) == "" {
 		_ = os.Setenv(bashmod.SandboxEnv, "bwrap")
 	}
+	if err := bashmod.ValidateSandboxEnv(); err != nil {
+		return nil, err
+	}
 	var cgroupSetupErr error
 	cgroupEnvelope := cgjail.Envelope()
 	if cfg.Server.Cloud && os.Getenv(cgjail.RequiredEnv) == "" {
 		_ = os.Setenv(cgjail.RequiredEnv, "1")
 	}
-	if cfg.Server.Cloud && os.Getenv(cgjail.JailsEnv) == "" {
+	if isolatesAgents(cfg) && os.Getenv(cgjail.JailsEnv) == "" {
 		if jails, jerr := cgjail.Setup(cgroupEnvelope); jerr == nil {
 			_ = os.Setenv(cgjail.JailsEnv, jails)
 		} else {
