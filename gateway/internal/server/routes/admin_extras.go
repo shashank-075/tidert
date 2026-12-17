@@ -21,7 +21,15 @@ import (
 	"github.com/tidert/tidert/gateway/internal/background"
 	"github.com/tidert/tidert/gateway/internal/credentials"
 	"github.com/tidert/tidert/gateway/internal/db"
+	"github.com/tidert/tidert/gateway/internal/safeurl"
 )
+
+func scrubSecret(text, secret string) string {
+	if secret == "" || text == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, secret, "[REDACTED]")
+}
 
 // instanceID names the process answering. The live counters below live in one
 // process's memory: today there is a single gateway, tomorrow there may be
@@ -424,9 +432,13 @@ func (h *AdminHandler) ProviderUpstreamModels(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if err := safeurl.ValidateEndpoint(url, false); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("blocked_endpoint", scrubSecret(err.Error(), apiKey)))
+		return
+	}
 	req, rerr := http.NewRequestWithContext(r.Context(), http.MethodGet, url, nil)
 	if rerr != nil {
-		writeJSON(w, http.StatusBadGateway, errPayload("request_build", rerr.Error()))
+		writeJSON(w, http.StatusBadGateway, errPayload("request_build", scrubSecret(rerr.Error(), apiKey)))
 		return
 	}
 	for k, vs := range headers {
@@ -435,10 +447,10 @@ func (h *AdminHandler) ProviderUpstreamModels(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := safeurl.NewClient(15*time.Second, false)
 	resp, herr := client.Do(req)
 	if herr != nil {
-		writeJSON(w, http.StatusBadGateway, errPayload("upstream_unreachable", herr.Error()))
+		writeJSON(w, http.StatusBadGateway, errPayload("upstream_unreachable", scrubSecret(herr.Error(), apiKey)))
 		return
 	}
 	defer resp.Body.Close()
@@ -447,9 +459,9 @@ func (h *AdminHandler) ProviderUpstreamModels(w http.ResponseWriter, r *http.Req
 		respondReason(fmt.Sprintf("upstream_auth_failed_%d", resp.StatusCode))
 		return
 	}
-	bodyBytes, _ := io.ReadAll(resp.Body)
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode >= 400 {
-		preview := string(bodyBytes)
+		preview := scrubSecret(string(bodyBytes), apiKey)
 		if len(preview) > 200 {
 			preview = preview[:200]
 		}

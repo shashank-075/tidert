@@ -300,10 +300,41 @@ func (rw *legacyCompletionsResponseRecorder) flush(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
+func (h *ChatHandler) responseCacheScope(r *http.Request) string {
+	uid := userIDFromCtx(r)
+	p, hasP := auth.FromContext(r.Context())
+	if hasP && uid == "" {
+		return ""
+	}
+	planScope := ""
+	if uid != "" && h.Plans != nil {
+		if _, planID, perr := h.Plans.ResolveForUser(r.Context(), uid); perr == nil {
+			planScope = planID
+		}
+	}
+	if uid == "" {
+		uid = "__auth_off__"
+	}
+	tokType, jti, embedUser := "", "", ""
+	if hasP && p != nil {
+		tokType = p.TokenType
+		jti = p.JTI
+		embedUser = p.EmbedUser
+	}
+	endUser := wire.Header(r.Header, "End-User")
+	appID := wire.Header(r.Header, "App-Id")
+	return strings.Join([]string{uid, planScope, tokType, jti, embedUser, endUser, appID}, "\x1f")
+}
+
 func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "failed to read body: "+err.Error())
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body exceeds maximum allowed size")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", "failed to read body")
 		return
 	}
 
@@ -337,37 +368,18 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// "requests" + "messages" metrics, which rate-limit the request
 	// itself, not the spend.
 	if h.ResponseCache != nil && !req.Stream {
-		uid := userIDFromCtx(r)
-		// Include the caller's CURRENT plan_id in the cache key so a plan
-		// change (e.g. PUT /admin/quota/plans/{id} with stricter
-		// allowed_categories) instantly invalidates cached responses for
-		// affected users — they hit a cache miss, run through resolveModel
-		// → FilterByCategory → the plan-gate sentinel returns 403. Without
-		// this, a user whose plan was just locked can keep accessing
-		// models the new plan forbids by re-sending the EXACT same prompt.
-		planScope := ""
-		if uid != "" && h.Plans != nil {
-			if _, planID, perr := h.Plans.ResolveForUser(r.Context(), uid); perr == nil {
-				planScope = planID
-			}
-		}
-		var bodyMap map[string]any
-		if jerr := json.Unmarshal(body, &bodyMap); jerr == nil {
-			scopedUID := uid
-			if planScope != "" {
-				scopedUID = uid + "#" + planScope
-			}
-			if key := responsecache.ComputeKey(scopedUID, bodyMap); key != "" {
-				if cached, servedBy, ok := h.ResponseCache.GetWithMeta(key); ok {
-					w.Header().Set("Content-Type", "application/json")
-					w.Header().Set("X-Runtime-Cache", "hit")
-					_ = json.NewEncoder(w).Encode(cached)
-					// Extract usage from the cached response so the cache-hit
-					// usage_event carries non-zero token counts (lets analytics
-					// answer "how much would have been paid without cache?").
-					promptTokens, completionTokens := extractUsageTokens(cached)
-					h.recordCacheHit(r, req.Model, servedBy, promptTokens, completionTokens)
-					return
+		if scopedUID := h.responseCacheScope(r); scopedUID != "" {
+			var bodyMap map[string]any
+			if jerr := json.Unmarshal(body, &bodyMap); jerr == nil {
+				if key := responsecache.ComputeKey(scopedUID, bodyMap); key != "" {
+					if cached, servedBy, ok := h.ResponseCache.GetWithMeta(key); ok {
+						w.Header().Set("Content-Type", "application/json")
+						w.Header().Set("X-Runtime-Cache", "hit")
+						_ = json.NewEncoder(w).Encode(cached)
+						promptTokens, completionTokens := extractUsageTokens(cached)
+						h.recordCacheHit(r, req.Model, servedBy, promptTokens, completionTokens)
+						return
+					}
 				}
 			}
 		}
@@ -778,31 +790,17 @@ func (h *ChatHandler) handleUnary(w http.ResponseWriter, r *http.Request, ctx *s
 	// the next cache hit. When caching, the GC reclaims via TTL eviction.
 	cached := false
 	if h.ResponseCache != nil {
-		uid := userIDFromCtx(r)
-		// Store with the same plan-scoped key shape as the lookup site
-		// so a plan change wipes effective access without rebuilding the
-		// cache.
-		planScope := ""
-		if uid != "" && h.Plans != nil {
-			if _, planID, perr := h.Plans.ResolveForUser(r.Context(), uid); perr == nil {
-				planScope = planID
-			}
-		}
-		var bodyMap map[string]any
-		if jerr := json.Unmarshal(rawBody, &bodyMap); jerr == nil {
-			scopedUID := uid
-			if planScope != "" {
-				scopedUID = uid + "#" + planScope
-			}
-			if key := responsecache.ComputeKey(scopedUID, bodyMap); key != "" {
-				// Preserve the original provider attribution so cache
-				// hits show up correctly in usage_events.served_by.
-				origServedBy := ""
-				if resp != nil && resp.ExtraFields.Provider != "" {
-					origServedBy = string(resp.ExtraFields.Provider)
+		if scopedUID := h.responseCacheScope(r); scopedUID != "" {
+			var bodyMap map[string]any
+			if jerr := json.Unmarshal(rawBody, &bodyMap); jerr == nil {
+				if key := responsecache.ComputeKey(scopedUID, bodyMap); key != "" {
+					origServedBy := ""
+					if resp != nil && resp.ExtraFields.Provider != "" {
+						origServedBy = string(resp.ExtraFields.Provider)
+					}
+					h.ResponseCache.SetWithMeta(key, out, origServedBy)
+					cached = true
 				}
-				h.ResponseCache.SetWithMeta(key, out, origServedBy)
-				cached = true
 			}
 		}
 	}
@@ -1229,7 +1227,9 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 	// credential only; if you want full mid-stream failover, the unary
 	// path covers it.
 	if servingCredID != "" {
-		w.Header().Set("X-Runtime-Served-By", servingCredID)
+		if req.Provider != "" {
+			w.Header().Set("X-Runtime-Provider", string(req.Provider))
+		}
 		w.Header().Set("X-Runtime-Attempts", "1")
 	}
 	w.WriteHeader(http.StatusOK)
@@ -1797,17 +1797,12 @@ func enrichResponseWithProviderAndCost(out map[string]any, resp *schemas.Bifrost
 // came from the primary route or a fallback, and which providers were
 // tried — all without rebuilding the data from the admin/usage event
 // store.
-func emitFailoverHeaders(w http.ResponseWriter, resp *schemas.BifrostChatResponse, attempts int, trail []string) {
+func emitFailoverHeaders(w http.ResponseWriter, resp *schemas.BifrostChatResponse, attempts int, _ []string) {
 	if resp != nil && resp.ExtraFields.Provider != "" {
 		w.Header().Set("X-Runtime-Provider", string(resp.ExtraFields.Provider))
 	}
 	if attempts > 0 {
 		w.Header().Set("X-Runtime-Attempts", fmt.Sprintf("%d", attempts))
-	}
-	if len(trail) > 0 {
-		// Comma-joined credential IDs (UUIDs). Caller can parse without
-		// JSON decoding.
-		w.Header().Set("X-Runtime-Failover-Trail", strings.Join(trail, ","))
 	}
 }
 

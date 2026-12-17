@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tidert/tidert/gateway/internal/wire"
@@ -32,7 +33,14 @@ func RequireQuota(engine *quota.Engine, sold *products.Store) func(http.Handler)
 				next.ServeHTTP(w, r)
 				return
 			}
-			if sub, block, routed := sold.RouteFrom(p.UserID, wire.Header(r.Header, "App-Id"), wire.Header(r.Header, "App-Origin"), time.Now()); routed {
+			appID := wire.Header(r.Header, "App-Id")
+			appOrigin := wire.Header(r.Header, "App-Origin")
+			if boundApp := principalBoundApp(p); boundApp != "" {
+				appID = boundApp
+				appOrigin = ""
+			}
+			allowTrial := p.TokenType != "api_key" && (engine == nil || engine.CheckBlock(p.UserID) == nil)
+			if sub, block, routed := sold.RouteFromTrusted(p.UserID, appID, appOrigin, allowTrial, time.Now()); routed {
 				if block != nil {
 					writeProductBlock(w, block)
 					return
@@ -111,9 +119,20 @@ func RequireQuota(engine *quota.Engine, sold *products.Store) func(http.Handler)
 	}
 }
 
-// writeProductBlock answers a request a product subscription can no longer
-// pay for this period. The account plan is left alone: product usage is never
-// moved onto it.
+func principalBoundApp(p *auth.Principal) string {
+	if p == nil || len(p.RawClaims) == 0 {
+		return ""
+	}
+	for _, k := range []string{"app", "app_id"} {
+		if s, ok := p.RawClaims[k].(string); ok {
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
+}
+
 func writeProductBlock(w http.ResponseWriter, b *products.Block) {
 	if b.Missing {
 		w.Header().Set("Content-Type", "application/json")

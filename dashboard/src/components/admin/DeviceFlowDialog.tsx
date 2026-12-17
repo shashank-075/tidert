@@ -29,6 +29,7 @@ import {
   startCopilotDeviceFlow,
   startOAuth2DeviceFlow,
 } from "@/lib/api/config";
+import { safeExternalHref } from "@/lib/safeHref";
 
 type Kind =
   | { kind: "copilot"; targetProviderSlug: string; targetLabel: string }
@@ -97,7 +98,10 @@ export function DeviceFlowDialog({
         // browsers block popups outside a click handler so we also
         // render an explicit link below as a fallback.
         try {
-          window.open(flow.verification_uri, "_blank", "noopener,noreferrer");
+          const safeUri = safeExternalHref(flow.verification_uri);
+          if (safeUri) {
+            window.open(safeUri, "_blank", "noopener,noreferrer");
+          }
         } catch {
           /* ignore */
         }
@@ -223,14 +227,18 @@ export function DeviceFlowDialog({
             <div className="text-sm text-muted-foreground">
               <p>
                 A new tab opened on{" "}
-                <a
-                  href={phase.flow.verification_uri}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline"
-                >
-                  {phase.flow.verification_uri}
-                </a>
+                {safeExternalHref(phase.flow.verification_uri) ? (
+                  <a
+                    href={safeExternalHref(phase.flow.verification_uri)!}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    {phase.flow.verification_uri}
+                  </a>
+                ) : (
+                  <span className="font-mono">{phase.flow.verification_uri}</span>
+                )}
                 . Type the code below to authorize the gateway:
               </p>
             </div>

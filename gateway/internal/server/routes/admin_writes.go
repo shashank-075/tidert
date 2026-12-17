@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -21,7 +22,63 @@ import (
 	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/models"
 	"github.com/tidert/tidert/gateway/internal/quota"
+	"github.com/tidert/tidert/gateway/internal/safeurl"
 )
+
+var providerEnvVarRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,63}$`)
+
+var forbiddenProviderEnvVars = map[string]bool{
+	"DATABASE_URL":                   true,
+	"MASTER_KEY":                     true,
+	"REDIS_URL":                      true,
+	"PGPASSWORD":                     true,
+	"POSTGRES_PASSWORD":              true,
+	"STRIPE_SECRET_KEY":              true,
+	"STRIPE_WEBHOOK_SECRET":          true,
+	"AWS_SECRET_ACCESS_KEY":          true,
+	"AWS_SESSION_TOKEN":              true,
+	"GOOGLE_APPLICATION_CREDENTIALS": true,
+	"GITHUB_TOKEN":                   true,
+	"GH_TOKEN":                       true,
+}
+
+func validateProviderEndpointAndEnv(baseURL, envVar string) error {
+	if b := strings.TrimSpace(baseURL); b != "" {
+		if err := safeurl.ValidateEndpoint(b, false); err != nil {
+			return err
+		}
+	}
+	if e := strings.TrimSpace(envVar); e != "" {
+		upper := strings.ToUpper(e)
+		if !providerEnvVarRe.MatchString(upper) {
+			return errors.New("env_var must be an uppercase environment variable identifier")
+		}
+		if forbiddenProviderEnvVars[upper] ||
+			strings.HasPrefix(upper, "TIDE_") ||
+			strings.HasPrefix(upper, "GATEWAY_") ||
+			strings.HasPrefix(upper, "STRIPE_") ||
+			strings.HasPrefix(upper, "POSTGRES_") ||
+			strings.HasPrefix(upper, "REDIS_") ||
+			strings.HasPrefix(upper, "LD_") ||
+			strings.HasPrefix(upper, "SSH_") {
+			return errors.New("env_var references a protected server environment variable")
+		}
+	}
+	return nil
+}
+
+func canonicalProviderBase(slug, compat string) string {
+	if u, ok := canonicalBaseURLsByProvider[slug]; ok && u != "" {
+		return u
+	}
+	switch compat {
+	case "anthropic":
+		return "https://api.anthropic.com"
+	case "gemini", "google", "google_gemini":
+		return canonicalGeminiBaseURL
+	}
+	return ""
+}
 
 // slugIDRe is the canonical shape for IDs that travel as DB primary
 // keys + URL path segments: lowercase alphanumeric plus dash and
@@ -78,6 +135,29 @@ func (h *AdminWritesHandler) CreateProvider(w http.ResponseWriter, r *http.Reque
 	if body.Slug == "" || body.Name == "" {
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "slug + name required"))
 		return
+	}
+	if err := validateProviderEndpointAndEnv(body.BaseURL, body.EnvVar); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_endpoint", err.Error()))
+		return
+	}
+	var existingBase, existingCompat *string
+	if err := h.DB.QueryRow(r.Context(), `SELECT base_url, compat FROM gateway_providers WHERE slug=$1`, body.Slug).Scan(&existingBase, &existingCompat); err == nil {
+		var activeCreds int64
+		_ = h.DB.QueryRow(r.Context(), `SELECT COUNT(*) FROM gateway_credentials WHERE provider_slug=$1 AND status='active'`, body.Slug).Scan(&activeCreds)
+		if activeCreds > 0 {
+			prevOrigin := ptrStrOr(existingBase, "")
+			if prevOrigin == "" {
+				prevOrigin = canonicalProviderBase(body.Slug, ptrStrOr(existingCompat, ""))
+			}
+			nextOrigin := strings.TrimSpace(body.BaseURL)
+			if nextOrigin == "" {
+				nextOrigin = canonicalProviderBase(body.Slug, body.Compat)
+			}
+			if !safeurl.SameEndpointOrigin(prevOrigin, nextOrigin) {
+				writeJSON(w, http.StatusConflict, errPayload("credential_host_mismatch", "revoke or rotate active credentials before changing provider base_url origin"))
+				return
+			}
+		}
 	}
 	authSchema := []byte("[]")
 	if len(body.AuthSchema) > 0 {
@@ -152,6 +232,52 @@ func (h *AdminWritesHandler) PatchProvider(w http.ResponseWriter, r *http.Reques
 	if len(body) == 0 {
 		writeJSON(w, http.StatusBadRequest, errPayload("empty_body", "no fields to update"))
 		return
+	}
+	newBase, hasBase := "", false
+	if rawBase, ok := body["base_url"]; ok {
+		hasBase = true
+		if rawBase != nil {
+			s, ok := rawBase.(string)
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, errPayload("invalid_field", "base_url must be a string"))
+				return
+			}
+			newBase = s
+		}
+	}
+	newEnv := ""
+	if rawEnv, ok := body["env_var"]; ok && rawEnv != nil {
+		s, ok := rawEnv.(string)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, errPayload("invalid_field", "env_var must be a string"))
+			return
+		}
+		newEnv = s
+	}
+	if err := validateProviderEndpointAndEnv(newBase, newEnv); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_endpoint", err.Error()))
+		return
+	}
+	if hasBase {
+		var existingBase, existingCompat *string
+		if err := h.DB.QueryRow(r.Context(), `SELECT base_url, compat FROM gateway_providers WHERE slug=$1`, slug).Scan(&existingBase, &existingCompat); err == nil {
+			var activeCreds int64
+			_ = h.DB.QueryRow(r.Context(), `SELECT COUNT(*) FROM gateway_credentials WHERE provider_slug=$1 AND status='active'`, slug).Scan(&activeCreds)
+			if activeCreds > 0 {
+				prevOrigin := ptrStrOr(existingBase, "")
+				if prevOrigin == "" {
+					prevOrigin = canonicalProviderBase(slug, ptrStrOr(existingCompat, ""))
+				}
+				nextOrigin := strings.TrimSpace(newBase)
+				if nextOrigin == "" {
+					nextOrigin = canonicalProviderBase(slug, ptrStrOr(existingCompat, ""))
+				}
+				if !safeurl.SameEndpointOrigin(prevOrigin, nextOrigin) {
+					writeJSON(w, http.StatusConflict, errPayload("credential_host_mismatch", "revoke or rotate active credentials before changing provider base_url origin"))
+					return
+				}
+			}
+		}
 	}
 	setSQL, args, err := buildUpdateSet(body, []string{"name", "base_url", "compat", "env_var", "auth_type", "auth_schema", "metadata"})
 	if err != nil {
@@ -1196,7 +1322,7 @@ func decodeJSON(r *http.Request, dest any) error {
 	if r.Body == nil {
 		return errors.New("empty body")
 	}
-	return json.NewDecoder(r.Body).Decode(dest)
+	return json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(dest)
 }
 
 func badJSON(w http.ResponseWriter, err error) {

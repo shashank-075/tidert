@@ -73,14 +73,54 @@ func newRenameParamRule(q QuirkRow) (Rule, error) {
 	}, nil
 }
 
-// add_header: inject an HTTP header if absent.
-//
-//	params: {"name": "HTTP-Referer", "value": "https://example.com"}
+var forbiddenQuirkHeaders = map[string]bool{
+	"authorization":       true,
+	"proxy-authorization": true,
+	"cookie":              true,
+	"set-cookie":          true,
+	"host":                true,
+	"content-length":      true,
+	"transfer-encoding":   true,
+	"connection":          true,
+	"upgrade":             true,
+	"x-api-key":           true,
+	"api-key":             true,
+	"x-goog-api-key":      true,
+	"x-real-ip":           true,
+	"cf-connecting-ip":    true,
+}
+
+func isForbiddenQuirkHeader(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if lower == "" || forbiddenQuirkHeaders[lower] {
+		return true
+	}
+	for _, prefix := range []string{"x-gateway-", "x-runtime-", "x-forwarded-", "sec-"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	for i := 0; i < len(lower); i++ {
+		c := lower[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+			return true
+		}
+	}
+	return false
+}
+
 func newAddHeaderRule(q QuirkRow) (Rule, error) {
 	name, _ := q.Params["name"].(string)
 	value, _ := q.Params["value"].(string)
+	name = strings.TrimSpace(name)
 	if name == "" {
 		return Rule{}, errors.New("add_header requires params.name")
+	}
+	if isForbiddenQuirkHeader(name) {
+		return Rule{}, errors.New("add_header forbids protected or malformed header name")
+	}
+	if strings.ContainsAny(value, "\r\n\x00") {
+		return Rule{}, errors.New("add_header value contains invalid control characters")
 	}
 	ruleName := "db_add_header:" + name + "@" + q.ProviderSlug
 	return Rule{

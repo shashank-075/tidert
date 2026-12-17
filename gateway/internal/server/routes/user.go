@@ -104,9 +104,12 @@ func (h *UserHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 			"reasoning_levels":   reasoningLevelsOrEmpty(m),
 		}
 		if internalView {
-			row["provider_slug"] = m.ProviderSlug
-			row["real_model_id"] = m.RealModelID
-			row["token_multiplier"] = m.TokenMultiplier
+			p, hasP := auth.FromContext(r.Context())
+			if !hasP || p.IsAdmin() {
+				row["provider_slug"] = m.ProviderSlug
+				row["real_model_id"] = m.RealModelID
+				row["token_multiplier"] = m.TokenMultiplier
+			}
 			row["capabilities"] = deriveCapabilities(m, kind)
 			if repo, ok := m.Metadata["tokenizer_hf_repo"].(string); ok && repo != "" {
 				row["tokenizer_hf_repo"] = repo

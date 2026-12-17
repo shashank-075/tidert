@@ -107,6 +107,7 @@ type gateway struct {
 func newGateway(t *testing.T, mutate func(*config.Config)) *gateway {
 	t.Helper()
 	t.Setenv("TIDE_GATEWAY_DB_MAX_CONNS", "4")
+	t.Setenv("TIDE_GATEWAY_ALLOW_LOOPBACK", "1")
 	cfg := config.Load()
 	cfg.DatabaseURL = dbtest.DSN(t)
 	cfg.ListenAddr = ""

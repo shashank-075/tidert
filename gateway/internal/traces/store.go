@@ -149,9 +149,57 @@ func (s *Store) worker() {
 	}
 }
 
+func (s *Store) filterOwnedSpans(ctx context.Context, batch []Span) []Span {
+	if len(batch) == 0 || s.pool == nil {
+		return batch
+	}
+	seenIDs := make(map[string]string, len(batch))
+	traceIDs := make([]string, 0, len(batch))
+	for _, sp := range batch {
+		if _, ok := seenIDs[sp.TraceID]; !ok {
+			seenIDs[sp.TraceID] = sp.OwnerID
+			traceIDs = append(traceIDs, sp.TraceID)
+		}
+	}
+	existing := make(map[string]string, len(traceIDs))
+	placeholders := make([]string, len(traceIDs))
+	qArgs := make([]any, len(traceIDs))
+	for i, tid := range traceIDs {
+		placeholders[i] = "$" + strconv.Itoa(i+1)
+		qArgs[i] = tid
+	}
+	rows, err := s.pool.Query(ctx, `SELECT trace_id, MIN(owner_id) FROM gateway_trace_spans WHERE trace_id IN (`+strings.Join(placeholders, ",")+`) GROUP BY trace_id`, qArgs...)
+	if err == nil {
+		for rows.Next() {
+			var tid, owner string
+			if rows.Scan(&tid, &owner) == nil && owner != "" {
+				existing[tid] = owner
+			}
+		}
+		rows.Close()
+	}
+	kept := make([]Span, 0, len(batch))
+	for _, sp := range batch {
+		owner, ok := existing[sp.TraceID]
+		if !ok {
+			owner = seenIDs[sp.TraceID]
+		}
+		if owner != "" && owner != sp.OwnerID {
+			s.dropped.Add(1)
+			continue
+		}
+		kept = append(kept, sp)
+	}
+	return kept
+}
+
 func (s *Store) write(batch []Span) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	batch = s.filterOwnedSpans(ctx, batch)
+	if len(batch) == 0 {
+		return
+	}
 	err := s.insert(ctx, batch)
 	if err != nil && s.pool.Dialect() == db.Postgres {
 		days := map[string]bool{}

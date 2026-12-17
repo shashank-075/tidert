@@ -13,10 +13,14 @@ import (
 	"github.com/tidert/tidert/gateway/internal/safego"
 )
 
+const maxLimiterBuckets = 65536
+
 type Limiter struct {
-	rps     rate.Limit
-	burst   int
-	buckets sync.Map // userID -> *entry
+	rps      rate.Limit
+	burst    int
+	buckets  sync.Map
+	count    atomic.Int64
+	overflow *rate.Limiter
 
 	maxAge   time.Duration
 	gcMu     sync.Mutex
@@ -27,46 +31,46 @@ type Limiter struct {
 
 type entry struct {
 	limiter  *rate.Limiter
-	lastSeen atomic.Int64 // unix nanos
+	lastSeen atomic.Int64
 }
 
 func New(rps float64, burst int) *Limiter {
 	return &Limiter{
 		rps:      rate.Limit(rps),
 		burst:    burst,
+		overflow: rate.NewLimiter(rate.Limit(rps), burst),
 		maxAge:   10 * time.Minute,
 		gcPeriod: time.Minute,
 	}
 }
 
-// Allow is wait-free except for the first request from a new user (which
-// races to create the bucket). Subsequent calls hit the sync.Map fast path.
 func (l *Limiter) Allow(userID string) bool {
 	now := time.Now()
 	var e *entry
 	if v, ok := l.buckets.Load(userID); ok {
 		e = v.(*entry)
 	} else {
+		if l.count.Load() >= maxLimiterBuckets {
+			safego.Go("ratelimit.gc", func() { l.gc(now) })
+			return l.overflow.Allow()
+		}
 		fresh := &entry{limiter: rate.NewLimiter(l.rps, l.burst)}
 		fresh.lastSeen.Store(now.UnixNano())
 		if actual, loaded := l.buckets.LoadOrStore(userID, fresh); loaded {
 			e = actual.(*entry)
 		} else {
+			l.count.Add(1)
 			e = fresh
 		}
 	}
 	e.lastSeen.Store(now.UnixNano())
 
-	// The idle sweep walks every user, so it runs at most once per gcPeriod
-	// whatever the request rate.
 	if next := l.nextGC.Load(); now.UnixNano() >= next && l.nextGC.CompareAndSwap(next, now.Add(l.gcPeriod).UnixNano()) {
 		safego.Go("ratelimit.gc", func() { l.gc(now) })
 	}
 	return e.limiter.Allow()
 }
 
-// gc runs in a goroutine (so callers never block on it) and trims buckets
-// that haven't been touched in maxAge. Single-flight via gcMu.
 func (l *Limiter) gc(now time.Time) {
 	if !l.gcMu.TryLock() {
 		return
@@ -77,7 +81,9 @@ func (l *Limiter) gc(now time.Time) {
 	l.buckets.Range(func(k, v any) bool {
 		e := v.(*entry)
 		if e.lastSeen.Load() < cutoff {
-			l.buckets.Delete(k)
+			if _, loaded := l.buckets.LoadAndDelete(k); loaded {
+				l.count.Add(-1)
+			}
 		}
 		return true
 	})

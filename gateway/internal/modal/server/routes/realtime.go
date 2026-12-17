@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -131,15 +132,11 @@ func (h *RealtimeHandler) Open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Upgrade BEFORE dialing upstream — fail fast if the client isn't
-	// a WS at all, before paying the upstream TLS+WS handshake cost.
+	patterns := realtimeOriginPatterns(h.AllowedOrigins)
 	clientConn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		// CompressionMode: deflated frames are nice in theory but the
-		// audio bytes are already compressed (opus / pcm has tiny
-		// gains). Skip to avoid CPU on the hot path.
 		CompressionMode:    websocket.CompressionDisabled,
-		OriginPatterns:     h.AllowedOrigins,
-		InsecureSkipVerify: len(h.AllowedOrigins) == 0,
+		OriginPatterns:     patterns,
+		InsecureSkipVerify: false,
 	})
 	if err != nil {
 		log.Debug().Err(err).Msg("realtime ws upgrade failed")
@@ -455,8 +452,30 @@ func jsonString(s string) string {
 	return string(b)
 }
 
-// filteredHeaders forwards non-auth, non-cookie headers we recognise
-// as safe metadata. Empty result is fine — most clients send none.
+func realtimeOriginPatterns(configured []string) []string {
+	raw := configured
+	if len(raw) == 0 {
+		if env := strings.TrimSpace(os.Getenv("TIDE_GATEWAY_CORS_ALLOW_ORIGINS")); env != "" {
+			raw = strings.Split(env, ",")
+		}
+	}
+	out := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		e := strings.TrimSpace(entry)
+		if e == "" || e == "*" {
+			continue
+		}
+		if strings.Contains(e, "://") {
+			if u, err := url.Parse(e); err == nil && u.Host != "" {
+				out = append(out, u.Host)
+				continue
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 func filteredHeaders(h http.Header) map[string]string {
 	out := map[string]string{}
 	for _, k := range []string{"OpenAI-Project", "OpenAI-Org-Id", "X-Request-Id"} {

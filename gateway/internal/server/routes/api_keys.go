@@ -130,7 +130,7 @@ func (h *APIKeysHandler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !callerHoldsScopes(p, scopes) {
-		writeJSON(w, http.StatusForbidden, errPayload("forbidden_scope", "an API key can only grant scopes it holds"))
+		writeJSON(w, http.StatusForbidden, errPayload("forbidden_scope", "caller is not permitted to grant one or more requested scopes"))
 		return
 	}
 
@@ -687,7 +687,15 @@ func (h *APIKeysHandler) AdminRevoke(w http.ResponseWriter, r *http.Request) {
 // callerHoldsScopes reports whether the caller may hand out these scopes:
 // a signed-in user may, an API key only the scopes it holds itself.
 func callerHoldsScopes(p *auth.Principal, scopes []string) bool {
+	if p == nil {
+		return false
+	}
 	if p.TokenType != "api_key" {
+		for _, s := range scopes {
+			if s == EvalRunScope && !p.IsAdmin() {
+				return false
+			}
+		}
 		return true
 	}
 	held := make(map[string]bool, len(p.Roles))

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"github.com/tidert/tidert/gateway/internal/safeurl"
 )
 
 // Example is one of the records behind a rule's value, so the message says
@@ -324,6 +326,9 @@ func (e *Engine) send(ctx context.Context, c Channel, p payload) error {
 	default:
 		return fmt.Errorf("unknown channel kind %q", c.Kind)
 	}
+	if err := safeurl.ValidateEndpoint(target, false); err != nil {
+		return fmt.Errorf("the channel's address is not allowed: %w", err)
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -337,7 +342,7 @@ func (e *Engine) send(ctx context.Context, c Channel, p payload) error {
 	req.Header.Set("Content-Type", "application/json")
 	client := e.Client
 	if client == nil {
-		client = http.DefaultClient
+		client = safeurl.NewClient(10*time.Second, false)
 	}
 	resp, err := client.Do(req)
 	if err != nil {

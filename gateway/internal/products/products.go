@@ -294,9 +294,11 @@ func (s *Store) Route(userID, appID string, now time.Time) (Subscription, *Block
 	return s.RouteFrom(userID, appID, "", now)
 }
 
-// RouteFrom also matches on where the app comes from (studio, hub, ...), so a
-// product can cover every app a user built; an app named by a product wins.
 func (s *Store) RouteFrom(userID, appID, origin string, now time.Time) (Subscription, *Block, bool) {
+	return s.RouteFromTrusted(userID, appID, origin, true, now)
+}
+
+func (s *Store) RouteFromTrusted(userID, appID, origin string, allowTrial bool, now time.Time) (Subscription, *Block, bool) {
 	if !s.Enabled() || userID == "" || (appID == "" && origin == "") {
 		return Subscription{}, nil, false
 	}
@@ -308,7 +310,7 @@ func (s *Store) RouteFrom(userID, appID, origin string, now time.Time) (Subscrip
 		return Subscription{}, nil, false
 	}
 	sub, ok := s.Subscription(userID, p.ID)
-	if !ok && p.TrialDays > 0 {
+	if !ok && allowTrial && p.TrialDays > 0 {
 		sub, ok = s.startTrial(userID, p, now), true
 	}
 	if !ok || !p.LiveFor(sub, now) {

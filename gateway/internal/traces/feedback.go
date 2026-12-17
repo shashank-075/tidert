@@ -36,11 +36,11 @@ const (
 
 var ErrNoTrace = errors.New("traces: no stored trace with this id")
 
-// TraceOwner returns who exported a trace, and its user, conversation and app.
 func (s *Store) TraceOwner(ctx context.Context, traceID string) (owner, user, session, app string, err error) {
-	err = s.pool.QueryRow(ctx, `SELECT COALESCE(MAX(owner_id), ''), COALESCE(MAX(user_id), ''), COALESCE(MAX(session_id), ''), COALESCE(MAX(app_id), '')
-		FROM gateway_trace_spans WHERE trace_id = $1`, traceID).Scan(&owner, &user, &session, &app)
-	if err == nil && owner == "" {
+	err = s.pool.QueryRow(ctx, `SELECT owner_id, COALESCE(user_id, ''), COALESCE(session_id, ''), COALESCE(app_id, '')
+		FROM gateway_trace_spans WHERE trace_id = $1
+		ORDER BY CASE WHEN parent_span_id IS NULL THEN 0 ELSE 1 END, start_ns ASC, span_id ASC LIMIT 1`, traceID).Scan(&owner, &user, &session, &app)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && owner == "") {
 		err = ErrNoTrace
 	}
 	return

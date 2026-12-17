@@ -7,6 +7,9 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -42,9 +45,48 @@ type portalReq struct {
 	ReturnURL string `json:"return_url"`
 }
 
-// CreateCheckout (POST /v1/billing/checkout) opens a subscription Checkout
-// session for the authenticated user, lazily creating the Stripe customer
-// on first use.
+func validateBillingRedirectURL(rawURL string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return fmt.Errorf("redirect url is required")
+	}
+	if strings.ContainsAny(trimmed, "\\\r\n\x00") {
+		return fmt.Errorf("redirect url contains invalid characters")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" || u.User != nil {
+		return fmt.Errorf("redirect url must be a valid absolute URL without credentials")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	isLocal := host == "localhost" || host == "127.0.0.1"
+	if scheme != "https" && !(scheme == "http" && isLocal) {
+		return fmt.Errorf("redirect url must use https")
+	}
+	allowedRaw := strings.TrimSpace(os.Getenv("TIDE_GATEWAY_BILLING_ALLOWED_ORIGINS"))
+	if allowedRaw == "" {
+		allowedRaw = strings.TrimSpace(os.Getenv("TIDE_GATEWAY_CORS_ALLOW_ORIGINS"))
+	}
+	if allowedRaw != "" {
+		origin := scheme + "://" + strings.ToLower(u.Host)
+		matched := false
+		for _, item := range strings.Split(allowedRaw, ",") {
+			cand := strings.TrimRight(strings.ToLower(strings.TrimSpace(item)), "/")
+			if cand == "" || cand == "*" {
+				continue
+			}
+			if cand == origin {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return fmt.Errorf("redirect url origin is not in allowed origins")
+		}
+	}
+	return nil
+}
+
 func (h *BillingHandler) CreateCheckout(w http.ResponseWriter, r *http.Request) {
 	p, ok := auth.FromContext(r.Context())
 	if !ok || p == nil {
@@ -62,6 +104,14 @@ func (h *BillingHandler) CreateCheckout(w http.ResponseWriter, r *http.Request) 
 	}
 	if body.PriceID == "" || body.SuccessURL == "" || body.CancelURL == "" {
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "price_id, success_url, cancel_url required"))
+		return
+	}
+	if err := validateBillingRedirectURL(body.SuccessURL); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "success_url: "+err.Error()))
+		return
+	}
+	if err := validateBillingRedirectURL(body.CancelURL); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "cancel_url: "+err.Error()))
 		return
 	}
 
@@ -132,6 +182,14 @@ func (h *BillingHandler) CreateTopup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "success_url, cancel_url required"))
 		return
 	}
+	if err := validateBillingRedirectURL(body.SuccessURL); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "success_url: "+err.Error()))
+		return
+	}
+	if err := validateBillingRedirectURL(body.CancelURL); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "cancel_url: "+err.Error()))
+		return
+	}
 	if body.AmountUSD < topupMinUSD || body.AmountUSD > topupMaxUSD {
 		writeJSON(w, http.StatusBadRequest, errPayload("bad_amount",
 			fmt.Sprintf("amount_usd must be between %.0f and %.0f", topupMinUSD, topupMaxUSD)))
@@ -185,6 +243,10 @@ func (h *BillingHandler) CreatePortal(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "return_url required"))
 		return
 	}
+	if err := validateBillingRedirectURL(body.ReturnURL); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "return_url: "+err.Error()))
+		return
+	}
 	cust, err := h.DB.GetStripeCustomerByUser(r.Context(), p.UserID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
@@ -226,6 +288,10 @@ func (h *BillingHandler) ChangePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.PriceID == "" || body.ReturnURL == "" {
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "price_id, return_url required"))
+		return
+	}
+	if err := validateBillingRedirectURL(body.ReturnURL); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "return_url: "+err.Error()))
 		return
 	}
 	cust, err := h.DB.GetStripeCustomerByUser(r.Context(), p.UserID)

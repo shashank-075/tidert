@@ -135,7 +135,10 @@ func TestEvals_AnAdministratorRunsADatasetAgainAndReadsEachMessageBesideItsOrigi
 	if code, _ := g.do("POST", "/v1/evals/claim", map[string]any{"runner": "staging"}, bearer(chatOnly.Token)...); code != http.StatusForbidden {
 		t.Fatalf("a key without evals:run claimed a run: %d", code)
 	}
-	code, runnerKey := g.createKey(user, "evals:run", "chat:write")
+	if code, _ := g.createKey(user, "evals:run", "chat:write"); code != http.StatusForbidden {
+		t.Fatalf("expected non-admin evals:run key creation to return 403, got %d", code)
+	}
+	code, runnerKey := g.createKey(g.adminAuth, "evals:run", "chat:write")
 	if code != 201 {
 		t.Fatalf("create a runner key: %d", code)
 	}

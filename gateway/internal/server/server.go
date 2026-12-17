@@ -327,21 +327,20 @@ func New(cfg config.Config, deps Deps) *Server {
 		pr.With(mw.RequireScope("audio:write"), mw.RequireQuota(deps.Quota, deps.Products)).
 			Post("/v1/audio/transcriptions", audioRoutes.Transcriptions)
 
-		// Modal proxy — forwards modality routes to gateway-modal-go
-		// (port :8003). Wired OUTSIDE the auth chain because modal
-		// has its own RequireAuth+RequireScope chain that re-validates
-		// the Bearer; double-checking here would just burn LRU lookups.
-		// SDK clients see ONE base URL; the binary split stays a
-		// gateway-internal implementation detail.
 		if cfg.ModalProxyURL != "" {
 			if mp, err := routes.NewModalProxyHandler(cfg.ModalProxyURL); err == nil {
-				r.Post("/v1/audio/speech", mp.ServeHTTP)
-				r.Post("/v1/audio/translations", mp.ServeHTTP)
-				r.Post("/v1/images/generations", mp.ServeHTTP)
-				r.Post("/v1/images/edits", mp.ServeHTTP)
-				r.Post("/v1/videos/generations", mp.ServeHTTP)
-				r.Post("/v1/decisions", mp.ServeHTTP)
-				r.Get("/v1/realtime", mp.ServeHTTP) // WebSocket upgrade
+				modalAudio := pr.With(mw.RequireScope("audio:write"), mw.RequireQuota(deps.Quota, deps.Products))
+				modalImages := pr.With(mw.RequireScope("images:write"), mw.RequireQuota(deps.Quota, deps.Products))
+				modalVideos := pr.With(mw.RequireScope("videos:write"), mw.RequireQuota(deps.Quota, deps.Products))
+				modalDecisions := pr.With(mw.RequireScope("decisions:write"), mw.RequireQuota(deps.Quota, deps.Products))
+				modalRealtime := pr.With(mw.RequireScope("realtime:write"))
+				modalAudio.Post("/v1/audio/speech", mp.ServeHTTP)
+				modalAudio.Post("/v1/audio/translations", mp.ServeHTTP)
+				modalImages.Post("/v1/images/generations", mp.ServeHTTP)
+				modalImages.Post("/v1/images/edits", mp.ServeHTTP)
+				modalVideos.Post("/v1/videos/generations", mp.ServeHTTP)
+				modalDecisions.Post("/v1/decisions", mp.ServeHTTP)
+				modalRealtime.Get("/v1/realtime", mp.ServeHTTP)
 				log.Info().Str("target", cfg.ModalProxyURL).Msg("modal proxy active for 7 routes")
 			} else {
 				log.Warn().Err(err).Msg("modal proxy init failed; audio/image/video/realtime paths will 404")

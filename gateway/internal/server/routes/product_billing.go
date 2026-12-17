@@ -260,6 +260,14 @@ func (h *ProductBillingHandler) Checkout(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "a known tier, success_url and cancel_url are required"))
 		return
 	}
+	if err := validateBillingRedirectURL(body.SuccessURL); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "success_url: "+err.Error()))
+		return
+	}
+	if err := validateBillingRedirectURL(body.CancelURL); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "cancel_url: "+err.Error()))
+		return
+	}
 	amount := tier.PriceMonthCents
 	if body.Interval == "year" {
 		amount = tier.PriceYearCents

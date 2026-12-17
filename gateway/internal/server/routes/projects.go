@@ -251,6 +251,14 @@ func (h *ProjectsHandler) Topup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "success_url, cancel_url required"))
 		return
 	}
+	if err := validateBillingRedirectURL(body.SuccessURL); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "success_url: "+err.Error()))
+		return
+	}
+	if err := validateBillingRedirectURL(body.CancelURL); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "cancel_url: "+err.Error()))
+		return
+	}
 	if body.AmountUSD < topupMinUSD || body.AmountUSD > topupMaxUSD {
 		writeJSON(w, http.StatusBadRequest, errPayload("bad_amount", "amount_usd out of range"))
 		return
