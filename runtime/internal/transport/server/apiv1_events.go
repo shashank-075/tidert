@@ -44,14 +44,29 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		if content == "" {
 			content = v1PartsText(m.Parts)
 		}
-		if strings.TrimSpace(content) == "" {
+		if strings.TrimSpace(content) == "" && len(m.Attachments) == 0 {
 			return "", nil, false
 		}
 		out := map[string]any{"role": m.Role, "content": content}
+		if m.ClientMessageID != "" {
+			out["client_message_id"] = m.ClientMessageID
+		}
+		if atts := v1AttachmentsOut(m.Attachments); len(atts) > 0 {
+			out["attachments"] = atts
+		}
 		if from := v1FromOf(sessionstore.AgentAuthorOf(m.Extra)); from != nil {
 			out["from"] = from
 		}
 		return "message", out, true
+	case sessionstore.EventAssistantReasoningDelta:
+		if view.Message == nil {
+			return "", nil, false
+		}
+		text := view.Message.Content + v1PartsText(view.Message.Parts)
+		if text == "" {
+			return "", nil, false
+		}
+		return "thinking.delta", map[string]any{"text": text}, true
 	case sessionstore.EventAssistantDelta:
 		if view.Message == nil {
 			return "", nil, false
@@ -137,6 +152,61 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		return "turn.ended", out, true
 	case sessionstore.EventAgentSpawn, sessionstore.EventAgentProgress, sessionstore.EventAgentResult:
 		return v1AgentEvent(view)
+	case sessionstore.EventWorkspaceWrite, sessionstore.EventWorkspaceEdit, sessionstore.EventWorkspaceDelete:
+		if view.Workspace == nil || view.Workspace.Path == "" {
+			return "", nil, false
+		}
+		action := "modified"
+		switch view.Type {
+		case sessionstore.EventWorkspaceWrite:
+			if view.Workspace.BaselineHash == "" {
+				action = "created"
+			}
+		case sessionstore.EventWorkspaceDelete:
+			action = "deleted"
+		}
+		out := map[string]any{"path": view.Workspace.Path, "action": action}
+		if view.Workspace.Bytes > 0 {
+			out["size"] = view.Workspace.Bytes
+		}
+		return "file.changed", out, true
+	case sessionstore.EventGoalSet:
+		if view.Message == nil || strings.TrimSpace(view.Message.Content) == "" {
+			return "", nil, false
+		}
+		return "plan.updated", map[string]any{"goal": view.Message.Content}, true
+	case sessionstore.EventTodoAdded, sessionstore.EventTodoUpdated:
+		if view.Todo == nil || view.Todo.ID == "" {
+			return "", nil, false
+		}
+		return "plan.updated", map[string]any{"todo": map[string]any{"id": view.Todo.ID, "title": view.Todo.Text, "status": view.Todo.Status}}, true
+	case sessionstore.EventContextCompacted:
+		if view.CtxCompact == nil {
+			return "", nil, false
+		}
+		out := map[string]any{"cutoff_seq": view.CtxCompact.CutoffSeq}
+		if view.CtxCompact.NewContextTokens > 0 {
+			out["used_tokens"] = view.CtxCompact.NewContextTokens
+		}
+		if view.CtxCompact.TokensFreed > 0 {
+			out["tokens_freed"] = view.CtxCompact.TokensFreed
+		}
+		return "context.compacted", out, true
+	case sessionstore.EventBackgroundTask:
+		if view.Background == nil || view.Background.TaskID == "" {
+			return "", nil, false
+		}
+		out := map[string]any{"task_id": view.Background.TaskID, "status": view.Background.State}
+		if view.Background.Tool != "" {
+			out["tool"] = view.Background.Tool
+		}
+		if view.Background.Label != "" {
+			out["label"] = view.Background.Label
+		}
+		if view.Background.Error != "" {
+			out["error"] = view.Background.Error
+		}
+		return "task.updated", out, true
 	case sessionstore.EventError:
 		e := view.Error
 		if e == nil {
@@ -236,6 +306,10 @@ func v1OpenStream(w http.ResponseWriter) {
 }
 
 func v1EventSender(w io.Writer, sid, folder string, since uint64, settled bool) func(sessionstore.Event) bool {
+	return v1EventSenderOpts(w, sid, folder, since, settled, false)
+}
+
+func v1EventSenderOpts(w io.Writer, sid, folder string, since uint64, settled, showInternal bool) func(sessionstore.Event) bool {
 	last := since
 	return func(ev sessionstore.Event) bool {
 		if ev.Seq <= last || ev.SessionID != sid {
@@ -246,10 +320,8 @@ func v1EventSender(w io.Writer, sid, folder string, since uint64, settled bool) 
 		if !ok {
 			return false
 		}
-		if kind == "approval.requested" {
-			data["params"] = paramsInFolder(data["params"], folder)
-		} else if kind == "tool.call" {
-			data["arguments"] = paramsInFolder(data["arguments"], folder)
+		if !v1DecorateEventData(kind, data, folder, showInternal) {
+			return false
 		}
 		data["seq"] = ev.Seq
 		if ev.TsUnixNano > 0 {
@@ -309,7 +381,8 @@ func (d *Daemon) v1StreamEvents(w http.ResponseWriter, r *http.Request, sid stri
 	}
 	defer l.stop()
 	v1OpenStream(w)
-	send := v1EventSender(w, sid, d.sessionFolder(sid), since, settled)
+	showInternal := r.URL.Query().Get("internal") == "true"
+	send := v1EventSenderOpts(w, sid, d.sessionFolder(sid), since, settled, showInternal)
 	if err := d.sessionStore.FlushPending(r.Context()); err == nil && d.sessionPaths.Root != "" {
 		if res, err := sessionstore.ReadJSONL(d.sessionPaths.EventsFile(sid), sessionstore.JSONLBestEffort, ""); err == nil {
 			for _, ev := range res.Events {
@@ -328,17 +401,16 @@ func (d *Daemon) v1StreamEvents(w http.ResponseWriter, r *http.Request, sid stri
 }
 
 func (d *Daemon) v1StreamFromStart(w http.ResponseWriter, r *http.Request, sid string, conversation map[string]any, start func() map[string]any) {
-	flusher, ok := w.(http.Flusher)
-	if !ok || d.sessionStore == nil {
-		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+	d.v1StreamFromStartOpts(w, r, sid, conversation, false, start)
+}
+
+func (d *Daemon) v1StreamFromStartOpts(w http.ResponseWriter, r *http.Request, sid string, conversation map[string]any, family bool, start func() map[string]any) {
+	l, stop, ok := d.v1PrepareStream(w, r, sid, family)
+	if !ok {
 		return
 	}
-	l, err := d.v1Listen(sid)
-	if err != nil {
-		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable})
-		return
-	}
-	defer l.stop()
+	defer stop()
+	flusher, _ := w.(http.Flusher)
 	v1OpenStream(w)
 	if raw, err := json.Marshal(conversation); err == nil {
 		fmt.Fprintf(w, "event: conversation\ndata: %s\n\n", raw)
@@ -350,7 +422,59 @@ func (d *Daemon) v1StreamFromStart(w http.ResponseWriter, r *http.Request, sid s
 		flusher.Flush()
 		return
 	}
-	d.v1Pump(w, r, flusher, l, v1EventSender(w, sid, d.sessionFolder(sid), 0, true))
+	showInternal := r != nil && r.URL.Query().Get("internal") == "true"
+	var send func(sessionstore.Event) bool
+	if family {
+		send = v1FamilySenderOpts(w, sid, d.sessionFolder, 0, true, showInternal)
+	} else {
+		send = v1EventSenderOpts(w, sid, d.sessionFolder(sid), 0, true, showInternal)
+	}
+	d.v1Pump(w, r, flusher, l, send)
+}
+
+func (d *Daemon) v1PrepareStream(w http.ResponseWriter, r *http.Request, sid string, family bool) (*v1Live, func(), bool) {
+	if _, ok := w.(http.Flusher); !ok || d.sessionStore == nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+		return nil, nil, false
+	}
+	var (
+		l   *v1Live
+		err error
+	)
+	if family {
+		owner, _, oerr := d.sessionOwnerApp(sid)
+		if oerr == nil && owner != "" {
+			l, err = d.v1ListenFamily(owner, sid)
+		} else {
+			l, err = d.v1Listen(sid)
+		}
+	} else {
+		l, err = d.v1Listen(sid)
+	}
+	if err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable})
+		return nil, nil, false
+	}
+	return l, l.stop, true
+}
+
+func (d *Daemon) v1RunPreparedStream(w http.ResponseWriter, r *http.Request, sid string, since uint64, family bool, header map[string]any, l *v1Live) {
+	flusher, _ := w.(http.Flusher)
+	v1OpenStream(w)
+	if header != nil {
+		if raw, err := json.Marshal(header); err == nil {
+			fmt.Fprintf(w, "event: conversation\ndata: %s\n\n", raw)
+		}
+		flusher.Flush()
+	}
+	showInternal := r != nil && r.URL.Query().Get("internal") == "true"
+	var send func(sessionstore.Event) bool
+	if family {
+		send = v1FamilySenderOpts(w, sid, d.sessionFolder, since, true, showInternal)
+	} else {
+		send = v1EventSenderOpts(w, sid, d.sessionFolder(sid), since, true, showInternal)
+	}
+	d.v1Pump(w, r, flusher, l, send)
 }
 
 func v1Since(r *http.Request) uint64 {

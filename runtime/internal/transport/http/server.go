@@ -78,7 +78,7 @@ func New(opts Options, logger *slog.Logger) *Server {
 	r.Use(allowPrivateNetwork(opts.CORSOrigins, opts.ProjectOrigin))
 	r.Use(crossOriginMutationGuard(opts.CORSOrigins, opts.ProjectOrigin))
 	corsMethods := []string{"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"}
-	corsExposed := []string{"Link", "X-Request-ID"}
+	corsExposed := []string{"Link", "X-Request-ID", "X-Trace-Id", "Idempotent-Replayed", "Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"}
 	staticCORS := cors.Handler(cors.Options{
 		AllowedOrigins:   opts.CORSOrigins,
 		AllowedMethods:   corsMethods,

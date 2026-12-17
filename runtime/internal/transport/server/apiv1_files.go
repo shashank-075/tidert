@@ -1,6 +1,9 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -11,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/internal/application/workdir"
 )
 
@@ -41,6 +45,11 @@ func (d *Daemon) v1ConversationFiles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	if len(query) > 200 {
+		v1Invalid(w, r, "q", "at most 200 characters")
+		return
+	}
 	wd := d.sessionFolder(sid)
 	files := []v1File{}
 	truncated := false
@@ -63,6 +72,9 @@ func (d *Daemon) v1ConversationFiles(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(e.Name(), ".") || isShadowRel(rel) || !e.Type().IsRegular() {
 				return nil
 			}
+			if query != "" && !strings.Contains(strings.ToLower(rel), query) {
+				return nil
+			}
 			if len(files) >= v1FilesMax {
 				truncated = true
 				return filepath.SkipAll
@@ -76,7 +88,21 @@ func (d *Daemon) v1ConversationFiles(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].ModifiedAt > files[j].ModifiedAt })
-	v1OK(w, http.StatusOK, map[string]any{"conversation": v1PublicID(sid), "files": files, "truncated": truncated})
+	v1OK(w, http.StatusOK, map[string]any{"conversation": v1PublicID(sid), "data": files, "files": files, "truncated": truncated, "next_cursor": nil})
+}
+
+func v1ValidRelativeFilePath(rel string) (string, bool) {
+	rel = strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(rel)), "/")
+	if rel == "" || len(rel) > 1024 || strings.ContainsRune(rel, 0) || isShadowRel(rel) || strings.Count(rel, "/") > v1FileDepthMax {
+		return "", false
+	}
+	parts := strings.Split(rel, "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, ".") {
+			return "", false
+		}
+	}
+	return rel, true
 }
 
 func (d *Daemon) v1ConversationFile(w http.ResponseWriter, r *http.Request, rel string) (sid, app, abs string, info os.FileInfo, ok bool) {
@@ -85,17 +111,11 @@ func (d *Daemon) v1ConversationFile(w http.ResponseWriter, r *http.Request, rel 
 		return
 	}
 	ok = false
-	rel = strings.TrimPrefix(filepath.ToSlash(strings.TrimSpace(rel)), "/")
 	notFound := v1Problem{Status: http.StatusNotFound, Code: "file_not_found", Message: "no file with this path in this conversation"}
-	if rel == "" || len(rel) > 1024 || strings.ContainsRune(rel, 0) || isShadowRel(rel) {
+	cleanRel, valid := v1ValidRelativeFilePath(rel)
+	if !valid {
 		v1Fail(w, r, notFound)
 		return
-	}
-	for _, part := range strings.Split(rel, "/") {
-		if strings.HasPrefix(part, ".") {
-			v1Fail(w, r, notFound)
-			return
-		}
 	}
 	wd := d.sessionFolder(sid)
 	if wd == "" {
@@ -103,7 +123,7 @@ func (d *Daemon) v1ConversationFile(w http.ResponseWriter, r *http.Request, rel 
 		return
 	}
 	var err error
-	if abs, err = workdir.NewPolicy(workdir.Options{Root: wd}).Enforce(rel); err != nil {
+	if abs, err = workdir.NewPolicy(workdir.Options{Root: wd}).Enforce(cleanRel); err != nil {
 		v1Fail(w, r, notFound)
 		return
 	}
@@ -136,6 +156,201 @@ func (d *Daemon) v1ReadConversationFile(w http.ResponseWriter, r *http.Request) 
 	v1OK(w, http.StatusOK, map[string]any{"path": rel, "size": info.Size(), "type": v1FileType(abs), "content": string(data)})
 }
 
+func (d *Daemon) v1WriteConversationFile(w http.ResponseWriter, r *http.Request) {
+	sid, app, ok := d.v1Conversation(w, r)
+	if !ok || v1RefuseRun(w, r, sid, "write files in") {
+		return
+	}
+	cleanRel, valid := v1ValidRelativeFilePath(r.URL.Query().Get("path"))
+	if !valid {
+		v1Invalid(w, r, "path", "a relative file path without hidden segments")
+		return
+	}
+	wd := d.sessionFolder(sid)
+	if wd == "" {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "no_workspace", Message: "this conversation has no workspace"})
+		return
+	}
+	var payload []byte
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if strings.HasPrefix(ct, "application/json") {
+		var in struct {
+			Content string `json:"content"`
+		}
+		if !v1Decode(w, r, &in) {
+			return
+		}
+		if len(in.Content) > v1FileContentMax {
+			v1Fail(w, r, v1Problem{Status: http.StatusRequestEntityTooLarge, Code: "file_too_large", Message: "content exceeds 200 KB"})
+			return
+		}
+		payload = []byte(in.Content)
+	} else {
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, v1FileContentMax))
+		if err != nil {
+			v1Fail(w, r, v1Problem{Status: http.StatusRequestEntityTooLarge, Code: "file_too_large", Message: "content exceeds 200 KB"})
+			return
+		}
+		payload = raw
+	}
+	pp := workdir.NewPolicy(workdir.Options{Root: wd})
+	if abs, err := pp.Enforce(cleanRel); err != nil || isShadowRel(pp.Rel(abs)) {
+		v1Invalid(w, r, "path", "path is outside the conversation workspace")
+		return
+	}
+	root, err := os.OpenRoot(wd)
+	if err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+		return
+	}
+	defer root.Close()
+	osRel := filepath.FromSlash(cleanRel)
+	if dir := filepath.Dir(osRel); dir != "." && dir != "" {
+		if err := root.MkdirAll(dir, 0o755); err != nil {
+			v1Invalid(w, r, "path", "cannot create parent folder")
+			return
+		}
+	}
+	_, statErr := root.Stat(osRel)
+	existed := statErr == nil
+	if err := root.WriteFile(osRel, payload, 0o644); err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+		return
+	}
+	sum := sha256.Sum256(payload)
+	hashHex := hex.EncodeToString(sum[:])
+	baseline := ""
+	if existed {
+		baseline = "prior"
+	}
+	if d.sessionStore != nil {
+		_, _ = d.sessionStore.Append(r.Context(), sessionstore.Event{
+			Type:      sessionstore.EventWorkspaceWrite,
+			SessionID: sid,
+			AppID:     app,
+			UserID:    v1Caller(v1PrincipalOf(r.Context())),
+			Workspace: &sessionstore.WorkspacePayload{
+				Path:         cleanRel,
+				ContentHash:  hashHex,
+				BaselineHash: baseline,
+				Bytes:        int64(len(payload)),
+				Operation:    "write",
+			},
+		})
+	}
+	status := http.StatusOK
+	if !existed {
+		status = http.StatusCreated
+	}
+	v1OK(w, status, map[string]any{
+		"path":        cleanRel,
+		"size":        len(payload),
+		"type":        v1FileType(cleanRel),
+		"modified_at": time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (d *Daemon) v1ConversationFileOp(w http.ResponseWriter, r *http.Request) {
+	sid, app, ok := d.v1Conversation(w, r)
+	if !ok || v1RefuseRun(w, r, sid, "modify files in") {
+		return
+	}
+	var req struct {
+		Op   string `json:"op"`
+		Path string `json:"path"`
+		To   string `json:"to"`
+	}
+	if !v1Decode(w, r, &req) {
+		return
+	}
+	if req.Op != "delete" && req.Op != "move" {
+		v1Invalid(w, r, "op", "delete or move")
+		return
+	}
+	cleanSrc, valid := v1ValidRelativeFilePath(req.Path)
+	if !valid {
+		v1Invalid(w, r, "path", "a relative file path without hidden segments")
+		return
+	}
+	wd := d.sessionFolder(sid)
+	if wd == "" {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "no_workspace", Message: "this conversation has no workspace"})
+		return
+	}
+	pp := workdir.NewPolicy(workdir.Options{Root: wd})
+	if abs, err := pp.Enforce(cleanSrc); err != nil || isShadowRel(pp.Rel(abs)) {
+		v1Invalid(w, r, "path", "path is outside the conversation workspace")
+		return
+	}
+	root, err := os.OpenRoot(wd)
+	if err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+		return
+	}
+	defer root.Close()
+	osSrc := filepath.FromSlash(cleanSrc)
+	info, serr := root.Stat(osSrc)
+	if serr != nil || !info.Mode().IsRegular() {
+		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "file_not_found", Message: "no file with this path in this conversation"})
+		return
+	}
+	caller := v1Caller(v1PrincipalOf(r.Context()))
+	if req.Op == "delete" {
+		if err := root.Remove(osSrc); err != nil {
+			v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+			return
+		}
+		if d.sessionStore != nil {
+			_, _ = d.sessionStore.Append(r.Context(), sessionstore.Event{
+				Type:      sessionstore.EventWorkspaceDelete,
+				SessionID: sid,
+				AppID:     app,
+				UserID:    caller,
+				Workspace: &sessionstore.WorkspacePayload{Path: cleanSrc, Operation: "delete"},
+			})
+		}
+		v1OK(w, http.StatusOK, map[string]any{"op": "delete", "path": cleanSrc, "deleted": true})
+		return
+	}
+	cleanDst, validDst := v1ValidRelativeFilePath(req.To)
+	if !validDst {
+		v1Invalid(w, r, "to", "a relative destination file path without hidden segments")
+		return
+	}
+	if absDst, err := pp.Enforce(cleanDst); err != nil || isShadowRel(pp.Rel(absDst)) {
+		v1Invalid(w, r, "to", "destination is outside the conversation workspace")
+		return
+	}
+	osDst := filepath.FromSlash(cleanDst)
+	if dir := filepath.Dir(osDst); dir != "." && dir != "" {
+		if err := root.MkdirAll(dir, 0o755); err != nil {
+			v1Invalid(w, r, "to", "cannot create destination folder")
+			return
+		}
+	}
+	if err := root.Rename(osSrc, osDst); err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+		return
+	}
+	if d.sessionStore != nil {
+		_, _ = d.sessionStore.Append(r.Context(), sessionstore.Event{
+			Type:      sessionstore.EventWorkspaceDelete,
+			SessionID: sid,
+			AppID:     app,
+			UserID:    caller,
+			Workspace: &sessionstore.WorkspacePayload{Path: cleanSrc, Operation: "delete"},
+		})
+		_, _ = d.sessionStore.Append(r.Context(), sessionstore.Event{
+			Type:      sessionstore.EventWorkspaceWrite,
+			SessionID: sid,
+			AppID:     app,
+			UserID:    caller,
+			Workspace: &sessionstore.WorkspacePayload{Path: cleanDst, Bytes: info.Size(), Operation: "move"},
+		})
+	}
+	v1OK(w, http.StatusOK, map[string]any{"op": "move", "path": cleanSrc, "to": cleanDst})
+}
+
 func (d *Daemon) v1ConversationFileLink(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Path string `json:"path"`
@@ -156,4 +371,94 @@ func (d *Daemon) v1ConversationFileLink(w http.ResponseWriter, r *http.Request) 
 		"path": filepath.ToSlash(rel), "size": info.Size(), "type": v1FileType(abs),
 		"url": d.downloadLink(app, sid, filepath.ToSlash(rel), time.Now()), "expires_in": int(downloadLinkTTL.Seconds()),
 	})
+}
+
+func (d *Daemon) v1ConversationFilesDiff(w http.ResponseWriter, r *http.Request) {
+	sid, _, ok := d.v1Conversation(w, r)
+	if !ok {
+		return
+	}
+	wd := d.sessionFolder(sid)
+	if wd == "" {
+		v1OK(w, http.StatusOK, map[string]any{"data": []any{}, "next_cursor": nil})
+		return
+	}
+	if rawPath := strings.TrimSpace(r.URL.Query().Get("path")); rawPath != "" {
+		cleanRel, valid := v1ValidRelativeFilePath(rawPath)
+		if !valid {
+			v1Invalid(w, r, "path", "a relative file path without hidden segments")
+			return
+		}
+		pp := workdir.NewPolicy(workdir.Options{Root: wd})
+		if abs, err := pp.Enforce(cleanRel); err != nil || isShadowRel(pp.Rel(abs)) {
+			v1Invalid(w, r, "path", "path is outside the conversation workspace")
+			return
+		}
+		data, err := d.invokeWorkspace(r.Context(), "diff", wd, map[string]any{"path": cleanRel})
+		if err != nil {
+			v1OK(w, http.StatusOK, map[string]any{"path": cleanRel, "diff": ""})
+			return
+		}
+		v1OK(w, http.StatusOK, data)
+		return
+	}
+	data, err := d.invokeWorkspace(r.Context(), "changes", wd, map[string]any{"include_diffs": true})
+	if err != nil {
+		v1OK(w, http.StatusOK, map[string]any{"data": []any{}, "next_cursor": nil})
+		return
+	}
+	v1OK(w, http.StatusOK, data)
+}
+
+func (d *Daemon) v1ConversationFilesReview(w http.ResponseWriter, r *http.Request) {
+	sid, _, ok := d.v1Conversation(w, r)
+	if !ok || v1RefuseRun(w, r, sid, "review files in") {
+		return
+	}
+	var req struct {
+		Action  string   `json:"action"`
+		Paths   []string `json:"paths"`
+		Message string   `json:"message"`
+	}
+	if !v1Decode(w, r, &req) {
+		return
+	}
+	switch req.Action {
+	case "approve", "reject", "commit", "revert":
+	default:
+		v1Invalid(w, r, "action", "approve, reject, commit or revert")
+		return
+	}
+	wd := d.sessionFolder(sid)
+	if wd == "" {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "no_workspace", Message: "this conversation has no workspace"})
+		return
+	}
+	pp := workdir.NewPolicy(workdir.Options{Root: wd})
+	cleanPaths := make([]string, 0, len(req.Paths))
+	for _, p := range req.Paths {
+		cleanRel, valid := v1ValidRelativeFilePath(p)
+		if !valid {
+			v1Invalid(w, r, "paths", "relative file paths without hidden segments")
+			return
+		}
+		if abs, err := pp.Enforce(cleanRel); err != nil || isShadowRel(pp.Rel(abs)) {
+			v1Invalid(w, r, "paths", "path is outside the conversation workspace")
+			return
+		}
+		cleanPaths = append(cleanPaths, cleanRel)
+	}
+	if (req.Action == "approve" || req.Action == "reject") && len(cleanPaths) == 0 {
+		v1Invalid(w, r, "paths", "at least one file path is required")
+		return
+	}
+	data, err := d.invokeWorkspace(r.Context(), req.Action, wd, map[string]any{"paths": cleanPaths, "message": req.Message})
+	if err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "workspace_review_failed", Message: err.Error()})
+		return
+	}
+	if d.workspaceLive != nil {
+		d.workspaceLive.FileChanged(sid, wd)
+	}
+	v1OK(w, http.StatusOK, data)
 }

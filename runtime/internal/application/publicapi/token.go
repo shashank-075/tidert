@@ -28,8 +28,15 @@ type EndUserClaims struct {
 	ProjectID string `json:"p"`
 	EndUserID string `json:"u"`
 	Exp       int64  `json:"e"`
-	// Gen must equal the user's TokenGen: bumping it ends the token at once.
-	Gen int `json:"g,omitempty"`
+	Gen       int    `json:"g,omitempty"`
+	AgentsCSV string `json:"a,omitempty"`
+}
+
+func (c EndUserClaims) Agents() []string {
+	if c.AgentsCSV == "" {
+		return nil
+	}
+	return strings.Split(c.AgentsCSV, ",")
 }
 
 // DeriveTokenKey separates the end-user signing key from any other use of the

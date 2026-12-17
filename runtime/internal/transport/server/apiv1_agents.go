@@ -14,12 +14,14 @@ import (
 )
 
 type v1Agent struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Category    string `json:"category,omitempty"`
-	Kind        string `json:"kind"`
-	Owned       *bool  `json:"owned,omitempty"`
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Description string         `json:"description,omitempty"`
+	Category    string         `json:"category,omitempty"`
+	Kind        string         `json:"kind"`
+	IconURL     string         `json:"icon_url,omitempty"`
+	Owned       *bool          `json:"owned,omitempty"`
+	Interface   map[string]any `json:"interface,omitempty"`
 }
 
 func v1AgentOf(a *appmgr.App, account string) v1Agent {
@@ -31,6 +33,9 @@ func v1AgentOf(a *appmgr.App, account string) v1Agent {
 		kind = "channel"
 	}
 	out := v1Agent{ID: a.AppID, Name: a.Name, Description: a.Description, Category: a.Category, Kind: kind}
+	if a.Icon != "" {
+		out.IconURL = "/v1/agents/" + url.PathEscape(a.AppID) + "/icon"
+	}
 	if account != "" {
 		owned := a.OwnerUserID == account
 		out.Owned = &owned
@@ -39,22 +44,9 @@ func v1AgentOf(a *appmgr.App, account string) v1Agent {
 }
 
 func (d *Daemon) v1Me(w http.ResponseWriter, r *http.Request) {
-	p := v1PrincipalOf(r.Context())
-	out := map[string]any{"kind": p.Kind}
-	if p.Project != nil {
-		out["project"] = map[string]any{"id": p.Project.ID, "name": p.Project.Name}
-	}
-	if p.Account != "" {
-		out["account"] = map[string]any{"id": p.Account}
-	}
-	if p.User != nil {
-		out["user"] = v1UserOf(p.User, p.UserCreated)
-	}
-	v1OK(w, http.StatusOK, out)
+	v1OK(w, http.StatusOK, d.v1MePayload(r))
 }
 
-// v1Agents lists what the caller may talk to: a project's exposed agents, or
-// the agents an account sees in TideRT (owned=true: the ones it built).
 func (d *Daemon) v1Agents(r *http.Request, ownedOnly bool) ([]v1Agent, *v1Reply) {
 	p := v1PrincipalOf(r.Context())
 	if p.Kind == v1Project {
@@ -63,6 +55,9 @@ func (d *Daemon) v1Agents(r *http.Request, ownedOnly bool) ([]v1Agent, *v1Reply)
 			return out, nil
 		}
 		for _, id := range publicapi.AgentsOf(p.Project) {
+			if !v1AgentAllowed(r, id) {
+				continue
+			}
 			a, err := d.appMgr.GetApp(r.Context(), id)
 			if err != nil || a == nil || !a.Enabled {
 				continue
@@ -122,6 +117,7 @@ func (d *Daemon) v1GetAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, a := range list {
 		if a.ID == id {
+			a.Interface = d.v1BuildAgentInterface(r.Context(), id)
 			v1OK(w, http.StatusOK, a)
 			return
 		}

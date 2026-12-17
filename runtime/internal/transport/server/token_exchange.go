@@ -45,6 +45,7 @@ type TokenExchange struct {
 	jwk      map[string]string
 	clients  map[string]exchangeClient
 	verifier *JWTVerifier
+	onIssued func(ctx context.Context, userID, rawMCPTokens string) error
 }
 
 type exchangeClient struct {
@@ -93,6 +94,7 @@ func (x *TokenExchange) UseVerifier(v *JWTVerifier) { x.verifier = v }
 // tokens, when configured. Public: the endpoint authenticates its own clients.
 func (d *Daemon) mountTokenExchange(r chi.Router) {
 	if d.tokenExchange != nil {
+		d.tokenExchange.onIssued = d.depositExchangedMCPTokens
 		r.With(d.panicRecoverer).Post("/oauth/token", d.tokenExchange.ServeToken)
 	}
 	if d.tokenExchange != nil || d.gatewayTokens != nil {
@@ -161,6 +163,12 @@ func (x *TokenExchange) ServeToken(w http.ResponseWriter, r *http.Request) {
 		slog.Info("token exchange refused", "client", clientID, "err", err.Error())
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "the subject token is not accepted")
 		return
+	}
+	if rawMCP := form.Get("mcp_tokens"); rawMCP != "" && x.onIssued != nil {
+		if err := x.onIssued(r.Context(), subject.UserID, rawMCP); err != nil {
+			writeOAuthError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
 	}
 	token, lifetime, err := x.issue(clientID, subject, time.Now())
 	if err != nil {
