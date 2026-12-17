@@ -88,8 +88,8 @@ that the agent loads automatically when relevant:
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /v1/agents/{agent}/skills` | List the current user's skills for this agent. |
-| `GET /v1/agents/{agent}/skills/{skill}` | Read one skill (`name`, `description`, `body`). |
-| `PUT /v1/agents/{agent}/skills/{skill}` | Create or update a user skill (`{"description": "...", "body": "..."}`). |
+| `GET /v1/agents/{agent}/skills/{skill}` | Read one skill (`name`, `description`, `instructions`). |
+| `PUT /v1/agents/{agent}/skills/{skill}` | Create or update a user skill (`{"description": "...", "instructions": "..."}`). |
 | `DELETE /v1/agents/{agent}/skills/{skill}` | Delete a user skill. |
 
 Users can also save reusable prompt snippets for the composer:

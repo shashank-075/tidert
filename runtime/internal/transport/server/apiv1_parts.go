@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/tidert/tidert/runtime/internal/application/policy/approval"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/internal/application/toolname"
 )
@@ -102,8 +103,8 @@ func v1ParseToolOutput(raw string) any {
 	if json.Unmarshal([]byte(trimmed), &val) != nil {
 		return raw
 	}
-	if rec, ok := val.(map[string]any); ok && len(rec) == 1 {
-		if inner, isStr := rec["output"].(string); isStr {
+	if rec, ok := val.(map[string]any); ok {
+		if inner, isStr := rec["output"].(string); isStr && v1IsToolOutputEnvelope(rec) {
 			var innerVal any
 			if json.Unmarshal([]byte(strings.TrimSpace(inner)), &innerVal) == nil {
 				return innerVal
@@ -112,6 +113,17 @@ func v1ParseToolOutput(raw string) any {
 		}
 	}
 	return val
+}
+
+func v1IsToolOutputEnvelope(rec map[string]any) bool {
+	for k := range rec {
+		switch k {
+		case "output", "_source", "_note", "status":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func v1DecorateEventData(kind string, data map[string]any, folder string, showInternal bool) bool {
@@ -264,21 +276,26 @@ func v1TodosOf(todos []sessionstore.Todo) []map[string]any {
 }
 
 func (d *Daemon) v1SupersedePendingApprovals(r *http.Request, sid, agent string) {
-	for i := 0; i < 8; i++ {
-		_, _, pending := d.v1Progress(sid, 0)
-		if len(pending) == 0 {
-			return
+	_, _, pending := d.v1Progress(sid, 0)
+	if len(pending) == 0 {
+		return
+	}
+	caller := v1Caller(v1PrincipalOf(r.Context()))
+	if d.sessionRunner != nil && d.sessionRunner.IsRunning(sid) {
+		d.sessionRunner.Abort(sid)
+	}
+	for _, ap := range pending {
+		if d.approvalRegistry != nil {
+			d.approvalRegistry.Resolve(ap.ID, approval.Resolution{Result: approval.ResultAnswered})
 		}
-		progressed := false
-		for _, ap := range pending {
-			x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/approve", nil,
-				map[string]any{"session_id": sid, "approval_id": ap.ID, "action": "deny", "reason": "Superseded by a new user message"})
-			if x.Status < 300 {
-				progressed = true
-			}
+		if d.sessionStore != nil {
+			d.recordAnsweredApproval(r.Context(), agent, sid, caller, ap.ID)
 		}
-		if !progressed {
-			return
+	}
+	if d.sessionRunner != nil {
+		deadline := time.Now().Add(2 * time.Second)
+		for d.sessionRunner.IsRunning(sid) && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
 		}
 	}
 }

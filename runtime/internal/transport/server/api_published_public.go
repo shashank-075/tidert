@@ -62,6 +62,18 @@ func (d *Daemon) exchangeEndUserToken(ctx context.Context, raw string) (*apiKeyI
 	}
 	owner := strings.TrimPrefix(p.OwnerScope, "user:")
 	apps := publicapi.AgentsOf(p)
+	if narrowed := c.Agents(); len(narrowed) > 0 {
+		filtered := make([]string, 0, len(narrowed))
+		for _, a := range narrowed {
+			for _, allowed := range apps {
+				if a == allowed {
+					filtered = append(filtered, a)
+					break
+				}
+			}
+		}
+		apps = filtered
+	}
 	if p.OwnerScope == publicapi.OperatorScope {
 		owner = d.operatorOwner(ctx, apps)
 	}
@@ -83,10 +95,20 @@ func (d *Daemon) operatorOwner(ctx context.Context, apps []string) string {
 	if d.appMgr == nil {
 		return ""
 	}
+	installed := false
 	for _, id := range apps {
-		if ra, err := d.appMgr.Get(ctx, id); err == nil && ra != nil && ra.Meta != nil && ra.Meta.PublisherUserID != "" {
-			return ra.Meta.PublisherUserID
+		if ra, err := d.appMgr.Get(ctx, id); err == nil && ra != nil && ra.Meta != nil {
+			installed = true
+			if ra.Meta.PublisherUserID != "" {
+				return ra.Meta.PublisherUserID
+			}
+			if ra.Meta.OwnerUserID != "" {
+				return ra.Meta.OwnerUserID
+			}
 		}
+	}
+	if installed {
+		return "local"
 	}
 	return ""
 }

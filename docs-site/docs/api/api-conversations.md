@@ -273,9 +273,9 @@ arrive inline on the parent stream with `conversation` (the `sub_` ID) and
 | `POST /v1/conversations/{id}/fork` | Branch a new conversation from the current state or from `{"at_seq": 24}` ("edit and retry from here"). Returns the new conversation view (`201`). |
 | `GET /v1/conversations/{id}/export` | Download the conversation transcript (`?format=markdown` default, or `?format=json`). |
 | `GET /v1/conversations/{id}/tasks` | List background tasks spawned inside the conversation (`task_id`, `tool`, `label`, `status`, `elapsed_ms`, `error`). |
-| `DELETE /v1/conversations/{id}/tasks/{task}` | Cancel a running background task. |
+| `POST /v1/conversations/{id}/tasks/{task}/cancel` | Cancel a running background task. |
 | `GET /v1/conversations/{id}/memory` | Read conversation key-value `memory`, extracted `facts`, `goal`, and `todos`. |
-| `POST /v1/conversations/{id}/feedback` | Record thumbs up/down feedback on an assistant message: `{"seq": 27, "rating": "up" \| "down", "note": "..."}`. |
-| `POST /v1/conversations/{id}/messages/{seq}/pin` | Pin a message so context compaction never drops it. |
-| `DELETE /v1/conversations/{id}/messages/{seq}/pin` | Unpin a previously pinned message. |
-| `GET /v1/conversations/{id}/voice` | Upgrade to the real-time bidirectional voice WebSocket for voice-enabled agents. |
+| `POST /v1/conversations/{id}/feedback` | Record thumbs up/down feedback on a message: `{"message_id": "27", "rating": "up" \| "down" \| "none"}`. |
+| `GET /v1/conversations/{id}/pins` | List pinned messages in the conversation (`message_id`, `text`, `author`, `pinned_at`). |
+| `POST /v1/conversations/{id}/pins` | Pin or unpin a message: `{"message_id": "27", "pinned": true, "text": "..."}`. |
+| `POST /v1/conversations/{id}/voice` | Open a real-time bidirectional voice room for voice-enabled agents. |

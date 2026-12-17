@@ -64,7 +64,7 @@ func (d *Daemon) v1PatchConversation(w http.ResponseWriter, r *http.Request) {
 		rawBody, _ := json.Marshal(map[string]any{"model": m})
 		rctx := chi.NewRouteContext()
 		rctx.URLParams.Add("app_id", agent)
-		rctx.URLParams.Add("id", sid)
+		rctx.URLParams.Add("session_id", sid)
 		mctx := context.WithValue(withUserID(r.Context(), v1Caller(p)), chi.RouteCtxKey, rctx)
 		mreq := httptest.NewRequest(http.MethodPut, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/model", bytes.NewReader(rawBody)).WithContext(mctx)
 		mrec := httptest.NewRecorder()

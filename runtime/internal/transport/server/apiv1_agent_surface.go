@@ -148,6 +148,15 @@ func (d *Daemon) v1BuildAgentInterface(ctx context.Context, appID string) map[st
 				"default": idx == 0,
 			})
 		}
+		for _, extra := range ag.Brain.Models {
+			if extra != "" && !seenModels[extra] {
+				seenModels[extra] = true
+				modelsList = append(modelsList, map[string]any{
+					"id":      extra,
+					"default": false,
+				})
+			}
+		}
 	}
 	if modelsList == nil {
 		modelsList = []map[string]any{}
