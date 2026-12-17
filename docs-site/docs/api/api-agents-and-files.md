@@ -1,0 +1,213 @@
+---
+id: api-agents-and-files
+title: Agents, files and workspace
+description: Discover agent UI manifests, invoke stateless agents and screen functions, manage user skills, snippets, and connectors, upload files, transcribe audio, edit workspace files, and query knowledge bases.
+---
+
+# Agents, files and workspace
+
+Beyond conversational turns, `/v1` exposes the full set of runtime capabilities
+needed by rich Web, Desktop, and Terminal applications: agent discovery,
+stateless invocations, screen functions, user skills and snippets, per-user
+OAuth connectors, binary uploads, speech-to-text, conversation workspaces, diff
+reviews, and knowledge bases.
+
+## Agent discovery and UI manifest
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/agents` | List all agents accessible to the current token (`data`, `next_cursor`). |
+| `GET /v1/agents/lookup?name=<name>` | Find an agent by display name (case and accent insensitive). Returns `409 agent_ambiguous` if multiple agents share the name. |
+| `GET /v1/agents/{agent}` | Read one agent's metadata, `icon_url`, and dynamic `interface` manifest. |
+| `GET /v1/agents/{agent}/icon` | Serve the agent's icon (`image/svg+xml`, `image/png`, etc.) with sandboxed CSP headers. |
+| `GET /v1/agents/{agent}/docs` | List documentation pages bundled with the agent (`data: [{id, title, section}]`, `default_page`). |
+| `GET /v1/agents/{agent}/docs/{page}` | Read one bundled Markdown documentation page (`{id, title, markdown}`). |
+| `GET /v1/agents/{agent}/llms.txt` | Plain-text integration guide compiled dynamically from this agent's `app.yaml`. |
+
+The `interface` object on `GET /v1/agents/{agent}` contains:
+
+- `greeting`: opening prompt text before the first user message.
+- `quick_prompts`: `[{ "label": "...", "message": "...", "icon": "..." }]`.
+- `slash_commands`: `[{ "command": "/...", "description": "...", "template": "..." }]`.
+- `client_tools`: `[{ "name": "...", "description": "...", "display": false, "timeout": 60, "parameters": {...} }]`.
+- `attachments`: `{ "enabled": true, "categories": ["image", "document"], "max_file_bytes": 33554432, "max_files": 10 }`.
+- `models`: `[{ "id": "...", "default": true }]`.
+- `features`: `{ "show_work", "thinking", "subagents", "workspace", "user_skills", "voice", "one_shot", "connectors_required" }`.
+- `theme`: optional theme dictionary declared in `app.yaml`.
+
+## Stateless one-shot invocation (`POST /v1/agents/{agent}/invoke`)
+
+Invoke an agent configured with `runtime.mode: one_shot` without creating a
+persistent conversation:
+
+```bash
+curl https://agents.example.com/v1/agents/classifier/invoke \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"input":"Invoice #42 for 190 EUR","timeout_seconds":30}'
+```
+
+```json
+{
+  "agent": "classifier",
+  "output": { "category": "billing", "priority": "normal" },
+  "duration_ms": 412
+}
+```
+
+If the agent is configured for multi-turn chat rather than `one_shot`, the
+endpoint returns `422 not_one_shot`.
+
+## Deterministic screen functions (`POST /v1/agents/{agent}/functions/{function}`)
+
+Call an app function marked `screen: true` directly from a UI view (to load a
+table, compute a summary, or submit a form) under the end user's verified
+identity and claims (`ctx.user.external_id`, `ctx.user.claims`):
+
+```bash
+curl https://agents.example.com/v1/agents/my-shop-42be/functions/list_recent_orders \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"limit":10}'
+```
+
+```json
+{
+  "output": [
+    { "id": "ord_1043", "item": "Canvas tote", "total_eur": 18.9 }
+  ]
+}
+```
+
+## User skills and prompt snippets
+
+When an agent enables [user skills](../reference/runtime/user-skills.md)
+(`dev.allow_user_skills: true`), each end user can maintain personal procedures
+that the agent loads automatically when relevant:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/agents/{agent}/skills` | List the current user's skills for this agent. |
+| `GET /v1/agents/{agent}/skills/{skill}` | Read one skill (`name`, `description`, `body`). |
+| `PUT /v1/agents/{agent}/skills/{skill}` | Create or update a user skill (`{"description": "...", "body": "..."}`). |
+| `DELETE /v1/agents/{agent}/skills/{skill}` | Delete a user skill. |
+
+Users can also save reusable prompt snippets for the composer:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/agents/{agent}/snippets` | List saved snippets for this user and agent. |
+| `PUT /v1/agents/{agent}/snippets/{snippet}` | Create or update a snippet (`{"title": "...", "body": "...", "emoji": "...", "tags": [...]}`). |
+| `DELETE /v1/agents/{agent}/snippets/{snippet}` | Delete a snippet. |
+
+## User connectors
+
+When an agent uses per-user MCP credentials (Gmail, Google Calendar, Slack,
+GitHub, or your own OAuth / host-token MCP server), your interface can inspect
+and connect accounts per user:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/agents/{agent}/connectors` | List per-user connectors required by this agent (`id`, `kind`, `provider`, `mode`: `oauth2` or `token_deposit`, `required`, `status`: `connected` or `disconnected`). |
+| `POST /v1/agents/{agent}/connectors/{connector}/connect` | Start an OAuth 2.0 flow (returns `{"id", "status": "pending", "authorize_url", "state", "expires_in": 600}`) or deposit a direct token (`{"access_token": "...", "refresh_token": "...", "expires_in": 3600}`). |
+| `DELETE /v1/agents/{agent}/connectors/{connector}` | Revoke and remove the user's stored credentials for this connector. |
+
+For products that already hold the user's upstream token on their backend, you
+can also deposit `mcp_tokens` in one round trip inside
+[`POST /v1/users/{id}/token`](./api-users.md#client-tokens-post-v1usersidtoken)
+or `/oauth/token`.
+
+## File uploads and attachment downloads
+
+Upload files up to 32 MB once and reference their SHA-256 `hash` in
+`attachments` when creating a conversation or sending a message.
+
+`POST /v1/files` accepts both `multipart/form-data` (standard browser
+`FormData` with a `file` field) and raw binary bodies (convenient from CLIs and
+servers with `?name=`):
+
+```bash
+# Multipart upload (Web / Desktop FormData)
+curl https://agents.example.com/v1/files \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@rider.pdf"
+
+# Raw binary upload (Terminal / Server)
+curl "https://agents.example.com/v1/files?name=rider.pdf" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/pdf" \
+  --data-binary @rider.pdf
+```
+
+```json
+{
+  "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "name": "rider.pdf",
+  "mime": "application/pdf",
+  "size": 148290
+}
+```
+
+Download an attachment belonging to one of the user's conversations:
+
+```
+GET /v1/files/{hash}?conversation={conversation_id}
+```
+
+The runtime verifies that the caller owns `{conversation_id}` and that `{hash}`
+was attached to a message in that conversation before serving the bytes with
+`Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+
+## Audio transcription (`POST /v1/audio/transcriptions`)
+
+Turn recorded voice dictation (up to 25 MB) into text for the composer using
+either `multipart/form-data` (`file` or `audio` field, optional `language` and
+`agent`) or raw audio bytes (`?name=clip.webm&language=fr`):
+
+```bash
+curl https://agents.example.com/v1/audio/transcriptions \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@note.webm" \
+  -F "language=fr"
+```
+
+```json
+{
+  "text": "Decale l'ouverture des portes a 21h00",
+  "language": "fr"
+}
+```
+
+## Conversation workspace and diff review
+
+Agents running with a workspace (`runtime.workdir_mode` other than `none`) can
+create, edit, and organize files while emitting live `file.changed` SSE events.
+Clients can render a full file tree, editor pane, download button, and diff
+review workflow:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/conversations/{id}/files` | List workspace files (`?q=` filters by relative path; returns `data: [{path, size, type, modified_at}]` and `truncated`). |
+| `GET /v1/conversations/{id}/files/content?path=<rel>` | Read a UTF-8 text file up to 200 KB (`{path, size, type, content}`). Binary or larger files return `415` / `413`; request a download link instead. |
+| `PUT /v1/conversations/{id}/files/content?path=<rel>` | Create or overwrite a workspace file up to 200 KB (send JSON `{"content": "..."}` or raw bytes). Emits `file.changed`. |
+| `POST /v1/conversations/{id}/files/ops` | Move (`{"op": "move", "path": "a.txt", "to": "dir/b.txt"}`) or delete (`{"op": "delete", "path": "a.txt"}`) a workspace file. |
+| `POST /v1/conversations/{id}/files/link` | Issue a short-lived signed download URL (`{"path": "report.pdf"}` -> `{"url": "/s/files/...", "expires_in": 300}`) suitable for `<a href>` or binary downloads. |
+| `GET /v1/conversations/{id}/files/diff` | Inspect pending workspace changes (`?path=<rel>` for one file's unified diff, or omit `path` for all modified files). |
+| `POST /v1/conversations/{id}/files/review` | Review agent file edits: `{"action": "approve" \| "reject" \| "commit" \| "revert", "paths": ["src/app.ts"], "message": "..."}`. |
+
+Every workspace file operation is confined to the conversation root via
+`os.OpenRoot` and symlink-safe path policies; hidden segments (`.git`, `.env`)
+and shadow directories are rejected.
+
+## Knowledge bases
+
+Account keys and delegated tokens with `knowledge:read` / `knowledge:write`
+scopes can query and manage RAG knowledge bases:
+
+| Endpoint | Scope | Purpose |
+| --- | --- | --- |
+| `GET /v1/knowledge` | `knowledge:read` | List knowledge bases (`data: [{id, name, created_at}]`). |
+| `POST /v1/knowledge/{kb}/search` | `knowledge:read` | Semantic/hybrid search (`{"query": "...", "top_k": 8}`). |
+| `GET /v1/knowledge/{kb}/documents` | `knowledge:read` | List indexed documents in `{kb}`. |
+| `POST /v1/knowledge/{kb}/documents` | `knowledge:write` | Index an uploaded file (`{"file_hash": "...", "name": "guide.pdf", "folder": "..."}`) or crawl a URL (`{"url": "https://...", "folder": "..."}`). |
+| `DELETE /v1/knowledge/{kb}/documents/{document}` | `knowledge:write` | Remove a document and its chunks from `{kb}`. |

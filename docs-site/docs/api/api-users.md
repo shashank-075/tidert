@@ -1,99 +1,151 @@
 ---
 id: api-users
 title: Users and plans
+description: Manage end users, mint scoped client tokens for Web, Desktop, and Terminal apps, attach verified claims, and enforce plans and quotas.
 ---
 
 # Users and plans
 
-Your users are named by **your own ids**. These calls take the user in the path
-and never the `Runtime-User` header.
+End users are addressed by **your own user IDs** (`user_482`, a UUID, or an
+email address). Administration endpoints take the user ID in the URL path,
+require a project secret key (`sk_...`), and never use the `Runtime-User`
+header.
 
 ## Users
 
-| Call | |
+| Endpoint | Purpose |
 | --- | --- |
-| `PUT /v1/users/{id}` | Creates the user if needed (`201`, `"created": true`) and updates `email`, `name`, `disabled`. |
-| `GET /v1/users/{id}` | One user: e-mail, name, plan, when created and last seen. |
-| `GET /v1/users` | All your users, oldest first (`limit` up to 100, `cursor` = `next_cursor`). |
-| `POST /v1/users/{id}/sign-out` | Ends at once every access the user holds, on every device. |
-| `DELETE /v1/users/{id}` | Deletes the user with their sign-ins, plan, counters, [skills](../reference/runtime/user-skills.md) and every conversation they had with your agents (messages, the conversations of sub-agents, their memory); every access ends at once. Files sent with `POST /v1/files` are kept. If some conversations cannot be erased yet, the answer is `503 delete_incomplete` and the user stays disabled: send the same delete again. The same id used again later is a new user, with nothing of the old one. |
+| `PUT /v1/users/{id}` | Create the user if absent (`201`, `"created": true`) and set `email`, `name`, `claims`, or `disabled`. |
+| `GET /v1/users/{id}` | Read one user's profile, active plan, verified claims, creation time, and last activity. |
+| `GET /v1/users` | List project users, oldest first (`limit` 1 to 100, `cursor` = `next_cursor`). |
+| `POST /v1/users/{id}/token` | Mint a short-lived `eut_...` client bearer token for Web, Desktop, or Terminal apps. |
+| `POST /v1/users/{id}/sign-out` | Immediately revoke every active client token and browser session held by the user. |
+| `DELETE /v1/users/{id}` | Permanently delete the user, their sessions, plan assignment, usage counters, custom [skills](../reference/runtime/user-skills.md), and every conversation (including sub-agent runs and memory). Content-addressed blobs uploaded via `POST /v1/files` remain in the store. If an active conversation is still flushing, the runtime disables the user and returns `503 delete_incomplete`; retry the same `DELETE` to finish. |
 
 ```bash
 curl -X PUT https://agents.example.com/v1/users/user_482 \
-  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
-  -d '{"email":"aicha@example.com","name":"Aïcha Koné"}'
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{"email":"aicha@example.com","name":"Aicha Kone"}'
 ```
 
-A disabled user (`"disabled": true`) can no longer talk to your agents.
+Setting `"disabled": true` blocks all new and in-flight API calls for that user
+with `403 user_disabled`.
 
-## Labels you vouch for (`claims`)
+## Client tokens (`POST /v1/users/{id}/token`)
 
-Facts only your server may state about a user: their tier, their role, their
-company. Neither the user nor a web page can change them; the agent is told they
-are verified and trusts them over anything the conversation or the page claims,
-and your app's functions read them in `ctx.user.claims`.
+Mint a scoped `eut_...` bearer token on your backend so a Web, Desktop, or
+Terminal client can talk to `/v1/*` directly (including SSE streams and binary
+uploads) without exposing your `sk_` key:
+
+```bash
+curl -X POST https://agents.example.com/v1/users/user_482/token \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ttl": 3600,
+    "claims": {"tier": "gold", "company": "Acme"},
+    "agents": ["my-shop-42be"],
+    "mcp_tokens": {
+      "shop-mcp": {
+        "access_token": "eyJhbGci...",
+        "expires_in": 3600
+      }
+    }
+  }'
+```
+
+| Field | Rules |
+| --- | --- |
+| `ttl` | Token lifetime in seconds, from `60` (1 minute) to `86400` (24 hours). Defaults to `3600` (1 hour). |
+| `claims` | Optional verified claims object (up to 1000 bytes) persisted on the user record before the token is signed. |
+| `agents` | Optional subset of the project's allowed agents. The token cannot see or invoke any other agent. |
+| `mcp_tokens` | Optional map `{ "<mcp_server>": { "access_token": "...", "refresh_token": "...", "expires_in": 3600 } }` depositing the user's upstream OAuth credentials into the runtime credential vault in the same request. |
+
+How the runtime validates `eut_...` tokens:
+
+- **Web browsers**: when an `Origin` header is present, it must match one of
+  the project's configured `origins`. Unlisted origins receive
+  `403 origin_not_allowed`.
+- **Desktop and Terminal apps**: requests without an `Origin` header are
+  accepted directly.
+- **Revocation**: calling `POST /v1/users/{id}/sign-out` increments the user's
+  token generation counter in memory, invalidating all previously issued
+  `eut_...` tokens immediately.
+
+## Verified claims (`claims`)
+
+`claims` carries attributes that only your backend is allowed to assert about a
+user: subscription tier, role, organization ID, or workspace permissions. A
+client cannot alter its own claims.
 
 ```bash
 curl -X PUT https://agents.example.com/v1/users/user_482 \
-  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
   -d '{"claims":{"tier":"gold","company":"Acme"}}'
 ```
 
-A JSON object of at most 1000 bytes; it replaces the previous one (`{}` clears
-it).
-
-Your app's functions also get `ctx.user.external_id`, your own id for the user:
-use it to look them up in your systems (with a key kept in the app's secrets),
-which is the safest way to get data that matters, like a balance or orders.
+- Maximum serialized size: 1000 bytes. Passing `{}` clears existing claims.
+- Agents see verified claims as trusted system metadata that overrides anything
+  typed in chat.
+- Custom functions and hooks read them via `ctx.user.claims` alongside
+  `ctx.user.external_id`.
 
 ## Plans
 
-Your server sets the project's plans with its secret key, or you set them in
-the dashboard (**Project → Plans**). For example *Free*, 5 messages a day, and
-*Premium*, unlimited with the `pdf` feature:
+Define plans with your project secret key or in the dashboard
+(**Project -> Plans**):
 
 ```bash
 curl -X PUT https://agents.example.com/v1/plans/free \
-  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
   -d '{"name":"Free","limits":[{"counter":"messages","amount":5,"period":"day"}]}'
 
 curl -X PUT https://agents.example.com/v1/plans/premium \
-  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
   -d '{"name":"Premium","features":{"pdf":true}}'
 ```
 
-| Call | |
+| Endpoint | Purpose |
 | --- | --- |
-| `GET /v1/plans` | The project's plans. |
-| `PUT /v1/plans/{key}` | Creates or replaces a plan. `key`: a lowercase letter, then up to 39 of `a-z 0-9 _ -`. |
-| `DELETE /v1/plans/{key}` | Deletes a plan (`204`). The default plan cannot be deleted (`409`): make another the default first. |
+| `GET /v1/plans` | List all plans configured on the project. |
+| `PUT /v1/plans/{key}` | Create or replace a plan. `key` starts with `a-z` followed by up to 39 characters of `a-z 0-9 _ -`. |
+| `DELETE /v1/plans/{key}` | Delete a plan (`204`). The default plan cannot be deleted (`409`); mark another plan `is_default: true` first. |
 
-| Field | |
+| Field | Rules |
 | --- | --- |
-| `name` | 1 to 80 characters. |
-| `limits` | Up to 30 of `{counter, amount, period}`: `counter` is `messages`, `amount` a whole number, `period` `day`, `week`, `month` or `lifetime`. No limit on a counter means unlimited. |
-| `features` | Up to 50 flags your app reads (`true`, a number or a short text). |
-| `is_default` | The plan new users get. The first plan you create is the default; set it on another to change it. |
+| `name` | Display name, 1 to 80 characters. |
+| `limits` | Up to 30 `{counter, amount, period}` rules. `counter` is `messages`; `amount` is a non-negative integer; `period` is `day`, `week`, `month`, or `lifetime`. Omitting a period leaves it unlimited. |
+| `features` | Up to 50 feature flags (`boolean`, `number`, or short `string`) exposed on `/v1/me` and `/v1/users/{id}/usage`. |
+| `is_default` | Assigns this plan to newly created users. The first plan created becomes the default automatically. |
 
-TideRT counts the messages and stops a user at their limit before the agent
-runs: the API answers `429` with the counter and when it resets, and the chat
-tells them.
+When a user reaches a plan limit, TideRT blocks the turn before invoking the
+model and returns `429 quota_reached` with the counter, limit, and `resets_at`
+timestamp.
 
-Move a user to a plan, for a time if you want, when they pay on your side:
+Assign or schedule a plan change for a user after a billing webhook:
 
 ```bash
 curl -X PUT https://agents.example.com/v1/users/user_482/plan \
-  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
   -d '{"plan":"premium","until":"2026-12-31T00:00:00Z"}'
 ```
 
-`{"plan": null}` puts them back on the default plan. When `until` passes, they
-go back to it by themselves.
+Passing `{"plan": null}` returns the user to the project's default plan. When
+`until` expires, the user reverts to the default plan automatically.
 
 ## Usage
 
+Check a user's live counter consumption from your server (clients can read the
+same data for themselves on `GET /v1/me`):
+
 ```bash
-curl https://agents.example.com/v1/users/user_482/usage -H "Authorization: Bearer sk_..."
+curl https://agents.example.com/v1/users/user_482/usage \
+  -H "Authorization: Bearer sk_..."
 ```
 
 ```json
@@ -103,18 +155,31 @@ curl https://agents.example.com/v1/users/user_482/usage -H "Authorization: Beare
   "plan_name": "Free",
   "features": {},
   "usage": [
-    { "counter": "messages", "period": "day", "used": 3, "limit": 5, "resets_at": "2026-10-12T00:00:00Z" },
-    { "counter": "messages", "period": "month", "used": 41, "limit": null, "resets_at": "2026-11-01T00:00:00Z" }
+    { "counter": "messages", "period": "day", "used": 3, "limit": 5, "resets_at": "2026-12-18T00:00:00Z" },
+    { "counter": "messages", "period": "month", "used": 41, "limit": null, "resets_at": "2027-01-01T00:00:00Z" }
   ]
 }
 ```
 
-`limit: null` means unlimited. Days and months follow the project's time zone
-(**Project → Plans**).
+`limit: null` indicates no cap for that period. Daily and monthly reset
+boundaries follow the project's configured time zone.
+
+## Hosted launch URL (`POST /v1/users/{id}/launch`)
+
+If you embed TideRT's hosted chat UI in an iframe or redirect instead of
+building a custom interface, issue a single-use launch URL (`60` seconds TTL)
+that exchanges into an isolated browser cookie:
+
+```bash
+curl -X POST https://agents.example.com/v1/users/user_482/launch \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{"agent":"my-shop-42be"}'
+```
 
 ## Connected accounts
 
-In **Project → Connectors** you choose whose accounts the agent uses: yours, for
-everyone, or **each user's own**. With each user's own, a user connects their
-Gmail, calendar… once, inside your app, and the agent only ever reaches theirs.
-Because it is tied to your id for them, it follows them on every device.
+Per-user OAuth and API-token connectors (Gmail, Google Calendar, Slack, GitHub,
+custom MCP servers) are tied to your user ID for each end user. Your custom
+interface can list, connect, and disconnect them directly via
+[`/v1/agents/{agent}/connectors`](./api-agents-and-files.md#user-connectors).

@@ -10,7 +10,7 @@ that interface how it wants to be shown, and where a few settings change
 what the runtime itself does.
 
 The runtime checks `ui:` when it compiles the app (an unknown key is an
-error) and returns it, with the rest of the manifest, from
+error) and exposes it on `GET /v1/agents/{agent}` (`interface`) as well as
 `GET /api/apps/{app_id}/manifest`.
 
 ## What the runtime does with it

@@ -8,6 +8,14 @@
 - [Install](https://tidert.dev/docs/install): The runtime is one Go program and its workers.
 - [Versioning and stability](https://tidert.dev/docs/versioning): TideRT ships under semantic versioning at the release level and an explicit YAML language version (schemaversion).
 
+## Developer API
+
+- [Agents, files and workspace](https://tidert.dev/docs/api/api-agents-and-files): Discover agent UI manifests, invoke stateless agents and screen functions, manage user skills, snippets, and connectors, upload files, transcribe audio, edit workspace files, and query knowledge bases.
+- [Conversations](https://tidert.dev/docs/api/api-conversations): Complete HTTP and SSE reference for conversations, assembled message parts, approvals, sub-agents, queues, compaction, branching, tasks, and memory.
+- [Developer API](https://tidert.dev/docs/api/api-index): Connect Web, Desktop, or Terminal interfaces and backend services to TideRT over HTTP, JSON, and Server-Sent Events without an SDK.
+- [Users and plans](https://tidert.dev/docs/api/api-users): Manage end users, mint scoped client tokens for Web, Desktop, and Terminal apps, attach verified claims, and enforce plans and quotas.
+- [Plug in your interface](https://tidert.dev/docs/api/api-your-interface): Wire a Web, Desktop, or Terminal interface to TideRT in under 5 minutes using standard fetch and Server-Sent Events with no SDK and no mirror database.
+
 ## Tutorials
 
 - [2. Conversation with memory](https://tidert.dev/docs/tutorial/conversation-with-memory): In step 1 you deployed a stateless echo bot.
@@ -144,10 +152,3 @@
 ## Examples
 
 - [Examples](https://tidert.dev/docs/examples): Working YAMLs, each written against the real compiler and module behavior.
-
-## api
-
-- [Conversations](https://tidert.dev/docs/api/api-conversations): Talk to an agent from your server, for one of your users.
-- [Developer API](https://tidert.dev/docs/api/api-index): The API lets your own product use your agents: talk to them from your server, for each of your users, follow their answers live, and manage your users and their plans.
-- [Users and plans](https://tidert.dev/docs/api/api-users): Your users are named by your own ids.
-- [Plug in your interface](https://tidert.dev/docs/api/api-your-interface): Your product keeps its own screens.

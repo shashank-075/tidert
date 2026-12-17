@@ -138,8 +138,9 @@ const sidebars = {
       collapsed: true,
       items: [
         "api/api-index",
-        "api/api-conversations",
         "api/api-your-interface",
+        "api/api-conversations",
+        "api/api-agents-and-files",
         "api/api-users",
       ],
     },

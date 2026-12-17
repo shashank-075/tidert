@@ -39,6 +39,7 @@ const EXCLUDE = [/(^|\/)_/, /(^|\/)archive(\/|$)/, /(^|\/)__/];
 // Friendly section labels for the top-level folders.
 const SECTION_LABELS = {
   "": "Getting started",
+  api: "Developer API",
   tutorial: "Tutorials",
   language: "Language",
   concepts: "Concepts",
@@ -49,6 +50,7 @@ const SECTION_LABELS = {
 };
 const SECTION_ORDER = [
   "",
+  "api",
   "tutorial",
   "language",
   "concepts",

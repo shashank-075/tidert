@@ -1,232 +1,402 @@
 ---
 id: api-your-interface
 title: Plug in your interface
+description: Wire a Web, Desktop, or Terminal interface to TideRT in under 5 minutes using standard fetch and Server-Sent Events with no SDK and no mirror database.
 ---
 
 # Plug in your interface
 
-Your product keeps its own screens. The runtime holds everything behind them:
-the agent, its sessions, the live answer, your tools, the approvals, the costs.
-This page is what a chat screen needs: what to send, which events come back,
-and how to show each one. A product in production follows exactly this path.
+Your product owns its interface. TideRT runs everything behind it: the agent,
+durable sessions, streaming responses, MCP tools, approvals, workspaces, and
+cost limits.
 
-Before you start you have:
+This page shows how to wire a Web, Desktop, or Terminal interface in under
+5 minutes using standard HTTP and `fetch`, with no SDK and no mirror chat
+database.
 
-- an agent installed (its `app.yaml`), with your tools over MCP
-  ([MCP](../language/04d-mcp.md));
-- a way to call the API for one of your users: your secret key with the
-  `Runtime-User` header, or the user's own token exchanged for a runtime token
-  ([Users](./api-users.md)).
+:::tip Using a coding agent?
+Give Claude Code, Cursor, Codex, or Antigravity two live URLs from your running
+runtime:
+- `GET /v1/llms.txt`
+- `GET /v1/agents/<your-agent-id>/llms.txt` (with a valid `Bearer` token)
 
-Keep the key or the token on your server. Your screen talks to your server,
-your server talks to the runtime: that is also where you add what the agent
-should know about the moment (the page, the selection) as `context`.
+Those two text files contain the complete request shapes, SSE events, and your
+agent's own client tools, slash commands, and features.
+:::
 
-## 1. Send a message
+## Architecture: direct client token or backend proxy
 
-The first message opens the conversation:
+Choose one of two transport topologies:
+
+1. **Direct client token (`eut_...`)**: your backend mints a 1-hour client
+   token with `POST /v1/users/{id}/token` and hands it to your Web, Desktop, or
+   Terminal client. The client streams SSE directly from TideRT.
+2. **Backend proxy (`sk_...` + `Runtime-User`)**: your client calls your
+   backend, and your backend forwards requests to TideRT with `sk_...` and
+   `Runtime-User: <user_id>`, injecting trusted server context along the way.
+
+Every endpoint and event shape below is identical in both topologies.
+
+## 1. Issue a client token on your backend
 
 ```bash
-curl https://your-host/v1/conversations \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"agent":"my-assistant","message":"Move the doors to 21:00","wait":0,
-       "context":{"page":"/events/42","selected":"Friday night"}}'
+curl -X POST https://agents.example.com/v1/users/user_482/token \
+  -H "Authorization: Bearer $TIDE_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ttl": 3600,
+    "claims": {"tier": "pro"},
+    "agents": ["my-assistant"],
+    "mcp_tokens": {
+      "product-mcp": {"access_token": "ya29...", "expires_in": 3600}
+    }
+  }'
 ```
 
-The answer carries the conversation `id`. The next ones:
+Pass the returned `token` (`eut_...`) to your client. When the user signs out
+of your product, call `POST /v1/users/user_482/sign-out` to revoke it
+immediately.
+
+## 2. Configure the UI from the agent manifest
+
+Fetch `GET /v1/agents/{agent}` once on startup so your interface renders the
+exact controls declared in `app.yaml` without hardcoding prompts or feature
+flags:
 
 ```bash
-curl https://your-host/v1/conversations/$ID/messages \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"content":"And the bar at 20:30","wait":0}'
+curl https://agents.example.com/v1/agents/my-assistant \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-`wait: 0` returns at once: the answer comes through the events below.
-`message.id` in the answer is the number of your user's message in the
-conversation (the `seq` of its event), so your screen can tell which turn
-answers which message. It is `"0"` when the message waits behind a turn still
-running (`queued: true`): wait for `turn.ended` before sending, or match it by
-its text when its event comes.
-
-`context` is shown to the agent for this turn, and forwarded to your MCP
-tools in `_meta.client_context` when the server sets `forward_context`.
-
-## 2. Follow the answer
-
+```json
+{
+  "id": "my-assistant",
+  "name": "Event Ops",
+  "description": "Manage doors, schedules, and artist riders.",
+  "kind": "chat",
+  "icon_url": "/v1/agents/my-assistant/icon",
+  "interface": {
+    "greeting": "How can I help with tonight's schedule?",
+    "quick_prompts": [
+      {"label": "Tonight's doors", "message": "Show door times for tonight"}
+    ],
+    "slash_commands": [
+      {"command": "/rider", "description": "Check an artist rider"}
+    ],
+    "client_tools": [
+      {"name": "open_schedule", "description": "Navigate to an event schedule", "display": false, "timeout": 60}
+    ],
+    "attachments": {
+      "enabled": true,
+      "categories": ["image", "document"],
+      "max_file_bytes": 33554432,
+      "max_files": 10
+    },
+    "models": [
+      {"id": "anthropic/claude-sonnet-4-5", "default": true}
+    ],
+    "features": {
+      "show_work": true,
+      "thinking": true,
+      "subagents": false,
+      "workspace": false,
+      "user_skills": true,
+      "voice": true,
+      "one_shot": false,
+      "connectors_required": []
+    }
+  }
+}
 ```
-GET /v1/conversations/{id}/events?since=<seq>&until=settled
+
+## 3. Stream a turn in one request
+
+Set `"stream": true` on `POST /v1/conversations` (first message),
+`POST /v1/conversations/{id}/messages` (follow-up turns), and
+`POST /v1/conversations/{id}/approvals/{approval}` (resuming after an approval,
+question, or client tool). Every turn streams over one HTTP round trip.
+
+Open a conversation and stream the first answer:
+
+```bash
+curl -N https://agents.example.com/v1/conversations \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "agent": "my-assistant",
+    "message": "Move the doors to 21:00",
+    "stream": true,
+    "agents": "all",
+    "client": {"surface": "web", "tools": ["open_schedule"]},
+    "context": {"page": "/events/42", "selected": "Friday night"}
+  }'
 ```
 
-A `text/event-stream`. Every event has an `id:` line (its `seq`, the position
-in the conversation's journal), an `event:` line (its type) and a `data:` line
-(JSON). Every `data` carries `seq` and `at` (when it happened, RFC 3339).
+Send the next message on the same conversation:
 
-| `until` | The stream |
-| --- | --- |
-| *(none)* | Stays open: the events after `since`, then live ones. |
-| `settled` | Ends at the first `turn.ended` or `approval.requested` after `since`: one answer, then the request closes. |
-| `now` | Sends every event recorded after `since`, then ends. To rebuild a screen. |
+```bash
+curl -N https://agents.example.com/v1/conversations/$CONVERSATION_ID/messages \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "And open the bar at 20:30",
+    "client_message_id": "msg_01JFQ8",
+    "supersede_approvals": true,
+    "stream": true,
+    "agents": "all"
+  }'
+```
 
-To resume after a cut, reconnect with `since` = the last `seq` you received:
-nothing is lost, nothing comes twice.
+Key request fields:
 
-## 3. Show each event
+- **`stream: true`**: responds directly as `text/event-stream`. On
+  `POST /v1/conversations` and `POST .../messages`, the first SSE frame is
+  `event: conversation` carrying the conversation `id` and `message` metadata,
+  followed by live turn events until `turn.ended` or `approval.requested`.
+- **`supersede_approvals: true`**: if the conversation was paused on pending
+  approvals or questions and the user types a new instruction instead of
+  clicking Approve, the runtime declines the stale approvals automatically
+  before starting the new turn.
+- **`client_message_id`**: caller-generated ID echoed back on the `message`
+  event so optimistic UI bubbles reconcile cleanly and retries never duplicate
+  a turn.
+- **`client`**: `{ "surface": "web" | "desktop" | "terminal" | "mobile" | "api", "tools": [...] }`
+  tells the agent which surface is connected and which client tools are ready.
+- **`context`**: arbitrary JSON (up to 16 KB) describing the active screen or
+  selection, shown to the agent for this turn and forwarded to MCP servers with
+  `forward_context: true` in `_meta.client_context`.
+- **`agents: "all"`**: multiplexes sub-agent events onto the same stream.
 
-| Event | `data` | Show |
+## 4. Render each SSE event
+
+Every SSE frame has an `event:` line and a `data:` JSON line carrying `seq`
+(journal sequence number) and `at` (RFC 3339 UTC timestamp). Top-level
+conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
+
+| Event | Fields in `data` | UI action |
 | --- | --- | --- |
-| `turn.started` | | The agent is working: a spinner, a Stop button. |
-| `message` | `role` (`user` or `assistant`), `content` | A message. For the assistant, the full text of what `text.delta` already wrote. |
-| `text.delta` | `text` | Append to the assistant's message being written. |
-| `tool.call` | `id`, `name`, `arguments` | A line « Looking up the events… ». |
-| `tool.result` | `id`, `name`, `status` (`completed` or `errored`), `output`, `error` | Close that line; `output` is the tool's text (often JSON). |
-| `approval.requested` | see below | A card the user answers. The turn waits. |
-| `approval.resolved` | `id`, `decision` (`approved`, `denied` or `answered`), `reason` | The card turns into « Approved » or « Rejected: *reason* », or the answer given. `answered`: the user wrote a message instead of deciding (`approval_on_message: answer`); the action was not run, remove the buttons. |
-| `error` | `code`, `message`, `retryable` | The turn failed. Show your own sentence; offer to retry when `retryable`. |
-| `turn.ended` | `status`: `done`, `errored` or `interrupted` | The agent is done: hide the spinner, enable sending. |
-| `agent.started` | `run`, `agent`, `conversation`, `task` | The agent handed a task to a sub-agent: a card « Writer · Draft the reply to Lena ». |
-| `agent.progress` | `run`, `status`, `current_tool`, `tool_calls`, `duration_ms`, `usage` | Each time it calls the model or a tool: update the card. Nothing arrives while it waits on the model; show the elapsed time from `agent.started`. |
-| `agent.ended` | `run`, `status` (`completed`, `failed` or `cancelled`), `result`, `error`, `duration_ms`, `usage` | The sub-agent is done: close the card with its result. |
+| `conversation` | `id`, `agent`, `status`, `message` | Capture the conversation `id` (emitted first when `stream: true` opens or continues a conversation). |
+| `turn.started` | `seq`, `at` | Show working indicator and enable the Stop button. |
+| `thinking.delta` | `text` | Append to a collapsible reasoning block (omitted when `show_work: false`). |
+| `text.delta` | `text` | Append streaming text to the active assistant message. |
+| `message` | `id`, `role`, `content`, `client_message_id`, `attachments`, `from` | Finalize the user or assistant message (`content` holds the full text streamed by `text.delta`). |
+| `tool.call` | `id`, `name`, `tool`, `server`, `intent`, `arguments` | Show a tool step using `intent` (when present) or `tool` and `server`. |
+| `tool.result` | `id`, `name`, `tool`, `server`, `status`, `output`, `result`, `error` | Mark the tool step `completed` or `errored`. `result` is already parsed when `output` is JSON. |
+| `plan.updated` | `goal` or `todo` (`{id, title, status}`) | Update the task checklist or goal banner. |
+| `approval.requested` | `id`, `kind`, `action`, `tool`, `server`, `call_id`, `params`, `card`, `guard`, `question`, `choices`, `allow_custom` | Render an approval card, multiple-choice question, or run a client tool. Stream closes when `until=settled` or `stream: true`. |
+| `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `reason` | Collapse the interactive controls and show the recorded outcome. |
+| `agent.started` | `run`, `agent`, `conversation`, `task` | Show a sub-agent activity card. |
+| `agent.progress` | `run`, `status`, `current_tool`, `tool_calls`, `duration_ms`, `usage` | Update sub-agent tool count and elapsed duration. |
+| `agent.ended` | `run`, `status`, `result`, `error`, `duration_ms`, `usage` | Complete the sub-agent card. |
+| `task.updated` | `task_id`, `status`, `tool`, `label`, `elapsed_ms`, `error` | Update background job indicator. |
+| `file.changed` | `path`, `action` (`created`, `modified`, `deleted`), `size` | Refresh the workspace file tree or open preview pane. |
+| `context.compacted` | `cutoff_seq`, `used_tokens`, `tokens_freed` | Update the context usage indicator. |
+| `error` | `code`, `message`, `retryable` | Show a user-safe failure notice; offer Retry when `retryable` is `true`. Log `message` rather than displaying provider internals verbatim. |
+| `turn.ended` | `status` (`done`, `errored`, `interrupted`) | Hide the working indicator and re-enable input. |
 
-`error.message` comes from the model provider or the runtime: log it, do not
-show it as is to your users.
+### Clean tool names and parsed results
 
-### Tools found by search
+MCP and module tool events carry both the raw identifier (`name`, such as
+`mcp_shop__update_events`) and normalized `server` (`"shop"`) plus `tool`
+(`"update_events"`), so clients never write regex parsers for tool prefixes.
+Internal runtime discovery calls (`context_builder.*` and `agent_spawn.agent`)
+are filtered out automatically unless you pass `?internal=true` on `/events`.
 
-An agent that finds its tools by search still shows, in `tool.call` and
-`tool.result`, the tool it ran (`mcp_<server>.<tool>`) with its own
-parameters. The runtime's own `context_builder__*` calls (search, list) also
-come through: hide them, or show them as « Looking for a tool… ».
+## 5. Approvals, questions, and client tools
 
-### An approval card
+All three human-in-the-loop and client-side interactions pause the turn with
+`approval.requested` and resume via
+`POST /v1/conversations/{id}/approvals/{approval}`. Passing `"stream": true` on
+that `POST` streams the rest of the turn immediately.
+
+### Tool approval (`kind: "tool_call"`)
 
 ```json
-{ "id": "6b7f…", "kind": "tool_call", "action": "mcp_shop.update_events",
-  "call_id": "chatcmpl-tool-…", "params": {},
-  "card": "Change the doors of Friday night\nDoors · 20:00 → 21:00" }
+{
+  "id": "6b7f...",
+  "kind": "tool_call",
+  "action": "mcp_shop.update_events",
+  "server": "shop",
+  "tool": "update_events",
+  "call_id": "call_92",
+  "params": {"doors": "21:00"},
+  "card": "Change Friday night doors from 20:00 to 21:00"
+}
 ```
 
-`card` is the text your own MCP server wrote for this call (`approval_card` on
-the server: the runtime asks it before showing the card). Show it, with
-Approve and Reject (and a field for the reason). `call_id` is the `tool.call`
-it belongs to.
+Render `card` (or `reason` / `guard` when present) with Approve and Reject:
 
 ```bash
-curl -X POST https://your-host/v1/conversations/$ID/approvals/$APPROVAL \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"decision":"deny","reason":"Not agreed with the artist yet"}'
+curl -N -X POST https://agents.example.com/v1/conversations/$ID/approvals/$APPROVAL \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"approve","stream":true}'
 ```
 
-The agent reads the reason and answers with it.
-
-### A question
-
-When the agent asks your user something (`ask_user`), the event is an
-approval of `kind: "question"`:
+To reject with feedback the agent can act on:
 
 ```json
-{ "id": "0b1b…", "kind": "question", "question": "Tell the artist?",
-  "choices": ["Yes, by mail", "Yes, by phone", "No"], "allow_custom": true }
+{"decision": "deny", "reason": "Not confirmed with the artist yet", "stream": true}
 ```
 
-Show the question with its `choices` as buttons, and a text field when
-`allow_custom` is true. Answer with `approve` and the answer as `reason`:
+### Question (`kind: "question"`)
+
+When the agent calls `ask_user`, `approval.requested` carries `question`,
+`choices`, and `allow_custom`:
 
 ```json
-{ "decision": "approve", "reason": "No" }
+{
+  "id": "0b1b...",
+  "kind": "question",
+  "question": "Notify the artist?",
+  "choices": ["Yes, by email", "Yes, by SMS", "No"],
+  "allow_custom": true
+}
 ```
 
-`deny` means the user skipped it.
+Submit the user's answer directly with `answer` (which implies
+`decision: "approve"`):
+
+```json
+{"answer": "Yes, by email", "stream": true}
+```
+
+Send `{"decision": "deny", "stream": true}` if the user dismisses the question.
 
 ### A tool your interface runs
 
-Some actions belong to your screen: open the cart, scroll to a product,
-fill a form. Declare them in the manifest, with the parameters the
-agent sends:
+Actions that mutate local UI state (opening a drawer, highlighting rows,
+reading editor selection, running a local CLI helper) are declared under
+`ui.client_tools` in `app.yaml`:
 
 ```yaml
 ui:
   client_tools:
     - name: open_cart
-      description: Open the customer's cart in the shop's page.
+      description: Open the customer's cart drawer.
       parameters:
         type: object
         properties:
           item: {type: string}
-      timeout: 60          # seconds the agent waits for your answer
+      timeout: 60
 ```
 
-When the agent calls one, the event is an approval of
-`kind: "client_tool"`, with the tool in `action` and its `params`:
+When the agent invokes `open_cart`, your stream receives `approval.requested`
+with `kind: "client_tool"`, `tool: "open_cart"`, and `params: {"item": "rice"}`.
+Execute the handler locally and return structured JSON (or string) in `output`:
 
 ```json
-{ "id": "1354…", "kind": "client_tool", "action": "open_cart",
-  "params": { "item": "rice" } }
+{"output": {"opened": true, "item_count": 3}, "stream": true}
 ```
 
-Run it, then answer with `approve` and what happened as `reason` (the
-agent reads it), or `deny` with the reason it could not be done:
+If the local handler fails, return `{"decision": "deny", "reason": "Cart unavailable", "stream": true}`.
+Tools declared with `display: true` render purely for display and do not block
+the agent.
 
-```json
-{ "decision": "approve", "reason": "cart opened with 1 bag of rice" }
-```
+## 6. Stop or manage queued messages
 
-With no answer before `timeout`, the agent is told the app did not
-answer and goes on without it. A tool declared with `display: true` is
-only shown: the agent does not wait for an answer.
-
-### A message from another agent
-
-When an agent hands a task to another app's agent, or gets its answer, that
-message carries `from`: the agent that wrote it and the conversation it came
-from. Show it as that agent's message, not the user's. See
-[Let agents talk to each other](../howtos/agents-talk-to-each-other.md).
-
-### A sub-agent's work
-
-A sub-agent works in its own conversation: `conversation` in `agent.started`.
-Open it like any other: its messages, its events as they happen, its approvals,
-Stop. See [Sub-agents](./api-conversations.md#sub-agents).
-
-## 4. Stop
+Stop an active turn:
 
 ```
 POST /v1/conversations/{id}/cancel
 ```
 
-The turn ends with `turn.ended` `status: "interrupted"`.
+The active stream closes cleanly with `turn.ended` (`status: "interrupted"`).
+If the user sent messages while a turn was running (`queued: true`), inspect or
+remove queued items with `GET /v1/conversations/{id}/queue` and
+`DELETE /v1/conversations/{id}/queue/{entry}`.
 
-## 5. Reload the screen
+## 7. Reload a screen without a mirror database
 
-Read the whole conversation with `?since=0&until=now` and replay the events
-through the same code as above: the screen comes back exactly as it was,
-answered cards and questions included. If the last turn has not ended (no
-`turn.ended` after the last `turn.started`, and no open approval), follow it
-live with `?since=<last seq>&until=settled`.
+On page refresh, app restart, or conversation switch, fetch assembled UI
+messages directly from TideRT:
 
-## A minimal reader
+```
+GET /v1/conversations/{id}/messages?include=parts
+```
 
-```js
-// On your server (Node 18+): one answer, as events.
-async function* events(base, token, id, since, until = "settled") {
-  const res = await fetch(`${base}/v1/conversations/${id}/events?since=${since}&until=${until}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+The response includes the conversation metadata (`status`, `last_seq`,
+`pending_approvals`, `context_window`, `goal`, `todos`) and `data`, where every
+message carries an ordered `parts` array (`thinking`, `tool` with parsed
+`result`, `subagent`, `text`, `approval`, `attachment`).
+
+1. Render `data` and `pending_approvals` directly into your state store.
+2. If `status === "running"`, attach to the live tail from `last_seq`:
+   `GET /v1/conversations/{id}/events?since=<last_seq>&until=settled&agents=all`.
+
+Nothing is lost and no events are replayed twice.
+
+## Minimal zero-SDK TypeScript client (~30 lines)
+
+This reader uses standard Web Streams (`fetch` + `TextDecoder`) and runs
+unmodified in modern browsers, Electron/Tauri, Node 20+, Bun, and Deno:
+
+```ts
+export interface StreamEvent {
+  type: string;
+  seq?: number;
+  [key: string]: unknown;
+}
+
+export async function* streamTurn(
+  url: string,
+  token: string,
+  init: RequestInit = {},
+): AsyncGenerator<StreamEvent> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "text/event-stream",
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...init.headers,
+    },
   });
-  if (!res.ok) throw new Error(`events: ${res.status}`);
+  if (!res.ok || !res.body) {
+    throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+  }
   const decoder = new TextDecoder();
-  let buffer = "";
-  for await (const chunk of res.body) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let end;
-    while ((end = buffer.indexOf("\n\n")) >= 0) {
-      const block = buffer.slice(0, end);
-      buffer = buffer.slice(end + 2);
-      const type = /^event: (.+)$/m.exec(block)?.[1];
-      const data = /^data: (.+)$/m.exec(block)?.[1];
+  let buf = "";
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    buf += decoder.decode(chunk, { stream: true }).replace(/\r\n/g, "\n");
+    let cut: number;
+    while ((cut = buf.indexOf("\n\n")) >= 0) {
+      const frame = buf.slice(0, cut);
+      buf = buf.slice(cut + 2);
+      const type = /^event:\s*(.+)$/m.exec(frame)?.[1];
+      const data = /^data:\s*(.+)$/m.exec(frame)?.[1];
       if (type && data) yield { type, ...JSON.parse(data) };
     }
   }
 }
 ```
 
-Keep the last `seq` you passed to your screen: it is the `since` of the next
-request.
+Usage across the entire lifecycle:
+
+```ts
+// 1. Open and stream
+for await (const ev of streamTurn(`${BASE}/v1/conversations`, token, {
+  method: "POST",
+  body: JSON.stringify({ agent: "my-assistant", message: "Hello", stream: true }),
+})) {
+  if (ev.type === "conversation") conversationId = String(ev.id);
+  if (ev.type === "text.delta") process.stdout.write(String(ev.text));
+}
+
+// 2. Follow-up message
+for await (const ev of streamTurn(`${BASE}/v1/conversations/${conversationId}/messages`, token, {
+  method: "POST",
+  body: JSON.stringify({ message: "Next step", supersede_approvals: true, stream: true }),
+})) {
+  if (ev.type === "text.delta") process.stdout.write(String(ev.text));
+}
+```
+
+## Surface checklist: Web, Desktop, and Terminal
+
+| Concern | Web browser | Desktop (Electron / Tauri / native) | Terminal / CLI |
+| --- | --- | --- | --- |
+| **Auth** | `eut_...` with project `origins` allowlist, or BFF proxy with `sk_...` | `eut_...` (no `Origin` header required) | `eut_...` or `sk_...` (internal tools) |
+| **`client.surface`** | `"web"` | `"desktop"` | `"terminal"` |
+| **File upload (`POST /v1/files`)** | `multipart/form-data` (`FormData`) or raw `Blob` | `multipart/form-data` or raw bytes | Raw file stream with `--data-binary @file` and `?name=` |
+| **OAuth connectors** | Popup or redirect to `authorize_url` | System browser + localhost or deep-link callback | Print `authorize_url` in terminal or deposit `access_token` via `POST .../connect` |
