@@ -114,6 +114,7 @@ type Daemon struct {
 	bridge          *SocketIOBridge
 	workspaceLive   *workspaceLive
 	blobStore       *blobstore.Store
+	v1Uploads       v1UploadGrants
 	// objects are the buckets every file lives in: R2 in production, so no file stays on any server.
 	objects         objstore.Buckets
 	officeConverter *officeConverter
