@@ -403,16 +403,16 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- `thinking.delta`: reasoning chunk (`text`).\n")
 	b.WriteString("- `text.delta`: assistant answer chunk (`text`).\n")
 	b.WriteString("- `message`: recorded message (`role`, `content`, `reasoning`, `client_message_id`, `attachments`, `from`).\n")
-	b.WriteString("- `conversation.updated`: live conversation metadata update such as auto-generated `title`.\n")
-	b.WriteString("- `usage.updated`: exact provider token usage (`input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `used_tokens`, `max_tokens`, `ratio`).\n")
+	b.WriteString("- `conversation.updated`: live conversation metadata update such as auto-generated `title` (auto-titling runs asynchronously 1-5s after the first turn's `turn.ended`; either listen on `GET /v1/events` or re-fetch `GET /v1/conversations/{id}` ~2-5s after turn 1 settles while showing a prompt preview immediately at turn start).\n")
+	b.WriteString("- `usage.updated`: exact provider token usage (`input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `used_tokens`, `max_tokens`, `ratio`). Drive context meters and trace totals directly from this event.\n")
 	b.WriteString("- `tool.call`: `id`, `tool` (clean name), `server`, `intent`, `arguments`.\n")
 	b.WriteString("- `tool.progress`: live tool progress or streaming command output (`id`, `tool`, `server`, `status`, `detail`, `output`, `live_tokens`).\n")
 	b.WriteString("- `tool.result`: `id`, `tool`, `server`, `status` (`completed` or `errored`), `result` (parsed JSON), `diff` (unified diff on file edits), `error`.\n")
-	b.WriteString("- `turn.retry`: automatic provider retry backoff (`attempt`, `max`, `message`, `retry_in_ms`, `code`).\n")
+	b.WriteString("- `turn.retry`: automatic provider retry backoff (`attempt`, `max`, `message`, `retry_in_ms`, `code`). Coalesce into one transient banner in place and clear on the next delta, tool event, or turn end.\n")
 	b.WriteString("- `mode.changed`: active mode switched (`mode`, `label`).\n")
 	b.WriteString("- `widget.updated` / `preview.updated`: declarative UI widget state (`id`, `kind`, `state`) and live preview URL (`id`, `url`, `status`).\n")
 	b.WriteString("- `plan.updated`: `goal` or `todo` (`id`, `title`, `status`).\n")
-	b.WriteString("- `approval.requested`: `id`, `kind` (`tool_call`, `question`, `client_tool`), `tool`, `call_id`, `params`, `card`, `guard`, `question`, `choices`, `allow_custom`.\n")
+	b.WriteString("- `approval.requested`: `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `tool`, `call_id`, `params`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `to_label`, `timeout_ms`.\n")
 	b.WriteString("- `approval.resolved`: `id`, `decision` (`approved`, `denied`, `answered`), `reason`.\n")
 	b.WriteString("- `agent.started` / `agent.progress` / `agent.ended`: sub-agent runs (`run`, `agent`, `conversation`, `task`, `tool_calls`, `duration_ms`).\n")
 	b.WriteString("- `file.changed`: workspace artifact updated (`path`, `action`: `created`, `modified`, `deleted`, `size`).\n")
@@ -422,8 +422,8 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- Profile, time zone, locale and quota: `GET /v1/me`, `PATCH /v1/me` (`{\"timezone\":\"Europe/Paris\",\"locale\":\"fr\"}`).\n")
 	b.WriteString("- File attachments: `POST /v1/files?name=doc.pdf` (raw binary or `multipart/form-data`), `GET /v1/files/{hash}?conversation={id}`.\n")
 	b.WriteString("- Speech dictation and live voice: `POST /v1/audio/transcriptions`, `POST /v1/conversations/{id}/voice`.\n")
-	b.WriteString("- Workspace files, editor and diffs: `GET /v1/conversations/{id}/files?q=...`, `GET|PUT /v1/conversations/{id}/files/content?path=...`, `POST .../files/ops`, `POST .../files/link`, `GET .../files/diff`, `POST .../files/review`.\n")
-	b.WriteString("- Conversation controls: `GET /v1/conversations?q=...`, `PATCH /v1/conversations/{id}` (`title`, `model`, `reasoning_effort`), `POST .../cancel`, `POST .../fork`, `POST .../compact`, `GET .../export?format=markdown|json`, `GET|DELETE .../queue[/{entry}]`, `GET|POST .../tasks[/{task}/cancel]`, `GET .../memory`, `POST .../feedback`, `GET|POST .../pins`.\n")
+	b.WriteString("- Workspace files, editor and diffs: `GET /v1/conversations/{id}/files?q=...`, `GET|PUT /v1/conversations/{id}/files/content?path=...`, `POST .../files/ops`, `POST .../files/link`, `GET .../files/diff` (`data: [{path, status, validation, additions, deletions, diff}]`; use `entry.path` as card header and clear pending UI when `data` is `[]`), `POST .../files/review` (`{\"action\":\"approve\"|\"reject\",\"paths\":[...]}` where omitting `paths` applies to all pending edits; `commit`; or `{\"action\":\"revert\",\"path\":\"...\",\"revision\":1}`).\n")
+	b.WriteString("- Conversation controls: `GET /v1/conversations?q=...`, `PATCH /v1/conversations/{id}` (`title`, `model`, `reasoning_effort`), `POST .../cancel`, `POST .../fork` (`{\"before_seq\":24,\"title\":\"...\"}`), `POST .../compact`, `GET .../export?format=markdown|json`, `GET|DELETE .../queue[/{entry}]`, `GET|POST .../tasks[/{task}/cancel]`, `GET .../memory`, `POST .../feedback`, `GET|POST .../pins`.\n")
 	b.WriteString("- Dynamic manifest modes, skills and workspace controls: `workdir` (local/admin account sessions or single-user local operator tokens minted with `allow_workdir: true`), `mode` (any mode ID declared in the agent's `app.yaml` under `runtime.modes` and discovered via `interface.modes`), `skill`, and `mid_turn_mode` (`queue`, `inject`, `answer`) on conversation creation and messages.\n")
 	b.WriteString("- Stateless calls and screen functions: `POST /v1/agents/{agent}/invoke`, `POST /v1/agents/{agent}/functions/{function}`.\n")
 	b.WriteString("- User skills, snippets and OAuth connectors: `/v1/agents/{agent}/skills`, `/v1/agents/{agent}/snippets`, `/v1/agents/{agent}/connectors`.\n")
@@ -463,9 +463,16 @@ func (d *Daemon) v1AgentLLMSTxt(w http.ResponseWriter, r *http.Request) {
 		if wm, _ := iface["workdir_mode"].(string); wm != "" {
 			fmt.Fprintf(&b, "- Workdir mode: `%s`\n", wm)
 		}
+		if dm, _ := iface["default_mode"].(string); dm != "" {
+			fmt.Fprintf(&b, "- Default mode: `%s`\n", dm)
+		}
 		if modes, ok := iface["modes"].([]map[string]any); ok && len(modes) > 0 {
 			rawModes, _ := json.Marshal(modes)
 			fmt.Fprintf(&b, "- Modes: `%s`\n", rawModes)
+		}
+		if models, ok := iface["models"].([]map[string]any); ok && len(models) > 0 {
+			rawModels, _ := json.Marshal(models)
+			fmt.Fprintf(&b, "- Models: `%s`\n", rawModels)
 		}
 		if feat, ok := iface["features"].(map[string]any); ok {
 			rawFeat, _ := json.Marshal(feat)

@@ -201,6 +201,77 @@ Every workspace file operation is confined to the conversation root via
 `os.OpenRoot` and symlink-safe path policies; hidden segments (`.git`, `.env`)
 and shadow directories are rejected.
 
+### Inspecting diffs and reviewing changes
+
+Fetch all pending edits across the conversation workspace:
+
+```bash
+curl https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/diff \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{
+  "data": [
+    {
+      "path": "src/token.mjs",
+      "status": "modified",
+      "validation": "pending",
+      "additions": 4,
+      "deletions": 1,
+      "diff": "@@ -12,4 +12,7 @@\n+  if (generation < activeGeneration) {\n+    return { ok: false, code: 'token_revoked' }\n+  }\n"
+    }
+  ],
+  "files": [
+    {
+      "path": "src/token.mjs",
+      "status": "modified",
+      "validation": "pending",
+      "additions": 4,
+      "deletions": 1,
+      "diff": "@@ -12,4 +12,7 @@\n+  if (generation < activeGeneration) {\n+    return { ok: false, code: 'token_revoked' }\n+  }\n"
+    }
+  ],
+  "diff": "@@ -12,4 +12,7 @@\n+  if (generation < activeGeneration) {\n+    return { ok: false, code: 'token_revoked' }\n+  }",
+  "count": 1,
+  "next_cursor": null
+}
+```
+
+Use `entry.path` as the file header on each diff card (hunk bodies can begin
+directly at `@@ ... @@`). Then apply one of four review actions on
+`POST /v1/conversations/{id}/files/review`:
+
+```bash
+# 1. Accept (approve) all pending edits in the workspace
+curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve"}'
+
+# 2. Accept only selected files
+curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve","paths":["src/token.mjs"],"message":"Approve token check"}'
+
+# 3. Revert (reject) all pending edits back to baseline (or pass "paths" for specific files)
+curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"reject"}'
+
+# 4. Restore one file to a 1-based historical revision as a new pending change
+curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"revert","path":"src/token.mjs","revision":1}'
+```
+
+Once `approve` or `reject` succeeds, a subsequent `GET .../files/diff` returns
+`data: []` (`count: 0`). Render an empty pending-changes state when `data` is
+empty rather than falling back to historical `tool.result.diff` events.
+
 ## Knowledge bases
 
 Account keys and delegated tokens with `knowledge:read` / `knowledge:write`

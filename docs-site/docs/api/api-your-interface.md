@@ -92,6 +92,12 @@ curl https://agents.example.com/v1/agents/my-assistant \
       "max_file_bytes": 33554432,
       "max_files": 10
     },
+    "workdir_mode": "none",
+    "default_mode": "plan",
+    "modes": [
+      {"id": "plan", "label": "Plan", "description": "Inspect and propose a plan first", "default": true},
+      {"id": "act", "label": "Act", "description": "Execute approved changes"}
+    ],
     "models": [
       {"id": "anthropic/claude-sonnet-4-5", "default": true}
     ],
@@ -103,6 +109,7 @@ curl https://agents.example.com/v1/agents/my-assistant \
       "user_skills": true,
       "voice": true,
       "one_shot": false,
+      "agent_can_switch_mode": true,
       "connectors_required": []
     }
   }
@@ -185,12 +192,12 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 | `tool.call` | `id`, `name`, `tool`, `server`, `intent`, `arguments` | Show a tool step using `intent` (when present) or `tool` and `server`. |
 | `tool.progress` | `id`, `name`, `tool`, `server`, `status`, `detail`, `output`, `live_tokens` | Stream live command output or progress updates inside the active tool card. |
 | `tool.result` | `id`, `name`, `tool`, `server`, `status`, `output`, `result`, `diff`, `error` | Mark the tool step `completed` or `errored`. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. |
-| `turn.retry` | `attempt`, `max`, `message`, `retry_in_ms`, `code` | Show a transient provider retry notice. |
+| `turn.retry` | `attempt`, `max`, `message`, `retry_in_ms`, `code` | Update one transient retry banner in place and clear it as soon as the turn resumes or ends. |
 | `mode.changed` | `mode`, `label` | Update the active mode selector in the composer. |
 | `widget.updated` | `id`, `kind`, `state` | Render or update a declarative UI widget. |
 | `preview.updated` | `id`, `url`, `status`, `payload` | Open or refresh a live preview pane. |
 | `plan.updated` | `goal` or `todo` (`{id, title, status}`) | Update the task checklist or goal banner. |
-| `approval.requested` | `id`, `kind`, `action`, `tool`, `server`, `call_id`, `params`, `card`, `guard`, `question`, `choices`, `allow_custom` | Render an approval card, multiple-choice question, or run a client tool. Stream closes when `until=settled` or `stream: true`. |
+| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `action`, `tool`, `server`, `call_id`, `params`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, multiple-choice question, opt-out mode-switch banner, or run a client tool. Stream closes when `until=settled` or `stream: true`. |
 | `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `reason` | Collapse the interactive controls and show the recorded outcome. |
 | `agent.started` | `run`, `agent`, `conversation`, `task` | Show a sub-agent activity card. |
 | `agent.progress` | `run`, `status`, `current_tool`, `tool_calls`, `duration_ms`, `usage` | Update sub-agent tool count and elapsed duration. |
@@ -208,6 +215,44 @@ MCP and module tool events carry both the raw identifier (`name`, such as
 (`"update_events"`), so clients never write regex parsers for tool prefixes.
 Internal runtime discovery calls (`context_builder.*` and `agent_spawn.agent`)
 are filtered out automatically unless you pass `?internal=true` on `/events`.
+
+### State reducer rules that prevent UI glitches
+
+Follow these five rules in your client state reducer:
+
+1. **Optimistic sidebar entry and post-turn auto-title**: when opening a new
+   conversation with `stream: true`, insert the session into your sidebar as
+   soon as `event: conversation` arrives, using a short preview of the user's
+   first prompt when `title` is `""` (so the sidebar never flashes a raw UUID).
+   Automatic session titling runs asynchronously 1 to 5 seconds *after*
+   `turn.ended` closes a `stream: true` response. Catch the generated title
+   either by listening on `GET /v1/events` or by re-fetching
+   `GET /v1/conversations/{id}` 2 to 5 seconds after the first turn completes
+   while `title` is still empty.
+2. **Coalesce `turn.retry` in place**: transient provider errors (`429`, `502`,
+   `503`, network timeouts) emit `turn.retry` before each backoff sleep. Update
+   one active retry banner in place (`attempt` / `max`, `retry_in_ms`) rather
+   than pushing a new timeline item per retry, and clear that banner on the next
+   `thinking.delta`, `text.delta`, `tool.call`, `error`, or `turn.ended`.
+   Permanent upstream `4xx` errors (`model_unavailable` for `410`,
+   `model_not_found_at_provider` for `404`, `invalid_argument` for `400`/`422`)
+   skip retries and emit `error` with `retryable: false` immediately.
+3. **Drive token meters and traces from `usage.updated`**: `usage.updated`
+   streams exact provider token counts after each model call (`input_tokens`,
+   `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `used_tokens`,
+   `max_tokens`, `ratio`). Use `used_tokens` / `max_tokens` for your context
+   gauge and sum `input_tokens + output_tokens` per event for your execution
+   trace waterfall instead of estimating tokens from string length.
+4. **Render `message.reasoning` when `thinking.delta` was not streamed**:
+   models or gateways that return reasoning in one block instead of streaming
+   deltas attach it to `message.reasoning` (when `features.show_work` is `true`).
+   If no `thinking.delta` arrived during the turn, render `message.reasoning`
+   above the assistant text.
+5. **Handle `kind: "mode_switch"` on `approval.requested`**: when an agent
+   requests a mode transition (`from` -> `to`), show an opt-out banner with
+   `to_label` (and optional `timeout_ms` countdown). Let the user cancel the
+   transition by posting `{"decision": "deny", "stream": true}` to
+   `/v1/conversations/{id}/approvals/{id}`.
 
 ## 5. Approvals, questions, and client tools
 
@@ -332,6 +377,85 @@ message carries an ordered `parts` array (`thinking`, `tool` with parsed
    `GET /v1/conversations/{id}/events?since=<last_seq>&until=settled&agents=all`.
 
 Nothing is lost and no events are replayed twice.
+
+## 8. Wire a workspace or coding IDE (modes, local `workdir`, diffs, and review)
+
+When `interface.features.workspace` is `true`, you can wire a multi-pane IDE
+(file explorer, code viewer/editor, unified diff reviewer, dynamic mode picker,
+model and reasoning effort selectors, and trace waterfall) with four extra
+calls:
+
+1. **Bind a local repository (local dev / desktop IDE) or use an isolated workspace (SaaS)**:
+   - In multi-tenant SaaS, omit `workdir`; TideRT provisions an isolated
+     per-conversation workspace automatically.
+   - On a local single-user daemon (`auth.enabled: false`, `server.cloud: false`),
+     mint the local token with `"allow_workdir": true` on
+     `POST /v1/users/{id}/token`, then pass `"workdir": "/path/to/repo"` and the
+     selected `"mode"` on `POST /v1/conversations`:
+
+   ```json
+   {
+     "agent": "code-agent",
+     "workdir": "/Users/ada/projects/checkout",
+     "mode": "build",
+     "model": "glm-5.3",
+     "message": "Fix the token rotation check and run the test suite",
+     "client": {"surface": "desktop", "tools": ["open_diff", "open_file"]},
+     "stream": true,
+     "agents": "all"
+   }
+   ```
+
+2. **Switch mode, model, reasoning effort, or compact context**:
+   - Pass `"mode": "<mode_id>"` on `POST /v1/conversations/{id}/messages` to
+     switch into any mode listed in `interface.modes` on the next turn.
+   - Call `PATCH /v1/conversations/{id}` while idle with
+     `{"model": "...", "reasoning_effort": "high", "title": "..."}` to change
+     model, reasoning effort (`none`, `minimal`, `low`, `medium`, `high`,
+     `xhigh`), or title.
+   - Call `POST /v1/conversations/{id}/compact` when `context_window.ratio`
+     grows high to compact older turns and refresh `used_tokens`.
+
+3. **Keep the file tree and diff viewer in sync**:
+   - Refresh `GET /v1/conversations/{id}/files` whenever `file.changed` arrives
+     (and once on the opening `event: conversation` frame).
+   - Fetch pending unified diffs from `GET /v1/conversations/{id}/files/diff`:
+
+   ```json
+   {
+     "data": [
+       {
+         "path": "src/token.mjs",
+         "status": "modified",
+         "validation": "pending",
+         "additions": 4,
+         "deletions": 1,
+         "diff": "@@ -12,4 +12,7 @@\n+  if (generation < activeGeneration) {\n+    return { ok: false, code: 'token_revoked' }\n+  }\n"
+       }
+     ],
+     "files": [ ... ],
+     "diff": "@@ -12,4 +12,7 @@ ...",
+     "count": 1
+   }
+   ```
+
+   - **Two diff UI rules**:
+     1. Use each item's `path` field for the diff card header (`src/token.mjs`),
+        because per-file `diff` hunks can start directly at `@@ ... @@` without
+        `--- a/...` or `+++ b/...` lines.
+     2. Trust `data` from `GET /v1/conversations/{id}/files/diff` as the source
+        of truth for pending edits: once it returns `data: []` (or items with
+        `validation: "approved"`), render an empty "No pending changes" state
+        rather than falling back to historical `tool.result.diff` strings from
+        completed tool calls.
+
+4. **Accept or revert changes (`POST /v1/conversations/{id}/files/review`)**:
+   - Accept all pending workspace edits: `{"action": "approve"}` (or pass
+     `"paths": ["src/token.mjs"]` to accept specific files).
+   - Revert all pending workspace edits back to baseline: `{"action": "reject"}`
+     (or pass `"paths": ["src/token.mjs"]` for specific files).
+   - Re-fetch `GET /v1/conversations/{id}/files/diff` and
+     `GET /v1/conversations/{id}/files` after the `200 OK` response.
 
 ## Minimal zero-SDK TypeScript client (~30 lines)
 

@@ -72,6 +72,13 @@ curl https://agents.example.com/v1/conversations \
 SSE frame is `event: conversation` containing the created conversation object,
 followed by live turn events until `turn.ended` or `approval.requested`.
 
+Automatic session titling runs asynchronously in the background 1 to 5 seconds
+after the first turn completes (`turn.ended`) whenever `title` was omitted on
+creation, appending a `conversation.updated` (`{"title": "..."}`) event to the
+journal. Clients that close their stream on `turn.ended` can either subscribe to
+`GET /v1/events` or re-read `GET /v1/conversations/{id}` a few seconds after the
+opening turn finishes to update the sidebar title without a page reload.
+
 ## List, search, read, update, and delete
 
 | Endpoint | Purpose |
@@ -277,7 +284,7 @@ arrive inline on the parent stream with `conversation` (the `sub_` ID) and
 | `GET /v1/conversations/{id}/queue` | List messages currently waiting in the session queue (`id`, `message`, `position`, `client_message_id`, `created_at`). |
 | `DELETE /v1/conversations/{id}/queue/{entry}` | Cancel and remove one queued message before it runs. |
 | `POST /v1/conversations/{id}/compact` | Trigger context window compaction (`keep_recent` optional) and return updated token metrics. |
-| `POST /v1/conversations/{id}/fork` | Branch a new conversation from the current state or from `{"at_seq": 24}` ("edit and retry from here"). Returns the new conversation view (`201`). |
+| `POST /v1/conversations/{id}/fork` | Branch a new conversation from the current state or before a journal sequence number with `{"before_seq": 24, "title": "Alternative branch"}`. Returns the new conversation view (`201`) with `forked_from`. |
 | `GET /v1/conversations/{id}/export` | Download the conversation transcript (`?format=markdown` default, or `?format=json`). |
 | `GET /v1/conversations/{id}/tasks` | List background tasks spawned inside the conversation (`task_id`, `tool`, `label`, `status`, `elapsed_ms`, `error`). |
 | `POST /v1/conversations/{id}/tasks/{task}/cancel` | Cancel a running background task. |
