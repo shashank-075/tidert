@@ -64,26 +64,34 @@ func v1FromOf(a *sessionstore.AgentAuthor) *v1From {
 }
 
 type v1Approval struct {
-	ID          string         `json:"id"`
-	Kind        string         `json:"kind,omitempty"`
-	Action      string         `json:"action"`
-	Tool        string         `json:"tool,omitempty"`
-	Server      string         `json:"server,omitempty"`
-	CallID      string         `json:"call_id,omitempty"`
-	Params      map[string]any `json:"params,omitempty"`
-	Risk        string         `json:"risk,omitempty"`
-	Card        string         `json:"card,omitempty"`
-	Reason      string         `json:"reason,omitempty"`
-	Guard       any            `json:"guard,omitempty"`
-	Question    string         `json:"question,omitempty"`
-	Choices     any            `json:"choices,omitempty"`
-	AllowCustom *bool          `json:"allow_custom,omitempty"`
-	From        string         `json:"from,omitempty"`
-	To          string         `json:"to,omitempty"`
-	FromLabel   string         `json:"from_label,omitempty"`
-	ToLabel     string         `json:"to_label,omitempty"`
-	TimeoutMs   int64          `json:"timeout_ms,omitempty"`
-	CreatedAt   string         `json:"created_at,omitempty"`
+	ID            string         `json:"id"`
+	Kind          string         `json:"kind,omitempty"`
+	ResponseType  string         `json:"response_type,omitempty"`
+	Action        string         `json:"action"`
+	Tool          string         `json:"tool,omitempty"`
+	Server        string         `json:"server,omitempty"`
+	CallID        string         `json:"call_id,omitempty"`
+	Params        map[string]any `json:"params,omitempty"`
+	Risk          string         `json:"risk,omitempty"`
+	Card          string         `json:"card,omitempty"`
+	Reason        string         `json:"reason,omitempty"`
+	Guard         any            `json:"guard,omitempty"`
+	Question      string         `json:"question,omitempty"`
+	Content       string         `json:"content,omitempty"`
+	Steps         any            `json:"steps,omitempty"`
+	ApproveLabel  string         `json:"approve_label,omitempty"`
+	DenyLabel     string         `json:"deny_label,omitempty"`
+	Choices       any            `json:"choices,omitempty"`
+	Recommended   string         `json:"recommended,omitempty"`
+	AllowMultiple *bool          `json:"allow_multiple,omitempty"`
+	AllowCustom   *bool          `json:"allow_custom,omitempty"`
+	Form          any            `json:"form,omitempty"`
+	From          string         `json:"from,omitempty"`
+	To            string         `json:"to,omitempty"`
+	FromLabel     string         `json:"from_label,omitempty"`
+	ToLabel       string         `json:"to_label,omitempty"`
+	TimeoutMs     int64          `json:"timeout_ms,omitempty"`
+	CreatedAt     string         `json:"created_at,omitempty"`
 }
 
 // v1Caller is the internal user id conversations belong to; empty when a
@@ -1084,6 +1092,7 @@ type v1DecisionReq struct {
 	Answer   *string `json:"answer"`
 	Output   any     `json:"output"`
 	Error    string  `json:"error"`
+	Mode     string  `json:"mode"`
 	Wait     int     `json:"wait"`
 	Stream   bool    `json:"stream"`
 	Agents   string  `json:"agents"`
@@ -1140,6 +1149,10 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "agents", "omit or set to all")
 		return
 	}
+	if len(req.Mode) > 64 {
+		v1Invalid(w, r, "mode", "at most 64 characters")
+		return
+	}
 	if _, delegated := v1Scopes(v1PrincipalOf(r.Context())); delegated && (decision == "approve" || decision == "approve_always") {
 		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "approve_in_app", Message: "a connected application may deny an action but never approve it; the person approves it in the app"})
 		return
@@ -1148,9 +1161,13 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	trimmedMode := strings.TrimSpace(req.Mode)
+	if !d.v1ValidateAgentMode(w, r, agent, trimmedMode) {
+		return
+	}
 	maxReason := 1000
-	if req.Output != nil {
-		maxReason = 32768
+	if req.Answer != nil || req.Output != nil {
+		maxReason = v1MaxContent
 	}
 	if len(reason) > maxReason {
 		v1Invalid(w, r, "reason", "at most "+strconv.Itoa(maxReason)+" characters")
@@ -1173,6 +1190,33 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		internalAction = "approved_always"
 	}
 	beforeSeq := d.v1LastSeq(sid)
+	applyTargetMode := func() {
+		if trimmedMode == "" || (decision != "approve" && decision != "approve_always") || d.sessionStore == nil {
+			return
+		}
+		modeLabel := trimmedMode
+		if d.appMgr != nil {
+			if def, derr := d.appMgr.GetManifest(r.Context(), agent); derr == nil && def != nil && def.Runtime != nil {
+				modeLabel = labelOf(def.Runtime.Modes, trimmedMode)
+			}
+		}
+		_, _ = d.sessionStore.AppendDurable(r.Context(), sessionstore.Event{
+			Type:      sessionstore.EventSystemMessage,
+			SessionID: sid,
+			AppID:     agent,
+			UserID:    v1Caller(v1PrincipalOf(r.Context())),
+			Message: &sessionstore.MessagePayload{
+				Role:    "system",
+				Content: "Mode switched to: " + trimmedMode,
+				Extra: map[string]any{
+					"source":     "mode_switch",
+					"mode_id":    trimmedMode,
+					"mode_label": modeLabel,
+					"position":   "append",
+				},
+			},
+		})
+	}
 	if req.Stream {
 		family := req.Agents == "all" || r.URL.Query().Get("agents") == "all"
 		l, stop, ok := d.v1PrepareStream(w, r, sid, family)
@@ -1180,6 +1224,7 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer stop()
+		applyTargetMode()
 		x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/approve", nil,
 			map[string]any{"session_id": sid, "approval_id": id, "action": internalAction, "reason": reason})
 		if x.Status >= 300 {
@@ -1191,6 +1236,7 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v1HoldOpen(w, req.Wait)
+	applyTargetMode()
 	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/approve", nil,
 		map[string]any{"session_id": sid, "approval_id": id, "action": internalAction, "reason": reason})
 	if x.Status >= 300 {

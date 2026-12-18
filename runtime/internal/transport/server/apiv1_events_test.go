@@ -298,3 +298,104 @@ func TestV1Events_UntilSettledStaysOpenAcrossOptOutModeSwitch(t *testing.T) {
 		}
 	}
 }
+
+func TestV1Events_MultiPlanSubmissionAndHydration(t *testing.T) {
+	_, bus, _, paths, cleanup := setupBridge(t)
+	defer cleanup()
+	d := signingTestDaemon()
+	d.sessionStore, d.sessionPaths = bus, paths
+	d.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx := context.Background()
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventSessionStarted, Meta: &sessionstore.MetaPayload{Title: "Multi-plan"}},
+		{Type: sessionstore.EventUserMessage, Message: &sessionstore.MessagePayload{Role: "user", Content: "Design auth"}},
+		{
+			Type: sessionstore.EventApprovalRequest,
+			Approval: &sessionstore.ApprovalPayload{
+				ID:     "plan-1",
+				Kind:   "question",
+				Status: "pending",
+				Reason: "Plan v1: Auth Middleware",
+				Payload: map[string]any{
+					"question":      "Plan v1: Auth Middleware",
+					"response_type": "plan",
+					"content":       "## Step 1\nUse Redis sessions.",
+					"approve_label": "Approve & Build",
+					"deny_label":    "Request changes",
+				},
+			},
+		},
+		{
+			Type: sessionstore.EventApprovalDenied,
+			Approval: &sessionstore.ApprovalPayload{
+				ID:     "plan-1",
+				Kind:   "question",
+				Status: "denied",
+				Reason: "Use SQLite instead of Redis",
+			},
+		},
+		{
+			Type: sessionstore.EventApprovalRequest,
+			Approval: &sessionstore.ApprovalPayload{
+				ID:     "plan-2",
+				Kind:   "question",
+				Status: "pending",
+				Reason: "Plan v2: SQLite Auth Middleware",
+				Payload: map[string]any{
+					"question":      "Plan v2: SQLite Auth Middleware",
+					"response_type": "plan",
+					"content":       "## Step 1\nUse SQLite sessions.",
+					"steps": []map[string]any{
+						{"title": "Create session table", "detail": "Add SQLite migration"},
+					},
+				},
+			},
+		},
+		{
+			Type: sessionstore.EventApprovalGranted,
+			Approval: &sessionstore.ApprovalPayload{
+				ID:     "plan-2",
+				Kind:   "question",
+				Status: "approved",
+				Reason: "## Step 1\nUse SQLite sessions with 24h TTL.",
+			},
+		},
+		{Type: sessionstore.EventAssistantMessage, Message: &sessionstore.MessagePayload{Role: "assistant", Content: "Implemented SQLite auth."}},
+		{Type: sessionstore.EventTurnEnded, Turn: &sessionstore.TurnPayload{TurnID: "t1", Status: "completed"}},
+	} {
+		ev.SessionID, ev.AppID, ev.UserID = "conv-plans", "tidecode", "paul"
+		if _, err := bus.Append(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d.v1StreamEvents(w, r, "conv-plans", 0, false)
+	}))
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "?until=now")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	sse := string(raw)
+	for _, want := range []string{`"response_type":"plan"`, `"content":"## Step 1\nUse Redis sessions."`, `"approve_label":"Approve \u0026 Build"`, `"id":"plan-2"`} {
+		if !strings.Contains(sse, want) {
+			t.Fatalf("missing %q in SSE replay:\n%s", want, sse)
+		}
+	}
+
+	st, err := bus.State("conv-plans")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs, _ := d.v1BuildRichMessages("conv-plans", "tidecode", st.Snapshot(), 0, 50)
+	serialized, _ := json.Marshal(msgs)
+	hydrated := string(serialized)
+	for _, want := range []string{`"id":"plan-1"`, `"id":"plan-2"`, `"response_type":"plan"`, `Use SQLite instead of Redis`, `Use SQLite sessions with 24h TTL.`} {
+		if !strings.Contains(hydrated, want) {
+			t.Fatalf("missing %q in hydrated messages:\n%s", want, hydrated)
+		}
+	}
+}

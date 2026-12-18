@@ -257,11 +257,25 @@ func v1BuildApprovalView(a *sessionstore.ApprovalState, folder string) v1Approva
 		}
 		if a.Kind == "question" {
 			ap.Question = reqReason
+			ap.ResponseType, _ = a.Payload["response_type"].(string)
+			ap.Content, _ = a.Payload["content"].(string)
+			if st, ok := a.Payload["steps"]; ok {
+				ap.Steps = st
+			}
+			ap.ApproveLabel, _ = a.Payload["approve_label"].(string)
+			ap.DenyLabel, _ = a.Payload["deny_label"].(string)
 			if ch, ok := a.Payload["choices"]; ok {
 				ap.Choices = ch
 			}
+			ap.Recommended, _ = a.Payload["recommended"].(string)
+			if am, ok := a.Payload["allow_multiple"].(bool); ok {
+				ap.AllowMultiple = &am
+			}
 			if ac, ok := a.Payload["allow_custom"].(bool); ok {
 				ap.AllowCustom = &ac
+			}
+			if fm, ok := a.Payload["form"]; ok {
+				ap.Form = fm
 			}
 		}
 		if a.Kind == "mode_switch" {
@@ -684,11 +698,35 @@ func v1ApprovalPartOf(ap *sessionstore.ApprovalState, folder string) map[string]
 	if view.Question != "" {
 		part["question"] = view.Question
 	}
+	if view.ResponseType != "" {
+		part["response_type"] = view.ResponseType
+	}
+	if view.Content != "" {
+		part["content"] = view.Content
+	}
+	if view.Steps != nil {
+		part["steps"] = view.Steps
+	}
+	if view.ApproveLabel != "" {
+		part["approve_label"] = view.ApproveLabel
+	}
+	if view.DenyLabel != "" {
+		part["deny_label"] = view.DenyLabel
+	}
 	if view.Choices != nil {
 		part["choices"] = view.Choices
 	}
+	if view.Recommended != "" {
+		part["recommended"] = view.Recommended
+	}
+	if view.AllowMultiple != nil {
+		part["allow_multiple"] = *view.AllowMultiple
+	}
 	if view.AllowCustom != nil {
 		part["allow_custom"] = *view.AllowCustom
+	}
+	if view.Form != nil {
+		part["form"] = view.Form
 	}
 	return part
 }

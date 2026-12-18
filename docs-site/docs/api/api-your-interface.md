@@ -198,7 +198,7 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 | `widget.updated` | `id`, `kind`, `state` | Render or update a declarative UI widget. |
 | `preview.updated` | `id`, `url`, `status`, `payload` | Open or refresh a live preview pane. |
 | `plan.updated` | `goal` or `todo` (`{id, status, title?}`) | Update the task checklist or goal banner (preserve existing `title` when status-only updates omit `title`). |
-| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `action`, `tool`, `server`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, multiple-choice question, opt-out mode-switch bar, or run a client tool. Stream closes on blocking approvals (`tool_call`, `question`, `client_tool`) when `until=settled` or `stream: true`, and stays open across opt-out `mode_switch` windows. |
+| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `response_type` (`answer`, `approval`, `plan`), `action`, `tool`, `server`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `content`, `steps`, `approve_label`, `deny_label`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, plan review document (`response_type: "plan"`), multiple-choice question, opt-out mode-switch bar, or run a client tool. Stream closes on blocking approvals (`tool_call`, `question`, `client_tool`) when `until=settled` or `stream: true`, and stays open across opt-out `mode_switch` windows. |
 | `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `scope`, `reason` | Collapse the interactive controls and show the recorded outcome (`scope: "session"` when resolved with `approve_always`). |
 | `queue.updated` | `action` (`queued`, `started`, `cancelled`, `cleared`), `id`, `client_message_id`, `message`, `position`, `inject` | Update the live queued-messages bar above the composer; cancel any queued item mid-turn via `DELETE /v1/conversations/{id}/queue/{id}`. |
 | `agent.started` | `run`, `agent`, `conversation`, `task` | Show a sub-agent activity card. |
@@ -367,6 +367,34 @@ Submit the user's answer directly with `answer` (which implies
 ```
 
 Send `{"decision": "deny", "stream": true}` if the user dismisses the question.
+
+### Plan review and multi-plan revisions (`kind: "question"`, `response_type: "plan"`)
+
+When an agent submits an implementation plan via `ask_user` with
+`response_type: "plan"`, `approval.requested` (and hydrated `parts[]` entries)
+carries `question` (plan title), `content` (full Markdown document), optional
+`steps` (`[{title, detail?}]`), `approve_label`, and `deny_label`. Multiple
+plans can be submitted across a single conversation (for example, after a
+revision request or for a second feature later in the session); each plan keeps
+its own `id`, status, and edited content in history.
+
+- **Approve (with optional in-place Markdown edits and atomic mode switch)**:
+  pass `"decision": "approve"`, optional `"answer"` containing the user's edited
+  Markdown document, and optional `"mode"` (such as `"build"`) so the runtime
+  switches modes and resumes execution immediately:
+
+```json
+{
+  "decision": "approve",
+  "answer": "## Architecture\n1. Use SQLite session store...",
+  "mode": "build",
+  "stream": true
+}
+```
+
+- **Request changes**: pass `"decision": "deny"` with `"reason"` explaining what
+  to revise (or send a normal user message with `"supersede_approvals": true`).
+  The agent remains in `plan` mode and submits a revised plan.
 
 ### A tool your interface runs
 

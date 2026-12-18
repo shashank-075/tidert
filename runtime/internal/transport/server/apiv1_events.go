@@ -186,7 +186,7 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		}
 		if a.Kind == "question" {
 			out["question"] = a.Reason
-			for _, k := range []string{"choices", "allow_custom", "default", "placeholder", "multiline"} {
+			for _, k := range []string{"response_type", "content", "steps", "approve_label", "deny_label", "choices", "recommended", "allow_multiple", "allow_custom", "default", "placeholder", "multiline", "form"} {
 				if v, ok := a.Payload[k]; ok {
 					out[k] = v
 				}

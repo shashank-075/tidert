@@ -247,7 +247,7 @@ func v1OpenAPIPaths() map[string]map[string]any {
 			"get": op("Stream or replay conversation SSE events (since, until=now|settled, agents=all)"),
 		},
 		"/v1/conversations/{conversation}/approvals/{approval}": {
-			"post": op("Approve/deny a tool call, answer a question, or return a client_tool output (supports wait and stream=true)"),
+			"post": op("Approve/deny a tool call or plan, answer a question, optionally switch mode on approval, or return a client_tool output (supports wait and stream=true)"),
 		},
 		"/v1/conversations/{conversation}/cancel": {
 			"post": op("Interrupt the active turn or sub-agent run"),
@@ -421,7 +421,7 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- `mode.changed`: active mode switched (`mode`, `label`).\n")
 	b.WriteString("- `widget.updated` / `preview.updated`: declarative UI widget state (`id`, `kind`, `state`) and live preview URL (`id`, `url`, `status`).\n")
 	b.WriteString("- `plan.updated`: `goal` or `todo` (`id`, `title`, `status`). Internal `memory.set_goal`, `memory.task_create` and `memory.task_update` calls are omitted from `tool.*` and `parts[]` by default so interfaces render one live task checklist card from `plan.updated` / `todos`.\n")
-	b.WriteString("- `approval.requested`: `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `tool`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms`.\n")
+	b.WriteString("- `approval.requested`: `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `response_type` (`answer`, `approval`, `plan`), `tool`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `content` (Markdown plan or draft for in-place user review/editing), `steps` (`[{title, detail?}]`), `approve_label`, `deny_label`, `choices`, `recommended`, `allow_multiple`, `allow_custom`, `form`, `from`, `to`, `from_label`, `to_label`, `timeout_ms`. When approving a `response_type: \"plan\"` proposal via `POST .../approvals/{id}`, pass `answer` with any user-edited Markdown and optional `mode` (such as `\"build\"`) to switch mode and start execution in one atomic request.\n")
 	b.WriteString("- `approval.resolved`: `id`, `decision` (`approved`, `denied`, `answered`), optional `scope` (`session` on `approve_always`), `reason`.\n")
 	b.WriteString("- `queue.updated`: live message queue state (`action`: `queued`, `started`, `cancelled`, `cleared`, plus `id`, `client_message_id`, `message`, `position`, `inject`). Cancel any queued entry mid-turn via `DELETE /v1/conversations/{id}/queue/{id}`.\n")
 	b.WriteString("- `agent.started` / `agent.progress` / `agent.ended`: sub-agent runs (`run`, `agent`, `conversation`, `task`, `tool_calls`, `duration_ms`).\n")
