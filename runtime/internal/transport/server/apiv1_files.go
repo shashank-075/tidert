@@ -373,6 +373,57 @@ func (d *Daemon) v1ConversationFileLink(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+func v1NormalizeWorkspaceDiff(data any) any {
+	m, ok := data.(map[string]any)
+	if !ok {
+		return data
+	}
+	if unified, hasSingle := m["unified"].(string); hasSingle {
+		out := make(map[string]any, len(m)+2)
+		for k, v := range m {
+			out[k] = v
+		}
+		out["diff"] = unified
+		if ins, ok := m["insertions"]; ok {
+			out["additions"] = ins
+		}
+		return out
+	}
+	rawFiles, hasFiles := m["files"].([]map[string]any)
+	if !hasFiles {
+		return m
+	}
+	files := make([]map[string]any, 0, len(rawFiles))
+	var combined []string
+	for _, entry := range rawFiles {
+		item := make(map[string]any, len(entry)+3)
+		for k, v := range entry {
+			item[k] = v
+		}
+		unified, _ := entry["unified_diff_pending"].(string)
+		item["diff"] = unified
+		if ins, ok := entry["insertions_pending"]; ok {
+			item["additions"] = ins
+		}
+		if del, ok := entry["deletions_pending"]; ok {
+			item["deletions"] = del
+		}
+		if unified != "" && entry["validation"] != "approved" {
+			combined = append(combined, strings.TrimRight(unified, "\n"))
+		}
+		files = append(files, item)
+	}
+	out := make(map[string]any, len(m)+4)
+	for k, v := range m {
+		out[k] = v
+	}
+	out["files"] = files
+	out["data"] = files
+	out["diff"] = strings.Join(combined, "\n")
+	out["next_cursor"] = nil
+	return out
+}
+
 func (d *Daemon) v1ConversationFilesDiff(w http.ResponseWriter, r *http.Request) {
 	sid, _, ok := d.v1Conversation(w, r)
 	if !ok {
@@ -380,7 +431,7 @@ func (d *Daemon) v1ConversationFilesDiff(w http.ResponseWriter, r *http.Request)
 	}
 	wd := d.sessionFolder(sid)
 	if wd == "" {
-		v1OK(w, http.StatusOK, map[string]any{"data": []any{}, "next_cursor": nil})
+		v1OK(w, http.StatusOK, map[string]any{"data": []any{}, "files": []any{}, "diff": "", "count": 0, "next_cursor": nil})
 		return
 	}
 	if rawPath := strings.TrimSpace(r.URL.Query().Get("path")); rawPath != "" {
@@ -396,18 +447,18 @@ func (d *Daemon) v1ConversationFilesDiff(w http.ResponseWriter, r *http.Request)
 		}
 		data, err := d.invokeWorkspace(r.Context(), "diff", wd, map[string]any{"path": cleanRel})
 		if err != nil {
-			v1OK(w, http.StatusOK, map[string]any{"path": cleanRel, "diff": ""})
+			v1OK(w, http.StatusOK, map[string]any{"path": cleanRel, "diff": "", "unified": "", "additions": 0, "deletions": 0})
 			return
 		}
-		v1OK(w, http.StatusOK, data)
+		v1OK(w, http.StatusOK, v1NormalizeWorkspaceDiff(data))
 		return
 	}
 	data, err := d.invokeWorkspace(r.Context(), "changes", wd, map[string]any{"include_diffs": true})
 	if err != nil {
-		v1OK(w, http.StatusOK, map[string]any{"data": []any{}, "next_cursor": nil})
+		v1OK(w, http.StatusOK, map[string]any{"data": []any{}, "files": []any{}, "diff": "", "count": 0, "next_cursor": nil})
 		return
 	}
-	v1OK(w, http.StatusOK, data)
+	v1OK(w, http.StatusOK, v1NormalizeWorkspaceDiff(data))
 }
 
 func (d *Daemon) v1ConversationFilesReview(w http.ResponseWriter, r *http.Request) {
@@ -416,14 +467,20 @@ func (d *Daemon) v1ConversationFilesReview(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req struct {
-		Action  string   `json:"action"`
-		Paths   []string `json:"paths"`
-		Message string   `json:"message"`
+		Action   string   `json:"action"`
+		Path     string   `json:"path"`
+		Paths    []string `json:"paths"`
+		Message  string   `json:"message"`
+		Revision int      `json:"revision"`
 	}
 	if !v1Decode(w, r, &req) {
 		return
 	}
-	switch req.Action {
+	action := req.Action
+	if action == "accept" {
+		action = "approve"
+	}
+	switch action {
 	case "approve", "reject", "commit", "revert":
 	default:
 		v1Invalid(w, r, "action", "approve, reject, commit or revert")
@@ -435,8 +492,12 @@ func (d *Daemon) v1ConversationFilesReview(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	pp := workdir.NewPolicy(workdir.Options{Root: wd})
-	cleanPaths := make([]string, 0, len(req.Paths))
-	for _, p := range req.Paths {
+	rawPaths := append([]string{}, req.Paths...)
+	if strings.TrimSpace(req.Path) != "" {
+		rawPaths = append(rawPaths, req.Path)
+	}
+	cleanPaths := make([]string, 0, len(rawPaths))
+	for _, p := range rawPaths {
 		cleanRel, valid := v1ValidRelativeFilePath(p)
 		if !valid {
 			v1Invalid(w, r, "paths", "relative file paths without hidden segments")
@@ -448,11 +509,19 @@ func (d *Daemon) v1ConversationFilesReview(w http.ResponseWriter, r *http.Reques
 		}
 		cleanPaths = append(cleanPaths, cleanRel)
 	}
-	if (req.Action == "approve" || req.Action == "reject") && len(cleanPaths) == 0 {
-		v1Invalid(w, r, "paths", "at least one file path is required")
-		return
+	extra := map[string]any{"paths": cleanPaths, "message": req.Message}
+	if action == "revert" {
+		if len(cleanPaths) != 1 {
+			v1Invalid(w, r, "path", "a single relative file path is required for revert")
+			return
+		}
+		if req.Revision < 1 {
+			v1Invalid(w, r, "revision", "a 1-based revision is required for revert")
+			return
+		}
+		extra = map[string]any{"path": cleanPaths[0], "revision": req.Revision}
 	}
-	data, err := d.invokeWorkspace(r.Context(), req.Action, wd, map[string]any{"paths": cleanPaths, "message": req.Message})
+	data, err := d.invokeWorkspace(r.Context(), action, wd, extra)
 	if err != nil {
 		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "workspace_review_failed", Message: err.Error()})
 		return
