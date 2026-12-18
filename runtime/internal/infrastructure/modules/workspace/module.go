@@ -97,7 +97,8 @@ func New() *Module {
 		Internal:    true,
 		RiskLevel:   tool.RiskMedium,
 		Params: []tool.ParamSpec{wd,
-			{Name: "paths", Type: "array", Description: "Paths to reject (revert to baseline).", Items: &tool.ParamSpec{Type: "string"}}},
+			{Name: "paths", Type: "array", Description: "Paths to reject (revert to baseline).", Items: &tool.ParamSpec{Type: "string"}},
+			{Name: "all", Type: "boolean", Description: "Reject every pending change when no paths are given. Refused in the user's own Git repository."}},
 		Handler: m.reject,
 	})
 	m.RegisterTool(module.Tool{
@@ -457,8 +458,14 @@ func (m *Module) revertCommit(_ context.Context, raw json.RawMessage) (tool.Resu
 	return tool.Result{Success: true, Data: map[string]any{"reverted": reverted, "sha": p.Sha}}, nil
 }
 
+type rejectParams struct {
+	Workdir string   `json:"workdir"`
+	Paths   []string `json:"paths"`
+	All     bool     `json:"all"`
+}
+
 func (m *Module) reject(_ context.Context, raw json.RawMessage) (tool.Result, error) {
-	var p stageParams
+	var p rejectParams
 	if err := json.Unmarshal(raw, &p); err != nil || p.Workdir == "" {
 		return errResult("reject: 'workdir' is required"), nil
 	}
@@ -468,6 +475,12 @@ func (m *Module) reject(_ context.Context, raw json.RawMessage) (tool.Result, er
 	}
 	paths := p.Paths
 	if len(paths) == 0 {
+		if !p.All {
+			return tool.Result{Success: true, Data: map[string]any{"rejected": 0}}, nil
+		}
+		if r.OwnRepo() {
+			return errResult("reject: name the paths to reject; rejecting everything is refused in your own repository, where pending changes may be yours"), nil
+		}
 		ch, cerr := r.Changes()
 		if cerr != nil {
 			return errResult(cerr.Error()), nil

@@ -407,6 +407,10 @@ type Change struct {
 	Staged bool   `json:"staged"`
 }
 
+// OwnRepo reports whether the workspace is the user's own Git repository, where
+// pending changes may include edits the agent never made.
+func (r *Repo) OwnRepo() bool { return r.realGit }
+
 func (r *Repo) Changes() ([]Change, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

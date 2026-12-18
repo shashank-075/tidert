@@ -564,7 +564,7 @@ calls:
 4. **Accept, revert, or commit changes (`POST /v1/conversations/{id}/files/review`)**:
    - Accept all pending workspace edits: `{"action": "approve"}` (or pass
      `"paths": ["src/token.mjs"]` to accept specific files).
-   - Revert all pending workspace edits back to baseline: `{"action": "reject"}`
+   - Revert all pending workspace edits back to baseline: `{"action": "reject", "all": true}`. A reject without `paths` and without `all` is refused. When the workspace is the user's own Git repository, `all` is refused too, because its pending changes may be the user's own: name the paths.
      (or pass `"paths": ["src/token.mjs"]` for specific files).
    - Commit pending workspace edits in Git: `{"action": "commit", "message": "feat: enforce token generation"}`
      (with optional `"paths"`).

@@ -446,6 +446,7 @@ func (d *Daemon) v1ConversationFilesReview(w http.ResponseWriter, r *http.Reques
 		Paths    []string `json:"paths"`
 		Message  string   `json:"message"`
 		Revision int      `json:"revision"`
+		All      bool     `json:"all"`
 	}
 	if !v1Decode(w, r, &req) {
 		return
@@ -484,6 +485,13 @@ func (d *Daemon) v1ConversationFilesReview(w http.ResponseWriter, r *http.Reques
 		cleanPaths = append(cleanPaths, cleanRel)
 	}
 	extra := map[string]any{"paths": cleanPaths, "message": req.Message}
+	if action == "reject" {
+		if len(cleanPaths) == 0 && !req.All {
+			v1Invalid(w, r, "paths", "name the paths to reject, or send all: true to reject every pending change")
+			return
+		}
+		extra["all"] = req.All
+	}
 	if action == "revert" {
 		if len(cleanPaths) != 1 {
 			v1Invalid(w, r, "path", "a single relative file path is required for revert")
