@@ -771,21 +771,38 @@ func (d *Daemon) v1ListStatus(sid string, turnActive bool) string {
 	return "running"
 }
 
+// v1SessionContainsQuery reads the visible messages in place, without a
+// snapshot copy, and without keeping a conversation it had to read from disk.
 func (d *Daemon) v1SessionContainsQuery(sid, lq string) bool {
-	if d.sessionStore == nil || lq == "" {
+	if lq == "" || d.sessionStore == nil {
 		return false
 	}
-	st, err := d.sessionStore.State(sid)
+	st, err := d.sessionStore.Peek(sid)
 	if err != nil || st == nil {
 		return false
 	}
-	snap := st.Snapshot()
-	for _, m := range sessionstore.ClientMessages(snap.Messages) {
-		if strings.Contains(strings.ToLower(m.Content), lq) {
+	st.RLock()
+	defer st.RUnlock()
+	for i := range st.Messages {
+		m := &st.Messages[i]
+		if m.Role == "system" || m.Internal || (m.Role == "assistant" && sessionstore.SilentReply(m.Content)) {
+			continue
+		}
+		if containsFold(m.Content, lq) {
 			return true
 		}
 	}
 	return false
+}
+
+func containsFold(s, lower string) bool {
+	if len(lower) > len(s) {
+		return false
+	}
+	if strings.Contains(s, lower) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(s), lower)
 }
 
 func (d *Daemon) v1GetConversation(w http.ResponseWriter, r *http.Request) {
