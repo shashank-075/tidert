@@ -1328,9 +1328,6 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 		return d.sessionStore.AppendDurable(ctxA, ev)
 	}
 	effectiveMode := strings.TrimSpace(req.Mode)
-	if effectiveMode == "" && state != nil {
-		effectiveMode = state.Snapshot().ActiveMode
-	}
 	in := harness.TurnInput{
 		AppID:           appID,
 		SessionID:       sid,
