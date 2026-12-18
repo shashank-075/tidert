@@ -1223,12 +1223,18 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		_ = d.sessionStore.FlushPending(r.Context())
 	}
 	_, _, pending := d.v1Progress(sid, 0)
-	found := false
-	for _, a := range pending {
-		found = found || a.ID == id
+	var target *v1Approval
+	for i := range pending {
+		if pending[i].ID == id {
+			target = &pending[i]
+		}
 	}
-	if !v1ApprovalRe.MatchString(id) || !found {
+	if !v1ApprovalRe.MatchString(id) || target == nil {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "approval_not_found", Message: "no action waiting with this id in this conversation"})
+		return
+	}
+	if trimmedMode != "" && target.ResponseType != "plan" && target.Kind != "mode_switch" {
+		v1Invalid(w, r, "mode", "only a plan approval switches modes")
 		return
 	}
 	internalAction := decision
@@ -1236,14 +1242,25 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		internalAction = "approved_always"
 	}
 	beforeSeq := d.v1LastSeq(sid)
-	applyTargetMode := func() {
-		if trimmedMode == "" || (decision != "approve" && decision != "approve_always") || d.sessionStore == nil {
-			return
+	switches := trimmedMode != "" && (decision == "approve" || decision == "approve_always") && d.sessionStore != nil
+	previousMode := ""
+	if switches {
+		if st, err := d.sessionStore.State(sid); err == nil && st != nil {
+			st.RLock()
+			previousMode = st.ActiveMode
+			st.RUnlock()
 		}
-		modeLabel := trimmedMode
+		if previousMode == "" && d.appMgr != nil {
+			if def, derr := d.appMgr.GetManifest(r.Context(), agent); derr == nil && def != nil && def.Runtime != nil {
+				previousMode = def.Runtime.DefaultMode
+			}
+		}
+	}
+	switchMode := func(to string) {
+		modeLabel := to
 		if d.appMgr != nil {
 			if def, derr := d.appMgr.GetManifest(r.Context(), agent); derr == nil && def != nil && def.Runtime != nil {
-				modeLabel = labelOf(def.Runtime.Modes, trimmedMode)
+				modeLabel = labelOf(def.Runtime.Modes, to)
 			}
 		}
 		_, _ = d.sessionStore.AppendDurable(r.Context(), sessionstore.Event{
@@ -1253,15 +1270,26 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 			UserID:    v1Caller(v1PrincipalOf(r.Context())),
 			Message: &sessionstore.MessagePayload{
 				Role:    "system",
-				Content: "Mode switched to: " + trimmedMode,
+				Content: "Mode switched to: " + to,
 				Extra: map[string]any{
 					"source":     "mode_switch",
-					"mode_id":    trimmedMode,
+					"mode_id":    to,
 					"mode_label": modeLabel,
 					"position":   "append",
 				},
 			},
 		})
+	}
+	approve := func() v1Reply {
+		if switches {
+			switchMode(trimmedMode)
+		}
+		x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/approve", nil,
+			map[string]any{"session_id": sid, "approval_id": id, "action": internalAction, "reason": reason})
+		if x.Status >= 300 && switches && previousMode != "" && previousMode != trimmedMode {
+			switchMode(previousMode)
+		}
+		return x
 	}
 	if req.Stream {
 		family := req.Agents == "all" || r.URL.Query().Get("agents") == "all"
@@ -1270,9 +1298,7 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer stop()
-		applyTargetMode()
-		x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/approve", nil,
-			map[string]any{"session_id": sid, "approval_id": id, "action": internalAction, "reason": reason})
+		x := approve()
 		if x.Status >= 300 {
 			v1Relay(w, r, x)
 			return
@@ -1282,9 +1308,7 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v1HoldOpen(w, req.Wait)
-	applyTargetMode()
-	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/approve", nil,
-		map[string]any{"session_id": sid, "approval_id": id, "action": internalAction, "reason": reason})
+	x := approve()
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return

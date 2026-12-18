@@ -387,7 +387,9 @@ its own `id`, status, and edited content in history.
 - **Approve (with optional in-place Markdown edits and atomic mode switch)**:
   pass `"decision": "approve"`, optional `"answer"` containing the user's edited
   Markdown document, and optional `"mode"` (such as `"build"`) so the runtime
-  switches modes and resumes execution immediately:
+  switches modes and resumes execution immediately. `mode` is accepted only on a
+  plan approval (`422` on any other action), and the previous mode is restored
+  when the approval itself fails:
 
 ```json
 {
