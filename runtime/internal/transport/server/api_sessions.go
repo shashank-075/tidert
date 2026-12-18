@@ -213,6 +213,29 @@ func visitorSessionRequest(req createSessionRequest) createSessionRequest {
 type firstMessageFollows struct{}
 type trustedWorkdirCtx struct{}
 
+type checkedModelCtx struct{}
+
+// withCheckedModel marks a session request whose model the /v1 surface has
+// already checked against the agent's offer; a widget visitor's own choice is
+// never restored without it.
+func withCheckedModel(ctx context.Context) context.Context {
+	return context.WithValue(ctx, checkedModelCtx{}, true)
+}
+
+func checkedModelOf(ctx context.Context) bool {
+	ok, _ := ctx.Value(checkedModelCtx{}).(bool)
+	return ok
+}
+
+// visitorModelChoice is the model a visitor's session may start on: the one
+// asked for, only when the /v1 surface checked it and the agent offers it.
+func (d *Daemon) visitorModelChoice(ctx context.Context, appID, model string) string {
+	if model == "" || !checkedModelOf(ctx) || !d.v1ClientModelAllowed(ctx, appID, model) {
+		return ""
+	}
+	return model
+}
+
 func withTrustedWorkdir(ctx context.Context) context.Context {
 	return context.WithValue(ctx, trustedWorkdirCtx{}, true)
 }
@@ -285,8 +308,8 @@ func (d *Daemon) createSession(w http.ResponseWriter, r *http.Request) {
 		if savedWorkdir != "" && trustedWorkdirOf(r.Context()) && !d.isolatesAgents() {
 			req.Workdir = savedWorkdir
 		}
-		if savedModel != "" && d.v1ClientModelAllowed(r.Context(), appID, savedModel) {
-			req.Model = savedModel
+		if m := d.visitorModelChoice(r.Context(), appID, savedModel); m != "" {
+			req.Model = m
 		}
 		if req.Message != "" {
 			if !d.visitorMayWrite(r) {

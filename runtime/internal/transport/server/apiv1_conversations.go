@@ -583,6 +583,9 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 	if req.Message != "" {
 		creator = creator.WithContext(withFirstMessageFollowing(creator.Context()))
 	}
+	if req.Model != "" {
+		creator = creator.WithContext(withCheckedModel(creator.Context()))
+	}
 	x := d.v1Call(creator, http.MethodPost, "/api/apps/"+url.PathEscape(req.Agent)+"/sessions", nil, body)
 	if x.Status != http.StatusCreated && x.Status != http.StatusOK {
 		if x.Status == http.StatusForbidden && strings.TrimSpace(req.Workdir) != "" {
