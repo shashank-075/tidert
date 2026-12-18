@@ -107,7 +107,7 @@ func (d *Daemon) operatorOwner(ctx context.Context, apps []string) string {
 			}
 		}
 	}
-	if installed {
+	if installed && (d.cfg == nil || !d.cfg.Auth.Enabled) {
 		return "local"
 	}
 	return ""
