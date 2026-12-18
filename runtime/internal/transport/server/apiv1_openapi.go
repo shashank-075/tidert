@@ -393,7 +393,7 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("## 1. Authentication\n\n")
 	b.WriteString("- Direct client token (`eut_...`) for Web, Desktop and Terminal:\n")
 	b.WriteString("  Your backend calls `POST /v1/users/{user_id}/token` once with its secret key (`Authorization: Bearer sk_...`) and optional `{\"claims\":{...},\"ttl\":3600,\"mcp_tokens\":{...}}` (add `\"allow_workdir\":true` only on a single-user local operator daemon when building a local Web or Desktop IDE).\n")
-	b.WriteString("  Pass the returned `token` (`eut_...`) to the client. Browser and Desktop WebView requests (`http://localhost:5173`, `tauri://localhost`, `http://tauri.localhost`) check `server.cors_origins` and the project's allowed origins; Terminal clients send no `Origin` header and work directly.\n")
+	b.WriteString("  Pass the returned `token` (`eut_...`) to the client. Browser and Desktop WebView requests (`http://localhost:5173`, `tauri://localhost`, `http://tauri.localhost`) check `server.cors_origins` and the project's allowed origins, neither of which includes the Tauri origins by default; Terminal clients send no `Origin` header and work directly.\n")
 	b.WriteString("- Server-to-server BFF (`sk_...`):\n")
 	b.WriteString("  Keep `sk_...` on your server and add `Runtime-User: <user_id>` on every request.\n")
 	b.WriteString("- Identity provider token exchange (RFC 8693):\n")

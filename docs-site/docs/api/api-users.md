@@ -69,7 +69,8 @@ How the runtime validates `eut_...` tokens:
   (for example `https://app.example.com`, `http://localhost:5173`,
   `tauri://localhost`, or `http://tauri.localhost`), it must match one of the
   project's configured `origins`. Unlisted origins receive
-  `403 origin_not_allowed`.
+  `403 origin_not_allowed`. `tided key create` adds no origin unless you pass
+  `--origin`, once per origin.
 - **Native processes and Terminal apps**: requests without an `Origin` header
   are accepted directly.
 - **Revocation**: calling `POST /v1/users/{id}/sign-out` increments the user's

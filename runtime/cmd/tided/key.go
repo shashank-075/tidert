@@ -37,7 +37,7 @@ func runKey(cfgPath string, args []string, out, errOut io.Writer) int {
 	var agents agentList
 	var origins agentList
 	fs.Var(&agents, "agent", "an agent (app id) the key may talk to; repeat it, or separate with commas")
-	fs.Var(&origins, "origin", "an allowed browser or desktop origin (defaults to server.cors_origins)")
+	fs.Var(&origins, "origin", "an allowed browser or desktop origin, repeatable; none by default")
 	name := fs.String("name", "", "a name for the key's project (default: its agents)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -65,11 +65,7 @@ func runKey(cfgPath string, args []string, out, errOut io.Writer) int {
 		fmt.Fprintf(errOut, "key create: prepare the database: %v\n", err)
 		return 1
 	}
-	effectiveOrigins := []string(origins)
-	if len(effectiveOrigins) == 0 {
-		effectiveOrigins = cfg.Server.CORSOrigins
-	}
-	raw, err := publicapi.New(gdb).CreateOperatorKeyWithOrigins(context.Background(), agents, *name, effectiveOrigins)
+	raw, err := publicapi.New(gdb).CreateOperatorKeyWithOrigins(context.Background(), agents, *name, origins)
 	if err != nil {
 		fmt.Fprintf(errOut, "key create: %v\n", err)
 		return 1
