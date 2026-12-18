@@ -686,6 +686,7 @@ func (d *Daemon) v1ListConversations(w http.ResponseWriter, r *http.Request) {
 		ID        string `json:"id"`
 		Agent     string `json:"agent"`
 		Title     string `json:"title"`
+		Status    string `json:"status"`
 		UpdatedAt string `json:"updated_at,omitempty"`
 		updated   string
 	}
@@ -727,10 +728,11 @@ func (d *Daemon) v1ListConversations(w http.ResponseWriter, r *http.Request) {
 			}
 			title, _ := s["title"].(string)
 			upd, _ := s["updated_at"].(string)
+			turnActive, _ := s["turn_active"].(bool)
 			if query != "" && !matched[id] && !strings.Contains(strings.ToLower(title), lq) && !d.v1SessionContainsQuery(id, lq) {
 				continue
 			}
-			rows = append(rows, row{ID: id, Agent: a, Title: title, UpdatedAt: upd, updated: upd})
+			rows = append(rows, row{ID: id, Agent: a, Title: title, Status: d.v1ListStatus(id, turnActive), UpdatedAt: upd, updated: upd})
 		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].updated > rows[j].updated })
@@ -743,6 +745,18 @@ func (d *Daemon) v1ListConversations(w http.ResponseWriter, r *http.Request) {
 		next = strconv.Itoa(end)
 	}
 	v1OK(w, http.StatusOK, map[string]any{"data": nonNil(rows[offset:end]), "next_cursor": next})
+}
+
+func (d *Daemon) v1ListStatus(sid string, turnActive bool) string {
+	running := turnActive || (d.sessionRunner != nil && d.sessionRunner.IsRunning(sid))
+	if !running {
+		return "idle"
+	}
+	if d.sessionStore != nil {
+		_, _, pending := d.v1Progress(sid, 0)
+		return v1Status(running, pending)
+	}
+	return "running"
 }
 
 func (d *Daemon) v1SessionContainsQuery(sid, lq string) bool {

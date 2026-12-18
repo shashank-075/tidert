@@ -231,13 +231,19 @@ cluttering the input after completion.
 
 Follow these seven rules in your client state reducer:
 
-1. **Optimistic sidebar entry and post-turn auto-title**: when opening a new
-   conversation with `stream: true`, insert the session into your sidebar as
-   soon as `event: conversation` arrives, using a short preview of the user's
-   first prompt when `title` is `""` (so the sidebar never flashes a raw UUID).
-   Automatic session titling runs asynchronously 1 to 5 seconds *after*
-   `turn.ended` closes a `stream: true` response. Catch the generated title
-   either by listening on `GET /v1/events` or by re-fetching
+1. **Optimistic sidebar entry, background turn indicators, and post-turn auto-title**:
+   when opening a new conversation with `stream: true`, insert the session into
+   your sidebar as soon as `event: conversation` arrives, using a short preview
+   of the user's first prompt when `title` is `""` (so the sidebar never flashes
+   a raw UUID). Each entry returned by `GET /v1/conversations` includes `status`
+   (`"idle"`, `"running"`, or `"waiting_approval"`), and subscribing to
+   `GET /v1/events` streams `turn.started`, `approval.requested`,
+   `approval.decided`, `conversation.updated`, and `turn.ended` tagged with
+   `"conversation": "<id>"` across all user sessions so your history sidebar
+   keeps live running spinners and auto-generated titles updated even when the
+   user switches to another conversation. Automatic session titling runs
+   asynchronously 1 to 5 seconds *after* `turn.ended` closes a `stream: true`
+   response; if you do not keep `GET /v1/events` open, re-fetch
    `GET /v1/conversations/{id}` 2 to 5 seconds after the first turn completes
    while `title` is still empty.
 2. **Coalesce `turn.retry` in place**: transient provider errors (`429`, `502`,
