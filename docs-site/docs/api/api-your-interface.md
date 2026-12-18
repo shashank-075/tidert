@@ -263,15 +263,16 @@ Follow these seven rules in your client state reducer:
    transition by posting `{"decision": "deny", "stream": true}` to
    `/v1/conversations/{id}/approvals/{id}`.
 6. **Roll up multi-step agentic loops between any opening text and the final response**:
-   when a turn invokes tools or sub-agents, keep any opening assistant text
-   emitted *before* the first tool call visible above the turn rollup (so text
-   already shown on screen never vanishes when the first tool starts), fold all
-   loop steps (reasoning blocks, mid-loop narration messages between tool calls,
+   when a turn invokes tools or sub-agents, keep any opening assistant text and
+   answered `kind: "question"` cards emitted *before* the first tool call
+   visible above the turn rollup (so text or clarifications already shown on
+   screen never vanish when the first tool starts), fold all loop steps
+   (reasoning blocks, mid-loop narration messages between tool calls,
    explorations, shell commands, and per-file unified diffs) into one
    collapsed-by-default turn summary header displaying total step count,
    duration, and consolidated created/modified/deleted file counts (`+add -del`),
-   and render pending approvals/questions plus the trailing final assistant
-   conclusion directly visible below.
+   and render pending approvals, `kind: "question"` cards, and the trailing
+   final assistant conclusion directly visible below.
 7. **Settle all in-flight state cleanly on Stop (`POST .../cancel`) and serialize relaunch**:
    when the user clicks Stop (`POST /v1/conversations/{id}/cancel`), abort your
    active SSE `AbortController` immediately, finalize any streaming reasoning or
@@ -401,7 +402,11 @@ GET /v1/conversations/{id}/messages?include=parts
 The response includes the conversation metadata (`status`, `last_seq`,
 `pending_approvals`, `context_window`, `goal`, `todos`) and `data`, where every
 message carries an ordered `parts` array (`thinking`, `tool` with parsed
-`result`, `subagent`, `text`, `approval`, `attachment`).
+`result`, `subagent`, `text`, `approval`, `attachment`). Each `approval` part
+carries `status` (`"pending"`, `"approved"`, `"denied"`, or `"answered"`), and
+resolved `kind: "question"` parts retain `question` alongside `reason` (the
+submitted answer) so your UI renders interactive controls only when
+`status === "pending"` and a compact answered summary otherwise.
 
 1. Render `data` and `pending_approvals` directly into your state store.
 2. If `status === "running"`, attach to the live tail from `last_seq`:

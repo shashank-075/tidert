@@ -158,16 +158,17 @@ func applyLocked(s *SessionState, ev *Event) {
 			return
 		}
 		s.Approvals[ev.Approval.ID] = &ApprovalState{
-			ID:         ev.Approval.ID,
-			Kind:       ev.Approval.Kind,
-			Payload:    ev.Approval.Payload,
-			Status:     orDefault(ev.Approval.Status, "pending"),
-			Reason:     ev.Approval.Reason,
-			CreatedAt:  ev.TsUnixNano,
-			AgentID:    ev.Approval.AgentID,
-			ToolName:   ev.Approval.ToolName,
-			ToolParams: ev.Approval.ToolParams,
-			RiskLevel:  ev.Approval.RiskLevel,
+			ID:            ev.Approval.ID,
+			Kind:          ev.Approval.Kind,
+			Payload:       ev.Approval.Payload,
+			Status:        orDefault(ev.Approval.Status, "pending"),
+			Reason:        ev.Approval.Reason,
+			RequestReason: ev.Approval.Reason,
+			CreatedAt:     ev.TsUnixNano,
+			AgentID:       ev.Approval.AgentID,
+			ToolName:      ev.Approval.ToolName,
+			ToolParams:    ev.Approval.ToolParams,
+			RiskLevel:     ev.Approval.RiskLevel,
 		}
 
 	case EventApprovalGranted, EventApprovalDenied:
@@ -187,6 +188,7 @@ func applyLocked(s *SessionState, ev *Event) {
 				ap.Status = ApprovalAnswered
 			}
 		}
+		ap.DecisionReason = ev.Approval.Reason
 		ap.Reason = ev.Approval.Reason
 		ap.ResolvedAt = ev.TsUnixNano
 

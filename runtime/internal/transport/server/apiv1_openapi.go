@@ -394,7 +394,7 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("   - Agent question (`kind: \"question\"`): `{\"answer\":\"Selected option\",\"stream\":true}`\n")
 	b.WriteString("   - Client UI tool (`kind: \"client_tool\"`): `{\"output\":{\"opened\":true},\"stream\":true}`\n")
 	b.WriteString("5. Reload or switch conversations without a client database:\n")
-	b.WriteString("   `GET /v1/conversations/{id}/messages?include=parts` returns `status`, `last_seq`, `pending_approvals` and every message's ordered `parts` (`thinking`, `tool`, `subagent`, `text`, `approval`, `attachment`).\n")
+	b.WriteString("   `GET /v1/conversations/{id}/messages?include=parts` returns `status`, `last_seq`, `pending_approvals` and every message's ordered `parts` (`thinking`, `tool`, `subagent`, `text`, `approval`, `attachment`). Each `approval` part reports `status` (`pending`, `approved`, `denied`, `answered`), and resolved `question` parts preserve `question` plus `reason` (the user's answer) so interfaces render interactive controls only while `status` is `pending`.\n")
 	b.WriteString("   If `status` is `\"running\"`, attach to `GET /v1/conversations/{id}/events?since=<last_seq>&until=settled&agents=all`.\n\n")
 	b.WriteString("## 3. SSE Events (`text/event-stream`)\n\n")
 	b.WriteString("Each block has `id: <seq>` (omitted on nested sub-agent events), `event: <kind>` and `data: <json>`.\n")

@@ -172,13 +172,15 @@ type ToolCallState struct {
 }
 
 type ApprovalState struct {
-	ID         string         `json:"id"`
-	Kind       string         `json:"kind"`
-	Payload    map[string]any `json:"payload,omitempty"`
-	Status     string         `json:"status"`
-	Reason     string         `json:"reason,omitempty"`
-	CreatedAt  int64          `json:"created_at"`
-	ResolvedAt int64          `json:"resolved_at,omitempty"`
+	ID             string         `json:"id"`
+	Kind           string         `json:"kind"`
+	Payload        map[string]any `json:"payload,omitempty"`
+	Status         string         `json:"status"`
+	Reason         string         `json:"reason,omitempty"`
+	RequestReason  string         `json:"request_reason,omitempty"`
+	DecisionReason string         `json:"decision_reason,omitempty"`
+	CreatedAt      int64          `json:"created_at"`
+	ResolvedAt     int64          `json:"resolved_at,omitempty"`
 
 	AgentID    string         `json:"agent_id,omitempty"`
 	ToolName   string         `json:"tool_name,omitempty"`

@@ -792,4 +792,127 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 	if agLLMSRec.Code != http.StatusOK || !strings.Contains(agTxt, "Workdir mode: `required`") || !strings.Contains(agTxt, `"execute"`) || strings.ContainsRune(agTxt, '—') || strings.ContainsRune(agTxt, '–') {
 		t.Fatalf("unexpected /v1/agents/coder/llms.txt (%d):\n%s", agLLMSRec.Code, agTxt)
 	}
+
+	qSID := "conv-coder-question"
+	qBaseTs := int64(1_800_000_000_000_000_000)
+	qStep := int64(0)
+	appendQ := func(ev sessionstore.Event) {
+		t.Helper()
+		qStep++
+		ev.SessionID = qSID
+		ev.AppID = "coder"
+		ev.UserID = eveOwner
+		ev.TsUnixNano = qBaseTs + qStep*1_000_000
+		if _, err := bus.AppendDurable(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendQ(sessionstore.Event{
+		Type: sessionstore.EventSessionStarted,
+		Meta: &sessionstore.MetaPayload{Title: "Question history"},
+	})
+	appendQ(sessionstore.Event{
+		Type:    sessionstore.EventUserMessage,
+		Message: &sessionstore.MessagePayload{Role: "user", Content: "Which feature can you add?"},
+	})
+	appendQ(sessionstore.Event{
+		Type: sessionstore.EventAssistantMessage,
+		Message: &sessionstore.MessagePayload{
+			Role:        "assistant",
+			Content:     "Here are the options:",
+			ToolCallIDs: []string{"c-ask"},
+		},
+	})
+	appendQ(sessionstore.Event{
+		Type: sessionstore.EventToolCall,
+		Tool: &sessionstore.ToolPayload{
+			CallID:    "c-ask",
+			Name:      "context_builder.ask_user",
+			Arguments: map[string]any{"question": "Pick a feature", "choices": []string{"Dark mode", "Drag and drop"}},
+			Status:    "pending",
+		},
+	})
+	appendQ(sessionstore.Event{
+		Type: sessionstore.EventApprovalRequest,
+		Approval: &sessionstore.ApprovalPayload{
+			ID:     "q-feat-1",
+			Kind:   "question",
+			Status: "pending",
+			Reason: "Pick a feature",
+			Payload: map[string]any{
+				"choices":      []string{"Dark mode", "Drag and drop"},
+				"allow_custom": true,
+			},
+		},
+	})
+	appendQ(sessionstore.Event{
+		Type: sessionstore.EventApprovalGranted,
+		Approval: &sessionstore.ApprovalPayload{
+			ID:     "q-feat-1",
+			Status: "approve",
+			Reason: "Drag and drop",
+		},
+	})
+	appendQ(sessionstore.Event{
+		Type: sessionstore.EventToolResult,
+		Tool: &sessionstore.ToolPayload{
+			CallID: "c-ask",
+			Name:   "context_builder.ask_user",
+			Status: "completed",
+			Output: `{"status":"answered","user_response":"Drag and drop"}`,
+			Parts:  []sessionstore.MessagePart{{Type: "text", Text: `{"status":"answered","user_response":"Drag and drop"}`}},
+		},
+	})
+	appendQ(sessionstore.Event{
+		Type: sessionstore.EventToolCall,
+		Tool: &sessionstore.ToolPayload{CallID: "c-edit-dd", Name: "filesystem.edit", Arguments: map[string]any{"path": "app.js"}, Status: "pending"},
+	})
+	appendQ(sessionstore.Event{
+		Type: sessionstore.EventToolResult,
+		Tool: &sessionstore.ToolPayload{
+			CallID: "c-edit-dd",
+			Name:   "filesystem.edit",
+			Status: "completed",
+			Output: `{"ok":true}`,
+			Parts:  []sessionstore.MessagePart{{Type: "text", Text: `{"ok":true}`}},
+		},
+	})
+	appendQ(sessionstore.Event{
+		Type: sessionstore.EventAssistantMessage,
+		Message: &sessionstore.MessagePayload{
+			Role:        "assistant",
+			Content:     "Drag and drop is ready.",
+			ToolCallIDs: []string{"c-edit-dd"},
+		},
+	})
+
+	rec, qRich := x.do(t, "GET", "/v1/conversations/"+qSID+"/messages?include=parts", clientAuth, "")
+	if rec.Code != http.StatusOK || qRich["status"] != "idle" || len(qRich["pending_approvals"].([]any)) != 0 {
+		t.Fatalf("expected settled question conversation with zero pending approvals: %d %v", rec.Code, qRich)
+	}
+	qData := qRich["data"].([]any)
+	if len(qData) != 3 {
+		t.Fatalf("expected user + 2 assistant messages, got %d: %v", len(qData), qData)
+	}
+	firstAsstParts := qData[1].(map[string]any)["parts"].([]any)
+	var foundResolvedQ bool
+	for _, rawP := range firstAsstParts {
+		pm := rawP.(map[string]any)
+		if pm["type"] == "approval" && pm["id"] == "q-feat-1" {
+			if pm["status"] != "approved" || pm["question"] != "Pick a feature" || pm["reason"] != "Drag and drop" {
+				t.Fatalf("answered question part hydrated with wrong status/question/reason: %v", pm)
+			}
+			foundResolvedQ = true
+		}
+	}
+	if !foundResolvedQ {
+		t.Fatalf("expected answered question part attached to the asking assistant message: %v", firstAsstParts)
+	}
+	secondAsstParts := qData[2].(map[string]any)["parts"].([]any)
+	for _, rawP := range secondAsstParts {
+		pm := rawP.(map[string]any)
+		if pm["type"] == "approval" && pm["id"] == "q-feat-1" {
+			t.Fatalf("answered question leaked onto later assistant message: %v", secondAsstParts)
+		}
+	}
 }

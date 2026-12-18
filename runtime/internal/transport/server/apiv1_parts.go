@@ -197,9 +197,34 @@ func v1DecorateEventData(kind string, data map[string]any, folder string, showIn
 	return true
 }
 
+func v1ApprovalStatusOf(raw string) string {
+	switch raw {
+	case "granted", "approved", "approve", "approved_always":
+		return "approved"
+	case "denied", "deny", "reject", "expired":
+		return "denied"
+	case "answered":
+		return "answered"
+	default:
+		return "pending"
+	}
+}
+
 func v1BuildApprovalView(a *sessionstore.ApprovalState, folder string) v1Approval {
 	params, _ := paramsInFolder(a.ToolParams, folder).(map[string]any)
 	srv, tl := v1SplitToolName(a.ToolName)
+	status := v1ApprovalStatusOf(a.Status)
+	reqReason := a.RequestReason
+	if reqReason == "" && a.Payload != nil {
+		reqReason, _ = a.Payload["question"].(string)
+	}
+	if reqReason == "" && status == "pending" {
+		reqReason = a.Reason
+	}
+	decReason := a.DecisionReason
+	if decReason == "" && status != "pending" && a.RequestReason == "" {
+		decReason = a.Reason
+	}
 	ap := v1Approval{
 		ID:        a.ID,
 		Kind:      a.Kind,
@@ -219,10 +244,16 @@ func v1BuildApprovalView(a *sessionstore.ApprovalState, folder string) v1Approva
 		}
 		if g, ok := a.Payload["guard"]; ok && g != nil {
 			ap.Guard = g
-			ap.Reason = a.Reason
+			if decReason != "" {
+				ap.Reason = decReason
+			} else if reqReason != "" {
+				ap.Reason = reqReason
+			} else {
+				ap.Reason = a.Reason
+			}
 		}
 		if a.Kind == "question" {
-			ap.Question = a.Reason
+			ap.Question = reqReason
 			if ch, ok := a.Payload["choices"]; ok {
 				ap.Choices = ch
 			}
@@ -231,8 +262,21 @@ func v1BuildApprovalView(a *sessionstore.ApprovalState, folder string) v1Approva
 			}
 		}
 	}
-	if ap.Reason == "" && a.Reason != "" && a.Kind != "question" {
-		ap.Reason = a.Reason
+	if a.Kind == "question" {
+		if ap.Question == "" {
+			ap.Question = reqReason
+		}
+		if status != "pending" && decReason != "" {
+			ap.Reason = decReason
+		}
+	} else if ap.Reason == "" {
+		if decReason != "" {
+			ap.Reason = decReason
+		} else if reqReason != "" {
+			ap.Reason = reqReason
+		} else if a.Reason != "" {
+			ap.Reason = a.Reason
+		}
 	}
 	return ap
 }
@@ -389,6 +433,19 @@ func (d *Daemon) v1BuildRichMessages(sid, app string, snap sessionstore.SessionS
 			prevTs = clientMsgs[idx-1].TsUnixNano
 		}
 		nextTs := m.TsUnixNano
+		for _, cid := range m.ToolCallIDs {
+			if tc := snap.ToolCalls[cid]; tc != nil {
+				if tc.StartedAt > nextTs {
+					nextTs = tc.StartedAt
+				}
+				if tc.CompletedAt > nextTs {
+					nextTs = tc.CompletedAt
+				}
+			}
+		}
+		if idx+1 < len(clientMsgs) && clientMsgs[idx+1].TsUnixNano > 0 && nextTs >= clientMsgs[idx+1].TsUnixNano {
+			nextTs = clientMsgs[idx+1].TsUnixNano - 1
+		}
 
 		if !hideWork && strings.TrimSpace(m.Reasoning) != "" {
 			parts = append(parts, map[string]any{"type": "thinking", "text": m.Reasoning})
@@ -539,10 +596,7 @@ func v1ToolPartOf(tc *sessionstore.ToolCallState, folder string, sessionRunning 
 
 func v1ApprovalPartOf(ap *sessionstore.ApprovalState, folder string) map[string]any {
 	view := v1BuildApprovalView(ap, folder)
-	status := ap.Status
-	if status == "" {
-		status = "pending"
-	}
+	status := v1ApprovalStatusOf(ap.Status)
 	part := map[string]any{
 		"type":   "approval",
 		"id":     view.ID,
@@ -550,6 +604,12 @@ func v1ApprovalPartOf(ap *sessionstore.ApprovalState, folder string) map[string]
 		"action": view.Action,
 		"status": status,
 		"params": nonNilMap(view.Params),
+	}
+	if view.CreatedAt != "" {
+		part["created_at"] = view.CreatedAt
+	}
+	if ts := v1Nano(ap.ResolvedAt); ts != "" {
+		part["resolved_at"] = ts
 	}
 	if view.Tool != "" {
 		part["tool"] = view.Tool

@@ -177,7 +177,7 @@ curl "https://agents.example.com/v1/conversations/34428ad3-.../messages?include=
           "action": "mcp_shop__refund_invoice",
           "server": "shop",
           "tool": "refund_invoice",
-          "status": "granted",
+          "status": "approved",
           "card": "Refund invoice #42 (190 EUR)",
           "params": { "id": 42 }
         },
@@ -190,7 +190,12 @@ curl "https://agents.example.com/v1/conversations/34428ad3-.../messages?include=
 ```
 
 Every `parts[]` item has a `type` discriminator: `thinking`, `tool`,
-`subagent`, `approval`, `text`, or `attachment`. Internal runtime discovery
+`subagent`, `approval`, `text`, or `attachment`. On `approval` parts, `status`
+uses the same canonical values as `approval.resolved` (`"pending"`,
+`"approved"`, `"denied"`, or `"answered"`), and resolved `kind: "question"`
+parts preserve both `question` (the agent's original prompt) and `reason` (the
+user's submitted answer) so reloaded history renders a read-only answered
+summary rather than an active form. Internal runtime discovery
 calls are omitted automatically, and workspace paths inside tool arguments are
 relativized to the conversation folder.
 

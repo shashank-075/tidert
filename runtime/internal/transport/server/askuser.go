@@ -72,6 +72,9 @@ func (b *askUserBridge) Ask(ctx context.Context, req harness.AskUserRequest) (st
 
 	id := uuid.NewString()
 	payload := map[string]any{}
+	if req.Question != "" {
+		payload["question"] = req.Question
+	}
 	if req.Content != "" {
 		payload["content"] = req.Content
 	}
