@@ -120,6 +120,11 @@ func v1OpenAPISchemas() map[string]any {
 			"question":     str,
 			"choices":      map[string]any{"type": "array", "items": str},
 			"allow_custom": boolean,
+			"from":         str,
+			"to":           str,
+			"from_label":   str,
+			"to_label":     str,
+			"timeout_ms":   num,
 			"created_at":   str,
 		}, "id", "action"),
 		"Conversation": obj(map[string]any{
@@ -416,7 +421,7 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- `mode.changed`: active mode switched (`mode`, `label`).\n")
 	b.WriteString("- `widget.updated` / `preview.updated`: declarative UI widget state (`id`, `kind`, `state`) and live preview URL (`id`, `url`, `status`).\n")
 	b.WriteString("- `plan.updated`: `goal` or `todo` (`id`, `title`, `status`). Internal `memory.set_goal`, `memory.task_create` and `memory.task_update` calls are omitted from `tool.*` and `parts[]` by default so interfaces render one live task checklist card from `plan.updated` / `todos`.\n")
-	b.WriteString("- `approval.requested`: `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `tool`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `to_label`, `timeout_ms`.\n")
+	b.WriteString("- `approval.requested`: `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `tool`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms`.\n")
 	b.WriteString("- `approval.resolved`: `id`, `decision` (`approved`, `denied`, `answered`), optional `scope` (`session` on `approve_always`), `reason`.\n")
 	b.WriteString("- `queue.updated`: live message queue state (`action`: `queued`, `started`, `cancelled`, `cleared`, plus `id`, `client_message_id`, `message`, `position`, `inject`). Cancel any queued entry mid-turn via `DELETE /v1/conversations/{id}/queue/{id}`.\n")
 	b.WriteString("- `agent.started` / `agent.progress` / `agent.ended`: sub-agent runs (`run`, `agent`, `conversation`, `task`, `tool_calls`, `duration_ms`).\n")

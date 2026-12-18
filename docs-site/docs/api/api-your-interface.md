@@ -508,11 +508,13 @@ calls:
         rather than falling back to historical `tool.result.diff` strings from
         completed tool calls.
 
-4. **Accept or revert changes (`POST /v1/conversations/{id}/files/review`)**:
+4. **Accept, revert, or commit changes (`POST /v1/conversations/{id}/files/review`)**:
    - Accept all pending workspace edits: `{"action": "approve"}` (or pass
      `"paths": ["src/token.mjs"]` to accept specific files).
    - Revert all pending workspace edits back to baseline: `{"action": "reject"}`
      (or pass `"paths": ["src/token.mjs"]` for specific files).
+   - Commit pending workspace edits in Git: `{"action": "commit", "message": "feat: enforce token generation"}`
+     (with optional `"paths"`).
    - Re-fetch `GET /v1/conversations/{id}/files/diff` and
      `GET /v1/conversations/{id}/files` after the `200 OK` response.
 
