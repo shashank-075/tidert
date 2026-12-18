@@ -86,16 +86,17 @@ describe("Session detail", () => {
     expect(screen.getByText("Every model call")).toBeInTheDocument();
   });
 
-  it("marks a call whose tokens the gateway estimated, and only that one", () => {
-    current.data = { ...data, events: [data.events[0], { ...data.events[2], usage_source: "estimate" }] };
+  it("marks a call whose tokens are not measured, and one the gateway counted", () => {
+    current.data = { ...data, events: [{ ...data.events[0], usage_source: "counted" }, { ...data.events[2], usage_source: "estimate" }] };
     render(
       <MemoryRouter initialEntries={["/sessions/s1"]}>
         <Routes><Route path="/sessions/:sessionId" element={<SessionDetail />} /></Routes>
       </MemoryRouter>,
     );
-    const marks = screen.getAllByText("estimated");
+    const marks = screen.getAllByText("not measured");
     expect(marks).toHaveLength(1);
     expect(marks[0]).toHaveAttribute("title", expect.stringContaining("The provider sent no usage"));
+    expect(screen.getAllByText("counted by the gateway")).toHaveLength(1);
     current.data = data;
   });
 

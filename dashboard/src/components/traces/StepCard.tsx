@@ -11,6 +11,52 @@ import { CallContent } from "./CallContent";
 import type { ContextPoint, ToolContext } from "@/lib/traces/context";
 import { ContextDiff, ToolExchange } from "./WhatTheAgentSaw";
 
+type PromptBreakdown = { measured: boolean; tokens?: Record<string, number>; pieces?: Record<string, number>; framing?: number; images?: number; tool_list?: { name: string; tokens: number }[] };
+
+const promptPartLabels: [string, string][] = [
+  ["instructions", "Instructions"],
+  ["tools", "Tool definitions"],
+  ["user", "User messages"],
+  ["assistant", "Agent replies"],
+  ["tool_calls", "Tool calls"],
+  ["tool_results", "Tool results"],
+];
+
+function promptParts(v: unknown): PromptBreakdown | null {
+  return v && typeof v === "object" && typeof (v as PromptBreakdown).measured === "boolean" ? (v as PromptBreakdown) : null;
+}
+
+export function PromptParts({ parts }: { parts: PromptBreakdown }) {
+  const pieces = parts.pieces ?? {};
+  if (!parts.measured || !parts.tokens) {
+    const listed = promptPartLabels.filter(([k]) => pieces[k]).map(([k, label]) => `${pieces[k]} ${label.toLowerCase()}`);
+    return <p className="text-[12.5px] text-muted-foreground">Not measured: this model's maker publishes no tokenizer, so only its provider can count its tokens.{listed.length > 0 && <> The prompt held {listed.join(", ")}.</>}</p>;
+  }
+  const rows: [string, number][] = promptPartLabels.filter(([k]) => (parts.tokens![k] ?? 0) > 0).map(([k, label]) => [label, parts.tokens![k]]);
+  if (parts.framing != null) rows.push(["Framing added by the provider", parts.framing]);
+  const total = rows.reduce((a, [, n]) => a + n, 0) || 1;
+  return (
+    <div className="space-y-1">
+      {rows.map(([label, n]) => (
+        <div key={label} className="flex items-center gap-2 text-[12.5px]">
+          <span className="w-40 flex-none truncate text-muted-foreground">{label}</span>
+          <span className="h-[5px] flex-1 overflow-hidden rounded-full bg-border"><i className="block h-full bg-[#7c8cff]" style={{ width: `${(n / total) * 100}%` }} /></span>
+          <span className="w-16 flex-none text-right tabular-nums">{tok(n)}</span>
+        </div>
+      ))}
+      {parts.images ? <p className="text-[12px] text-muted-foreground">{parts.images} {parts.images === 1 ? "image" : "images"}, counted by the provider only.</p> : null}
+      {parts.tool_list && parts.tool_list.length > 0 && (
+        <details className="text-[12px]">
+          <summary className="cursor-pointer text-muted-foreground">Each tool's definition</summary>
+          {parts.tool_list.map((t) => (
+            <div key={t.name} className="flex justify-between font-mono"><span className="truncate">{t.name}</span><span className="tabular-nums">{tok(t.tokens)}</span></div>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}
+
 function useCopy(): [string | null, (key: string, text: string) => void] {
   const [done, setDone] = useState<string | null>(null);
   return [
@@ -69,10 +115,11 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
     const secs = (s.end - s.start) / 1000;
     const attempts = Number(s.attributes["gateway.attempts"] ?? 1);
     const upstream = Number(s.attributes["gateway.cost.upstream_usd"] ?? NaN);
-    const est = s.attributes["gateway.usage.estimated"] === true ? " (estimated: the provider sent no usage)" : "";
+    const notMeasured = s.attributes["gateway.usage.estimated"] === true;
+    const counted = s.attributes["gateway.usage.counted"] === true ? " (counted by the gateway: the provider sent no usage)" : "";
     cells.push(
-      ["Tokens in", tok(s.tokensIn) + est],
-      ["Tokens out", tok(s.tokensOut) + est],
+      ["Tokens in", notMeasured ? "not measured" : tok(s.tokensIn) + counted],
+      ["Tokens out", notMeasured ? "not measured" : tok(s.tokensOut) + counted],
       ["Speed", secs > 0 && s.tokensOut > 0 ? `${Math.round(s.tokensOut / secs)} tok/s` : "—"],
       ["Provider", s.provider || "—"],
       ["Attempts", attempts > 1 ? `${attempts} (failover)` : "1"],
@@ -165,6 +212,11 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
             {toolContext.groupAdded < 0 ? <>The next model call read <span className="font-medium text-sky-400">{tok(-toolContext.groupAdded)}</span> fewer input tokens than the one before: earlier messages were trimmed or compacted</> : <>The next model call read <span className="font-medium text-sky-400">+{tok(toolContext.groupAdded)}</span> more input tokens than the one before, as the provider counted them: the agent's message asking for {toolContext.group > 1 ? "these tools" : "this tool"} and {toolContext.group > 1 ? "their results" : "its result"}</>}
             {toolContext.group > 1 && <>, for {toolContext.group} tools that ran between the same model calls (counted together, not per tool)</>}.
           </p>
+        </Section>
+      )}
+      {s.kind === "model" && promptParts(s.attributes["gateway.context"]) && (
+        <Section title="What the prompt was made of">
+          <PromptParts parts={promptParts(s.attributes["gateway.context"])!} />
         </Section>
       )}
       {modelContext && modelContext.tokens > 0 && (

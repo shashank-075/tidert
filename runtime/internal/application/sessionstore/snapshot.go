@@ -54,6 +54,7 @@ type SessionSnapshot struct {
 	ContextSystemTokens     int                       `json:"context_system_tokens,omitempty"`
 	ContextToolsTokens      int                       `json:"context_tools_tokens,omitempty"`
 	ContextMessageTokens    int                       `json:"context_message_tokens,omitempty"`
+	ContextBreakdown        *ContextBreakdown         `json:"context_breakdown,omitempty"`
 	ContextProviderTokens   int                       `json:"context_provider_tokens,omitempty"`
 	ContextProviderSeq      uint64                    `json:"context_provider_seq,omitempty"`
 	ContextMeasured         bool                      `json:"context_measured,omitempty"`

@@ -200,6 +200,9 @@ func (s *Store) write(batch []Span) {
 	if len(batch) == 0 {
 		return
 	}
+	for i := range batch {
+		batch[i].finish()
+	}
 	err := s.insert(ctx, batch)
 	if err != nil && s.pool.Dialect() == db.Postgres {
 		days := map[string]bool{}

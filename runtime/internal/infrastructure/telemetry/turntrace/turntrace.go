@@ -223,6 +223,7 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 				attribute.Int("tide.context.limit", c.Limit),
 				attribute.Float64("tide.context.pressure", c.Pressure),
 			)
+			t.span.SetAttributes(breakdownAttributes(c.Breakdown)...)
 		}
 	case sessionstore.EventSecurityDecision:
 		recordGuard(t, ev)
@@ -362,12 +363,12 @@ func contextEvent(ev sessionstore.Event) (string, []attribute.KeyValue, bool) {
 		}
 	case sessionstore.EventContextTokens:
 		if c := ev.CtxTokens; c != nil {
-			return "context measured", []attribute.KeyValue{
+			return "context measured", append([]attribute.KeyValue{
 				attribute.Int("tide.context.tokens", c.Total),
 				attribute.Int("tide.context.limit", c.Limit),
 				attribute.Int("tide.context.window", c.Window),
 				attribute.Float64("tide.context.pressure", c.Pressure),
-			}, true
+			}, breakdownAttributes(c.Breakdown)...), true
 		}
 	case sessionstore.EventContextCompacting:
 		if c := ev.CtxCompact; c != nil {
@@ -731,5 +732,28 @@ func recordGuard(t *openTurn, ev sessionstore.Event) {
 	}
 	if p.Observed {
 		span.SetAttributes(attribute.Bool("tide.tool.guard.observed", true))
+	}
+}
+
+// breakdownAttributes is what a measured context is made of, one attribute a part.
+func breakdownAttributes(b *sessionstore.ContextBreakdown) []attribute.KeyValue {
+	if b == nil {
+		return nil
+	}
+	return []attribute.KeyValue{
+		attribute.Int("tide.context.parts_total", b.Total),
+		attribute.Int("tide.context.instructions", b.Instructions),
+		attribute.Int("tide.context.tools", b.Tools),
+		attribute.Int("tide.context.summary", b.Summary),
+		attribute.Int("tide.context.recalls", b.Recalls),
+		attribute.Int("tide.context.user", b.User),
+		attribute.Int("tide.context.last_user", b.LastUser),
+		attribute.Int("tide.context.assistant", b.Assistant),
+		attribute.Int("tide.context.tool_calls", b.ToolCalls),
+		attribute.Int("tide.context.tool_results", b.ToolResults),
+		attribute.Int("tide.context.media", b.Media),
+		attribute.Int("tide.context.framing", b.Framing),
+		attribute.Bool("tide.context.framing_measured", b.FramingMeasured),
+		attribute.Bool("tide.context.exact", b.Exact),
 	}
 }

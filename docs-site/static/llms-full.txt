@@ -119,6 +119,7 @@ not run and nothing is billed.
 | `GET /v1/conversations` | The user's conversations, newest first (`agent`, `limit`, `cursor`). |
 | `GET /v1/conversations/{id}` | Its `status` and the actions waiting for a decision. |
 | `GET /v1/conversations/{id}/messages` | The user's and the agent's messages (`after` = a message id, `limit`). |
+| `GET /v1/conversations/{id}/context` | How full its context is (`tokens`, `limit`, `pressure`, `compact_at`) and [what it is made of](../language/06-context-management.md#what-the-context-is-made-of) (`breakdown`, `null` until the first turn has been measured). |
 
 A conversation of another user, or of another project, answers `404`: it does
 not exist for you.
@@ -546,6 +547,7 @@ nothing is lost, nothing comes twice.
 | `tool.result` | `id`, `name`, `status` (`completed` or `errored`), `output`, `error` | Close that line; `output` is the tool's text (often JSON). |
 | `approval.requested` | see below | A card the user answers. The turn waits. |
 | `approval.resolved` | `id`, `decision` (`approved`, `denied` or `answered`), `reason` | The card turns into « Approved » or « Rejected: *reason* », or the answer given. `answered`: the user wrote a message instead of deciding (`approval_on_message: answer`); the action was not run, remove the buttons. |
+| `context` | `tokens`, `limit`, `pressure`, `compact_at`, `breakdown` | A gauge of how full the agent's memory is, and [what fills it](../language/06-context-management.md#what-the-context-is-made-of). Sent after each turn. |
 | `error` | `code`, `message`, `retryable` | The turn failed. Show your own sentence; offer to retry when `retryable`. |
 | `turn.ended` | `status`: `done`, `errored` or `interrupted` | The agent is done: hide the spinner, enable sending. |
 | `agent.started` | `run`, `agent`, `conversation`, `task` | The agent handed a task to a sub-agent: a card « Writer · Draft the reply to Lena ». |
@@ -1056,13 +1058,24 @@ records the call as before, and the runtime works with any gateway.
 Token counts are the provider's own. The gateway asks every provider
 to report usage, including on streams. When a provider still sends
 none (an answer cut short, a client gone, a provider that never
-reports it), the gateway estimates the tokens from the prompt it sent
-and the text it received, with the model's tokenizer when it knows it.
-Such a call is stored with `usage_source = "estimate"` (otherwise
-`"provider"`), its span carries `gateway.usage.estimated`, the
-dashboard marks it "estimated", and `/admin/usage/summary` returns
-`estimated_requests`. An estimated call never feeds the measured
-weight of a tool.
+reports it), the gateway counts the call itself, after the request is
+over, so the client never waits for it:
+
+- for a model whose tokenizer is public, it counts the prompt it sent
+  (messages, tool calls and tool definitions) and the text it received
+  with that tokenizer, exactly. The call is stored with
+  `usage_source = "counted"`, its span carries `gateway.usage.counted`,
+  and the dashboard marks it "counted by the gateway". The count leaves
+  out the few tokens the provider adds around each message;
+- for a model whose maker publishes no tokenizer, nothing can count it
+  exactly. The call is still billed, with a count in the nearest
+  vocabulary, but it is stored with `usage_source = "estimate"`, its
+  span carries `gateway.usage.estimated`, the dashboard shows its
+  tokens as "not measured", and `/admin/usage/summary` returns how many
+  such calls there were in `estimated_requests`.
+
+Otherwise `usage_source` is `"provider"`. A call that is not the
+provider's count never feeds the measured weight of a tool.
 
 A sub-agent's turn joins the trace of the turn that started it: its
 span hangs under that turn, and its own model calls and sub-agents
@@ -4278,6 +4291,51 @@ compaction takes older history out of the model's view so recent
 messages stay intact. It changes only what the model sees: the session
 log keeps every message, and [recall](#recall-memory-beyond-the-visible-context)
 can bring them back.
+
+## What the context is made of
+
+After each turn the runtime measures the request the model will receive next,
+then splits it into parts. The split is computed in the background, after the
+turn, so it never delays an answer. Every part is a count in the model's own
+tokenizer, or the provider's own count for a model whose maker publishes no
+tokenizer. The runtime never shows a guess.
+
+| Part | What it holds |
+|------|---------------|
+| `instructions` | The system prompt and everything injected with it |
+| `tools` | The tool definitions sent to the model; `tool_list` gives each tool's weight, heaviest first |
+| `summary` | The summary that replaced older messages after a compaction |
+| `recalls` | Earlier messages brought back by [recall](#recall-memory-beyond-the-visible-context) |
+| `user` | The user's messages; `last_user` is the last one, and is part of `user` |
+| `assistant` | The agent's replies |
+| `tool_calls` | The tool calls the agent made: names and arguments, as sent |
+| `tool_results` | What the tools answered |
+| `media` | Images |
+| `framing` | What the provider adds around the messages, and anything it counts that is not listed above |
+
+The parts add up to `total`, the size of the context. `framing` is the
+remainder: `framing_measured` is `true` when the total is the provider's count
+of the last request, then adjusted for what changed since. If a provider counts
+fewer tokens than the parts hold, `framing` is 0 and not measured, and `total`
+stays the sum of the parts. `exact` is `false` for a moment while a new piece
+is being counted.
+
+Clients get the split in three places:
+
+- the `context_tokens` event, field `breakdown` (without `tool_list`);
+- the session's `context`, field `breakdown`;
+- `GET /v1/conversations/{id}/context`, and the `context` event of the
+  [public stream](../api/api-your-interface.md#3-show-each-event).
+
+A visitor of an embedded agent, and anyone using an app that hides its work
+(`ui.features.show_work: false`), sees the parts but never `tool_list`: tool
+names stay private.
+
+Each turn's trace carries the same parts as `tide.context.*` attributes. The
+gateway adds `gateway.context` to the trace of each model call: the same
+parts, counted with the model's own tokenizer. For a model whose maker
+publishes no tokenizer, `measured` is `false` and only the number of pieces of
+each kind is given.
 
 ## Where the model's window comes from
 

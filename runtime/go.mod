@@ -47,7 +47,7 @@ require (
 	// Logging
 	github.com/lmittmann/tint v1.0.5
 	github.com/maximhq/bifrost/core v1.16.0
-	github.com/mbathe/anytok/sdks/go v0.8.0
+	github.com/mbathe/anytok/sdks/go v0.11.1
 	github.com/modelcontextprotocol/go-sdk v1.6.1
 	github.com/pion/webrtc/v4 v4.2.19
 	github.com/qdrant/go-client v1.18.2

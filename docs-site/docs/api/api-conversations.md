@@ -111,6 +111,7 @@ not run and nothing is billed.
 | `GET /v1/conversations` | The user's conversations, newest first (`agent`, `limit`, `cursor`). |
 | `GET /v1/conversations/{id}` | Its `status` and the actions waiting for a decision. |
 | `GET /v1/conversations/{id}/messages` | The user's and the agent's messages (`after` = a message id, `limit`). |
+| `GET /v1/conversations/{id}/context` | How full its context is (`tokens`, `limit`, `pressure`, `compact_at`) and [what it is made of](../language/06-context-management.md#what-the-context-is-made-of) (`breakdown`, `null` until the first turn has been measured). |
 
 A conversation of another user, or of another project, answers `404`: it does
 not exist for you.

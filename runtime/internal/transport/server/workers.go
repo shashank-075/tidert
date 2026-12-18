@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -277,9 +278,11 @@ func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
 
 	total, system, tools, messages := r.Total, r.System, r.Tools, r.Messages
 	measured := false
+	var breakdown *contextsvc.Breakdown
 	if em, ok := d.engine.(harness.ContextMeasurer); ok {
 		if m, ok := em.MeasureContext(r.SessionID, d.sessionWindowBrain(snap).Model); ok && m.Total > 0 {
 			total, system, tools, messages, measured = m.Total, m.System, m.Tools, m.Messages, true
+			breakdown = breakdownOf(m.Parts)
 		}
 	}
 	if !measured && snap.ContextProviderTokens > total {
@@ -304,7 +307,8 @@ func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
 
 	if d.contextTracker != nil {
 		view := contextsvc.ViewFromSnapshot(snap, d.sessionWindowBrain(snap)).
-			WithExactTotal(total, system, tools, messages)
+			WithExactTotal(total, system, tools, messages).
+			WithBreakdown(breakdown)
 		d.contextTracker.Put(r.SessionID, view)
 	}
 	resBrain := d.sessionWindowBrain(snap)
@@ -347,6 +351,7 @@ func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
 			Pressure:    pressure,
 			Available:   available,
 			Generation:  r.Generation,
+			Breakdown:   persistedBreakdown(breakdown),
 		},
 	})
 	d.maybeTriggerCompaction(r.SessionID, snap.CompactionInflight, total, res.WindowKnown, res.MaxTokens, resThr)
@@ -1030,4 +1035,26 @@ func cacheLastMessage() bool {
 		return envOn("TIDE_LLM_CACHE_LAST_MESSAGE")
 	}
 	return envOn("TIDE_CONTEXT_RECALL")
+}
+
+func breakdownOf(p harness.ContextParts) *contextsvc.Breakdown {
+	b := &contextsvc.Breakdown{ContextBreakdown: sessionstore.ContextBreakdown{
+		Total: p.Total, Instructions: p.Instructions, Tools: p.Tools, Summary: p.Summary, Recalls: p.Recalls,
+		User: p.User, LastUser: p.LastUser, Assistant: p.Assistant, ToolCalls: p.ToolCalls, ToolResults: p.ToolResults,
+		Media: p.Media, Framing: p.Framing, FramingMeasured: p.FramingMeasured, Exact: p.Exact,
+	}}
+	for _, t := range p.ToolList {
+		b.ToolList = append(b.ToolList, contextsvc.ToolTokens{Name: t.Name, Tokens: t.Tokens})
+	}
+	sort.SliceStable(b.ToolList, func(i, j int) bool { return b.ToolList[i].Tokens > b.ToolList[j].Tokens })
+	return b
+}
+
+// persistedBreakdown is the part of a breakdown the session's journal keeps: the tool list is read from the view.
+func persistedBreakdown(b *contextsvc.Breakdown) *sessionstore.ContextBreakdown {
+	if b == nil {
+		return nil
+	}
+	out := b.ContextBreakdown
+	return &out
 }

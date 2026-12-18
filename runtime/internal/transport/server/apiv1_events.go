@@ -137,6 +137,8 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		return "turn.ended", out, true
 	case sessionstore.EventAgentSpawn, sessionstore.EventAgentProgress, sessionstore.EventAgentResult:
 		return v1AgentEvent(view)
+	case sessionstore.EventContextTokens:
+		return v1ContextEvent(view.CtxTokens)
 	case sessionstore.EventError:
 		e := view.Error
 		if e == nil {

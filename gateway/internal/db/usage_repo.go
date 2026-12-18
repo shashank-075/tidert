@@ -57,8 +57,11 @@ type UsageEvent struct {
 	Temperature          *float64
 	MaxTokens            int
 	ToolsOffered         int
-	CallID               string
-	At                   time.Time
+	// ContextParts is what the prompt was made of. It is computed by whoever reads it, off the request's path, and
+	// never stored with the usage row.
+	ContextParts func() map[string]any
+	CallID       string
+	At           time.Time
 	// UsageSource says who counted the tokens: "provider" (or empty) when the provider reported them, "estimate" when
 	// it sent none and the gateway estimated them.
 	UsageSource string
@@ -188,8 +191,13 @@ var (
 	usageBatchSQL       sync.Map // rows -> statement
 )
 
-// UsageEstimated marks a usage row whose tokens the gateway estimated because the provider reported none.
+// UsageEstimated marks a usage row whose provider reported no tokens, for a model whose maker publishes no tokenizer:
+// the gateway keeps a count in the nearest vocabulary to bill it, and never shows it as a measure.
 const UsageEstimated = "estimate"
+
+// UsageCounted marks a usage row whose provider reported no tokens: the gateway counted what was sent and generated
+// with the model's own tokenizer.
+const UsageCounted = "counted"
 
 func usageSource(s string) string {
 	if s == "" {

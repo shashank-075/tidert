@@ -35,7 +35,6 @@ import (
 	"github.com/tidert/tidert/gateway/internal/routehealth"
 	"github.com/tidert/tidert/gateway/internal/routing"
 	"github.com/tidert/tidert/gateway/internal/traces"
-	"github.com/tidert/tidert/gateway/internal/truncation"
 	"github.com/tidert/tidert/gateway/internal/usage"
 )
 
@@ -135,8 +134,10 @@ type usageAccumulator struct {
 	inlineCacheRead, inlineCacheWrite int
 	// webSearches counts the web searches the provider billed.
 	webSearches int
-	// estimated is true when the provider reported no usage and the gateway estimated the tokens.
-	estimated bool
+	// source says who counted the tokens when the provider reported none: db.UsageCounted or db.UsageEstimated.
+	source string
+	// ended is when the answer was done, for a call whose usage is counted after it.
+	ended time.Time
 }
 
 // Completions is the legacy OpenAI text-only completions endpoint. The
@@ -1240,8 +1241,7 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 		select {
 		case <-notify:
 			log.Debug().Msg("client disconnected mid-stream")
-			fillMissingUsage(&acc, req, &generated)
-			h.recordStream(r, req, started, acc, "client_disconnect", resolved, attr, nil)
+			h.recordStreamEnd(r, req, started, acc, &generated, "client_disconnect", resolved, attr, nil)
 			return
 		case chunk, ok := <-stream:
 			if !ok {
@@ -1273,8 +1273,7 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 					metrics.StreamTruncatedTotal.WithLabelValues(string(req.Provider), req.Model).Inc()
 					_ = writeSSELiteral(w, "[DONE]")
 					flusher.Flush()
-					fillMissingUsage(&acc, req, &generated)
-					h.recordStream(r, req, started, acc, "stream_truncated", resolved, attr, nil)
+					h.recordStreamEnd(r, req, started, acc, &generated, "stream_truncated", resolved, attr, nil)
 					return
 				}
 				// Before the [DONE] sentinel, check if the accumulated
@@ -1285,8 +1284,7 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 				emitXMLToolCallsCorrection(w, flusher, xmlBuffer, streamID, xmlLastModel)
 				_ = writeSSELiteral(w, "[DONE]")
 				flusher.Flush()
-				fillMissingUsage(&acc, req, &generated)
-				h.recordStream(r, req, started, acc, "", resolved, attr, nil)
+				h.recordStreamEnd(r, req, started, acc, &generated, "", resolved, attr, nil)
 				return
 			}
 			if chunk == nil {
@@ -1300,8 +1298,7 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 				_ = writeSSEEvent(w, map[string]any{"error": streamErr})
 				_ = writeSSELiteral(w, "[DONE]")
 				flusher.Flush()
-				fillMissingUsage(&acc, req, &generated)
-				h.recordStream(r, req, started, acc, "upstream_error", resolved, attr, chunk.BifrostError)
+				h.recordStreamEnd(r, req, started, acc, &generated, "upstream_error", resolved, attr, chunk.BifrostError)
 				return
 			}
 			// Track the terminal marker BEFORE forwarding so the early
@@ -1517,20 +1514,27 @@ func (h *ChatHandler) recordResponseWithTrail(
 	if len(failoverTrail) > 0 {
 		event.FailoverTrail = failoverTrail
 	}
+	reportedPrompt := event.PromptTokens
+	event.ContextParts = func() map[string]any { return promptBreakdown(req, reportedPrompt) }
+	finish := func(r *http.Request, event db.UsageEvent) {
+		event.EffectiveTokensTotal = event.PromptTokens + event.CompletionTokens
+		attachCost(&event, m, reportedCost(resp.Usage, resp.ExtraFields))
+		h.offerContent(&event, started, attr, resp.Choices)
+		h.Recorder.Record(event)
+		h.incrementQuota(r, event, m)
+		if h.GlobalCost != nil && event.UpstreamCostUSD > 0 {
+			h.GlobalCost.Record(event.UpstreamCostUSD)
+		}
+		emitChatMetrics(event, "ok")
+	}
 	if event.PromptTokens == 0 && event.CompletionTokens == 0 {
-		event.PromptTokens = promptTokens(req)
-		event.CompletionTokens = truncation.TextTokens(req.Model, choicesText(resp.Choices))
-		event.UsageSource = db.UsageEstimated
+		usageLater(r, func(r *http.Request) {
+			event.PromptTokens, event.CompletionTokens, event.UsageSource = countUsage(req, choicesText(resp.Choices))
+			finish(r, event)
+		})
+		return
 	}
-	event.EffectiveTokensTotal = event.PromptTokens + event.CompletionTokens
-	attachCost(&event, m, reportedCost(resp.Usage, resp.ExtraFields))
-	h.offerContent(&event, started, attr, resp.Choices)
-	h.Recorder.Record(event)
-	h.incrementQuota(r, event, m)
-	if h.GlobalCost != nil && event.UpstreamCostUSD > 0 {
-		h.GlobalCost.Record(event.UpstreamCostUSD)
-	}
-	emitChatMetrics(event, "ok")
+	finish(r, event)
 }
 
 func attachAttribution(e *db.UsageEvent, attr chatAttr) {
@@ -1601,9 +1605,15 @@ func (h *ChatHandler) recordStream(r *http.Request, req *schemas.BifrostChatRequ
 		event.CacheReadTokens = max(event.CacheReadTokens, acc.inlineCacheRead)
 	}
 	event.EffectiveTokensTotal = acc.prompt + acc.completion
-	if acc.estimated {
-		event.UsageSource = db.UsageEstimated
+	if !acc.ended.IsZero() {
+		event.LatencyMS = acc.ended.Sub(started).Milliseconds()
 	}
+	reportedPrompt := acc.prompt
+	if acc.source != "" {
+		event.UsageSource = acc.source
+		reportedPrompt = 0
+	}
+	event.ContextParts = func() map[string]any { return promptBreakdown(req, reportedPrompt) }
 	event.FinishReason = acc.finish
 	if !acc.firstAt.IsZero() {
 		event.FirstTokenMS = acc.firstAt.Sub(started).Milliseconds()

@@ -81,6 +81,7 @@ nothing is lost, nothing comes twice.
 | `tool.result` | `id`, `name`, `status` (`completed` or `errored`), `output`, `error` | Close that line; `output` is the tool's text (often JSON). |
 | `approval.requested` | see below | A card the user answers. The turn waits. |
 | `approval.resolved` | `id`, `decision` (`approved`, `denied` or `answered`), `reason` | The card turns into « Approved » or « Rejected: *reason* », or the answer given. `answered`: the user wrote a message instead of deciding (`approval_on_message: answer`); the action was not run, remove the buttons. |
+| `context` | `tokens`, `limit`, `pressure`, `compact_at`, `breakdown` | A gauge of how full the agent's memory is, and [what fills it](../language/06-context-management.md#what-the-context-is-made-of). Sent after each turn. |
 | `error` | `code`, `message`, `retryable` | The turn failed. Show your own sentence; offer to retry when `retryable`. |
 | `turn.ended` | `status`: `done`, `errored` or `interrupted` | The agent is done: hide the spinner, enable sending. |
 | `agent.started` | `run`, `agent`, `conversation`, `task` | The agent handed a task to a sub-agent: a card « Writer · Draft the reply to Lena ». |
