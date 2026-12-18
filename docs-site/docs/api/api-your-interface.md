@@ -272,7 +272,13 @@ Follow these seven rules in your client state reducer:
    collapsed-by-default turn summary header displaying total step count,
    duration, and consolidated created/modified/deleted file counts (`+add -del`),
    and render pending approvals, `kind: "question"` cards, and the trailing
-   final assistant conclusion directly visible below.
+   final assistant conclusion directly visible below. While the turn is still
+   running (or paused on a pending approval), keep every `text.delta` and
+   `message` emitted after the first tool call inside the turn rollup (showing a
+   steady composing indicator on the rollup header) and promote the trailing
+   assistant conclusion below the rollup only once `turn.ended` settles the
+   turn, so intermediate narrations between tool calls never pop out below the
+   rollup and jump back in.
 7. **Settle all in-flight state cleanly on Stop (`POST .../cancel`) and serialize relaunch**:
    when the user clicks Stop (`POST /v1/conversations/{id}/cancel`), abort your
    active SSE `AbortController` immediately, finalize any streaming reasoning or
