@@ -219,14 +219,15 @@ Internal runtime orchestration and plan-state calls (`context_builder.*`,
 automatically unless you pass `?internal=true` on `/events`, because `/v1`
 surfaces sub-agents and task checklists directly through `agent.*` and
 `plan.updated` (`goal` and `todo`). Dock a single collapsible live task bar
-directly above your composer input (hidden when `todos` is empty, collapsed by
-default to highlight the active task and `done/total` counter, and expandable
-on click) so progress remains visible while the conversation scrolls, rather
-than rendering raw `task_create` tool rows.
+directly above your composer input during active turns (hidden when `todos` is
+empty, collapsed by default to highlight the active task and `done/total`
+counter, expandable on click, and auto-dismissed once the turn finishes or is
+cancelled) so progress remains visible while the conversation scrolls without
+cluttering the input after completion.
 
 ### State reducer rules that prevent UI glitches
 
-Follow these six rules in your client state reducer:
+Follow these seven rules in your client state reducer:
 
 1. **Optimistic sidebar entry and post-turn auto-title**: when opening a new
    conversation with `stream: true`, insert the session into your sidebar as
@@ -269,6 +270,18 @@ Follow these six rules in your client state reducer:
    duration, and consolidated created/modified/deleted file counts (`+add -del`),
    leaving pending approvals/questions and the trailing final assistant
    conclusion directly visible below.
+7. **Settle all in-flight state cleanly on Stop (`POST .../cancel`) and serialize relaunch**:
+   when the user clicks Stop (`POST /v1/conversations/{id}/cancel`), abort your
+   active SSE `AbortController` immediately, finalize any streaming reasoning or
+   assistant text, transition running tools and sub-agents to `"cancelled"`,
+   clear transient retry banners, mark pending approvals resolved, and render a
+   compact `Turn stopped` banner with a one-click `Retry` action on the latest
+   turn. On the server, `/cancel` supersedes pending approvals, emits
+   `event: turn.ended` with `{"status": "interrupted"}`, and sets
+   `turn_status: "interrupted"` on `GET /v1/conversations/{id}` until the next
+   turn starts. Always await any in-flight `/cancel` request before sending the
+   next `POST .../messages` so a fast Stop-then-Send never collides with the
+   aborting turn.
 
 ## 5. Approvals, questions, and client tools
 

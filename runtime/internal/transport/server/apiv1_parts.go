@@ -316,6 +316,7 @@ func (d *Daemon) v1SupersedePendingApprovals(r *http.Request, sid, agent string)
 func (d *Daemon) v1BuildRichMessages(sid, app string, snap sessionstore.SessionSnapshot, after uint64, limit int) ([]map[string]any, any) {
 	hideWork := d.appHidesWork(app)
 	folder := d.sessionFolder(sid)
+	running, _, _ := d.v1Progress(sid, 0)
 	clientMsgs := sessionstore.ClientMessages(snap.Messages)
 
 	approvalsByCall := map[string][]*sessionstore.ApprovalState{}
@@ -399,7 +400,7 @@ func (d *Daemon) v1BuildRichMessages(sid, app string, snap sessionstore.SessionS
 					continue
 				}
 				usedTools[cid] = true
-				if tp := v1ToolPartOf(tc, folder); tp != nil {
+				if tp := v1ToolPartOf(tc, folder, running); tp != nil {
 					parts = append(parts, tp)
 				}
 				for _, ap := range approvalsByCall[cid] {
@@ -444,7 +445,7 @@ func (d *Daemon) v1BuildRichMessages(sid, app string, snap sessionstore.SessionS
 		sort.Slice(toolList, func(i, j int) bool { return toolList[i].StartedSeq < toolList[j].StartedSeq })
 		for _, tc := range toolList {
 			usedTools[tc.CallID] = true
-			if tp := v1ToolPartOf(tc, folder); tp != nil {
+			if tp := v1ToolPartOf(tc, folder, running); tp != nil {
 				trailing = append(trailing, tp)
 			}
 			for _, ap := range approvalsByCall[tc.CallID] {
@@ -488,19 +489,23 @@ func (d *Daemon) v1BuildRichMessages(sid, app string, snap sessionstore.SessionS
 	return nonNil(out), next
 }
 
-func v1ToolPartOf(tc *sessionstore.ToolCallState, folder string) map[string]any {
+func v1ToolPartOf(tc *sessionstore.ToolCallState, folder string, sessionRunning bool) map[string]any {
 	shownName, shownArgs := v1ShownTool(tc.Name, tc.Arguments)
 	if v1IsInternalRuntimeTool(shownName) {
 		return nil
 	}
 	srv, tl := v1SplitToolName(shownName)
 	args, _ := paramsInFolder(shownArgs, folder).(map[string]any)
+	status := tc.Status
+	if !sessionRunning && (status == "pending" || status == "running" || status == "streaming") {
+		status = "cancelled"
+	}
 	part := map[string]any{
 		"type":   "tool",
 		"id":     tc.CallID,
 		"name":   shownName,
 		"tool":   tl,
-		"status": tc.Status,
+		"status": status,
 		"input":  nonNilMap(args),
 	}
 	if srv != "" {

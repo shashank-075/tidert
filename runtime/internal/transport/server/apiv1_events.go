@@ -200,6 +200,8 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		return "approval.resolved", out, true
 	case sessionstore.EventTurnStarted:
 		return "turn.started", map[string]any{}, true
+	case sessionstore.EventSessionInterrupt:
+		return "turn.ended", map[string]any{"status": "interrupted"}, true
 	case sessionstore.EventTurnEnded:
 		out := map[string]any{}
 		if view.Turn != nil && view.Turn.Status != "" {

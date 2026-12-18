@@ -274,6 +274,9 @@ func (d *Daemon) v1ConversationViewFor(r *http.Request, sid, agent string) map[s
 	}
 	if st, err := d.sessionStore.State(sid); err == nil {
 		snap := st.Snapshot()
+		if !running && len(pending) == 0 && snap.Interrupted && out["status"] == "idle" {
+			out["turn_status"] = "interrupted"
+		}
 		out["title"] = snap.Title
 		out["created_at"] = v1Nano(snap.StartedAtNano)
 		out["last_seq"] = snap.LastSeq
@@ -1048,6 +1051,7 @@ func (d *Daemon) v1Cancel(w http.ResponseWriter, r *http.Request) {
 		v1OK(w, http.StatusOK, d.v1ConversationView(sid, agent))
 		return
 	}
+	d.v1SupersedePendingApprovals(r, sid, agent)
 	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/abort", nil, map[string]any{})
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
