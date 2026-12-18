@@ -226,7 +226,7 @@ than rendering raw `task_create` tool rows.
 
 ### State reducer rules that prevent UI glitches
 
-Follow these five rules in your client state reducer:
+Follow these six rules in your client state reducer:
 
 1. **Optimistic sidebar entry and post-turn auto-title**: when opening a new
    conversation with `stream: true`, insert the session into your sidebar as
@@ -261,6 +261,14 @@ Follow these five rules in your client state reducer:
    `to_label` (and optional `timeout_ms` countdown). Let the user cancel the
    transition by posting `{"decision": "deny", "stream": true}` to
    `/v1/conversations/{id}/approvals/{id}`.
+6. **Roll up multi-step agentic loops above the final response**: when a turn
+   invokes tools or sub-agents, fold all intermediate steps (reasoning blocks,
+   intermediate assistant messages that are followed by further tool calls,
+   explorations, shell commands, and per-file unified diffs) into one
+   collapsed-by-default turn summary header displaying total step count,
+   duration, and consolidated created/modified/deleted file counts (`+add -del`),
+   leaving pending approvals/questions and the trailing final assistant
+   conclusion directly visible below.
 
 ## 5. Approvals, questions, and client tools
 
