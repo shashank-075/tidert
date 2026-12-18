@@ -1270,9 +1270,11 @@ Internal runtime orchestration and plan-state calls (`context_builder.*`,
 `memory.task_update`) are filtered out of `tool.*` events and `parts[]`
 automatically unless you pass `?internal=true` on `/events`, because `/v1`
 surfaces sub-agents and task checklists directly through `agent.*` and
-`plan.updated` (`goal` and `todo`). Render a single live task checklist card
-from `plan.updated` / `todos` rather than displaying raw `task_create` tool
-rows.
+`plan.updated` (`goal` and `todo`). Dock a single collapsible live task bar
+directly above your composer input (hidden when `todos` is empty, collapsed by
+default to highlight the active task and `done/total` counter, and expandable
+on click) so progress remains visible while the conversation scrolls, rather
+than rendering raw `task_create` tool rows.
 
 ### State reducer rules that prevent UI glitches
 
