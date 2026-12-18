@@ -262,13 +262,15 @@ Follow these seven rules in your client state reducer:
    `to_label` (and optional `timeout_ms` countdown). Let the user cancel the
    transition by posting `{"decision": "deny", "stream": true}` to
    `/v1/conversations/{id}/approvals/{id}`.
-6. **Roll up multi-step agentic loops above the final response**: when a turn
-   invokes tools or sub-agents, fold all intermediate steps (reasoning blocks,
-   intermediate assistant messages that are followed by further tool calls,
+6. **Roll up multi-step agentic loops between any opening text and the final response**:
+   when a turn invokes tools or sub-agents, keep any opening assistant text
+   emitted *before* the first tool call visible above the turn rollup (so text
+   already shown on screen never vanishes when the first tool starts), fold all
+   loop steps (reasoning blocks, mid-loop narration messages between tool calls,
    explorations, shell commands, and per-file unified diffs) into one
    collapsed-by-default turn summary header displaying total step count,
    duration, and consolidated created/modified/deleted file counts (`+add -del`),
-   leaving pending approvals/questions and the trailing final assistant
+   and render pending approvals/questions plus the trailing final assistant
    conclusion directly visible below.
 7. **Settle all in-flight state cleanly on Stop (`POST .../cancel`) and serialize relaunch**:
    when the user clicks Stop (`POST /v1/conversations/{id}/cancel`), abort your
