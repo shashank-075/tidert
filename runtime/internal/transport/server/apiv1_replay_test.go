@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
 	"net/http"
 	"strings"
 	"testing"
@@ -118,5 +119,27 @@ func TestV1Replay_AConversationTakesUpTheOriginalAtOneOfItsMessages(t *testing.T
 	}
 	if rec, out := f.x.do(t, "POST", path, f.owner, original); rec.Code != http.StatusConflict || errCodeOf(out) != "conversation_started" {
 		t.Fatalf("a conversation with messages took a second history: %d %v", rec.Code, out)
+	}
+}
+
+func TestV1Replay_ATokenAnEndUserHoldsCannotReachReplays(t *testing.T) {
+	x := newV1Harness(t)
+	x.d.replays = replay.New()
+	id, sk, _ := x.project(t, `{"enabled":true}`)
+	x.d.gdb.Model(&models.PublicProject{}).Where("id = ?", id).Update("agents", `["shop"]`)
+	rec, minted := x.do(t, "POST", "/v1/users/paul/token", map[string]string{"Authorization": "Bearer " + sk}, `{}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("mint: %d %v", rec.Code, minted)
+	}
+	user := map[string]string{"Authorization": "Bearer " + minted["token"].(string)}
+	for _, c := range []struct{ method, path, body string }{
+		{"POST", "/v1/conversations/c1/replay", "{}"},
+		{"POST", "/v1/conversations/c1/replay/history", `{"messages":[]}`},
+		{"GET", "/v1/conversations/c1/replay", ""},
+		{"DELETE", "/v1/conversations/c1/replay", ""},
+	} {
+		if rec, out := x.do(t, c.method, c.path, user, c.body); rec.Code != http.StatusForbidden || errCodeOf(out) != "forbidden" {
+			t.Fatalf("%s %s with an end user's token: %d %v", c.method, c.path, rec.Code, out)
+		}
 	}
 }

@@ -18,6 +18,10 @@ import (
 const v1ReplaySuffix = "/replay"
 
 func (d *Daemon) v1ReplayOff(w http.ResponseWriter, r *http.Request) bool {
+	if p := v1PrincipalOf(r.Context()); p != nil && p.ClientToken {
+		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "forbidden", Message: "replays are run by the project's server, not with a token an end user holds"})
+		return true
+	}
 	if d.replays != nil {
 		return false
 	}
