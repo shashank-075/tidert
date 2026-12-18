@@ -1256,7 +1256,7 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 | `widget.updated` | `id`, `kind`, `state` | Render or update a declarative UI widget. |
 | `preview.updated` | `id`, `url`, `status`, `payload` | Open or refresh a live preview pane. |
 | `plan.updated` | `goal` or `todo` (`{id, status, title?}`) | Update the task checklist or goal banner (preserve existing `title` when status-only updates omit `title`). |
-| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `action`, `tool`, `server`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, multiple-choice question, opt-out mode-switch banner, or run a client tool. Stream closes when `until=settled` or `stream: true`. |
+| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `action`, `tool`, `server`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, multiple-choice question, opt-out mode-switch bar, or run a client tool. Stream closes on blocking approvals (`tool_call`, `question`, `client_tool`) when `until=settled` or `stream: true`, and stays open across opt-out `mode_switch` windows. |
 | `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `scope`, `reason` | Collapse the interactive controls and show the recorded outcome (`scope: "session"` when resolved with `approve_always`). |
 | `queue.updated` | `action` (`queued`, `started`, `cancelled`, `cleared`), `id`, `client_message_id`, `message`, `position`, `inject` | Update the live queued-messages bar above the composer; cancel any queued item mid-turn via `DELETE /v1/conversations/{id}/queue/{id}`. |
 | `agent.started` | `run`, `agent`, `conversation`, `task` | Show a sub-agent activity card. |
@@ -1318,9 +1318,11 @@ Follow these seven rules in your client state reducer:
    If no `thinking.delta` arrived during the turn, render `message.reasoning`
    above the assistant text.
 5. **Handle `kind: "mode_switch"` on `approval.requested`**: when an agent
-   requests a mode transition (`from` -> `to`), show an opt-out banner with
-   `to_label` (and optional `timeout_ms` countdown). Let the user cancel the
-   transition by posting `{"decision": "deny", "stream": true}` to
+   requests a mode transition (`from` -> `to`), show an opt-out draining bar
+   above the composer (`from_label`, `to_label`, `timeout_ms`, optional
+   `reason`). Because `mode_switch` auto-applies after `timeout_ms` unless
+   cancelled, the turn SSE stream stays open; let the user cancel the
+   transition by posting `{"decision": "deny"}` to
    `/v1/conversations/{id}/approvals/{id}`.
 6. **Roll up multi-step agentic loops between any opening text and the final response**:
    when a turn invokes tools or sub-agents, keep any opening assistant text and

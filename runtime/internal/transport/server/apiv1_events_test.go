@@ -229,3 +229,72 @@ func TestV1Events_UntilNowReplaysEveryTurnAndEnds(t *testing.T) {
 		t.Fatal("until=now did not end after the replay")
 	}
 }
+
+func TestV1Events_UntilSettledStaysOpenAcrossOptOutModeSwitch(t *testing.T) {
+	_, bus, _, paths, cleanup := setupBridge(t)
+	defer cleanup()
+	d := signingTestDaemon()
+	d.sessionStore, d.sessionPaths = bus, paths
+	d.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx := context.Background()
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, Turn: &sessionstore.TurnPayload{TurnID: "t1"}},
+		{
+			Type: sessionstore.EventApprovalRequest,
+			Approval: &sessionstore.ApprovalPayload{
+				ID:       "ms-1",
+				Kind:     "mode_switch",
+				Status:   "pending",
+				ToolName: "change_mode",
+				Payload: map[string]any{
+					"from":       "plan",
+					"to":         "build",
+					"from_label": "Plan",
+					"to_label":   "Build",
+					"timeout_ms": int64(10000),
+				},
+			},
+		},
+		{
+			Type: sessionstore.EventApprovalGranted,
+			Approval: &sessionstore.ApprovalPayload{
+				ID:     "ms-1",
+				Kind:   "mode_switch",
+				Status: "applied",
+			},
+		},
+		{
+			Type: sessionstore.EventSystemMessage,
+			Message: &sessionstore.MessagePayload{
+				Role:    "system",
+				Content: "Mode switched to: build",
+				Extra: map[string]any{
+					"source":  "mode_switch",
+					"mode_id": "build",
+				},
+			},
+		},
+		{Type: sessionstore.EventTurnEnded, Turn: &sessionstore.TurnPayload{TurnID: "t1", Status: "completed"}},
+	} {
+		ev.SessionID, ev.AppID, ev.UserID = "conv-ms", "shop", "ada"
+		if _, err := bus.Append(ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d.v1StreamEvents(w, r, "conv-ms", 0, true)
+	}))
+	defer srv.Close()
+	res, err := http.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	body := string(raw)
+	for _, want := range []string{"event: approval.requested", "event: approval.resolved", "event: mode.changed", "event: turn.ended"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q in settled stream:\n%s", want, body)
+		}
+	}
+}

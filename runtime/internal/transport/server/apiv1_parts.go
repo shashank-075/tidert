@@ -264,6 +264,20 @@ func v1BuildApprovalView(a *sessionstore.ApprovalState, folder string) v1Approva
 				ap.AllowCustom = &ac
 			}
 		}
+		if a.Kind == "mode_switch" {
+			ap.From, _ = a.Payload["from"].(string)
+			ap.To, _ = a.Payload["to"].(string)
+			ap.FromLabel, _ = a.Payload["from_label"].(string)
+			ap.ToLabel, _ = a.Payload["to_label"].(string)
+			switch v := a.Payload["timeout_ms"].(type) {
+			case int64:
+				ap.TimeoutMs = v
+			case int:
+				ap.TimeoutMs = int64(v)
+			case float64:
+				ap.TimeoutMs = int64(v)
+			}
+		}
 	}
 	if a.Kind == "question" {
 		if ap.Question == "" {

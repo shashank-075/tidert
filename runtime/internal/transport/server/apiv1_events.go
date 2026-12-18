@@ -545,7 +545,7 @@ func v1EventSenderOpts(w io.Writer, sid, folder string, since uint64, settled, s
 			return false
 		}
 		fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.Seq, kind, raw)
-		return settled && (kind == "turn.ended" || kind == "approval.requested")
+		return settled && (kind == "turn.ended" || (kind == "approval.requested" && data["kind"] != "mode_switch"))
 	}
 }
 

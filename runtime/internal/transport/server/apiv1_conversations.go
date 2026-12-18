@@ -78,6 +78,11 @@ type v1Approval struct {
 	Question    string         `json:"question,omitempty"`
 	Choices     any            `json:"choices,omitempty"`
 	AllowCustom *bool          `json:"allow_custom,omitempty"`
+	From        string         `json:"from,omitempty"`
+	To          string         `json:"to,omitempty"`
+	FromLabel   string         `json:"from_label,omitempty"`
+	ToLabel     string         `json:"to_label,omitempty"`
+	TimeoutMs   int64          `json:"timeout_ms,omitempty"`
 	CreatedAt   string         `json:"created_at,omitempty"`
 }
 
@@ -243,8 +248,15 @@ func v1Nano(ns int64) string {
 }
 
 func v1Status(running bool, pending []v1Approval) string {
+	blocking := false
+	for i := range pending {
+		if pending[i].Kind != "mode_switch" {
+			blocking = true
+			break
+		}
+	}
 	switch {
-	case len(pending) > 0:
+	case blocking:
 		return "waiting_approval"
 	case running:
 		return "running"
