@@ -179,45 +179,64 @@ func (d *Daemon) v1MintUserToken(w http.ResponseWriter, r *http.Request) {
 	v1OK(w, http.StatusCreated, out)
 }
 
-func (d *Daemon) depositExchangedMCPTokens(ctx context.Context, userID, raw string) error {
+func (d *Daemon) prepareExchangedMCPTokens(ctx context.Context, userID, raw string) (func(context.Context) error, error) {
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var tokens map[string]v1MCPTokenInput
 	if err := dec.Decode(&tokens); err != nil {
-		return errors.New("mcp_tokens must be a JSON object mapping server or agent/server to token details")
+		return nil, errors.New("mcp_tokens must be a JSON object mapping server or agent/server to token details")
 	}
-	var allowed []string
-	if is := d.hostIssuer(userID); is != nil {
-		allowed = is.Apps
+	is := d.hostIssuer(userID)
+	if is == nil || len(is.Apps) == 0 {
+		return nil, errors.New("mcp_tokens are accepted only for users of an identity provider whose agents are configured")
 	}
-	return d.depositUserMCPTokens(ctx, userID, allowed, tokens)
+	plan, err := d.planUserMCPTokens(ctx, is.Apps, tokens)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) error { return d.storeUserMCPTokens(ctx, userID, plan) }, nil
+}
+
+type mcpDeposit struct {
+	key      string
+	appID    string
+	provider string
+	tok      *mcpoauth.Token
 }
 
 func (d *Daemon) depositUserMCPTokens(ctx context.Context, userID string, defaultAgents []string, tokens map[string]v1MCPTokenInput) error {
+	plan, err := d.planUserMCPTokens(ctx, defaultAgents, tokens)
+	if err != nil {
+		return err
+	}
+	return d.storeUserMCPTokens(ctx, userID, plan)
+}
+
+// planUserMCPTokens checks every token before any is stored, so a request
+// with one bad entry writes nothing.
+func (d *Daemon) planUserMCPTokens(ctx context.Context, defaultAgents []string, tokens map[string]v1MCPTokenInput) ([]mcpDeposit, error) {
 	if len(tokens) == 0 {
-		return nil
+		return nil, nil
 	}
 	if len(tokens) > 32 {
-		return errors.New("at most 32 MCP server tokens per request")
+		return nil, errors.New("at most 32 MCP server tokens per request")
 	}
-	if d.mcpOAuth == nil {
-		return errors.New("MCP OAuth storage is not configured on this runtime")
-	}
+	var plan []mcpDeposit
 	for key, in := range tokens {
 		if strings.TrimSpace(in.AccessToken) == "" {
-			return fmt.Errorf("%s: access_token is required", key)
+			return nil, fmt.Errorf("%s: access_token is required", key)
 		}
 		if in.ExpiresIn < 0 || in.ExpiresIn > 365*86400 {
-			return fmt.Errorf("%s: invalid expires_in", key)
+			return nil, fmt.Errorf("%s: invalid expires_in", key)
 		}
 		var apps []string
 		serverID := strings.TrimSpace(key)
 		if appPart, srvPart, hasSlash := strings.Cut(serverID, "/"); hasSlash {
 			if appPart == "" || srvPart == "" {
-				return fmt.Errorf("%s: expected server or agent/server", key)
+				return nil, fmt.Errorf("%s: expected server or agent/server", key)
 			}
 			if len(defaultAgents) > 0 && !slices.Contains(defaultAgents, appPart) {
-				return fmt.Errorf("%s: agent %s is not allowed", key, appPart)
+				return nil, fmt.Errorf("%s: agent %s is not allowed", key, appPart)
 			}
 			apps = []string{appPart}
 			serverID = srvPart
@@ -225,13 +244,16 @@ func (d *Daemon) depositUserMCPTokens(ctx context.Context, userID string, defaul
 			apps = defaultAgents
 		}
 		if len(apps) == 0 {
-			return fmt.Errorf("%s: specify agent/server", key)
+			return nil, fmt.Errorf("%s: specify agent/server", key)
 		}
-		deposited := 0
+		matched := 0
 		for _, appID := range apps {
 			cfg, ok := d.mcpServerAuth(appID, serverID)
 			if !ok {
 				continue
+			}
+			if d.mcpOAuth == nil {
+				return nil, errors.New("MCP OAuth storage is not configured on this runtime")
 			}
 			tok := &mcpoauth.Token{
 				AccessToken:  in.AccessToken,
@@ -243,17 +265,23 @@ func (d *Daemon) depositUserMCPTokens(ctx context.Context, userID string, defaul
 			if tok.ExpiresAt == 0 && in.ExpiresIn > 0 {
 				tok.ExpiresAt = time.Now().UTC().Unix() + in.ExpiresIn
 			}
-			provider := d.mcpOAuth.ProviderKeyResolved(ctx, cfg, appID, serverID)
-			if err := d.mcpOAuth.SetManual(ctx, userID, provider, tok); err != nil {
-				return fmt.Errorf("%s: could not store token", key)
-			}
-			if d.mcpCatalog != nil {
-				d.mcpCatalog.invalidate(appID)
-			}
-			deposited++
+			plan = append(plan, mcpDeposit{key: key, appID: appID, provider: d.mcpOAuth.ProviderKeyResolved(ctx, cfg, appID, serverID), tok: tok})
+			matched++
 		}
-		if deposited == 0 {
-			return fmt.Errorf("%s: no matching MCP server accepts user tokens", key)
+		if matched == 0 {
+			return nil, fmt.Errorf("%s: no matching MCP server accepts user tokens", key)
+		}
+	}
+	return plan, nil
+}
+
+func (d *Daemon) storeUserMCPTokens(ctx context.Context, userID string, plan []mcpDeposit) error {
+	for _, dep := range plan {
+		if err := d.mcpOAuth.SetManual(ctx, userID, dep.provider, dep.tok); err != nil {
+			return fmt.Errorf("%s: could not store token", dep.key)
+		}
+		if d.mcpCatalog != nil {
+			d.mcpCatalog.invalidate(dep.appID)
 		}
 	}
 	return nil

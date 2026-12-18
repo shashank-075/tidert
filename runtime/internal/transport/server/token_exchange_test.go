@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -254,5 +255,38 @@ func TestTokenExchange_ItsKeyIsPublishedAndSurvivesARestart(t *testing.T) {
 	restarted := newExchangeBench(t, keyFile)
 	if _, err := restarted.verifier.Verify(context.Background(), token); err != nil {
 		t.Fatalf("a token issued before a restart still verifies: %v", err)
+	}
+}
+
+func TestTokenExchange_MCPTokensAreCheckedBeforeAndStoredAfterTheTokenIsIssued(t *testing.T) {
+	b := newExchangeBench(t, filepath.Join(t.TempDir(), "signing-key.pem"))
+	stored := 0
+	b.exchange.prepareMCP = func(_ context.Context, _ string, raw string) (func(context.Context) error, error) {
+		if strings.Contains(raw, "bad") {
+			return nil, errors.New("bad: agent is not allowed")
+		}
+		return func(context.Context) error { stored++; return nil }, nil
+	}
+	form := exchangeForm(b.host.sign(t, hostUserClaims(b.host)))
+	form.Set("mcp_tokens", `{"bad/gmail":{"access_token":"x"}}`)
+	if code, body := b.post(t, form, exchangeClientID, exchangeClientSecret); code != http.StatusBadRequest || stored != 0 {
+		t.Fatalf("a refused deposit issued a token or stored something: %d %v stored=%d", code, body, stored)
+	}
+	form.Set("mcp_tokens", `{"shop/gmail":{"access_token":"x"}}`)
+	if code, body := b.post(t, form, exchangeClientID, exchangeClientSecret); code != http.StatusOK || stored != 1 {
+		t.Fatalf("an accepted deposit: %d %v stored=%d", code, body, stored)
+	}
+}
+
+func TestPrepareExchangedMCPTokens_RefusesAUserWhoseIssuerNamesNoAgents(t *testing.T) {
+	d := &Daemon{cfg: &config.Config{}}
+	d.cfg.Auth.Issuers = []config.TrustedIssuer{{SubjectPrefix: "myapp:", Apps: []string{"shop"}}, {SubjectPrefix: "open:"}}
+	for _, user := range []string{"native-user", "open:42"} {
+		if _, err := d.prepareExchangedMCPTokens(context.Background(), user, `{"mail-agent/gmail":{"access_token":"attacker"}}`); err == nil {
+			t.Fatalf("MCP tokens were accepted for %q, whose issuer names no agents", user)
+		}
+	}
+	if _, err := d.prepareExchangedMCPTokens(context.Background(), "myapp:1", `{"mail-agent/gmail":{"access_token":"attacker"}}`); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("a token for an agent outside the issuer's agents was accepted: %v", err)
 	}
 }

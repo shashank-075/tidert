@@ -38,14 +38,14 @@ const (
 // OAuth client; the token names the user, their tenant and that client, and is
 // good for this daemon only.
 type TokenExchange struct {
-	issuer   string
-	audience string
-	ttl      time.Duration
-	key      *ecdsa.PrivateKey
-	jwk      map[string]string
-	clients  map[string]exchangeClient
-	verifier *JWTVerifier
-	onIssued func(ctx context.Context, userID, rawMCPTokens string) error
+	issuer     string
+	audience   string
+	ttl        time.Duration
+	key        *ecdsa.PrivateKey
+	jwk        map[string]string
+	clients    map[string]exchangeClient
+	verifier   *JWTVerifier
+	prepareMCP func(ctx context.Context, userID, rawMCPTokens string) (func(context.Context) error, error)
 }
 
 type exchangeClient struct {
@@ -94,7 +94,7 @@ func (x *TokenExchange) UseVerifier(v *JWTVerifier) { x.verifier = v }
 // tokens, when configured. Public: the endpoint authenticates its own clients.
 func (d *Daemon) mountTokenExchange(r chi.Router) {
 	if d.tokenExchange != nil {
-		d.tokenExchange.onIssued = d.depositExchangedMCPTokens
+		d.tokenExchange.prepareMCP = d.prepareExchangedMCPTokens
 		r.With(d.panicRecoverer).Post("/oauth/token", d.tokenExchange.ServeToken)
 	}
 	if d.tokenExchange != nil || d.gatewayTokens != nil {
@@ -164,17 +164,31 @@ func (x *TokenExchange) ServeToken(w http.ResponseWriter, r *http.Request) {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "the subject token is not accepted")
 		return
 	}
-	if rawMCP := form.Get("mcp_tokens"); rawMCP != "" && x.onIssued != nil {
-		if err := x.onIssued(r.Context(), subject.UserID, rawMCP); err != nil {
+	var storeMCP func(context.Context) error
+	if rawMCP := form.Get("mcp_tokens"); rawMCP != "" {
+		if x.prepareMCP == nil {
+			writeOAuthError(w, http.StatusBadRequest, "invalid_request", "mcp_tokens are not accepted on this runtime")
+			return
+		}
+		store, err := x.prepareMCP(r.Context(), subject.UserID, rawMCP)
+		if err != nil {
 			writeOAuthError(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
+		storeMCP = store
 	}
 	token, lifetime, err := x.issue(clientID, subject, time.Now())
 	if err != nil {
 		slog.Error("token exchange", "client", clientID, "err", err.Error())
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "the token could not be issued")
 		return
+	}
+	if storeMCP != nil {
+		if err := storeMCP(r.Context()); err != nil {
+			slog.Error("token exchange: MCP tokens", "client", clientID, "err", err.Error())
+			writeOAuthError(w, http.StatusInternalServerError, "server_error", "the MCP tokens could not be stored")
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token":      token,
