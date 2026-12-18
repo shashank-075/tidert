@@ -229,10 +229,12 @@ func (e *Engine) TaskUpdate(ctx context.Context, sessionID, appID, userID, taskI
 		return nil, fmt.Errorf("invalid status %q (use pending|in_progress|completed|blocked)", status)
 	}
 	found := false
+	title := ""
 	if st, err := e.Sessions.State(sessionID); err == nil && st != nil {
 		for _, t := range st.Snapshot().Todos {
 			if t.ID == taskID {
 				found = true
+				title = t.Text
 				break
 			}
 		}
@@ -243,7 +245,7 @@ func (e *Engine) TaskUpdate(ctx context.Context, sessionID, appID, userID, taskI
 	if _, err := e.Sessions.AppendDurable(ctx, sessionstore.Event{
 		Type:      sessionstore.EventTodoUpdated,
 		SessionID: sessionID, AppID: appID, UserID: userID,
-		Todo: &sessionstore.TodoPayload{ID: taskID, Status: status},
+		Todo: &sessionstore.TodoPayload{ID: taskID, Text: title, Status: status},
 	}); err != nil {
 		return nil, err
 	}
