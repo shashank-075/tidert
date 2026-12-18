@@ -15,8 +15,10 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/appmgr"
 	"github.com/tidert/tidert/runtime/internal/application/blobstore"
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
+	"github.com/tidert/tidert/runtime/internal/application/contextsvc"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
+	"github.com/tidert/tidert/runtime/pkg/harness"
 )
 
 func TestV1_ClientTokensWorkAcrossWebDesktopAndTerminalAndRevokeOnSignOut(t *testing.T) {
@@ -925,5 +927,121 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 		if pm["type"] == "approval" && pm["id"] == "q-feat-1" {
 			t.Fatalf("answered question leaked onto later assistant message: %v", secondAsstParts)
 		}
+	}
+}
+
+func TestV1_ContextEmitsBeforeTurnSettledAndHydratesColdConversations(t *testing.T) {
+	x := newV1Harness(t)
+	_, bus, _, paths, cleanup := setupBridge(t)
+	defer cleanup()
+	x.d.sessionStore = bus
+	x.d.sessionPaths = paths
+	x.d.contextTracker = contextsvc.NewTracker()
+	eng := &measuringEngine{m: harness.ContextMeasure{
+		Total:    24_500,
+		System:   6_500,
+		Tools:    8_000,
+		Messages: 10_000,
+		Exact:    true,
+		Parts: harness.ContextParts{
+			Total:        24_500,
+			Instructions: 6_500,
+			Tools:        8_000,
+			User:         1_200,
+			LastUser:     300,
+			Assistant:    3_800,
+			ToolCalls:    2_000,
+			ToolResults:  3_000,
+			Exact:        true,
+			ToolList:     []harness.ToolTokens{{Name: "filesystem.read", Tokens: 4_200}},
+		},
+	}}
+	x.d.engine = eng
+
+	projID, sk, _ := x.project(t, `{"enabled":true}`)
+	x.d.gdb.Model(&models.PublicProject{}).Where("id = ?", projID).Update("agents", `["shop"]`)
+	serverAuth := map[string]string{"Authorization": "Bearer " + sk}
+	rec, minted := x.do(t, "POST", "/v1/users/paul/token", serverAuth, `{}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("mint: %d %v", rec.Code, minted)
+	}
+	auth := map[string]string{"Authorization": "Bearer " + minted["token"].(string)}
+	var u models.PublicEndUser
+	x.d.gdb.First(&u, "project_id = ? AND external_id = ?", projID, "paul")
+	owner := embedUserPrefix + u.ID
+
+	ctx := context.Background()
+	sid := "conv-ctx-live"
+	_, _ = bus.AppendDurable(ctx, sessionstore.Event{
+		Type:      sessionstore.EventSessionStarted,
+		SessionID: sid,
+		AppID:     "shop",
+		UserID:    owner,
+		Meta:      &sessionstore.MetaPayload{MaxContextTokens: 128_000},
+	})
+	_, _ = bus.AppendDurable(ctx, sessionstore.Event{
+		Type:      sessionstore.EventUserMessage,
+		SessionID: sid,
+		AppID:     "shop",
+		UserID:    owner,
+		Message:   &sessionstore.MessagePayload{Role: "user", Content: "Inspect context meter"},
+	})
+
+	rec, conv := x.do(t, "GET", "/v1/conversations/"+sid, auth, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET conversation: %d %v", rec.Code, conv)
+	}
+	cw, _ := conv["context_window"].(map[string]any)
+	if cw == nil || int(cw["used_tokens"].(float64)) != 24_500 || cw["window_known"] != true {
+		t.Fatalf("expected immediate fresh context_window on cold conversation GET, got %v", cw)
+	}
+	bd, _ := cw["breakdown"].(map[string]any)
+	if bd == nil || int(bd["instructions"].(float64)) != 6_500 {
+		t.Fatalf("expected breakdown populated immediately on cold conversation GET, got %v", bd)
+	}
+
+	eng.m.Total = 31_200
+	eng.m.Messages = 16_700
+	eng.m.Parts.Total = 31_200
+	eng.m.Parts.Assistant = 10_500
+
+	since := x.d.v1LastSeq(sid)
+	go func() {
+		_, _ = bus.AppendDurable(ctx, sessionstore.Event{
+			Type:      sessionstore.EventAssistantMessage,
+			SessionID: sid,
+			AppID:     "shop",
+			UserID:    owner,
+			Message:   &sessionstore.MessagePayload{Role: "assistant", Content: "Updated context live."},
+		})
+		x.d.touchContext(sid)
+		_, _ = bus.AppendDurable(ctx, sessionstore.Event{
+			Type:      sessionstore.EventTurnEnded,
+			SessionID: sid,
+			AppID:     "shop",
+			UserID:    owner,
+			Turn:      &sessionstore.TurnPayload{TurnID: "t-ctx-1", Status: "completed"},
+		})
+	}()
+
+	req := httptest.NewRequest("GET", "/v1/conversations/"+sid+"/events?until=settled&since="+itoa(since), nil)
+	for k, v := range auth {
+		req.Header.Set(k, v)
+	}
+	srec := httptest.NewRecorder()
+	x.api.ServeHTTP(srec, req)
+	body := srec.Body.String()
+	ctxIdx := strings.Index(body, "event: context\n")
+	endIdx := strings.Index(body, "event: turn.ended\n")
+	if ctxIdx < 0 || endIdx < 0 || ctxIdx > endIdx {
+		t.Fatalf("expected event: context before event: turn.ended on settled SSE stream, got:\n%s", body)
+	}
+	if !strings.Contains(body, `"tokens":31200`) {
+		t.Fatalf("expected updated 31200 tokens in streamed context event, got:\n%s", body)
+	}
+
+	rec, inspect := x.do(t, "GET", "/v1/conversations/"+sid+"/context", auth, "")
+	if rec.Code != http.StatusOK || int(inspect["tokens"].(float64)) != 31_200 {
+		t.Fatalf("GET /context expected 31200 tokens without manual recompute, got %d %v", rec.Code, inspect)
 	}
 }

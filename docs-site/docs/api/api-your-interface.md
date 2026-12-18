@@ -500,6 +500,14 @@ calls:
      `xhigh`), or title.
    - Call `POST /v1/conversations/{id}/compact` when `context_window.ratio`
      grows high to compact older turns and refresh `used_tokens`.
+   - Drive your context gauge directly from `event: context` frames during
+     streaming turns (`tokens`, `window`, `limit`, `pressure`, `compact_at`,
+     `window_known`, and `breakdown`). The runtime emits `event: context` after
+     each assistant step, after each tool batch, and before `turn.ended` or a
+     blocking `approval.requested`, so your gauge stays live without manual
+     clicks. Call `GET /v1/conversations/{id}/context` on conversation load or
+     turn settlement when your popover also displays the per-tool `tool_list`
+     schema weights.
 
 3. **Keep the file tree and diff viewer in sync**:
    - Refresh `GET /v1/conversations/{id}/files` whenever `file.changed` arrives

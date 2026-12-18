@@ -9,6 +9,32 @@ import (
 	"github.com/tidert/tidert/runtime/pkg/harness"
 )
 
+func (d *Daemon) v1EnsureFreshContext(st *sessionstore.SessionState, snap sessionstore.SessionSnapshot, allowDuringRun bool) sessionstore.SessionSnapshot {
+	if d == nil || st == nil || len(snap.Messages) == 0 || snap.AppID == "" {
+		return snap
+	}
+	if !allowDuringRun && d.sessionRunner != nil && d.sessionRunner.IsRunning(snap.SessionID) {
+		return snap
+	}
+	activeModel := d.sessionWindowBrain(snap).Model
+	if d.contextTracker != nil {
+		if v, ok := d.contextTracker.Get(snap.SessionID); ok && v.Breakdown != nil && v.UpdatedSeq >= snap.LastSeq && (activeModel == "" || v.Model == activeModel) {
+			return snap
+		}
+	}
+	if d.emitMeasuredContext(snap.SessionID) {
+		return st.Snapshot()
+	}
+	if eng, ok := d.engine.(harness.SessionPrewarmer); ok {
+		eng.PreWarmSession(snap.SessionID, snap.AppID)
+	}
+	if d.emitMeasuredContext(snap.SessionID) {
+		return st.Snapshot()
+	}
+	d.touchContextSync(snap.SessionID)
+	return st.Snapshot()
+}
+
 func (d *Daemon) v1GetContext(w http.ResponseWriter, r *http.Request) {
 	sid, _, ok := d.v1Conversation(w, r)
 	if !ok {
@@ -19,13 +45,9 @@ func (d *Daemon) v1GetContext(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "conversation_not_found", Message: "no conversation with this id for this key"})
 		return
 	}
-	snap := st.Snapshot()
+	snap := d.v1EnsureFreshContext(st, st.Snapshot(), true)
 	c := d.sessionContextPayload(r, snap)
 	if c["breakdown"] == nil && len(snap.Messages) > 0 && snap.AppID != "" {
-		if eng, ok := d.engine.(harness.SessionPrewarmer); ok {
-			eng.PreWarmSession(sid, snap.AppID)
-		}
-		d.touchContextSync(sid)
 		deadline := time.Now().Add(250 * time.Millisecond)
 		for time.Now().Before(deadline) {
 			if d.contextTracker != nil {
@@ -63,6 +85,11 @@ func (d *Daemon) v1GetContext(w http.ResponseWriter, r *http.Request) {
 func (d *Daemon) v1ContextWindowFor(r *http.Request, snap sessionstore.SessionSnapshot) map[string]any {
 	if r == nil {
 		return v1ContextWindowOf(snap)
+	}
+	if d.sessionStore != nil && snap.SessionID != "" {
+		if st, err := d.sessionStore.State(snap.SessionID); err == nil && st != nil {
+			snap = d.v1EnsureFreshContext(st, snap, false)
+		}
 	}
 	c := d.sessionContextPayload(r, snap)
 	used, _ := c["total_estimated_tokens"].(int)

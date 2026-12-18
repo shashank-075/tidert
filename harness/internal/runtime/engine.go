@@ -1540,8 +1540,8 @@ func (e *Engine) PreWarmSession(sessionID, appID string) {
 			}
 		}
 	}
-	e.recordContextParts(sessionID, res.SystemPrompt, res.Tools)
 	e.rememberParts(sessionID, brain, res.SystemPrompt, res.Tools)
+	e.recordContextParts(sessionID, res.SystemPrompt, res.Tools)
 }
 
 type promptBlocks []string
@@ -1924,6 +1924,7 @@ func (e *Engine) persistAssistantStep(
 	if err != nil {
 		return 0, fmt.Errorf("runtime: persist assistant message: %w", err)
 	}
+	e.touchContext(in.SessionID)
 	return seq, nil
 }
 
