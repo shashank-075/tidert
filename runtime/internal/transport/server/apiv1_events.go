@@ -73,6 +73,9 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		if from := v1FromOf(sessionstore.AgentAuthorOf(m.Extra)); from != nil {
 			out["from"] = from
 		}
+		if m.Role == "assistant" && strings.TrimSpace(m.Reasoning) != "" {
+			out["reasoning"] = m.Reasoning
+		}
 		return "message", out, true
 	case sessionstore.EventAssistantReasoningDelta:
 		if view.Message == nil {
@@ -245,6 +248,52 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 			out["tokens_freed"] = view.CtxCompact.TokensFreed
 		}
 		return "context.compacted", out, true
+	case sessionstore.EventCostUpdate, sessionstore.EventTokenUsage:
+		if view.Cost == nil {
+			return "", nil, false
+		}
+		out := map[string]any{}
+		if view.Cost.TokensIn > 0 {
+			out["input_tokens"] = view.Cost.TokensIn
+		}
+		if view.Cost.TokensOut > 0 {
+			out["output_tokens"] = view.Cost.TokensOut
+		}
+		if view.Cost.ReasoningTokens > 0 {
+			out["reasoning_tokens"] = view.Cost.ReasoningTokens
+		}
+		if view.Cost.CacheReadTokens > 0 {
+			out["cache_read_tokens"] = view.Cost.CacheReadTokens
+		}
+		if view.Cost.CacheWriteTokens > 0 {
+			out["cache_write_tokens"] = view.Cost.CacheWriteTokens
+		}
+		if view.Cost.ContextTokens > 0 {
+			out["used_tokens"] = view.Cost.ContextTokens
+		}
+		if len(out) == 0 {
+			return "", nil, false
+		}
+		return "usage.updated", out, true
+	case sessionstore.EventContextTokens:
+		if view.CtxTokens == nil || view.CtxTokens.Total <= 0 {
+			return "", nil, false
+		}
+		out := map[string]any{"used_tokens": view.CtxTokens.Total}
+		maxTok := view.CtxTokens.Limit
+		if maxTok <= 0 {
+			maxTok = view.CtxTokens.Window
+		}
+		if view.CtxTokens.WindowKnown && maxTok > 0 {
+			out["max_tokens"] = maxTok
+			out["ratio"] = float64(view.CtxTokens.Total) / float64(maxTok)
+		}
+		return "usage.updated", out, true
+	case sessionstore.EventSessionRenamed:
+		if view.Meta == nil || strings.TrimSpace(view.Meta.Title) == "" {
+			return "", nil, false
+		}
+		return "conversation.updated", map[string]any{"title": strings.TrimSpace(view.Meta.Title)}, true
 	case sessionstore.EventBackgroundTask:
 		if view.Background == nil || view.Background.TaskID == "" {
 			return "", nil, false
