@@ -191,7 +191,7 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 | `usage.updated` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `used_tokens`, `max_tokens`, `ratio` | Update live token counters, execution trace metrics, and the context window gauge during the turn. |
 | `tool.call` | `id`, `name`, `tool`, `server`, `intent`, `arguments` | Finalize parsed tool arguments and mark execution active on step `id` (use `intent` when present, or `tool` and `server`). |
 | `tool.progress` | `id`, `name`, `tool`, `server`, `status`, `detail`, `output`, `live_tokens` | Upsert or update tool step `id` in real time: `status: "streaming"` arrives immediately as the model begins generating a tool call's JSON arguments (`detail`, `live_tokens`) before `tool.call`, and `status: "running"` streams live command `output` during execution. |
-| `tool.result` | `id`, `name`, `tool`, `server`, `status`, `output`, `result`, `diff`, `error` | Mark the tool step `completed` or `errored`. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. |
+| `tool.result` | `id`, `name`, `tool`, `server`, `status`, `duration_ms`, `output`, `result`, `diff`, `error` | Mark the tool step `completed` or `errored` using `duration_ms` for exact tool execution time. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. |
 | `turn.retry` | `attempt`, `max`, `message`, `retry_in_ms`, `code` | Update one transient retry banner in place and clear it as soon as the turn resumes or ends. |
 | `mode.changed` | `mode`, `label` | Update the active mode selector in the composer. |
 | `widget.updated` | `id`, `kind`, `state` | Render or update a declarative UI widget. |
@@ -284,6 +284,12 @@ Follow these seven rules in your client state reducer:
    silent gap while the model generates large tool arguments (and fall back to a
    `Working...` rollup header if a turn remains `running` ~350 ms after opening
    `text.delta` pauses while internal plan updates or model reasoning run).
+   Measure each individual tool step's duration from `tool.result.duration_ms`
+   (or `tool.call` `at` to `tool.result` `at`, never from the earlier
+   `tool.progress` `streaming` timestamp), and measure the turn rollup's overall
+   duration from active wall-clock turn time (`turn.started` to `turn.ended`
+   minus any paused approval or question interval) rather than summing tool
+   durations.
 7. **Settle all in-flight state cleanly on Stop (`POST .../cancel`) and serialize relaunch**:
    when the user clicks Stop (`POST /v1/conversations/{id}/cancel`), abort your
    active SSE `AbortController` immediately, finalize any streaming reasoning or

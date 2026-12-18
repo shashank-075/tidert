@@ -148,6 +148,9 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		}
 		name, _ := v1ShownTool(t.Name, t.Arguments)
 		out := map[string]any{"id": t.CallID, "name": name, "status": t.Status}
+		if t.DurationMs > 0 {
+			out["duration_ms"] = t.DurationMs
+		}
 		if text := v1PartsText(t.Parts); text != "" {
 			out["output"] = text
 		}

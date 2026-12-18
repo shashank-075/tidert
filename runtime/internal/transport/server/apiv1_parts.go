@@ -577,6 +577,12 @@ func v1ToolPartOf(tc *sessionstore.ToolCallState, folder string, sessionRunning 
 	if tc.DurationMs > 0 {
 		part["duration_ms"] = tc.DurationMs
 	}
+	if ts := v1Nano(tc.StartedAt); ts != "" {
+		part["started_at"] = ts
+	}
+	if ts := v1Nano(tc.CompletedAt); ts != "" {
+		part["ended_at"] = ts
+	}
 	switch out := tc.Output.(type) {
 	case string:
 		if out != "" {
