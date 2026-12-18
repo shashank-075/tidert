@@ -43,8 +43,10 @@ func (d *Daemon) hostUserGuard(next http.Handler) http.Handler {
 // hostPathAllowed lists what a host user reaches. internal: the conversation
 // API calling the app routes for them.
 func hostPathAllowed(apps []string, method, path string, internal bool) bool {
-	// /v1/files: a file the next message carries (photos, scanned pages), sent by its hash.
-	for _, p := range []string{"/v1/me", "/v1/agents", "/v1/conversations", "/v1/files"} {
+	if path == "/v1/openapi.json" || path == "/v1/llms.txt" {
+		return method == http.MethodGet
+	}
+	for _, p := range []string{"/v1/me", "/v1/agents", "/v1/conversations", "/v1/files", "/v1/events", "/v1/audio", "/v1/knowledge"} {
 		if path == p || strings.HasPrefix(path, p+"/") {
 			return true
 		}

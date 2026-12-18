@@ -12,12 +12,24 @@ import (
 
 func (d *Daemon) v1AllEvents(w http.ResponseWriter, r *http.Request) {
 	p := v1PrincipalOf(r.Context())
-	if p == nil || p.Kind != v1Account {
-		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "account_only", Message: "the events of every conversation are only reachable with an account key or a connected application"})
+	if p == nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "send your key as Authorization: Bearer <key>"})
+		return
+	}
+	if p.Kind == v1Account {
+		if scopes, delegated := v1Scopes(p); delegated && !scopes["conversations:read"] {
+			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="conversations:read"`)
+			v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "insufficient_scope", Message: "this connection was not granted conversations:read"})
+			return
+		}
+	} else if !v1NeedUser(w, r) {
 		return
 	}
 	only := r.URL.Query().Get("agent")
 	d.v1StreamAll(w, r, v1Caller(p), r.URL.Query().Get("deltas") == "true", func(app string) bool {
+		if p.Kind == v1Project && !v1ProjectHas(p, app) {
+			return false
+		}
 		return (only == "" || app == only) && v1AgentAllowed(r, app)
 	})
 }
@@ -55,18 +67,17 @@ func (d *Daemon) v1StreamAll(w http.ResponseWriter, r *http.Request, owner strin
 		st.RUnlock()
 		return wd
 	}
+	showInternal := r.URL.Query().Get("internal") == "true"
 	send := func(ev sessionstore.Event) {
 		if !agentAllowed(ev.AppID) {
 			return
 		}
 		kind, data, ok := v1PublicEvent(ev)
-		if !ok || (kind == "text.delta" && !deltas) {
+		if !ok || ((kind == "text.delta" || kind == "thinking.delta") && !deltas) {
 			return
 		}
-		if kind == "approval.requested" {
-			data["params"] = paramsInFolder(data["params"], folderOf(ev.SessionID))
-		} else if kind == "tool.call" {
-			data["arguments"] = paramsInFolder(data["arguments"], folderOf(ev.SessionID))
+		if !v1DecorateEventData(kind, data, folderOf(ev.SessionID), showInternal) {
+			return
 		}
 		conversation := v1PublicID(ev.SessionID)
 		data["seq"], data["conversation"], data["agent"] = ev.Seq, conversation, ev.AppID

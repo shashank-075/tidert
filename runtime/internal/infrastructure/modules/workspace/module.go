@@ -466,10 +466,20 @@ func (m *Module) reject(_ context.Context, raw json.RawMessage) (tool.Result, er
 	if err != nil {
 		return errResult(err.Error()), nil
 	}
-	if err := r.Restore(p.Paths); err != nil {
+	paths := p.Paths
+	if len(paths) == 0 {
+		ch, cerr := r.Changes()
+		if cerr != nil {
+			return errResult(cerr.Error()), nil
+		}
+		for _, c := range ch {
+			paths = append(paths, c.Path)
+		}
+	}
+	if err := r.Restore(paths); err != nil {
 		return errResult(err.Error()), nil
 	}
-	return tool.Result{Success: true, Data: map[string]any{"rejected": len(p.Paths)}}, nil
+	return tool.Result{Success: true, Data: map[string]any{"rejected": len(paths)}}, nil
 }
 
 type hunksParams struct {

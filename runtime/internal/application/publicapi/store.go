@@ -576,12 +576,18 @@ func Exposes(p *models.PublicProject, appID string) bool {
 	return false
 }
 
-// NormalizeOrigin reduces an origin to scheme://host[:port], lowercase. "*" and
-// anything that is not a plain http(s) origin are refused: a project names the
-// exact sites allowed to call it.
+func isAllowedOriginScheme(scheme string) bool {
+	switch strings.ToLower(scheme) {
+	case "http", "https", "tauri", "capacitor", "app":
+		return true
+	default:
+		return false
+	}
+}
+
 func NormalizeOrigin(o string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(o))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.Contains(u.Host, "*") {
+	if err != nil || !isAllowedOriginScheme(u.Scheme) || u.Host == "" || strings.Contains(u.Host, "*") {
 		return "", ErrBadInput
 	}
 	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil {
@@ -622,9 +628,11 @@ func OriginsOf(p *models.PublicProject) []string { return decodeList(p.Origins) 
 // account of it.
 const OperatorScope = "operator"
 
-// CreateOperatorKey makes an enabled project that exposes agents, and returns
-// its secret key, shown once: what a developer needs to call the API.
 func (s *Store) CreateOperatorKey(ctx context.Context, agents []string, name string) (string, error) {
+	return s.CreateOperatorKeyWithOrigins(ctx, agents, name, nil)
+}
+
+func (s *Store) CreateOperatorKeyWithOrigins(ctx context.Context, agents []string, name string, origins []string) (string, error) {
 	agents = cleanList(agents)
 	if len(agents) == 0 {
 		return "", ErrBadInput
@@ -637,7 +645,19 @@ func (s *Store) CreateOperatorKey(ctx context.Context, agents []string, name str
 		return "", err
 	}
 	enabled := true
-	if _, err := s.UpdateProject(ctx, OperatorScope, p.ID, ProjectPatch{Enabled: &enabled, Agents: &agents}); err != nil {
+	patch := ProjectPatch{Enabled: &enabled, Agents: &agents}
+	if cleanedOrigins := cleanList(origins); len(cleanedOrigins) > 0 {
+		validOrigins := make([]string, 0, len(cleanedOrigins))
+		for _, o := range cleanedOrigins {
+			if norm, err := NormalizeOrigin(o); err == nil {
+				validOrigins = append(validOrigins, norm)
+			}
+		}
+		if len(validOrigins) > 0 {
+			patch.Origins = &validOrigins
+		}
+	}
+	if _, err := s.UpdateProject(ctx, OperatorScope, p.ID, patch); err != nil {
 		return "", err
 	}
 	raw, _, err := s.CreateKey(ctx, OperatorScope, p.ID, KeySecret)

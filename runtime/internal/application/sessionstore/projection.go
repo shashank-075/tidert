@@ -115,13 +115,20 @@ func applyLocked(s *SessionState, ev *Event) {
 		if ev.Tool == nil || ev.Tool.CallID == "" {
 			return
 		}
+		prev := s.ToolCalls[ev.Tool.CallID]
+		startedAt := ev.TsUnixNano
+		startedSeq := ev.Seq
+		if prev != nil && prev.Status != "streaming" && prev.StartedAt > 0 {
+			startedAt = prev.StartedAt
+			startedSeq = prev.StartedSeq
+		}
 		s.ToolCalls[ev.Tool.CallID] = &ToolCallState{
 			CallID:     ev.Tool.CallID,
 			Name:       ev.Tool.Name,
 			Arguments:  ev.Tool.Arguments,
 			Status:     orDefault(ev.Tool.Status, "pending"),
-			StartedAt:  ev.TsUnixNano,
-			StartedSeq: ev.Seq,
+			StartedAt:  startedAt,
+			StartedSeq: startedSeq,
 		}
 
 	case EventToolResult:
@@ -148,8 +155,22 @@ func applyLocked(s *SessionState, ev *Event) {
 		tc.UnifiedDiff = ev.Tool.UnifiedDiff
 		tc.PreviousContent = ev.Tool.PreviousContent
 		tc.NewContent = ev.Tool.NewContent
-		if tc.DurationMs == 0 && tc.StartedAt > 0 && tc.CompletedAt > 0 {
-			tc.DurationMs = (tc.CompletedAt - tc.StartedAt) / int64(time.Millisecond)
+		if tc.DurationMs == 0 && tc.StartedAt > 0 && tc.CompletedAt > tc.StartedAt {
+			elapsedNano := tc.CompletedAt - tc.StartedAt
+			for _, ap := range s.Approvals {
+				if ap == nil || ap.Payload == nil {
+					continue
+				}
+				if cid, _ := ap.Payload["call_id"].(string); cid == tc.CallID && ap.ResolvedAt > ap.CreatedAt && ap.CreatedAt >= tc.StartedAt {
+					waitNano := ap.ResolvedAt - ap.CreatedAt
+					if waitNano < elapsedNano {
+						elapsedNano -= waitNano
+					} else {
+						elapsedNano = 0
+					}
+				}
+			}
+			tc.DurationMs = elapsedNano / int64(time.Millisecond)
 		}
 		s.Messages = append(s.Messages, ToolResultMessage(ev))
 
@@ -158,16 +179,17 @@ func applyLocked(s *SessionState, ev *Event) {
 			return
 		}
 		s.Approvals[ev.Approval.ID] = &ApprovalState{
-			ID:         ev.Approval.ID,
-			Kind:       ev.Approval.Kind,
-			Payload:    ev.Approval.Payload,
-			Status:     orDefault(ev.Approval.Status, "pending"),
-			Reason:     ev.Approval.Reason,
-			CreatedAt:  ev.TsUnixNano,
-			AgentID:    ev.Approval.AgentID,
-			ToolName:   ev.Approval.ToolName,
-			ToolParams: ev.Approval.ToolParams,
-			RiskLevel:  ev.Approval.RiskLevel,
+			ID:            ev.Approval.ID,
+			Kind:          ev.Approval.Kind,
+			Payload:       ev.Approval.Payload,
+			Status:        orDefault(ev.Approval.Status, "pending"),
+			Reason:        ev.Approval.Reason,
+			RequestReason: ev.Approval.Reason,
+			CreatedAt:     ev.TsUnixNano,
+			AgentID:       ev.Approval.AgentID,
+			ToolName:      ev.Approval.ToolName,
+			ToolParams:    ev.Approval.ToolParams,
+			RiskLevel:     ev.Approval.RiskLevel,
 		}
 
 	case EventApprovalGranted, EventApprovalDenied:
@@ -187,6 +209,7 @@ func applyLocked(s *SessionState, ev *Event) {
 				ap.Status = ApprovalAnswered
 			}
 		}
+		ap.DecisionReason = ev.Approval.Reason
 		ap.Reason = ev.Approval.Reason
 		ap.ResolvedAt = ev.TsUnixNano
 

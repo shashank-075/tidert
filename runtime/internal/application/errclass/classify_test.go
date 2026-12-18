@@ -35,6 +35,9 @@ func TestClassify(t *testing.T) {
 		{"rpc error: code = InvalidArgument desc = something else entirely malformed", "invalid_argument", "configuration", false},
 		{`rpc error: code = NotFound desc = bifrost: model 'qwen25-7b-gpu:latest' not found`, "model_not_found_at_provider", "configuration", false},
 		{"rpc error: code = NotFound desc = something else entirely missing", "invalid_argument", "configuration", false},
+		{"stream: provider error: rpc error: code = Unknown desc = bifrost: provider API error (status 410)", "model_unavailable", "provider", false},
+		{"stream: provider error: rpc error: code = Unknown desc = bifrost: provider API error (status 404)", "model_not_found_at_provider", "configuration", false},
+		{"stream: provider error: rpc error: code = Unknown desc = bifrost: provider API error (status 400)", "invalid_argument", "provider", false},
 		{"some totally unexpected thing", "internal_error", "internal", true},
 	}
 	for _, c := range cases {
@@ -69,7 +72,7 @@ func TestPermanent_MatchesTheClassifiersRetryVerdict(t *testing.T) {
 		"model_not_provided_by_tide", "no db alias, no provider prefix", "model foo not found",
 		"rpc error: code = NotFound", "insufficient balance", "401 unauthorized", "429 too many requests",
 		"maximum context length", "session lock timeout", "loop_guard_hard_kill", "no progress",
-		"connection refused", "502 bad gateway", "permission denied", "boom",
+		"connection refused", "502 bad gateway", "permission denied", "provider API error (status 410)", "boom",
 	} {
 		info := Classify(errors.New(msg))
 		if Permanent(info.Code) == info.Retry {

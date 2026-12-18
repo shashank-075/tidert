@@ -684,6 +684,7 @@ func (e Event) ClientView() (Event, bool) {
 		case EventAssistantReasoningDelta, EventAssistantDelta,
 			EventMemoryRemember, EventMemoryFactAdded,
 			EventGoalSet, EventTodoAdded, EventTodoUpdated, EventToolAllowed,
+			EventCostUpdate, EventTokenUsage, EventContextTokens,
 			EventContextCompacted, EventContextSummaryPrepared:
 			return e, false
 		}

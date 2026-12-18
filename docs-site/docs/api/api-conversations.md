@@ -1,186 +1,305 @@
 ---
 id: api-conversations
 title: Conversations
+description: Complete HTTP and SSE reference for conversations, assembled message parts, approvals, sub-agents, queues, compaction, branching, tasks, and memory.
 ---
 
 # Conversations
 
-Talk to an agent from your server, for one of your users. Every call below
-needs your secret key and the `Runtime-User` header: a conversation always
-belongs to a user.
+Every conversation belongs to one end user:
 
-## The agents you can use
+- With a client bearer token (`eut_...`) or exchanged IdP token (`ut_...`), the
+  user is encoded in the token.
+- With a project secret key (`sk_...`), pass `Runtime-User: <your-user-id>` on
+  every request.
 
-```bash
-curl https://agents.example.com/v1/agents -H "Authorization: Bearer sk_..."
-```
+Accessing a conversation owned by another user or another project always
+returns `404 conversation_not_found`.
 
-```json
-{ "data": [ { "id": "my-shop-42be", "name": "Kora", "description": "…", "kind": "chat" } ], "next_cursor": null }
-```
+## Open a conversation (`POST /v1/conversations`)
 
-- `GET /v1/agents/{id}`: one agent.
-- `GET /v1/agents/lookup?name=Kora`: by name, ignoring case and accents. Several
-  agents with that name answer `409 agent_ambiguous` with their ids.
-
-## Open a conversation and get the answer
+Start a conversation and either wait for the JSON result (`wait`), return
+immediately (`wait: 0`), or stream SSE events in the same HTTP connection
+(`stream: true`):
 
 ```bash
 curl https://agents.example.com/v1/conversations \
-  -H "Authorization: Bearer sk_..." \
-  -H "Runtime-User: user_482" \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"agent":"my-shop-42be","message":"Do you have rice?","wait":60}'
+  -d '{
+    "agent": "my-shop-42be",
+    "message": "Do you have 25 kg bags of rice?",
+    "wait": 60
+  }'
 ```
 
 ```json
 {
   "id": "34428ad3-7050-42e5-a939-dd5a7dfc933d",
   "agent": "my-shop-42be",
+  "title": "25 kg bags of rice",
   "status": "completed",
-  "reply": "Yes! 25 kg bags at 18 000 FCFA…",
-  "replies": [ { "id": "212", "role": "assistant", "content": "Yes! 25 kg bags…" } ],
+  "last_seq": 14,
+  "created_at": "2026-12-17T23:10:00Z",
+  "reply": "Yes, 25 kg bags are in stock at 18,000 FCFA.",
+  "replies": [
+    { "id": "12", "role": "assistant", "content": "Yes, 25 kg bags are in stock at 18,000 FCFA." }
+  ],
   "pending_approvals": []
 }
 ```
 
-| Field | |
+| Field | Rules |
 | --- | --- |
-| `agent` | Required: an id from `GET /v1/agents`. |
-| `model` | Optional: the model this conversation runs on, a model id your gateway knows (`anthropic/claude-haiku-5.5`). Without it, the agent's own model. |
-| `message` | The first message (optional). |
-| `wait` | 0 to 100 seconds to wait for the answer. `0` returns at once with `status: "running"`. |
-| `stream` | `true` answers with the conversation's events as they happen, in the same request. Needs a `message`; not with `wait`. |
-| `title` | Optional, up to 200 characters. |
-| `context` | Optional object (up to 16 KB) the agent knows about the moment: page, cart, order… |
+| `agent` | Required. Agent ID from `GET /v1/agents`. |
+| `model` | Optional model override. Server credentials (`sk_`, `ut_`) may select any gateway model; client tokens (`eut_`) may only select models declared by the agent (`403 model_not_allowed` otherwise). |
+| `title` | Optional conversation title, up to 200 characters. |
+| `workdir` | Optional absolute working directory path for local developer daemons, admin account keys (`dk_`), or local single-user operator client tokens minted with `"allow_workdir": true`. Rejected with `403 workdir_forbidden` for standard project or client tokens (`sk_`, `eut_`) and on multi-tenant cloud servers. |
+| `mode` | Optional initial mode ID dynamically declared in the agent's `app.yaml` (`runtime.modes`) and discovered from `GET /v1/agents/{agent}` (`interface.modes`). Rejected with `422 invalid_request` if the mode is not declared by the agent. |
+| `skill` | Optional skill name to activate explicitly on the opening turn. |
+| `message` | Optional opening user message, up to 100,000 characters. |
+| `client_message_id` | Optional caller correlation ID (1 to 128 visible ASCII characters) for the opening message. |
+| `attachments` | Optional array of up to 10 uploaded blobs (`{ "hash": "...", "name": "..." }`) from `POST /v1/files`. |
+| `context` | Optional JSON object (up to 16 KB) visible to the agent for this turn and forwarded to MCP tools with `forward_context: true`. |
+| `client` | Optional `{ "surface": "web" \| "desktop" \| "terminal" \| "mobile" \| "api", "tools": ["..."] }`. |
+| `focus` | Optional focus/skill narrowing request. |
+| `wait` | `0` to `100` seconds to wait for completion when `stream` is `false`. `0` returns immediately with `status: "running"`. |
+| `stream` | `true` streams `text/event-stream` directly on this response (requires `message`, mutually exclusive with `wait`). |
+| `agents` | Set to `"all"` with `stream: true` to include sub-agent events on the same stream. |
 
-`status` is `completed` (the agent answered), `running` (still working when
-`wait` ended: read the messages later), or `waiting_approval` (the agent waits
-for a decision, see below).
+`status` is one of `idle`, `running`, `waiting_approval`, `completed`, or
+`failed` (accompanied by `last_error`). When `stream: true` is set, the first
+SSE frame is `event: conversation` containing the created conversation object,
+followed by live turn events until `turn.ended` or `approval.requested`.
 
-If the first message is refused (for example the user's plan is used up), the
-conversation is still created and `message_error` says why.
+Automatic session titling runs asynchronously in the background 1 to 5 seconds
+after the first turn completes (`turn.ended`) whenever `title` was omitted on
+creation, appending a `conversation.updated` (`{"title": "..."}`) event to the
+journal. Clients that close their stream on `turn.ended` can either subscribe to
+`GET /v1/events` or re-read `GET /v1/conversations/{id}` a few seconds after the
+opening turn finishes to update the sidebar title without a page reload.
 
-## Stream the answer in the same request
+## List, search, read, update, and delete
 
-With `"stream": true` the request stays open and carries the answer word by
-word, as `text/event-stream`. The first event is `conversation`, with the same
-fields as the JSON answer above (its `id` included); then come the same events
-as `GET /v1/conversations/{id}/events`, until `turn.ended` or
-`approval.requested`. One request instead of two: the first word reaches your
-user one network round trip sooner.
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/conversations` | List the user's conversations, newest first (`id`, `agent`, `title`, `status`, `updated_at`, where `status` is `"idle"`, `"running"`, or `"waiting_approval"`). Query parameters: `agent`, `q` (case-insensitive title and content search), `limit` (1 to 100), `cursor`. |
+| `GET /v1/conversations/{id}` | Read conversation metadata: `status`, `title`, `model`, `mode`, `reasoning_effort`, `workdir` (local/admin host callers only), `last_seq`, `pending_approvals`, `context_window` (`used_tokens`, `max_tokens`, `limit`, `ratio`, `compact_at`, `window_known`, `compactions`, `breakdown`), `goal`, `todos`, `widgets`, `previews`, and `last_error`. |
+| `GET /v1/conversations/{id}/context` | Read how full the conversation's context is (`tokens`, `window`, `limit`, `available`, `pressure`, `compact_at`, `window_known`, `compactions`) and [what it is made of](../language/06-context-management.md#what-the-context-is-made-of) (`breakdown`, including `tool_list` heaviest-first when work is visible). |
+| `PATCH /v1/conversations/{id}` | Update `title` (1 to 200 chars), `model`, and/or `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) on idle conversations. |
+| `DELETE /v1/conversations/{id}` | Permanently delete the conversation and all of its sub-agent conversations (`204` or `{"deleted": true}`). |
 
-```bash
-curl -N https://your-host/v1/conversations \
-  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
-  -d '{"agent":"my-shop-42be","message":"Do you have rice?","stream":true}'
-```
-
-If the message is refused, the stream carries one `error` event after
-`conversation`, then ends.
-
-## Follow every conversation
-
-`GET /v1/events` streams, as `text/event-stream`, the events of every
-conversation of the account behind the key, as they happen: a message, a tool
-call, an approval asked, a turn that ends. Each event carries `conversation`
-and `agent`, so an application that works for its users (a task board, a CRM)
-can react without opening one stream per conversation. A sub-agent's events
-carry `parent`, the conversation that started it. `?agent=` keeps one
-agent's conversations; `?deltas=true` adds the words of the answers as they
-are written. A connected application needs `conversations:read`. The stream is
-live only: after a reconnection, read a conversation's messages to catch up.
-
-## Continue it
+## Send a message (`POST /v1/conversations/{id}/messages`)
 
 ```bash
-curl https://agents.example.com/v1/conversations/34428ad3-…/messages \
-  -H "Authorization: Bearer sk_..." -H "Runtime-User: user_482" \
+curl -N https://agents.example.com/v1/conversations/34428ad3-.../messages \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"content":"I take two bags","wait":60}'
+  -d '{
+    "message": "Order two bags",
+    "client_message_id": "cmsg_01",
+    "supersede_approvals": true,
+    "stream": true
+  }'
 ```
 
-Same answer shape. Over the user's plan or the project's ceiling, you get
-`429 quota_reached` with the plan, the limit and when it resets; the agent does
-not run and nothing is billed.
-
-## Read
-
-| Call | |
+| Field | Rules |
 | --- | --- |
-| `GET /v1/conversations` | The user's conversations, newest first (`agent`, `limit`, `cursor`). |
-| `GET /v1/conversations/{id}` | Its `status` and the actions waiting for a decision. |
-| `GET /v1/conversations/{id}/messages` | The user's and the agent's messages (`after` = a message id, `limit`). |
-| `GET /v1/conversations/{id}/context` | How full its context is (`tokens`, `limit`, `pressure`, `compact_at`) and [what it is made of](../language/06-context-management.md#what-the-context-is-made-of) (`breakdown`, `null` until the first turn has been measured). |
+| `message` | User text (up to 100,000 characters). `content` is accepted as an alias for backward compatibility. Required unless `attachments` is non-empty. |
+| `mode` | Optional dynamic mode ID from `interface.modes` to switch the conversation into on this turn. Rejected with `422 invalid_request` if the mode is not declared by the agent. |
+| `skill` | Optional skill name to invoke explicitly on this turn. |
+| `mid_turn_mode` | Optional behavior when a turn is already running: `"queue"` (run after current turn), `"inject"` (deliver into the running turn), or `"answer"` (answer a waiting question or approval card immediately). |
+| `attachments` | Up to 10 file references uploaded via `POST /v1/files`. |
+| `context` | Optional per-turn JSON object (up to 16 KB). |
+| `client` | Optional `{ "surface": "...", "tools": [...] }`. |
+| `client_message_id` | Optional printable ASCII correlation ID (1 to 128 chars) echoed on the user `message` event and deduplicated across retries. |
+| `supersede_approvals` | When `true`, automatically denies any open `pending_approvals` on the conversation before dispatching the new turn. |
+| `wait` | `0` to `100` seconds when `stream` is `false`. |
+| `stream` | `true` streams SSE events directly on this response (`event: conversation` first, then turn events until `turn.ended` or `approval.requested`). |
+| `agents` | `"all"` multiplexes sub-agent events when `stream: true`. |
 
-A conversation of another user, or of another project, answers `404`: it does
-not exist for you.
+If a turn is already running on the conversation, a non-streaming send queues
+the message (`queued: true`); with `stream: true`, the stream stays attached
+until that queued turn executes and settles.
 
-## Sub-agents
+## Read messages and assembled UI parts (`GET /v1/conversations/{id}/messages`)
 
-An agent can hand tasks to sub-agents, which work at the same time. Each
-sub-agent's run is a conversation of its own, owned by the same user, with an
-id that starts with `sub_`.
+By default, `GET /v1/conversations/{id}/messages` returns flat `{ id, role, content, attachments, from, created_at }`
+entries (`after=<message_id>`, `limit=1..100`).
+
+Pass `?include=parts` to retrieve assembled UI turns ready to render without a
+client-side mirror database:
 
 ```bash
-curl https://agents.example.com/v1/conversations/34428ad3-…/agents \
-  -H "Authorization: Bearer sk_..." -H "Runtime-User: user_482"
+curl "https://agents.example.com/v1/conversations/34428ad3-.../messages?include=parts&limit=50" \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ```json
 {
+  "id": "34428ad3-...",
+  "agent": "my-shop-42be",
+  "status": "completed",
+  "last_seq": 28,
+  "pending_approvals": [],
+  "context_window": { "used_tokens": 3420, "max_tokens": 200000, "ratio": 0.0171, "compactions": 0 },
   "data": [
-    { "run": "writer#3fa9c1d2e4", "agent": "writer", "conversation": "sub_MzQ0Mjhh…",
-      "status": "completed", "task": "Draft the reply to Lena", "result": "Hi Lena, …",
-      "tool_calls": 2, "duration_ms": 4200, "usage": { "input_tokens": 1800, "output_tokens": 240 },
-      "started_at": "…", "ended_at": "…" }
+    {
+      "id": "10",
+      "role": "user",
+      "content": "Refund invoice #42",
+      "attachments": [{ "hash": "9f86...", "name": "invoice.pdf", "mime": "application/pdf", "size": 18420 }],
+      "parts": [
+        { "type": "text", "text": "Refund invoice #42" },
+        { "type": "attachment", "hash": "9f86...", "name": "invoice.pdf", "mime": "application/pdf", "size": 18420 }
+      ]
+    },
+    {
+      "id": "27",
+      "role": "assistant",
+      "content": "Invoice #42 (190 EUR) has been refunded.",
+      "parts": [
+        { "type": "thinking", "text": "Checking order #42 before requesting refund approval." },
+        {
+          "type": "tool",
+          "id": "call_1",
+          "name": "mcp_shop__get_invoice",
+          "server": "shop",
+          "tool": "get_invoice",
+          "status": "completed",
+          "input": { "id": 42 },
+          "result": { "id": 42, "amount": 190, "currency": "EUR" },
+          "duration_ms": 84
+        },
+        {
+          "type": "approval",
+          "id": "ap_1",
+          "kind": "tool_call",
+          "action": "mcp_shop__refund_invoice",
+          "server": "shop",
+          "tool": "refund_invoice",
+          "status": "approved",
+          "card": "Refund invoice #42 (190 EUR)",
+          "params": { "id": 42 }
+        },
+        { "type": "text", "text": "Invoice #42 (190 EUR) has been refunded." }
+      ]
+    }
   ],
   "next_cursor": null
 }
 ```
 
-`status` is `queued` (waiting for a free slot, see the app's `runtime.sub_agents.max_parallel`), `running`, `completed`, `failed` (with `error`) or `cancelled`.
-`result` is the start of the sub-agent's answer; its messages hold all of it.
+Every `parts[]` item has a `type` discriminator: `thinking`, `tool`,
+`subagent`, `approval`, `text`, or `attachment`. On `approval` parts, `status`
+uses the same canonical values as `approval.resolved` (`"pending"`,
+`"approved"`, `"denied"`, or `"answered"`), and resolved `kind: "question"`
+parts preserve both `question` (the agent's original prompt) and `reason` (the
+user's submitted answer) so reloaded history renders a read-only answered
+summary rather than an active form. Internal runtime discovery
+calls are omitted automatically, and workspace paths inside tool arguments are
+relativized to the conversation folder.
 
-Every call on a conversation works on a run: `GET /v1/conversations/{id}`
-(with `parent` and `run`), its messages, its events as they happen, its
-approvals, and `cancel`, which stops that sub-agent only. A run takes no new
-message and is deleted with its parent: both answer `409 subagent_conversation`.
+## Stream events (`GET /v1/conversations/{id}/events`)
 
-The parent's events say when a run starts and ends: `agent.started`,
-`agent.progress` each time it calls the model or a tool, `agent.ended`.
+Attach or reconnect to a conversation's SSE journal:
 
-### Every sub-agent on one stream
+```
+GET /v1/conversations/{id}/events?since=<seq>&until=<mode>&agents=all
+```
 
-To follow what the sub-agents do (their messages, tool calls, approvals)
-without one connection per run, open the parent's events with
-`agents=all`:
+| Query / Header | Behavior |
+| --- | --- |
+| `since` / `Last-Event-ID` | Replay every event with `seq > since` before switching to live tail. Defaults to `0`. |
+| `until=settled` | Close automatically on the first `turn.ended` or `approval.requested` after `since`. |
+| `until=now` | Replay stored events after `since` and close immediately. |
+| *(no `until`)* | Keep the connection open for live events indefinitely (heartbeats keep proxies alive). |
+| `agents=all` | Include live and replayed events from all child sub-agents on the same stream. |
+| `internal=true` | Include internal runtime tool-discovery calls (`context_builder.*`, `agent_spawn.agent`). |
+
+### Follow all user conversations (`GET /v1/events`)
+
+`GET /v1/events` streams live events across every conversation belonging to the
+authenticated account or end user (supports `ak_`, `sk_ + Runtime-User`,
+`eut_`, and `ut_`). Each frame includes `conversation`, `agent`, and optional
+`parent`. Filter by `?agent=<id>` and pass `?deltas=true` to include live
+`text.delta` frames.
+
+## Resolve approvals, questions, and client tools
+
+```
+POST /v1/conversations/{id}/approvals/{approval}
+```
+
+| Field | Rules |
+| --- | --- |
+| `decision` | `"approve"` or `"deny"`. Optional when `answer` or `output` is provided (defaults to `"approve"`). |
+| `reason` | Optional text explanation passed back to the agent (for rejections or manual notes). |
+| `answer` | Convenience field for `kind: "question"` approvals (string answer chosen or typed by the user). |
+| `output` | Convenience field for `kind: "client_tool"` approvals (arbitrary JSON value or string returned to the agent as the tool result). |
+| `error` | Convenience field for `kind: "client_tool"` failures (implies `decision: "deny"` with `error` passed back as `reason`). |
+| `wait` | `0` to `100` seconds to wait for the resumed turn when `stream` is `false`. |
+| `stream` | `true` streams the resumed turn as `text/event-stream` on this response. |
+| `agents` | `"all"` includes sub-agent events when `stream: true`. |
+
+## Sub-agents
+
+An agent can delegate parallel tasks to sub-agents. Each sub-agent run owns a
+conversation whose ID starts with `sub_`:
 
 ```bash
-curl -N "https://agents.example.com/v1/conversations/34428ad3-…/events?agents=all&until=settled" \
-  -H "Authorization: Bearer sk_..." -H "Runtime-User: user_482"
+curl https://agents.example.com/v1/conversations/34428ad3-.../agents \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-The stream carries the parent's events as usual, and every event of its
-sub-agents, at any depth, in the order they happened. A sub-agent's event
-adds `conversation` (its `sub_` id) and `path` (the runs from the parent
-down to it), and has no `id:` line:
-
+```json
+{
+  "data": [
+    {
+      "run": "writer#3fa9c1d2e4",
+      "agent": "writer",
+      "conversation": "sub_MzQ0Mjhh...",
+      "status": "completed",
+      "task": "Draft the reply to Lena",
+      "result": "Hi Lena, ...",
+      "tool_calls": 2,
+      "duration_ms": 4200,
+      "usage": { "input_tokens": 1800, "output_tokens": 240 },
+      "started_at": "2026-12-17T23:11:00Z",
+      "ended_at": "2026-12-17T23:11:04Z"
+    }
+  ],
+  "next_cursor": null
+}
 ```
-event: tool.call
-data: {"seq":4,"conversation":"sub_MzQ0Mjhh…","path":["writer#3fa9c1d2e4"],"name":"gmail_create_draft",…}
-```
 
-`since` and `Last-Event-ID` are the parent's sequence numbers: on resume,
-the stream sends the parent's events after it and the sub-agents' events
-written since that point. `until=settled` ends on the parent's turn end or
-approval request, after the sub-agent events that came before it; a
-sub-agent's own turn end never ends the stream.
+`status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. You can
+read a `sub_` conversation, inspect its `?include=parts` messages, approve its
+actions, or `POST /v1/conversations/{sub_id}/cancel` to stop that sub-agent
+alone. Sending new user messages to or deleting a `sub_` conversation directly
+returns `409 subagent_conversation`.
 
-## Stop, decide, delete
+With `agents=all` (on `/events` or alongside `stream: true`), sub-agent events
+arrive inline on the parent stream with `conversation` (the `sub_` ID) and
+`path` (the chain of run IDs from the parent down to that sub-agent).
 
-| Call | |
+## Queue, compaction, branching, export, and memory
+
+| Endpoint | Purpose |
 | --- | --- |
-| `POST /v1/conversations/{id}/cancel` | Stops the agent's current work. |
-| `POST /v1/conversations/{id}/approvals/{approval}` | `{"decision":"approve"}` or `{"decision":"deny","reason":"…"}` for an action the agent asked to confirm (booking, ordering…). The ids are in `pending_approvals`. |
-| `DELETE /v1/conversations/{id}` | Deletes it from disk, with the conversations of its sub-agents. |
+| `POST /v1/conversations/{id}/cancel` | Interrupt the active turn (`turn.ended` with `status: "interrupted"`). |
+| `GET /v1/conversations/{id}/queue` | List messages currently waiting in the session queue (`id`, `message`, `position`, `client_message_id`, `created_at`). |
+| `DELETE /v1/conversations/{id}/queue/{entry}` | Cancel and remove one queued message before it runs. |
+| `POST /v1/conversations/{id}/compact` | Trigger context window compaction (`keep_recent` optional) and return updated token metrics. |
+| `POST /v1/conversations/{id}/fork` | Branch a new conversation from the current state or before a journal sequence number (`message.seq`) with `{"before_seq": 24, "title": "Alternative branch"}`. Preserves explicit user repository `workdir` paths untouched while cloning auto-managed session folders. Returns the new conversation view (`201`) with `forked_from`. |
+| `GET /v1/conversations/{id}/export` | Download the conversation transcript (`?format=markdown` default, or `?format=json`). |
+| `GET /v1/workspace` | Inspect a local working directory, child `directories`, `parent`, `home`, and `git` (`branch`, `head`, `root`) before opening a conversation (`allow_workdir: true` tokens only). |
+| `GET /v1/workspace/files` | List and search files (`?workdir=...&q=...`) in a local working directory before opening a conversation (`allow_workdir: true` tokens only). |
+| `GET /v1/workspace/files/content` | Read a text file (`?workdir=...&path=...`) in a local working directory before opening a conversation (`allow_workdir: true` tokens only). |
+| `GET /v1/conversations/{id}/tasks` | List background tasks spawned inside the conversation (`task_id`, `tool`, `label`, `status`, `elapsed_ms`, `error`). |
+| `POST /v1/conversations/{id}/tasks/{task}/cancel` | Cancel a running background task. |
+| `GET /v1/conversations/{id}/memory` | Read conversation key-value `memory`, extracted `facts`, `goal`, and `todos`. |
+| `POST /v1/conversations/{id}/feedback` | Record thumbs up/down feedback on a message: `{"message_id": "27", "rating": "up" \| "down" \| "none"}`. |
+| `GET /v1/conversations/{id}/pins` | List pinned messages in the conversation (`message_id`, `text`, `author`, `pinned_at`). |
+| `POST /v1/conversations/{id}/pins` | Pin or unpin a message: `{"message_id": "27", "pinned": true, "text": "..."}`. |
+| `POST /v1/conversations/{id}/voice` | Open a real-time bidirectional voice room for voice-enabled agents. |

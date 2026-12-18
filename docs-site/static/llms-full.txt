@@ -7,191 +7,596 @@ The complete agent backend, ready to plug into your product. One Go runtime for 
 
 
 ========================================================================
+# Agents, files and workspace
+Source: https://tidert.dev/docs/api/api-agents-and-files
+========================================================================
+
+# Agents, files and workspace
+
+Beyond conversational turns, `/v1` exposes the full set of runtime capabilities
+needed by rich Web, Desktop, and Terminal applications: agent discovery,
+stateless invocations, screen functions, user skills and snippets, per-user
+OAuth connectors, binary uploads, speech-to-text, conversation workspaces, diff
+reviews, and knowledge bases.
+
+## Agent discovery and UI manifest
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/agents` | List all agents accessible to the current token (`data`, `next_cursor`). |
+| `GET /v1/agents/lookup?name=<name>` | Find an agent by display name (case and accent insensitive). Returns `409 agent_ambiguous` if multiple agents share the name. |
+| `GET /v1/agents/{agent}` | Read one agent's metadata, `icon_url`, and dynamic `interface` manifest. |
+| `GET /v1/agents/{agent}/icon` | Serve the agent's icon (`image/svg+xml`, `image/png`, etc.) with sandboxed CSP headers. |
+| `GET /v1/agents/{agent}/docs` | List documentation pages bundled with the agent (`data: [{id, title, section}]`, `default_page`). |
+| `GET /v1/agents/{agent}/docs/{page}` | Read one bundled Markdown documentation page (`{id, title, markdown}`). |
+| `GET /v1/agents/{agent}/llms.txt` | Plain-text integration guide compiled dynamically from this agent's `app.yaml`. |
+
+The `interface` object on `GET /v1/agents/{agent}` contains:
+
+- `greeting`: opening prompt text before the first user message.
+- `quick_prompts`: `[{ "label": "...", "message": "...", "icon": "..." }]`.
+- `slash_commands`: `[{ "command": "/...", "description": "...", "template": "..." }]`.
+- `client_tools`: `[{ "name": "...", "description": "...", "display": false, "timeout": 60, "parameters": {...} }]`.
+- `attachments`: `{ "enabled": true, "categories": ["image", "document"], "max_file_bytes": 33554432, "max_files": 10 }`.
+- `workdir_mode`: `"none"`, `"auto"`, `"fixed"`, or `"required"` (when `"required"`, a local CLI/IDE caller passes `"workdir"` on `POST /v1/conversations`).
+- `modes`: dynamic list of modes declared by the agent author in `app.yaml` (`runtime.modes`), ordered by manifest declaration (`[{ "id": "...", "label": "...", "description": "...", "icon": "...", "accent": "...", "i18n": {...}, "default": true }]`, plus `default_mode`; `[]` when the agent declares no modes).
+- `models`: `[{ "id": "...", "default": true }]`.
+- `features`: `{ "show_work", "thinking", "subagents", "workspace", "user_skills", "voice", "one_shot", "agent_can_switch_mode", "connectors_required" }`.
+- `theme`: optional theme dictionary declared in `app.yaml`.
+
+## Stateless one-shot invocation (`POST /v1/agents/{agent}/invoke`)
+
+Invoke an agent configured with `runtime.mode: one_shot` without creating a
+persistent conversation:
+
+```bash
+curl https://agents.example.com/v1/agents/classifier/invoke \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"input":"Invoice #42 for 190 EUR","timeout_seconds":30}'
+```
+
+```json
+{
+  "agent": "classifier",
+  "output": { "category": "billing", "priority": "normal" },
+  "duration_ms": 412
+}
+```
+
+If the agent is configured for multi-turn chat rather than `one_shot`, the
+endpoint returns `422 not_one_shot`.
+
+## Deterministic screen functions (`POST /v1/agents/{agent}/functions/{function}`)
+
+Call an app function marked `screen: true` directly from a UI view (to load a
+table, compute a summary, or submit a form) under the end user's verified
+identity and claims (`ctx.user.external_id`, `ctx.user.claims`):
+
+```bash
+curl https://agents.example.com/v1/agents/my-shop-42be/functions/list_recent_orders \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"limit":10}'
+```
+
+```json
+{
+  "output": [
+    { "id": "ord_1043", "item": "Canvas tote", "total_eur": 18.9 }
+  ]
+}
+```
+
+## User skills and prompt snippets
+
+When an agent enables [user skills](../reference/runtime/user-skills.md)
+(`dev.allow_user_skills: true`), each end user can maintain personal procedures
+that the agent loads automatically when relevant:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/agents/{agent}/skills` | List the current user's skills for this agent. |
+| `GET /v1/agents/{agent}/skills/{skill}` | Read one skill (`name`, `description`, `instructions`). |
+| `PUT /v1/agents/{agent}/skills/{skill}` | Create or update a user skill (`{"description": "...", "instructions": "..."}`). |
+| `DELETE /v1/agents/{agent}/skills/{skill}` | Delete a user skill. |
+
+Users can also save reusable prompt snippets for the composer:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/agents/{agent}/snippets` | List saved snippets for this user and agent. |
+| `PUT /v1/agents/{agent}/snippets/{snippet}` | Create or update a snippet (`{"title": "...", "body": "...", "emoji": "...", "tags": [...]}`). |
+| `DELETE /v1/agents/{agent}/snippets/{snippet}` | Delete a snippet. |
+
+## User connectors
+
+When an agent uses per-user MCP credentials (Gmail, Google Calendar, Slack,
+GitHub, or your own OAuth / host-token MCP server), your interface can inspect
+and connect accounts per user:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/agents/{agent}/connectors` | List per-user connectors required by this agent (`id`, `kind`, `provider`, `mode`: `oauth2` or `token_deposit`, `required`, `status`: `connected` or `disconnected`). |
+| `POST /v1/agents/{agent}/connectors/{connector}/connect` | Start an OAuth 2.0 flow (returns `{"id", "status": "pending", "authorize_url", "state", "expires_in": 600}`) or deposit a direct token (`{"access_token": "...", "refresh_token": "...", "expires_in": 3600}`). |
+| `DELETE /v1/agents/{agent}/connectors/{connector}` | Revoke and remove the user's stored credentials for this connector. |
+
+For products that already hold the user's upstream token on their backend, you
+can also deposit `mcp_tokens` in one round trip inside
+[`POST /v1/users/{id}/token`](./api-users.md#client-tokens-post-v1usersidtoken)
+or `/oauth/token`.
+
+## File uploads and attachment downloads
+
+Upload files up to 32 MB once and reference their SHA-256 `hash` in
+`attachments` when creating a conversation or sending a message.
+
+`POST /v1/files` accepts both `multipart/form-data` (standard browser
+`FormData` with a `file` field) and raw binary bodies (convenient from CLIs and
+servers with `?name=`):
+
+```bash
+# Multipart upload (Web / Desktop FormData)
+curl https://agents.example.com/v1/files \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@rider.pdf"
+
+# Raw binary upload (Terminal / Server)
+curl "https://agents.example.com/v1/files?name=rider.pdf" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/pdf" \
+  --data-binary @rider.pdf
+```
+
+```json
+{
+  "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "name": "rider.pdf",
+  "mime": "application/pdf",
+  "size": 148290
+}
+```
+
+Download an attachment belonging to one of the user's conversations:
+
+```
+GET /v1/files/{hash}?conversation={conversation_id}
+```
+
+The runtime verifies that the caller owns `{conversation_id}` and that `{hash}`
+was attached to a message in that conversation before serving the bytes with
+`Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+
+## Audio transcription (`POST /v1/audio/transcriptions`)
+
+Turn recorded voice dictation (up to 25 MB) into text for the composer using
+either `multipart/form-data` (`file` or `audio` field, optional `language` and
+`agent`) or raw audio bytes (`?name=clip.webm&language=fr`):
+
+```bash
+curl https://agents.example.com/v1/audio/transcriptions \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@note.webm" \
+  -F "language=fr"
+```
+
+```json
+{
+  "text": "Decale l'ouverture des portes a 21h00",
+  "language": "fr"
+}
+```
+
+## Conversation workspace and diff review
+
+Agents running with a workspace (`runtime.workdir_mode` other than `none`) can
+create, edit, and organize files while emitting live `file.changed` SSE events.
+Clients can render a full file tree, editor pane, download button, and diff
+review workflow:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/conversations/{id}/files` | List workspace files (`?q=` filters by relative path; returns `data: [{path, size, type, modified_at}]` and `truncated`). |
+| `GET /v1/conversations/{id}/files/content?path=<rel>` | Read a UTF-8 text file up to 200 KB (`{path, size, type, content}`). Binary or larger files return `415` / `413`; request a download link instead. |
+| `PUT /v1/conversations/{id}/files/content?path=<rel>` | Create or overwrite a workspace file up to 200 KB (send JSON `{"content": "..."}` or raw bytes). Emits `file.changed`. |
+| `POST /v1/conversations/{id}/files/ops` | Move (`{"op": "move", "path": "a.txt", "to": "dir/b.txt"}`) or delete (`{"op": "delete", "path": "a.txt"}`) a workspace file. |
+| `POST /v1/conversations/{id}/files/link` | Issue a short-lived signed download URL (`{"path": "report.pdf"}` -> `{"url": "/s/files/...", "expires_in": 300}`) suitable for `<a href>` or binary downloads. |
+| `GET /v1/conversations/{id}/files/diff` | Inspect pending workspace changes (`?path=<rel>` for one file's unified diff, or omit `path` for `data: [{path, status, validation, additions, deletions, diff}]` and combined `diff`). |
+| `POST /v1/conversations/{id}/files/review` | Review agent file edits: `{"action": "approve" \| "reject" \| "commit" \| "revert", "paths": ["src/app.ts"], "message": "..."}` (omit `paths` on `approve` or `reject` to apply to all pending changes; `revert` takes `path` and 1-based `revision`). |
+
+Every workspace file operation is confined to the conversation root via
+`os.OpenRoot` and symlink-safe path policies; hidden segments (`.git`, `.env`)
+and shadow directories are rejected.
+
+### Inspecting diffs and reviewing changes
+
+Fetch all pending edits across the conversation workspace:
+
+```bash
+curl https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/diff \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{
+  "data": [
+    {
+      "path": "src/token.mjs",
+      "status": "modified",
+      "validation": "pending",
+      "additions": 4,
+      "deletions": 1,
+      "diff": "@@ -12,4 +12,7 @@\n+  if (generation < activeGeneration) {\n+    return { ok: false, code: 'token_revoked' }\n+  }\n"
+    }
+  ],
+  "files": [
+    {
+      "path": "src/token.mjs",
+      "status": "modified",
+      "validation": "pending",
+      "additions": 4,
+      "deletions": 1,
+      "diff": "@@ -12,4 +12,7 @@\n+  if (generation < activeGeneration) {\n+    return { ok: false, code: 'token_revoked' }\n+  }\n"
+    }
+  ],
+  "diff": "@@ -12,4 +12,7 @@\n+  if (generation < activeGeneration) {\n+    return { ok: false, code: 'token_revoked' }\n+  }",
+  "count": 1,
+  "next_cursor": null
+}
+```
+
+Use `entry.path` as the file header on each diff card (hunk bodies can begin
+directly at `@@ ... @@`). Then apply one of four review actions on
+`POST /v1/conversations/{id}/files/review`:
+
+```bash
+# 1. Accept (approve) all pending edits in the workspace
+curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve"}'
+
+# 2. Accept only selected files
+curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve","paths":["src/token.mjs"],"message":"Approve token check"}'
+
+# 3. Revert (reject) all pending edits back to baseline (or pass "paths" for specific files)
+curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"reject"}'
+
+# 4. Restore one file to a 1-based historical revision as a new pending change
+curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"revert","path":"src/token.mjs","revision":1}'
+```
+
+Once `approve` or `reject` succeeds, a subsequent `GET .../files/diff` returns
+`data: []` (`count: 0`). Render an empty pending-changes state when `data` is
+empty rather than falling back to historical `tool.result.diff` events.
+
+## Knowledge bases
+
+Account keys and delegated tokens with `knowledge:read` / `knowledge:write`
+scopes can query and manage RAG knowledge bases:
+
+| Endpoint | Scope | Purpose |
+| --- | --- | --- |
+| `GET /v1/knowledge` | `knowledge:read` | List knowledge bases (`data: [{id, name, created_at}]`). |
+| `POST /v1/knowledge/{kb}/search` | `knowledge:read` | Semantic/hybrid search (`{"query": "...", "top_k": 8}`). |
+| `GET /v1/knowledge/{kb}/documents` | `knowledge:read` | List indexed documents in `{kb}`. |
+| `POST /v1/knowledge/{kb}/documents` | `knowledge:write` | Index an uploaded file (`{"file_hash": "...", "name": "guide.pdf", "folder": "..."}`) or crawl a URL (`{"url": "https://...", "folder": "..."}`). |
+| `DELETE /v1/knowledge/{kb}/documents/{document}` | `knowledge:write` | Remove a document and its chunks from `{kb}`. |
+
+
+========================================================================
 # Conversations
 Source: https://tidert.dev/docs/api/api-conversations
 ========================================================================
 
 # Conversations
 
-Talk to an agent from your server, for one of your users. Every call below
-needs your secret key and the `Runtime-User` header: a conversation always
-belongs to a user.
+Every conversation belongs to one end user:
 
-## The agents you can use
+- With a client bearer token (`eut_...`) or exchanged IdP token (`ut_...`), the
+  user is encoded in the token.
+- With a project secret key (`sk_...`), pass `Runtime-User: <your-user-id>` on
+  every request.
 
-```bash
-curl https://agents.example.com/v1/agents -H "Authorization: Bearer sk_..."
-```
+Accessing a conversation owned by another user or another project always
+returns `404 conversation_not_found`.
 
-```json
-{ "data": [ { "id": "my-shop-42be", "name": "Kora", "description": "…", "kind": "chat" } ], "next_cursor": null }
-```
+## Open a conversation (`POST /v1/conversations`)
 
-- `GET /v1/agents/{id}`: one agent.
-- `GET /v1/agents/lookup?name=Kora`: by name, ignoring case and accents. Several
-  agents with that name answer `409 agent_ambiguous` with their ids.
-
-## Open a conversation and get the answer
+Start a conversation and either wait for the JSON result (`wait`), return
+immediately (`wait: 0`), or stream SSE events in the same HTTP connection
+(`stream: true`):
 
 ```bash
 curl https://agents.example.com/v1/conversations \
-  -H "Authorization: Bearer sk_..." \
-  -H "Runtime-User: user_482" \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"agent":"my-shop-42be","message":"Do you have rice?","wait":60}'
+  -d '{
+    "agent": "my-shop-42be",
+    "message": "Do you have 25 kg bags of rice?",
+    "wait": 60
+  }'
 ```
 
 ```json
 {
   "id": "34428ad3-7050-42e5-a939-dd5a7dfc933d",
   "agent": "my-shop-42be",
+  "title": "25 kg bags of rice",
   "status": "completed",
-  "reply": "Yes! 25 kg bags at 18 000 FCFA…",
-  "replies": [ { "id": "212", "role": "assistant", "content": "Yes! 25 kg bags…" } ],
+  "last_seq": 14,
+  "created_at": "2026-12-17T23:10:00Z",
+  "reply": "Yes, 25 kg bags are in stock at 18,000 FCFA.",
+  "replies": [
+    { "id": "12", "role": "assistant", "content": "Yes, 25 kg bags are in stock at 18,000 FCFA." }
+  ],
   "pending_approvals": []
 }
 ```
 
-| Field | |
+| Field | Rules |
 | --- | --- |
-| `agent` | Required: an id from `GET /v1/agents`. |
-| `model` | Optional: the model this conversation runs on, a model id your gateway knows (`anthropic/claude-haiku-5.5`). Without it, the agent's own model. |
-| `message` | The first message (optional). |
-| `wait` | 0 to 100 seconds to wait for the answer. `0` returns at once with `status: "running"`. |
-| `stream` | `true` answers with the conversation's events as they happen, in the same request. Needs a `message`; not with `wait`. |
-| `title` | Optional, up to 200 characters. |
-| `context` | Optional object (up to 16 KB) the agent knows about the moment: page, cart, order… |
+| `agent` | Required. Agent ID from `GET /v1/agents`. |
+| `model` | Optional model override. Server credentials (`sk_`, `ut_`) may select any gateway model; client tokens (`eut_`) may only select models declared by the agent (`403 model_not_allowed` otherwise). |
+| `title` | Optional conversation title, up to 200 characters. |
+| `workdir` | Optional absolute working directory path for local developer daemons, admin account keys (`dk_`), or local single-user operator client tokens minted with `"allow_workdir": true`. Rejected with `403 workdir_forbidden` for standard project or client tokens (`sk_`, `eut_`) and on multi-tenant cloud servers. |
+| `mode` | Optional initial mode ID dynamically declared in the agent's `app.yaml` (`runtime.modes`) and discovered from `GET /v1/agents/{agent}` (`interface.modes`). Rejected with `422 invalid_request` if the mode is not declared by the agent. |
+| `skill` | Optional skill name to activate explicitly on the opening turn. |
+| `message` | Optional opening user message, up to 100,000 characters. |
+| `client_message_id` | Optional caller correlation ID (1 to 128 visible ASCII characters) for the opening message. |
+| `attachments` | Optional array of up to 10 uploaded blobs (`{ "hash": "...", "name": "..." }`) from `POST /v1/files`. |
+| `context` | Optional JSON object (up to 16 KB) visible to the agent for this turn and forwarded to MCP tools with `forward_context: true`. |
+| `client` | Optional `{ "surface": "web" \| "desktop" \| "terminal" \| "mobile" \| "api", "tools": ["..."] }`. |
+| `focus` | Optional focus/skill narrowing request. |
+| `wait` | `0` to `100` seconds to wait for completion when `stream` is `false`. `0` returns immediately with `status: "running"`. |
+| `stream` | `true` streams `text/event-stream` directly on this response (requires `message`, mutually exclusive with `wait`). |
+| `agents` | Set to `"all"` with `stream: true` to include sub-agent events on the same stream. |
 
-`status` is `completed` (the agent answered), `running` (still working when
-`wait` ended: read the messages later), or `waiting_approval` (the agent waits
-for a decision, see below).
+`status` is one of `idle`, `running`, `waiting_approval`, `completed`, or
+`failed` (accompanied by `last_error`). When `stream: true` is set, the first
+SSE frame is `event: conversation` containing the created conversation object,
+followed by live turn events until `turn.ended` or `approval.requested`.
 
-If the first message is refused (for example the user's plan is used up), the
-conversation is still created and `message_error` says why.
+Automatic session titling runs asynchronously in the background 1 to 5 seconds
+after the first turn completes (`turn.ended`) whenever `title` was omitted on
+creation, appending a `conversation.updated` (`{"title": "..."}`) event to the
+journal. Clients that close their stream on `turn.ended` can either subscribe to
+`GET /v1/events` or re-read `GET /v1/conversations/{id}` a few seconds after the
+opening turn finishes to update the sidebar title without a page reload.
 
-## Stream the answer in the same request
+## List, search, read, update, and delete
 
-With `"stream": true` the request stays open and carries the answer word by
-word, as `text/event-stream`. The first event is `conversation`, with the same
-fields as the JSON answer above (its `id` included); then come the same events
-as `GET /v1/conversations/{id}/events`, until `turn.ended` or
-`approval.requested`. One request instead of two: the first word reaches your
-user one network round trip sooner.
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/conversations` | List the user's conversations, newest first (`id`, `agent`, `title`, `status`, `updated_at`, where `status` is `"idle"`, `"running"`, or `"waiting_approval"`). Query parameters: `agent`, `q` (case-insensitive title and content search), `limit` (1 to 100), `cursor`. |
+| `GET /v1/conversations/{id}` | Read conversation metadata: `status`, `title`, `model`, `mode`, `reasoning_effort`, `workdir` (local/admin host callers only), `last_seq`, `pending_approvals`, `context_window` (`used_tokens`, `max_tokens`, `limit`, `ratio`, `compact_at`, `window_known`, `compactions`, `breakdown`), `goal`, `todos`, `widgets`, `previews`, and `last_error`. |
+| `GET /v1/conversations/{id}/context` | Read how full the conversation's context is (`tokens`, `window`, `limit`, `available`, `pressure`, `compact_at`, `window_known`, `compactions`) and [what it is made of](../language/06-context-management.md#what-the-context-is-made-of) (`breakdown`, including `tool_list` heaviest-first when work is visible). |
+| `PATCH /v1/conversations/{id}` | Update `title` (1 to 200 chars), `model`, and/or `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) on idle conversations. |
+| `DELETE /v1/conversations/{id}` | Permanently delete the conversation and all of its sub-agent conversations (`204` or `{"deleted": true}`). |
 
-```bash
-curl -N https://your-host/v1/conversations \
-  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
-  -d '{"agent":"my-shop-42be","message":"Do you have rice?","stream":true}'
-```
-
-If the message is refused, the stream carries one `error` event after
-`conversation`, then ends.
-
-## Follow every conversation
-
-`GET /v1/events` streams, as `text/event-stream`, the events of every
-conversation of the account behind the key, as they happen: a message, a tool
-call, an approval asked, a turn that ends. Each event carries `conversation`
-and `agent`, so an application that works for its users (a task board, a CRM)
-can react without opening one stream per conversation. A sub-agent's events
-carry `parent`, the conversation that started it. `?agent=` keeps one
-agent's conversations; `?deltas=true` adds the words of the answers as they
-are written. A connected application needs `conversations:read`. The stream is
-live only: after a reconnection, read a conversation's messages to catch up.
-
-## Continue it
+## Send a message (`POST /v1/conversations/{id}/messages`)
 
 ```bash
-curl https://agents.example.com/v1/conversations/34428ad3-…/messages \
-  -H "Authorization: Bearer sk_..." -H "Runtime-User: user_482" \
+curl -N https://agents.example.com/v1/conversations/34428ad3-.../messages \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"content":"I take two bags","wait":60}'
+  -d '{
+    "message": "Order two bags",
+    "client_message_id": "cmsg_01",
+    "supersede_approvals": true,
+    "stream": true
+  }'
 ```
 
-Same answer shape. Over the user's plan or the project's ceiling, you get
-`429 quota_reached` with the plan, the limit and when it resets; the agent does
-not run and nothing is billed.
-
-## Read
-
-| Call | |
+| Field | Rules |
 | --- | --- |
-| `GET /v1/conversations` | The user's conversations, newest first (`agent`, `limit`, `cursor`). |
-| `GET /v1/conversations/{id}` | Its `status` and the actions waiting for a decision. |
-| `GET /v1/conversations/{id}/messages` | The user's and the agent's messages (`after` = a message id, `limit`). |
-| `GET /v1/conversations/{id}/context` | How full its context is (`tokens`, `limit`, `pressure`, `compact_at`) and [what it is made of](../language/06-context-management.md#what-the-context-is-made-of) (`breakdown`, `null` until the first turn has been measured). |
+| `message` | User text (up to 100,000 characters). `content` is accepted as an alias for backward compatibility. Required unless `attachments` is non-empty. |
+| `mode` | Optional dynamic mode ID from `interface.modes` to switch the conversation into on this turn. Rejected with `422 invalid_request` if the mode is not declared by the agent. |
+| `skill` | Optional skill name to invoke explicitly on this turn. |
+| `mid_turn_mode` | Optional behavior when a turn is already running: `"queue"` (run after current turn), `"inject"` (deliver into the running turn), or `"answer"` (answer a waiting question or approval card immediately). |
+| `attachments` | Up to 10 file references uploaded via `POST /v1/files`. |
+| `context` | Optional per-turn JSON object (up to 16 KB). |
+| `client` | Optional `{ "surface": "...", "tools": [...] }`. |
+| `client_message_id` | Optional printable ASCII correlation ID (1 to 128 chars) echoed on the user `message` event and deduplicated across retries. |
+| `supersede_approvals` | When `true`, automatically denies any open `pending_approvals` on the conversation before dispatching the new turn. |
+| `wait` | `0` to `100` seconds when `stream` is `false`. |
+| `stream` | `true` streams SSE events directly on this response (`event: conversation` first, then turn events until `turn.ended` or `approval.requested`). |
+| `agents` | `"all"` multiplexes sub-agent events when `stream: true`. |
 
-A conversation of another user, or of another project, answers `404`: it does
-not exist for you.
+If a turn is already running on the conversation, a non-streaming send queues
+the message (`queued: true`); with `stream: true`, the stream stays attached
+until that queued turn executes and settles.
 
-## Sub-agents
+## Read messages and assembled UI parts (`GET /v1/conversations/{id}/messages`)
 
-An agent can hand tasks to sub-agents, which work at the same time. Each
-sub-agent's run is a conversation of its own, owned by the same user, with an
-id that starts with `sub_`.
+By default, `GET /v1/conversations/{id}/messages` returns flat `{ id, role, content, attachments, from, created_at }`
+entries (`after=<message_id>`, `limit=1..100`).
+
+Pass `?include=parts` to retrieve assembled UI turns ready to render without a
+client-side mirror database:
 
 ```bash
-curl https://agents.example.com/v1/conversations/34428ad3-…/agents \
-  -H "Authorization: Bearer sk_..." -H "Runtime-User: user_482"
+curl "https://agents.example.com/v1/conversations/34428ad3-.../messages?include=parts&limit=50" \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ```json
 {
+  "id": "34428ad3-...",
+  "agent": "my-shop-42be",
+  "status": "completed",
+  "last_seq": 28,
+  "pending_approvals": [],
+  "context_window": { "used_tokens": 3420, "max_tokens": 200000, "ratio": 0.0171, "compactions": 0 },
   "data": [
-    { "run": "writer#3fa9c1d2e4", "agent": "writer", "conversation": "sub_MzQ0Mjhh…",
-      "status": "completed", "task": "Draft the reply to Lena", "result": "Hi Lena, …",
-      "tool_calls": 2, "duration_ms": 4200, "usage": { "input_tokens": 1800, "output_tokens": 240 },
-      "started_at": "…", "ended_at": "…" }
+    {
+      "id": "10",
+      "role": "user",
+      "content": "Refund invoice #42",
+      "attachments": [{ "hash": "9f86...", "name": "invoice.pdf", "mime": "application/pdf", "size": 18420 }],
+      "parts": [
+        { "type": "text", "text": "Refund invoice #42" },
+        { "type": "attachment", "hash": "9f86...", "name": "invoice.pdf", "mime": "application/pdf", "size": 18420 }
+      ]
+    },
+    {
+      "id": "27",
+      "role": "assistant",
+      "content": "Invoice #42 (190 EUR) has been refunded.",
+      "parts": [
+        { "type": "thinking", "text": "Checking order #42 before requesting refund approval." },
+        {
+          "type": "tool",
+          "id": "call_1",
+          "name": "mcp_shop__get_invoice",
+          "server": "shop",
+          "tool": "get_invoice",
+          "status": "completed",
+          "input": { "id": 42 },
+          "result": { "id": 42, "amount": 190, "currency": "EUR" },
+          "duration_ms": 84
+        },
+        {
+          "type": "approval",
+          "id": "ap_1",
+          "kind": "tool_call",
+          "action": "mcp_shop__refund_invoice",
+          "server": "shop",
+          "tool": "refund_invoice",
+          "status": "approved",
+          "card": "Refund invoice #42 (190 EUR)",
+          "params": { "id": 42 }
+        },
+        { "type": "text", "text": "Invoice #42 (190 EUR) has been refunded." }
+      ]
+    }
   ],
   "next_cursor": null
 }
 ```
 
-`status` is `queued` (waiting for a free slot, see the app's `runtime.sub_agents.max_parallel`), `running`, `completed`, `failed` (with `error`) or `cancelled`.
-`result` is the start of the sub-agent's answer; its messages hold all of it.
+Every `parts[]` item has a `type` discriminator: `thinking`, `tool`,
+`subagent`, `approval`, `text`, or `attachment`. On `approval` parts, `status`
+uses the same canonical values as `approval.resolved` (`"pending"`,
+`"approved"`, `"denied"`, or `"answered"`), and resolved `kind: "question"`
+parts preserve both `question` (the agent's original prompt) and `reason` (the
+user's submitted answer) so reloaded history renders a read-only answered
+summary rather than an active form. Internal runtime discovery
+calls are omitted automatically, and workspace paths inside tool arguments are
+relativized to the conversation folder.
 
-Every call on a conversation works on a run: `GET /v1/conversations/{id}`
-(with `parent` and `run`), its messages, its events as they happen, its
-approvals, and `cancel`, which stops that sub-agent only. A run takes no new
-message and is deleted with its parent: both answer `409 subagent_conversation`.
+## Stream events (`GET /v1/conversations/{id}/events`)
 
-The parent's events say when a run starts and ends: `agent.started`,
-`agent.progress` each time it calls the model or a tool, `agent.ended`.
+Attach or reconnect to a conversation's SSE journal:
 
-### Every sub-agent on one stream
+```
+GET /v1/conversations/{id}/events?since=<seq>&until=<mode>&agents=all
+```
 
-To follow what the sub-agents do (their messages, tool calls, approvals)
-without one connection per run, open the parent's events with
-`agents=all`:
+| Query / Header | Behavior |
+| --- | --- |
+| `since` / `Last-Event-ID` | Replay every event with `seq > since` before switching to live tail. Defaults to `0`. |
+| `until=settled` | Close automatically on the first `turn.ended` or `approval.requested` after `since`. |
+| `until=now` | Replay stored events after `since` and close immediately. |
+| *(no `until`)* | Keep the connection open for live events indefinitely (heartbeats keep proxies alive). |
+| `agents=all` | Include live and replayed events from all child sub-agents on the same stream. |
+| `internal=true` | Include internal runtime tool-discovery calls (`context_builder.*`, `agent_spawn.agent`). |
+
+### Follow all user conversations (`GET /v1/events`)
+
+`GET /v1/events` streams live events across every conversation belonging to the
+authenticated account or end user (supports `ak_`, `sk_ + Runtime-User`,
+`eut_`, and `ut_`). Each frame includes `conversation`, `agent`, and optional
+`parent`. Filter by `?agent=<id>` and pass `?deltas=true` to include live
+`text.delta` frames.
+
+## Resolve approvals, questions, and client tools
+
+```
+POST /v1/conversations/{id}/approvals/{approval}
+```
+
+| Field | Rules |
+| --- | --- |
+| `decision` | `"approve"` or `"deny"`. Optional when `answer` or `output` is provided (defaults to `"approve"`). |
+| `reason` | Optional text explanation passed back to the agent (for rejections or manual notes). |
+| `answer` | Convenience field for `kind: "question"` approvals (string answer chosen or typed by the user). |
+| `output` | Convenience field for `kind: "client_tool"` approvals (arbitrary JSON value or string returned to the agent as the tool result). |
+| `error` | Convenience field for `kind: "client_tool"` failures (implies `decision: "deny"` with `error` passed back as `reason`). |
+| `wait` | `0` to `100` seconds to wait for the resumed turn when `stream` is `false`. |
+| `stream` | `true` streams the resumed turn as `text/event-stream` on this response. |
+| `agents` | `"all"` includes sub-agent events when `stream: true`. |
+
+## Sub-agents
+
+An agent can delegate parallel tasks to sub-agents. Each sub-agent run owns a
+conversation whose ID starts with `sub_`:
 
 ```bash
-curl -N "https://agents.example.com/v1/conversations/34428ad3-…/events?agents=all&until=settled" \
-  -H "Authorization: Bearer sk_..." -H "Runtime-User: user_482"
+curl https://agents.example.com/v1/conversations/34428ad3-.../agents \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-The stream carries the parent's events as usual, and every event of its
-sub-agents, at any depth, in the order they happened. A sub-agent's event
-adds `conversation` (its `sub_` id) and `path` (the runs from the parent
-down to it), and has no `id:` line:
-
+```json
+{
+  "data": [
+    {
+      "run": "writer#3fa9c1d2e4",
+      "agent": "writer",
+      "conversation": "sub_MzQ0Mjhh...",
+      "status": "completed",
+      "task": "Draft the reply to Lena",
+      "result": "Hi Lena, ...",
+      "tool_calls": 2,
+      "duration_ms": 4200,
+      "usage": { "input_tokens": 1800, "output_tokens": 240 },
+      "started_at": "2026-12-17T23:11:00Z",
+      "ended_at": "2026-12-17T23:11:04Z"
+    }
+  ],
+  "next_cursor": null
+}
 ```
-event: tool.call
-data: {"seq":4,"conversation":"sub_MzQ0Mjhh…","path":["writer#3fa9c1d2e4"],"name":"gmail_create_draft",…}
-```
 
-`since` and `Last-Event-ID` are the parent's sequence numbers: on resume,
-the stream sends the parent's events after it and the sub-agents' events
-written since that point. `until=settled` ends on the parent's turn end or
-approval request, after the sub-agent events that came before it; a
-sub-agent's own turn end never ends the stream.
+`status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. You can
+read a `sub_` conversation, inspect its `?include=parts` messages, approve its
+actions, or `POST /v1/conversations/{sub_id}/cancel` to stop that sub-agent
+alone. Sending new user messages to or deleting a `sub_` conversation directly
+returns `409 subagent_conversation`.
 
-## Stop, decide, delete
+With `agents=all` (on `/events` or alongside `stream: true`), sub-agent events
+arrive inline on the parent stream with `conversation` (the `sub_` ID) and
+`path` (the chain of run IDs from the parent down to that sub-agent).
 
-| Call | |
+## Queue, compaction, branching, export, and memory
+
+| Endpoint | Purpose |
 | --- | --- |
-| `POST /v1/conversations/{id}/cancel` | Stops the agent's current work. |
-| `POST /v1/conversations/{id}/approvals/{approval}` | `{"decision":"approve"}` or `{"decision":"deny","reason":"…"}` for an action the agent asked to confirm (booking, ordering…). The ids are in `pending_approvals`. |
-| `DELETE /v1/conversations/{id}` | Deletes it from disk, with the conversations of its sub-agents. |
+| `POST /v1/conversations/{id}/cancel` | Interrupt the active turn (`turn.ended` with `status: "interrupted"`). |
+| `GET /v1/conversations/{id}/queue` | List messages currently waiting in the session queue (`id`, `message`, `position`, `client_message_id`, `created_at`). |
+| `DELETE /v1/conversations/{id}/queue/{entry}` | Cancel and remove one queued message before it runs. |
+| `POST /v1/conversations/{id}/compact` | Trigger context window compaction (`keep_recent` optional) and return updated token metrics. |
+| `POST /v1/conversations/{id}/fork` | Branch a new conversation from the current state or before a journal sequence number (`message.seq`) with `{"before_seq": 24, "title": "Alternative branch"}`. Preserves explicit user repository `workdir` paths untouched while cloning auto-managed session folders. Returns the new conversation view (`201`) with `forked_from`. |
+| `GET /v1/conversations/{id}/export` | Download the conversation transcript (`?format=markdown` default, or `?format=json`). |
+| `GET /v1/workspace` | Inspect a local working directory, child `directories`, `parent`, `home`, and `git` (`branch`, `head`, `root`) before opening a conversation (`allow_workdir: true` tokens only). |
+| `GET /v1/workspace/files` | List and search files (`?workdir=...&q=...`) in a local working directory before opening a conversation (`allow_workdir: true` tokens only). |
+| `GET /v1/workspace/files/content` | Read a text file (`?workdir=...&path=...`) in a local working directory before opening a conversation (`allow_workdir: true` tokens only). |
+| `GET /v1/conversations/{id}/tasks` | List background tasks spawned inside the conversation (`task_id`, `tool`, `label`, `status`, `elapsed_ms`, `error`). |
+| `POST /v1/conversations/{id}/tasks/{task}/cancel` | Cancel a running background task. |
+| `GET /v1/conversations/{id}/memory` | Read conversation key-value `memory`, extracted `facts`, `goal`, and `todos`. |
+| `POST /v1/conversations/{id}/feedback` | Record thumbs up/down feedback on a message: `{"message_id": "27", "rating": "up" \| "down" \| "none"}`. |
+| `GET /v1/conversations/{id}/pins` | List pinned messages in the conversation (`message_id`, `text`, `author`, `pinned_at`). |
+| `POST /v1/conversations/{id}/pins` | Pin or unpin a message: `{"message_id": "27", "pinned": true, "text": "..."}`. |
+| `POST /v1/conversations/{id}/voice` | Open a real-time bidirectional voice room for voice-enabled agents. |
 
 
 ========================================================================
@@ -201,45 +606,131 @@ Source: https://tidert.dev/docs/api/api-index
 
 # Developer API
 
-The API lets your own product use your agents: talk to them from your server,
-for each of your users, follow their answers live, and manage your users and
-their plans.
+The `/v1` API connects your product to your agents over plain HTTP, JSON, and
+Server-Sent Events (SSE). It requires no SDK and works identically from a
+browser, a desktop app, a terminal client, or your backend server.
 
 ```
 https://agents.example.com/v1
 ```
 
-`https://agents.example.com` stands for your runtime's address (its
-`server.public_base_url`; `http://127.0.0.1:8000` with the quickstart).
+`https://agents.example.com` stands for your runtime's address
+(`server.public_base_url`, or `http://127.0.0.1:8000` locally). Every call runs
+through the same isolation, plans, quotas, and security policies.
 
-Every call runs through the same rules: your plans and limits, and the
-isolation between your users, with nothing to rebuild on your side.
+## Machine-readable endpoints for coding agents
 
-## Two ways in
+Every running TideRT instance serves live specifications of its `/v1` surface:
 
-| | Start with | Your calls carry |
+| Endpoint | Auth | Purpose |
 | --- | --- | --- |
-| **An API key** | One command where the runtime runs | `Authorization: Bearer sk_…`, and `Runtime-User` to act for one of your users |
-| **Your users' own tokens** | A few lines of config: the runtime trusts your identity provider | A runtime token your server got for that user (token exchange) |
+| `GET /v1/openapi.json` | None | Complete OpenAPI 3.1.0 specification for every `/v1` route. |
+| `GET /v1/llms.txt` | None | Concise integration guide and endpoint map for coding agents. |
+| `GET /v1/agents/{agent}/llms.txt` | Bearer token | Integration guide compiled from one agent's `app.yaml` (its greeting, quick prompts, slash commands, client tools, attachments, and features). |
 
-Start with a key. Move to your users' tokens when your product already signs
-its users in (Supabase, Auth0, Keycloak, your own): each call then runs with
-that user's own rights, and your MCP tools receive their token.
+Point Claude Code, Cursor, Codex, or Antigravity at `/v1/llms.txt` and
+`/v1/agents/{agent}/llms.txt` so it can wire a client interface against your
+exact agent definition in one pass.
 
-### An API key, in one command
+## Three ways to authenticate
+
+| Credential | Prefix | Issued by | Used from |
+| --- | --- | --- | --- |
+| **Project secret key** | `sk_...` | `tided key create` or dashboard | Your backend server only (`Runtime-User` selects the end user). |
+| **Client bearer token** | `eut_...` | `POST /v1/users/{id}/token` | Web browsers (checked against allowed `origins`), Desktop apps, and Terminal CLIs. |
+| **Exchanged IdP token** | `ut_...` | `POST /oauth/token` (RFC 8693) | Your backend or client after exchanging an upstream JWT (Auth0, Supabase, Keycloak, custom IdP). |
+
+### 1. Project secret key (`sk_`)
+
+Create a project key scoped to one or more agents (and optionally restrict browser or Desktop WebView origins, defaulting to `server.cors_origins`):
 
 ```bash
-./bin/tided -config runtime.yaml key create --agent my-shop-42be
+./bin/tided -config runtime.yaml key create --agent my-shop-42be --origin https://app.example.com
 ```
 
-The key is printed once; only its hash is kept. It can talk to the agents you
-name (`--agent` again for more), and nothing else. `public_api.enabled` must
-be on in the config.
+The secret is printed once; only its SHA-256 hash is stored. Pass
+`Runtime-User` with your own identifier for the end user (`user_482`, a UUID,
+or an email address) to run a request as that user:
 
-### Your users' own tokens
+```bash
+curl https://agents.example.com/v1/conversations \
+  -H "Authorization: Bearer sk_..." \
+  -H "Runtime-User: user_482"
+```
 
-Declare your identity provider and your server as a client, in the runtime's
-config:
+- A user record is created automatically on the first write (`POST`, `PUT`,
+  `PATCH`). Reads never create users (`404 user_not_found`).
+- User identifiers are 1 to 128 characters from `A-Z a-z 0-9 . _ : @ + -`.
+
+:::danger Keep `sk_` on your server
+Any request carrying a secret key and a browser `Origin` header is rejected
+with `403 server_only`. Never embed `sk_` in browser bundles, desktop binaries,
+or mobile apps. Mint an `eut_` client token instead.
+:::
+
+### 2. Client bearer token (`eut_`)
+
+When a browser, desktop app, or terminal talks directly to TideRT without
+proxying SSE streams through your backend, your backend mints a short-lived
+client token for the signed-in user:
+
+```bash
+curl -X POST https://agents.example.com/v1/users/user_482/token \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ttl": 3600,
+    "claims": {"tier": "pro", "org_id": "org_99"},
+    "agents": ["my-shop-42be"],
+    "mcp_tokens": {
+      "shop-api": {"access_token": "ya29...", "expires_in": 3600}
+    }
+  }'
+```
+
+```json
+{
+  "token": "eut_eyJ...",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "expires_at": "2026-12-18T00:15:00Z",
+  "user": {
+    "id": "user_482",
+    "claims": {"tier": "pro", "org_id": "org_99"},
+    "created_at": "2026-12-17T23:15:00Z"
+  },
+  "agents": ["my-shop-42be"]
+}
+```
+
+The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
+`Runtime-User` header:
+
+- **Web browsers and Desktop WebViews**: configure allowed origins on your
+  project (`origins`, and `server.cors_origins` in `runtime.yaml` for local
+  development). Local defaults include `http://localhost:3000`,
+  `http://localhost:5173`, `tauri://localhost`, and `http://tauri.localhost`.
+  Browser or WebView requests from unlisted origins are rejected with
+  `403 origin_not_allowed` or `403 cross_origin_forbidden`.
+- **Native Desktop processes and Terminal CLIs**: HTTP clients that send no
+  `Origin` header work directly with `Authorization: Bearer eut_...`.
+- **Local IDE working directories (`allow_workdir`)**: on a single-user local
+  daemon (`auth.enabled: false` and `server.cloud: false`), a local operator key
+  created via `tided key create` can pass `"allow_workdir": true` to
+  `POST /v1/users/{id}/token` so a local Web or Desktop IDE can open local
+  repositories via `workdir`. Multi-user and cloud servers reject
+  `allow_workdir` with `403 workdir_forbidden`.
+- **Scope**: an `eut_` token can only access that user's conversations, files,
+  connectors, and the project's allowed agents (further narrowed by `agents`
+  when set). Project administration routes (`/v1/users`, `/v1/plans`) return
+  `403 project_key_required`.
+- **Instant revocation**: `POST /v1/users/{id}/sign-out` invalidates every
+  active `eut_` token for that user immediately.
+
+### 3. Identity provider token exchange (RFC 8693)
+
+If you prefer TideRT to verify JWTs from your identity provider directly,
+declare the issuer and client in `runtime.yaml`:
 
 ```yaml
 auth:
@@ -257,45 +748,80 @@ auth:
       - { id: shop-backend, secret_sha256: "${SHOP_CLIENT_SECRET_SHA256}", issuers: [shop] }
 ```
 
-Your server exchanges a user's token for a runtime token (RFC 8693):
+Exchange a user JWT for a runtime token, optionally depositing upstream MCP
+OAuth tokens in the same call via `mcp_tokens` (JSON object):
 
 ```bash
-curl https://agents.example.com/oauth/token -u "shop-backend:$SHOP_CLIENT_SECRET" \
+curl https://agents.example.com/oauth/token \
+  -u "shop-backend:$SHOP_CLIENT_SECRET" \
   -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
   -d subject_token_type=urn:ietf:params:oauth:token-type:jwt \
-  -d subject_token="$USER_TOKEN"
+  -d subject_token="$USER_JWT" \
+  -d 'mcp_tokens={"shop-api":{"access_token":"...","expires_in":3600}}'
 ```
 
-and calls the API with `Authorization: Bearer <access_token>`, as that user.
-[Connect your product](https://github.com/tidert/tidert/tree/main/runtime/examples/connect-your-product)
-runs this whole path on your machine.
+See the runnable example in
+[Connect your product](https://github.com/tidert/tidert/tree/main/runtime/examples/connect-your-product).
 
-:::danger Keep `sk_` on your server
-A request carrying a secret key and an `Origin` header (a browser) is refused
-with `server_only`. Never put `sk_` in a web page, a mobile app or a repository.
-:::
+## Caller identity and preferences (`/v1/me`)
 
-## Acting for one of your users
-
-Add the `Runtime-User` header with **your own id** for that user (from your
-database: `user_482`, an e-mail, a UUID…). The call then runs as that user, with
-exactly their rights: their conversations, their plan, their connected accounts.
+Any client can inspect its resolved identity, allowed agents, preferences, and
+live plan quota:
 
 ```bash
-curl https://agents.example.com/v1/conversations \
-  -H "Authorization: Bearer sk_..." \
-  -H "Runtime-User: user_482"
+curl https://agents.example.com/v1/me \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-- The user is created the first time a **write** names them; a read never
-  creates anyone (it answers `user_not_found`).
-- Ids are 1 to 128 characters among letters, digits and `. _ : @ + -`.
-- The same id is the same person everywhere: on every device, in your site and
-  through the API.
+```json
+{
+  "kind": "project",
+  "client_token": true,
+  "project": {"id": "prj_01J...", "name": "Shop"},
+  "user": {
+    "id": "user_482",
+    "name": "Aicha Kone",
+    "email": "aicha@example.com",
+    "claims": {"tier": "pro"}
+  },
+  "timezone": "Europe/Paris",
+  "locale": "fr-FR",
+  "agents": ["my-shop-42be"],
+  "plan": {
+    "key": "pro",
+    "name": "Pro",
+    "features": {"pdf": true},
+    "usage": [
+      {"counter": "messages", "period": "day", "used": 12, "limit": 500, "resets_at": "2026-12-18T00:00:00Z"}
+    ]
+  }
+}
+```
 
-## Errors
+Update the user's time zone (IANA zone name) or locale (BCP-47 tag) so
+relative dates and agent replies match the user's device:
 
-Every error has the same shape and says whether to retry:
+```bash
+curl -X PATCH https://agents.example.com/v1/me \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"timezone":"Europe/Paris","locale":"fr-FR"}'
+```
+
+## Browser CORS headers
+
+Cross-origin browser requests receive CORS responses when the request `Origin`
+matches the server or project allowlist, and expose:
+
+`X-Trace-Id`, `Idempotent-Replayed`, `Retry-After`, `RateLimit-Limit`,
+`RateLimit-Remaining`, `RateLimit-Reset`.
+
+## Envelopes and errors
+
+List endpoints return `{ "data": [...], "next_cursor": "..." | null }`. Pass
+`cursor=<next_cursor>` to fetch the next page.
+
+Every error uses one JSON envelope and states whether the client may retry:
 
 ```json
 {
@@ -311,35 +837,38 @@ Every error has the same shape and says whether to retry:
 
 | HTTP | Meaning |
 | --- | --- |
-| 401 | Missing, invalid or revoked key |
-| 403 | Not allowed for this key (`server_only`, `user_disabled`, `project_key_required`…) |
-| 404 | Unknown agent, conversation, user or plan (also what you get for something that is not yours) |
-| 409 | Conflict (`user_conflict`, `agent_ambiguous`, `idempotency_key_in_use`) |
-| 422 | Invalid request; `fields` lists what is wrong. Unknown fields are refused. |
-| 429 | Too many requests, or the user's plan / the project's ceiling is reached (`quota`). `Retry-After` is set. |
-| 503 | Unavailable for a moment; retry. `restarting`: the runtime is being updated and your message was not recorded; send it again after `Retry-After`. |
+| 401 | Missing, malformed, expired, or revoked credential (`unauthorized`). |
+| 403 | Credential lacks permission (`server_only`, `origin_not_allowed`, `user_disabled`, `project_key_required`, `insufficient_scope`). |
+| 404 | Unknown agent, conversation, file, user, or plan, or a resource owned by another user. |
+| 409 | State conflict (`conversation_busy`, `subagent_conversation`, `agent_ambiguous`, `idempotency_key_in_use`, `idempotency_key_reused`). |
+| 413 | Request body exceeds the endpoint limit. |
+| 422 | Validation failure; `error.fields` maps invalid field names to explanations. Unknown JSON fields are rejected. |
+| 429 | Rate limit or plan quota reached (`error.quota` details the counter and reset time; `Retry-After` header is set). |
+| 503 | Temporary unavailability or graceful restart (`restarting`); retry after `Retry-After`. |
 
-## Tracing, retries and limits
+## Tracing, idempotency, and limits
 
-- **`X-Trace-Id`**: send your own (up to 64 characters `A-Z a-z 0-9 . _ : -`) or
-  get one back on every answer. Quote it when you contact us.
-- **`Idempotency-Key`** on any `POST`, `PUT` or `DELETE`: retrying with the same
-  key returns the first answer (`Idempotent-Replayed: true`) instead of acting
-  twice. The same key with a different request is refused
-  (`idempotency_key_reused`). Keys are kept 24 hours.
-- **Rate limit** per key, off by default. Set `TIDE_API_REQUESTS_PER_MIN`
-  on the runtime to turn it on: answers then carry `RateLimit-Limit` and
-  `RateLimit-Remaining`, and over it you get `429` with `Retry-After`.
-  `TIDE_LAUNCHES_PER_PROJECT_MIN` bounds new conversations per project the
-  same way. Your users' plans bound what each user spends, whatever these
-  are.
-- Bodies are JSON, at most 1 MB. Dates are ISO 8601 in UTC.
+- **`X-Trace-Id`**: send your own correlation ID (up to 64 characters from
+  `A-Z a-z 0-9 . _ : -`) or read the generated ID on every response.
+- **`Idempotency-Key`**: supported on `POST`, `PUT`, `PATCH`, and `DELETE`.
+  Retrying the same request with the same key within 24 hours replays the
+  original response (`Idempotent-Replayed: true`). Reusing a key with a
+  different payload returns `409 idempotency_key_reused`.
+- **Rate limits**: optional per-key rate limiting via
+  `TIDE_API_REQUESTS_PER_MIN` and `TIDE_LAUNCHES_PER_PROJECT_MIN`, emitting
+  `RateLimit-Limit`, `RateLimit-Remaining`, and `Retry-After`. Per-user plan
+  quotas enforce spend and message caps independently.
+- **Payload sizes and dates**: JSON request bodies are capped at 1 MB. File
+  uploads (`POST /v1/files`) accept up to 32 MB, and audio transcription
+  (`POST /v1/audio/transcriptions`) accepts up to 25 MB. All timestamps use
+  ISO 8601 / RFC 3339 in UTC.
 
-## Next
+## Next pages
 
-- [Plug in your interface](./api-your-interface.md) — what your screens send and the events they show.
-- [Conversations](./api-conversations.md) — talk to an agent from your server.
-- [Users and plans](./api-users.md) — your users, their plans and limits.
+- [Plug in your interface](./api-your-interface.md): build a Web, Desktop, or Terminal interface in under 5 minutes.
+- [Conversations](./api-conversations.md): conversations, assembled message parts, live SSE events, approvals, sub-agents, queue, fork, and memory.
+- [Agents, files and workspace](./api-agents-and-files.md): agent interface manifests, stateless invocations, screen functions, connectors, uploads, audio, workspace files, diffs, and knowledge bases.
+- [Users and plans](./api-users.md): user lifecycle, client tokens, verified claims, plans, and usage counters.
 
 
 ========================================================================
@@ -349,95 +878,149 @@ Source: https://tidert.dev/docs/api/api-users
 
 # Users and plans
 
-Your users are named by **your own ids**. These calls take the user in the path
-and never the `Runtime-User` header.
+End users are addressed by **your own user IDs** (`user_482`, a UUID, or an
+email address). Administration endpoints take the user ID in the URL path,
+require a project secret key (`sk_...`), and never use the `Runtime-User`
+header.
 
 ## Users
 
-| Call | |
+| Endpoint | Purpose |
 | --- | --- |
-| `PUT /v1/users/{id}` | Creates the user if needed (`201`, `"created": true`) and updates `email`, `name`, `disabled`. |
-| `GET /v1/users/{id}` | One user: e-mail, name, plan, when created and last seen. |
-| `GET /v1/users` | All your users, oldest first (`limit` up to 100, `cursor` = `next_cursor`). |
-| `POST /v1/users/{id}/sign-out` | Ends at once every access the user holds, on every device. |
-| `DELETE /v1/users/{id}` | Deletes the user with their sign-ins, plan, counters, [skills](../reference/runtime/user-skills.md) and every conversation they had with your agents (messages, the conversations of sub-agents, their memory); every access ends at once. Files sent with `POST /v1/files` are kept. If some conversations cannot be erased yet, the answer is `503 delete_incomplete` and the user stays disabled: send the same delete again. The same id used again later is a new user, with nothing of the old one. |
+| `PUT /v1/users/{id}` | Create the user if absent (`201`, `"created": true`) and set `email`, `name`, `claims`, or `disabled`. |
+| `GET /v1/users/{id}` | Read one user's profile, active plan, verified claims, creation time, and last activity. |
+| `GET /v1/users` | List project users, oldest first (`limit` 1 to 100, `cursor` = `next_cursor`). |
+| `POST /v1/users/{id}/token` | Mint a short-lived `eut_...` client bearer token for Web, Desktop, or Terminal apps. |
+| `POST /v1/users/{id}/sign-out` | Immediately revoke every active client token and browser session held by the user. |
+| `DELETE /v1/users/{id}` | Permanently delete the user, their sessions, plan assignment, usage counters, custom [skills](../reference/runtime/user-skills.md), and every conversation (including sub-agent runs and memory). Content-addressed blobs uploaded via `POST /v1/files` remain in the store. If an active conversation is still flushing, the runtime disables the user and returns `503 delete_incomplete`; retry the same `DELETE` to finish. |
 
 ```bash
 curl -X PUT https://agents.example.com/v1/users/user_482 \
-  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
-  -d '{"email":"aicha@example.com","name":"Aïcha Koné"}'
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{"email":"aicha@example.com","name":"Aicha Kone"}'
 ```
 
-A disabled user (`"disabled": true`) can no longer talk to your agents.
+Setting `"disabled": true` blocks all new and in-flight API calls for that user
+with `403 user_disabled`.
 
-## Labels you vouch for (`claims`)
+## Client tokens (`POST /v1/users/{id}/token`)
 
-Facts only your server may state about a user: their tier, their role, their
-company. Neither the user nor a web page can change them; the agent is told they
-are verified and trusts them over anything the conversation or the page claims,
-and your app's functions read them in `ctx.user.claims`.
+Mint a scoped `eut_...` bearer token on your backend so a Web, Desktop, or
+Terminal client can talk to `/v1/*` directly (including SSE streams and binary
+uploads) without exposing your `sk_` key:
+
+```bash
+curl -X POST https://agents.example.com/v1/users/user_482/token \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ttl": 3600,
+    "claims": {"tier": "gold", "company": "Acme"},
+    "agents": ["my-shop-42be"],
+    "mcp_tokens": {
+      "shop-mcp": {
+        "access_token": "eyJhbGci...",
+        "expires_in": 3600
+      }
+    }
+  }'
+```
+
+| Field | Rules |
+| --- | --- |
+| `ttl` | Token lifetime in seconds, from `60` (1 minute) to `86400` (24 hours). Defaults to `3600` (1 hour). |
+| `claims` | Optional verified claims object (up to 1000 bytes) persisted on the user record before the token is signed. |
+| `agents` | Optional subset of the project's allowed agents. The token cannot see or invoke any other agent. |
+| `allow_workdir` | Optional boolean (`false` by default). Accepted only on a single-user local operator daemon (`auth.enabled: false`, `server.cloud: false`) for projects created via `tided key create`, enabling local Web or Desktop IDEs to pass `workdir` on `POST /v1/conversations`. Rejected with `403 workdir_forbidden` on multi-user or cloud servers. |
+| `mcp_tokens` | Optional map `{ "<mcp_server>": { "access_token": "...", "refresh_token": "...", "expires_in": 3600 } }` depositing the user's upstream OAuth credentials into the runtime credential vault in the same request. |
+
+How the runtime validates `eut_...` tokens:
+
+- **Web browsers and Desktop WebViews**: when an `Origin` header is present
+  (for example `https://app.example.com`, `http://localhost:5173`,
+  `tauri://localhost`, or `http://tauri.localhost`), it must match one of the
+  project's configured `origins`. Unlisted origins receive
+  `403 origin_not_allowed`.
+- **Native processes and Terminal apps**: requests without an `Origin` header
+  are accepted directly.
+- **Revocation**: calling `POST /v1/users/{id}/sign-out` increments the user's
+  token generation counter in memory, invalidating all previously issued
+  `eut_...` tokens immediately.
+
+## Verified claims (`claims`)
+
+`claims` carries attributes that only your backend is allowed to assert about a
+user: subscription tier, role, organization ID, or workspace permissions. A
+client cannot alter its own claims.
 
 ```bash
 curl -X PUT https://agents.example.com/v1/users/user_482 \
-  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
   -d '{"claims":{"tier":"gold","company":"Acme"}}'
 ```
 
-A JSON object of at most 1000 bytes; it replaces the previous one (`{}` clears
-it).
-
-Your app's functions also get `ctx.user.external_id`, your own id for the user:
-use it to look them up in your systems (with a key kept in the app's secrets),
-which is the safest way to get data that matters, like a balance or orders.
+- Maximum serialized size: 1000 bytes. Passing `{}` clears existing claims.
+- Agents see verified claims as trusted system metadata that overrides anything
+  typed in chat.
+- Custom functions and hooks read them via `ctx.user.claims` alongside
+  `ctx.user.external_id`.
 
 ## Plans
 
-Your server sets the project's plans with its secret key, or you set them in
-the dashboard (**Project → Plans**). For example *Free*, 5 messages a day, and
-*Premium*, unlimited with the `pdf` feature:
+Define plans with your project secret key or in the dashboard
+(**Project -> Plans**):
 
 ```bash
 curl -X PUT https://agents.example.com/v1/plans/free \
-  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
   -d '{"name":"Free","limits":[{"counter":"messages","amount":5,"period":"day"}]}'
 
 curl -X PUT https://agents.example.com/v1/plans/premium \
-  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
   -d '{"name":"Premium","features":{"pdf":true}}'
 ```
 
-| Call | |
+| Endpoint | Purpose |
 | --- | --- |
-| `GET /v1/plans` | The project's plans. |
-| `PUT /v1/plans/{key}` | Creates or replaces a plan. `key`: a lowercase letter, then up to 39 of `a-z 0-9 _ -`. |
-| `DELETE /v1/plans/{key}` | Deletes a plan (`204`). The default plan cannot be deleted (`409`): make another the default first. |
+| `GET /v1/plans` | List all plans configured on the project. |
+| `PUT /v1/plans/{key}` | Create or replace a plan. `key` starts with `a-z` followed by up to 39 characters of `a-z 0-9 _ -`. |
+| `DELETE /v1/plans/{key}` | Delete a plan (`204`). The default plan cannot be deleted (`409`); mark another plan `is_default: true` first. |
 
-| Field | |
+| Field | Rules |
 | --- | --- |
-| `name` | 1 to 80 characters. |
-| `limits` | Up to 30 of `{counter, amount, period}`: `counter` is `messages`, `amount` a whole number, `period` `day`, `week`, `month` or `lifetime`. No limit on a counter means unlimited. |
-| `features` | Up to 50 flags your app reads (`true`, a number or a short text). |
-| `is_default` | The plan new users get. The first plan you create is the default; set it on another to change it. |
+| `name` | Display name, 1 to 80 characters. |
+| `limits` | Up to 30 `{counter, amount, period}` rules. `counter` is `messages`; `amount` is a non-negative integer; `period` is `day`, `week`, `month`, or `lifetime`. Omitting a period leaves it unlimited. |
+| `features` | Up to 50 feature flags (`boolean`, `number`, or short `string`) exposed on `/v1/me` and `/v1/users/{id}/usage`. |
+| `is_default` | Assigns this plan to newly created users. The first plan created becomes the default automatically. |
 
-TideRT counts the messages and stops a user at their limit before the agent
-runs: the API answers `429` with the counter and when it resets, and the chat
-tells them.
+When a user reaches a plan limit, TideRT blocks the turn before invoking the
+model and returns `429 quota_reached` with the counter, limit, and `resets_at`
+timestamp.
 
-Move a user to a plan, for a time if you want, when they pay on your side:
+Assign or schedule a plan change for a user after a billing webhook:
 
 ```bash
 curl -X PUT https://agents.example.com/v1/users/user_482/plan \
-  -H "Authorization: Bearer sk_..." -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
   -d '{"plan":"premium","until":"2026-12-31T00:00:00Z"}'
 ```
 
-`{"plan": null}` puts them back on the default plan. When `until` passes, they
-go back to it by themselves.
+Passing `{"plan": null}` returns the user to the project's default plan. When
+`until` expires, the user reverts to the default plan automatically.
 
 ## Usage
 
+Check a user's live counter consumption from your server (clients can read the
+same data for themselves on `GET /v1/me`):
+
 ```bash
-curl https://agents.example.com/v1/users/user_482/usage -H "Authorization: Bearer sk_..."
+curl https://agents.example.com/v1/users/user_482/usage \
+  -H "Authorization: Bearer sk_..."
 ```
 
 ```json
@@ -447,21 +1030,34 @@ curl https://agents.example.com/v1/users/user_482/usage -H "Authorization: Beare
   "plan_name": "Free",
   "features": {},
   "usage": [
-    { "counter": "messages", "period": "day", "used": 3, "limit": 5, "resets_at": "2026-10-12T00:00:00Z" },
-    { "counter": "messages", "period": "month", "used": 41, "limit": null, "resets_at": "2026-11-01T00:00:00Z" }
+    { "counter": "messages", "period": "day", "used": 3, "limit": 5, "resets_at": "2026-12-18T00:00:00Z" },
+    { "counter": "messages", "period": "month", "used": 41, "limit": null, "resets_at": "2027-01-01T00:00:00Z" }
   ]
 }
 ```
 
-`limit: null` means unlimited. Days and months follow the project's time zone
-(**Project → Plans**).
+`limit: null` indicates no cap for that period. Daily and monthly reset
+boundaries follow the project's configured time zone.
+
+## Hosted launch URL (`POST /v1/users/{id}/launch`)
+
+If you embed TideRT's hosted chat UI in an iframe or redirect instead of
+building a custom interface, issue a single-use launch URL (`60` seconds TTL)
+that exchanges into an isolated browser cookie:
+
+```bash
+curl -X POST https://agents.example.com/v1/users/user_482/launch \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{"agent":"my-shop-42be"}'
+```
 
 ## Connected accounts
 
-In **Project → Connectors** you choose whose accounts the agent uses: yours, for
-everyone, or **each user's own**. With each user's own, a user connects their
-Gmail, calendar… once, inside your app, and the agent only ever reaches theirs.
-Because it is tied to your id for them, it follows them on every device.
+Per-user OAuth and API-token connectors (Gmail, Google Calendar, Slack, GitHub,
+custom MCP servers) are tied to your user ID for each end user. Your custom
+interface can list, connect, and disconnect them directly via
+[`/v1/agents/{agent}/connectors`](./api-agents-and-files.md#user-connectors).
 
 
 ========================================================================
@@ -471,232 +1067,659 @@ Source: https://tidert.dev/docs/api/api-your-interface
 
 # Plug in your interface
 
-Your product keeps its own screens. The runtime holds everything behind them:
-the agent, its sessions, the live answer, your tools, the approvals, the costs.
-This page is what a chat screen needs: what to send, which events come back,
-and how to show each one. A product in production follows exactly this path.
+Your product owns its interface. TideRT runs everything behind it: the agent,
+durable sessions, streaming responses, MCP tools, approvals, workspaces, and
+cost limits.
 
-Before you start you have:
+This page shows how to wire a Web, Desktop, or Terminal interface in under
+5 minutes using standard HTTP and `fetch`, with no SDK and no mirror chat
+database.
 
-- an agent installed (its `app.yaml`), with your tools over MCP
-  ([MCP](../language/04d-mcp.md));
-- a way to call the API for one of your users: your secret key with the
-  `Runtime-User` header, or the user's own token exchanged for a runtime token
-  ([Users](./api-users.md)).
+:::tip Using a coding agent?
+Give Claude Code, Cursor, Codex, or Antigravity two live URLs from your running
+runtime:
+- `GET /v1/llms.txt`
+- `GET /v1/agents/<your-agent-id>/llms.txt` (with a valid `Bearer` token)
 
-Keep the key or the token on your server. Your screen talks to your server,
-your server talks to the runtime: that is also where you add what the agent
-should know about the moment (the page, the selection) as `context`.
+Those two text files contain the complete request shapes, SSE events, and your
+agent's own client tools, slash commands, and features.
+:::
 
-## 1. Send a message
+## Architecture: direct client token or backend proxy
 
-The first message opens the conversation:
+Choose one of two transport topologies:
+
+1. **Direct client token (`eut_...`)**: your backend mints a 1-hour client
+   token with `POST /v1/users/{id}/token` and hands it to your Web, Desktop, or
+   Terminal client. The client streams SSE directly from TideRT.
+2. **Backend proxy (`sk_...` + `Runtime-User`)**: your client calls your
+   backend, and your backend forwards requests to TideRT with `sk_...` and
+   `Runtime-User: <user_id>`, injecting trusted server context along the way.
+
+Every endpoint and event shape below is identical in both topologies.
+
+## 1. Issue a client token on your backend
 
 ```bash
-curl https://your-host/v1/conversations \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"agent":"my-assistant","message":"Move the doors to 21:00","wait":0,
-       "context":{"page":"/events/42","selected":"Friday night"}}'
+curl -X POST https://agents.example.com/v1/users/user_482/token \
+  -H "Authorization: Bearer $TIDE_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ttl": 3600,
+    "claims": {"tier": "pro"},
+    "agents": ["my-assistant"],
+    "mcp_tokens": {
+      "product-mcp": {"access_token": "ya29...", "expires_in": 3600}
+    }
+  }'
 ```
 
-The answer carries the conversation `id`. The next ones:
+Pass the returned `token` (`eut_...`) to your client. When the user signs out
+of your product, call `POST /v1/users/user_482/sign-out` to revoke it
+immediately.
+
+## 2. Configure the UI from the agent manifest
+
+Fetch `GET /v1/agents/{agent}` once on startup so your interface renders the
+exact controls declared in `app.yaml` without hardcoding prompts or feature
+flags:
 
 ```bash
-curl https://your-host/v1/conversations/$ID/messages \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"content":"And the bar at 20:30","wait":0}'
+curl https://agents.example.com/v1/agents/my-assistant \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-`wait: 0` returns at once: the answer comes through the events below.
-`message.id` in the answer is the number of your user's message in the
-conversation (the `seq` of its event), so your screen can tell which turn
-answers which message. It is `"0"` when the message waits behind a turn still
-running (`queued: true`): wait for `turn.ended` before sending, or match it by
-its text when its event comes.
-
-`context` is shown to the agent for this turn, and forwarded to your MCP
-tools in `_meta.client_context` when the server sets `forward_context`.
-
-## 2. Follow the answer
-
+```json
+{
+  "id": "my-assistant",
+  "name": "Event Ops",
+  "description": "Manage doors, schedules, and artist riders.",
+  "kind": "chat",
+  "icon_url": "/v1/agents/my-assistant/icon",
+  "interface": {
+    "greeting": "How can I help with tonight's schedule?",
+    "quick_prompts": [
+      {"label": "Tonight's doors", "message": "Show door times for tonight"}
+    ],
+    "slash_commands": [
+      {"command": "/rider", "description": "Check an artist rider"}
+    ],
+    "client_tools": [
+      {"name": "open_schedule", "description": "Navigate to an event schedule", "display": false, "timeout": 60}
+    ],
+    "attachments": {
+      "enabled": true,
+      "categories": ["image", "document"],
+      "max_file_bytes": 33554432,
+      "max_files": 10
+    },
+    "workdir_mode": "none",
+    "default_mode": "plan",
+    "modes": [
+      {"id": "plan", "label": "Plan", "description": "Inspect and propose a plan first", "default": true},
+      {"id": "act", "label": "Act", "description": "Execute approved changes"}
+    ],
+    "models": [
+      {"id": "anthropic/claude-sonnet-4-5", "default": true}
+    ],
+    "features": {
+      "show_work": true,
+      "thinking": true,
+      "subagents": false,
+      "workspace": false,
+      "user_skills": true,
+      "voice": true,
+      "one_shot": false,
+      "agent_can_switch_mode": true,
+      "connectors_required": []
+    }
+  }
+}
 ```
-GET /v1/conversations/{id}/events?since=<seq>&until=settled
+
+## 3. Stream a turn in one request
+
+Set `"stream": true` on `POST /v1/conversations` (first message),
+`POST /v1/conversations/{id}/messages` (follow-up turns), and
+`POST /v1/conversations/{id}/approvals/{approval}` (resuming after an approval,
+question, or client tool). Every turn streams over one HTTP round trip.
+
+Open a conversation and stream the first answer:
+
+```bash
+curl -N https://agents.example.com/v1/conversations \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "agent": "my-assistant",
+    "message": "Move the doors to 21:00",
+    "stream": true,
+    "agents": "all",
+    "client": {"surface": "web", "tools": ["open_schedule"]},
+    "context": {"page": "/events/42", "selected": "Friday night"}
+  }'
 ```
 
-A `text/event-stream`. Every event has an `id:` line (its `seq`, the position
-in the conversation's journal), an `event:` line (its type) and a `data:` line
-(JSON). Every `data` carries `seq` and `at` (when it happened, RFC 3339).
+Send the next message on the same conversation:
 
-| `until` | The stream |
-| --- | --- |
-| *(none)* | Stays open: the events after `since`, then live ones. |
-| `settled` | Ends at the first `turn.ended` or `approval.requested` after `since`: one answer, then the request closes. |
-| `now` | Sends every event recorded after `since`, then ends. To rebuild a screen. |
+```bash
+curl -N https://agents.example.com/v1/conversations/$CONVERSATION_ID/messages \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "And open the bar at 20:30",
+    "client_message_id": "msg_01JFQ8",
+    "supersede_approvals": true,
+    "stream": true,
+    "agents": "all"
+  }'
+```
 
-To resume after a cut, reconnect with `since` = the last `seq` you received:
-nothing is lost, nothing comes twice.
+Key request fields:
 
-## 3. Show each event
+- **`stream: true`**: responds directly as `text/event-stream`. On
+  `POST /v1/conversations` and `POST .../messages`, the first SSE frame is
+  `event: conversation` carrying the conversation `id` and `message` metadata,
+  followed by live turn events until `turn.ended` or `approval.requested`.
+- **`supersede_approvals: true`**: if the conversation was paused on pending
+  approvals or questions and the user types a new instruction instead of
+  clicking Approve, the runtime declines the stale approvals automatically
+  before starting the new turn.
+- **`client_message_id`**: caller-generated ID echoed back on the `message`
+  event so optimistic UI bubbles reconcile cleanly and retries never duplicate
+  a turn.
+- **`client`**: `{ "surface": "web" | "desktop" | "terminal" | "mobile" | "api", "tools": [...] }`
+  tells the agent which surface is connected and which client tools are ready.
+- **`context`**: arbitrary JSON (up to 16 KB) describing the active screen or
+  selection, shown to the agent for this turn and forwarded to MCP servers with
+  `forward_context: true` in `_meta.client_context`.
+- **`agents: "all"`**: multiplexes sub-agent events onto the same stream.
 
-| Event | `data` | Show |
+## 4. Render each SSE event
+
+Every SSE frame has an `event:` line and a `data:` JSON line carrying `seq`
+(journal sequence number) and `at` (RFC 3339 UTC timestamp). Top-level
+conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
+
+| Event | Fields in `data` | UI action |
 | --- | --- | --- |
-| `turn.started` | | The agent is working: a spinner, a Stop button. |
-| `message` | `role` (`user` or `assistant`), `content` | A message. For the assistant, the full text of what `text.delta` already wrote. |
-| `text.delta` | `text` | Append to the assistant's message being written. |
-| `tool.call` | `id`, `name`, `arguments` | A line « Looking up the events… ». |
-| `tool.result` | `id`, `name`, `status` (`completed` or `errored`), `output`, `error` | Close that line; `output` is the tool's text (often JSON). |
-| `approval.requested` | see below | A card the user answers. The turn waits. |
-| `approval.resolved` | `id`, `decision` (`approved`, `denied` or `answered`), `reason` | The card turns into « Approved » or « Rejected: *reason* », or the answer given. `answered`: the user wrote a message instead of deciding (`approval_on_message: answer`); the action was not run, remove the buttons. |
-| `context` | `tokens`, `limit`, `pressure`, `compact_at`, `breakdown` | A gauge of how full the agent's memory is, and [what fills it](../language/06-context-management.md#what-the-context-is-made-of). Sent after each turn. |
-| `error` | `code`, `message`, `retryable` | The turn failed. Show your own sentence; offer to retry when `retryable`. |
-| `turn.ended` | `status`: `done`, `errored` or `interrupted` | The agent is done: hide the spinner, enable sending. |
-| `agent.started` | `run`, `agent`, `conversation`, `task` | The agent handed a task to a sub-agent: a card « Writer · Draft the reply to Lena ». |
-| `agent.progress` | `run`, `status`, `current_tool`, `tool_calls`, `duration_ms`, `usage` | Each time it calls the model or a tool: update the card. Nothing arrives while it waits on the model; show the elapsed time from `agent.started`. |
-| `agent.ended` | `run`, `status` (`completed`, `failed` or `cancelled`), `result`, `error`, `duration_ms`, `usage` | The sub-agent is done: close the card with its result. |
+| `conversation` | `id`, `agent`, `status`, `message` | Capture the conversation `id` (emitted first when `stream: true` opens or continues a conversation). |
+| `turn.started` | `seq`, `at` | Show working indicator and enable the Stop button. |
+| `thinking.delta` | `text` | Append to a collapsible reasoning block (omitted when `show_work: false`). |
+| `text.delta` | `text` | Append streaming text to the active assistant message. |
+| `message` | `id`, `role`, `content`, `reasoning`, `client_message_id`, `attachments`, `from` | Finalize the user or assistant message (`content` holds the full text streamed by `text.delta`, and `reasoning` holds non-streamed thinking blocks when provided). |
+| `conversation.updated` | `title` | Update the conversation title in the sidebar as soon as auto-titling completes. |
+| `usage.updated` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `used_tokens` | Update live step token counters and execution trace metrics during the turn. |
+| `context` | `tokens`, `window`, `limit`, `pressure`, `window_known`, `compact_at`, `breakdown` | Update the circular context window gauge and its [part-by-part breakdown](../language/06-context-management.md#what-the-context-is-made-of) (`instructions`, `tools`, `summary`, `recalls`, `user`, `last_user`, `assistant`, `tool_calls`, `tool_results`, `media`, `framing`). Sent after each turn. |
+| `tool.call` | `id`, `name`, `tool`, `server`, `intent`, `arguments` | Finalize parsed tool arguments and mark execution active on step `id` (use `intent` when present, or `tool` and `server`). |
+| `tool.progress` | `id`, `name`, `tool`, `server`, `status`, `detail`, `output`, `live_tokens` | Upsert or update tool step `id` in real time: `status: "streaming"` arrives immediately as the model begins generating a tool call's JSON arguments (`detail`, `live_tokens`) before `tool.call`, and `status: "running"` streams live command `output` during execution. |
+| `tool.result` | `id`, `name`, `tool`, `server`, `status`, `duration_ms`, `output`, `result`, `diff`, `error` | Mark the tool step `completed` or `errored` using `duration_ms` for exact tool execution time. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. |
+| `turn.retry` | `attempt`, `max`, `message`, `retry_in_ms`, `code` | Update one transient retry banner in place and clear it as soon as the turn resumes or ends. |
+| `mode.changed` | `mode`, `label` | Update the active mode selector in the composer. |
+| `widget.updated` | `id`, `kind`, `state` | Render or update a declarative UI widget. |
+| `preview.updated` | `id`, `url`, `status`, `payload` | Open or refresh a live preview pane. |
+| `plan.updated` | `goal` or `todo` (`{id, status, title?}`) | Update the task checklist or goal banner (preserve existing `title` when status-only updates omit `title`). |
+| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `response_type` (`answer`, `approval`, `plan`), `action`, `tool`, `server`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `content`, `steps`, `approve_label`, `deny_label`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, plan review document (`response_type: "plan"`), multiple-choice question, opt-out mode-switch bar, or run a client tool. Stream closes on blocking approvals (`tool_call`, `question`, `client_tool`) when `until=settled` or `stream: true`, and stays open across opt-out `mode_switch` windows. |
+| `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `scope`, `reason` | Collapse the interactive controls and show the recorded outcome (`scope: "session"` when resolved with `approve_always`). |
+| `queue.updated` | `action` (`queued`, `started`, `cancelled`, `cleared`), `id`, `client_message_id`, `message`, `position`, `inject` | Update the live queued-messages bar above the composer; cancel any queued item mid-turn via `DELETE /v1/conversations/{id}/queue/{id}`. |
+| `agent.started` | `run`, `agent`, `conversation`, `task` | Show a sub-agent activity card. |
+| `agent.progress` | `run`, `status`, `current_tool`, `tool_calls`, `duration_ms`, `usage` | Update sub-agent tool count and elapsed duration. |
+| `agent.ended` | `run`, `status`, `result`, `error`, `duration_ms`, `usage` | Complete the sub-agent card. |
+| `task.updated` | `task_id`, `status`, `tool`, `label`, `elapsed_ms`, `error` | Update background job indicator. |
+| `file.changed` | `path`, `action` (`created`, `modified`, `deleted`), `size` | Refresh the workspace file tree or open preview pane. |
+| `context.compacted` | `cutoff_seq`, `used_tokens`, `tokens_freed` | Update the context usage indicator. |
+| `error` | `code`, `message`, `retryable` | Show a user-safe failure notice; offer Retry when `retryable` is `true`. Log `message` rather than displaying provider internals verbatim. |
+| `turn.ended` | `status` (`done`, `errored`, `interrupted`) | Hide the working indicator and re-enable input. |
 
-`error.message` comes from the model provider or the runtime: log it, do not
-show it as is to your users.
+### Clean tool names and parsed results
 
-### Tools found by search
+MCP and module tool events carry both the raw identifier (`name`, such as
+`mcp_shop__update_events`) and normalized `server` (`"shop"`) plus `tool`
+(`"update_events"`), so clients never write regex parsers for tool prefixes.
+Internal runtime orchestration and plan-state calls (`context_builder.*`,
+`agent_spawn.agent`, `memory.set_goal`, `memory.task_create`, and
+`memory.task_update`) are filtered out of `tool.*` events and `parts[]`
+automatically unless you pass `?internal=true` on `/events`, because `/v1`
+surfaces sub-agents and task checklists directly through `agent.*` and
+`plan.updated` (`goal` and `todo`). Dock a single collapsible live task bar
+directly above your composer input during active turns (hidden when `todos` is
+empty, collapsed by default to highlight the active task and `done/total`
+counter, expandable on click, and auto-dismissed once the turn finishes or is
+cancelled) so progress remains visible while the conversation scrolls without
+cluttering the input after completion.
 
-An agent that finds its tools by search still shows, in `tool.call` and
-`tool.result`, the tool it ran (`mcp_<server>.<tool>`) with its own
-parameters. The runtime's own `context_builder__*` calls (search, list) also
-come through: hide them, or show them as « Looking for a tool… ».
+### State reducer rules that prevent UI glitches
 
-### An approval card
+Follow these seven rules in your client state reducer:
+
+1. **Optimistic sidebar entry, background turn indicators, and post-turn auto-title**:
+   when opening a new conversation with `stream: true`, insert the session into
+   your sidebar as soon as `event: conversation` arrives, using a short preview
+   of the user's first prompt when `title` is `""` (so the sidebar never flashes
+   a raw UUID). Each entry returned by `GET /v1/conversations` includes `status`
+   (`"idle"`, `"running"`, or `"waiting_approval"`), and subscribing to
+   `GET /v1/events` streams `turn.started`, `approval.requested`,
+   `approval.decided`, `conversation.updated`, and `turn.ended` tagged with
+   `"conversation": "<id>"` across all user sessions so your history sidebar
+   keeps live running spinners and auto-generated titles updated even when the
+   user switches to another conversation. Automatic session titling runs
+   asynchronously 1 to 5 seconds *after* `turn.ended` closes a `stream: true`
+   response; if you do not keep `GET /v1/events` open, re-fetch
+   `GET /v1/conversations/{id}` 2 to 5 seconds after the first turn completes
+   while `title` is still empty.
+2. **Coalesce `turn.retry` in place**: transient provider errors (`429`, `502`,
+   `503`, network timeouts) emit `turn.retry` before each backoff sleep. Update
+   one active retry banner in place (`attempt` / `max`, `retry_in_ms`) rather
+   than pushing a new timeline item per retry, and clear that banner on the next
+   `thinking.delta`, `text.delta`, `tool.call`, `error`, or `turn.ended`.
+   Permanent upstream `4xx` errors (`model_unavailable` for `410`,
+   `model_not_found_at_provider` for `404`, `invalid_argument` for `400`/`422`)
+   skip retries and emit `error` with `retryable: false` immediately.
+3. **Drive token meters and traces from `usage.updated`**: `usage.updated`
+   streams exact provider token counts after each model call (`input_tokens`,
+   `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `used_tokens`,
+   `max_tokens`, `ratio`). Use `used_tokens` / `max_tokens` for your context
+   gauge and sum `input_tokens + output_tokens` per event for your execution
+   trace waterfall instead of estimating tokens from string length.
+4. **Render `message.reasoning` when `thinking.delta` was not streamed**:
+   models or gateways that return reasoning in one block instead of streaming
+   deltas attach it to `message.reasoning` (when `features.show_work` is `true`).
+   If no `thinking.delta` arrived during the turn, render `message.reasoning`
+   above the assistant text.
+5. **Handle `kind: "mode_switch"` on `approval.requested`**: when an agent
+   requests a mode transition (`from` -> `to`), show an opt-out draining bar
+   above the composer (`from_label`, `to_label`, `timeout_ms`, optional
+   `reason`). Because `mode_switch` auto-applies after `timeout_ms` unless
+   cancelled, the turn SSE stream stays open; let the user cancel the
+   transition by posting `{"decision": "deny"}` to
+   `/v1/conversations/{id}/approvals/{id}`.
+6. **Roll up multi-step agentic loops between any opening text and the final response**:
+   when a turn invokes tools or sub-agents, keep any opening assistant text and
+   answered `kind: "question"` cards emitted *before* the first tool call
+   visible above the turn rollup (so text or clarifications already shown on
+   screen never vanish when the first tool starts), fold all loop steps
+   (reasoning blocks, mid-loop narration messages between tool calls,
+   explorations, shell commands, and per-file unified diffs) into one
+   collapsed-by-default turn summary header displaying total step count,
+   duration, and consolidated created/modified/deleted file counts (`+add -del`),
+   and render pending approvals, `kind: "question"` cards, and the trailing
+   final assistant conclusion directly visible below. While the turn is still
+   running (or paused on a pending approval), keep every `text.delta` and
+   `message` emitted after the first tool call inside the turn rollup (showing a
+   steady composing indicator on the rollup header) and promote the trailing
+   assistant conclusion below the rollup only once `turn.ended` settles the
+   turn, so intermediate narrations between tool calls never pop out below the
+   rollup and jump back in. Upsert tool steps by `id` on the earliest
+   `tool.progress` (`status: "streaming"`) as well as `tool.call` so the
+   animated rollup header appears right below any opening announcement with zero
+   silent gap while the model generates large tool arguments (and fall back to a
+   `Working...` rollup header if a turn remains `running` ~350 ms after opening
+   `text.delta` pauses while internal plan updates or model reasoning run).
+   Measure each individual tool step's duration from `tool.result.duration_ms`
+   (or `tool.call` `at` to `tool.result` `at`, never from the earlier
+   `tool.progress` `streaming` timestamp), and measure the turn rollup's overall
+   duration from active wall-clock turn time (`turn.started` to `turn.ended`
+   minus any paused approval or question interval) rather than summing tool
+   durations.
+7. **Settle all in-flight state cleanly on Stop (`POST .../cancel`) and serialize relaunch**:
+   when the user clicks Stop (`POST /v1/conversations/{id}/cancel`), abort your
+   active SSE `AbortController` immediately, finalize any streaming reasoning or
+   assistant text, transition running tools and sub-agents to `"cancelled"`,
+   clear transient retry banners, mark pending approvals resolved, and render a
+   compact `Turn stopped` banner with a one-click `Retry` action on the latest
+   turn. On the server, `/cancel` supersedes pending approvals, emits
+   `event: turn.ended` with `{"status": "interrupted"}`, and sets
+   `turn_status: "interrupted"` on `GET /v1/conversations/{id}` until the next
+   turn starts. Always await any in-flight `/cancel` request before sending the
+   next `POST .../messages` so a fast Stop-then-Send never collides with the
+   aborting turn.
+
+## 5. Approvals, questions, and client tools
+
+All three human-in-the-loop and client-side interactions pause the turn with
+`approval.requested` and resume via
+`POST /v1/conversations/{id}/approvals/{approval}`. Passing `"stream": true` on
+that `POST` streams the rest of the turn immediately.
+
+### Tool approval (`kind: "tool_call"`)
 
 ```json
-{ "id": "6b7f…", "kind": "tool_call", "action": "mcp_shop.update_events",
-  "call_id": "chatcmpl-tool-…", "params": {},
-  "card": "Change the doors of Friday night\nDoors · 20:00 → 21:00" }
+{
+  "id": "6b7f...",
+  "kind": "tool_call",
+  "action": "mcp_shop.update_events",
+  "server": "shop",
+  "tool": "update_events",
+  "call_id": "call_92",
+  "params": {"doors": "21:00"},
+  "card": "Change Friday night doors from 20:00 to 21:00"
+}
 ```
 
-`card` is the text your own MCP server wrote for this call (`approval_card` on
-the server: the runtime asks it before showing the card). Show it, with
-Approve and Reject (and a field for the reason). `call_id` is the `tool.call`
-it belongs to.
+Render `card` (or `reason` / `guard` when present) with Approve and Reject:
 
 ```bash
-curl -X POST https://your-host/v1/conversations/$ID/approvals/$APPROVAL \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"decision":"deny","reason":"Not agreed with the artist yet"}'
+curl -N -X POST https://agents.example.com/v1/conversations/$ID/approvals/$APPROVAL \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"approve","stream":true}'
 ```
 
-The agent reads the reason and answers with it.
-
-### A question
-
-When the agent asks your user something (`ask_user`), the event is an
-approval of `kind: "question"`:
+To reject with feedback the agent can act on:
 
 ```json
-{ "id": "0b1b…", "kind": "question", "question": "Tell the artist?",
-  "choices": ["Yes, by mail", "Yes, by phone", "No"], "allow_custom": true }
+{"decision": "deny", "reason": "Not confirmed with the artist yet", "stream": true}
 ```
 
-Show the question with its `choices` as buttons, and a text field when
-`allow_custom` is true. Answer with `approve` and the answer as `reason`:
+### Question (`kind: "question"`)
+
+When the agent calls `ask_user`, `approval.requested` carries `question`,
+`choices`, and `allow_custom`:
 
 ```json
-{ "decision": "approve", "reason": "No" }
+{
+  "id": "0b1b...",
+  "kind": "question",
+  "question": "Notify the artist?",
+  "choices": ["Yes, by email", "Yes, by SMS", "No"],
+  "allow_custom": true
+}
 ```
 
-`deny` means the user skipped it.
+Submit the user's answer directly with `answer` (which implies
+`decision: "approve"`):
+
+```json
+{"answer": "Yes, by email", "stream": true}
+```
+
+Send `{"decision": "deny", "stream": true}` if the user dismisses the question.
+
+### Plan review and multi-plan revisions (`kind: "question"`, `response_type: "plan"`)
+
+When an agent submits an implementation plan via `ask_user` with
+`response_type: "plan"`, `approval.requested` (and hydrated `parts[]` entries)
+carries `question` (plan title), `content` (full Markdown document), optional
+`steps` (`[{title, detail?}]`), `approve_label`, and `deny_label`. Multiple
+plans can be submitted across a single conversation (for example, after a
+revision request or for a second feature later in the session); each plan keeps
+its own `id`, status, and edited content in history.
+
+- **Approve (with optional in-place Markdown edits and atomic mode switch)**:
+  pass `"decision": "approve"`, optional `"answer"` containing the user's edited
+  Markdown document, and optional `"mode"` (such as `"build"`) so the runtime
+  switches modes and resumes execution immediately:
+
+```json
+{
+  "decision": "approve",
+  "answer": "## Architecture\n1. Use SQLite session store...",
+  "mode": "build",
+  "stream": true
+}
+```
+
+- **Request changes**: pass `"decision": "deny"` with `"reason"` explaining what
+  to revise (or send a normal user message with `"supersede_approvals": true`).
+  The agent remains in `plan` mode and submits a revised plan.
 
 ### A tool your interface runs
 
-Some actions belong to your screen: open the cart, scroll to a product,
-fill a form. Declare them in the manifest, with the parameters the
-agent sends:
+Actions that mutate local UI state (opening a drawer, highlighting rows,
+reading editor selection, running a local CLI helper) are declared under
+`ui.client_tools` in `app.yaml`:
 
 ```yaml
 ui:
   client_tools:
     - name: open_cart
-      description: Open the customer's cart in the shop's page.
+      description: Open the customer's cart drawer.
       parameters:
         type: object
         properties:
           item: {type: string}
-      timeout: 60          # seconds the agent waits for your answer
+      timeout: 60
 ```
 
-When the agent calls one, the event is an approval of
-`kind: "client_tool"`, with the tool in `action` and its `params`:
+When the agent invokes `open_cart`, your stream receives `approval.requested`
+with `kind: "client_tool"`, `tool: "open_cart"`, and `params: {"item": "rice"}`.
+Execute the handler locally and return structured JSON (or string) in `output`:
 
 ```json
-{ "id": "1354…", "kind": "client_tool", "action": "open_cart",
-  "params": { "item": "rice" } }
+{"output": {"opened": true, "item_count": 3}, "stream": true}
 ```
 
-Run it, then answer with `approve` and what happened as `reason` (the
-agent reads it), or `deny` with the reason it could not be done:
+If the local handler fails, return `{"decision": "deny", "reason": "Cart unavailable", "stream": true}`.
+Tools declared with `display: true` render purely for display and do not block
+the agent.
 
-```json
-{ "decision": "approve", "reason": "cart opened with 1 bag of rice" }
-```
+## 6. Stop or manage queued messages
 
-With no answer before `timeout`, the agent is told the app did not
-answer and goes on without it. A tool declared with `display: true` is
-only shown: the agent does not wait for an answer.
-
-### A message from another agent
-
-When an agent hands a task to another app's agent, or gets its answer, that
-message carries `from`: the agent that wrote it and the conversation it came
-from. Show it as that agent's message, not the user's. See
-[Let agents talk to each other](../howtos/agents-talk-to-each-other.md).
-
-### A sub-agent's work
-
-A sub-agent works in its own conversation: `conversation` in `agent.started`.
-Open it like any other: its messages, its events as they happen, its approvals,
-Stop. See [Sub-agents](./api-conversations.md#sub-agents).
-
-## 4. Stop
+Stop an active turn:
 
 ```
 POST /v1/conversations/{id}/cancel
 ```
 
-The turn ends with `turn.ended` `status: "interrupted"`.
+The active stream closes cleanly with `turn.ended` (`status: "interrupted"`).
+If the user sent messages while a turn was running (`queued: true`), inspect or
+remove queued items with `GET /v1/conversations/{id}/queue` and
+`DELETE /v1/conversations/{id}/queue/{entry}`.
 
-## 5. Reload the screen
+## 7. Reload a screen without a mirror database
 
-Read the whole conversation with `?since=0&until=now` and replay the events
-through the same code as above: the screen comes back exactly as it was,
-answered cards and questions included. If the last turn has not ended (no
-`turn.ended` after the last `turn.started`, and no open approval), follow it
-live with `?since=<last seq>&until=settled`.
+On page refresh, app restart, or conversation switch, fetch assembled UI
+messages directly from TideRT:
 
-## A minimal reader
+```
+GET /v1/conversations/{id}/messages?include=parts
+```
 
-```js
-// On your server (Node 18+): one answer, as events.
-async function* events(base, token, id, since, until = "settled") {
-  const res = await fetch(`${base}/v1/conversations/${id}/events?since=${since}&until=${until}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+The response includes the conversation metadata (`status`, `last_seq`,
+`pending_approvals`, `context_window`, `goal`, `todos`) and `data`, where every
+message carries an ordered `parts` array (`thinking`, `tool` with parsed
+`result`, `subagent`, `text`, `approval`, `attachment`). Each `approval` part
+carries `status` (`"pending"`, `"approved"`, `"denied"`, or `"answered"`), and
+resolved `kind: "question"` parts retain `question` alongside `reason` (the
+submitted answer) so your UI renders interactive controls only when
+`status === "pending"` and a compact answered summary otherwise.
+
+1. Render `data` and `pending_approvals` directly into your state store.
+2. If `status === "running"`, attach to the live tail from `last_seq`:
+   `GET /v1/conversations/{id}/events?since=<last_seq>&until=settled&agents=all`.
+
+Nothing is lost and no events are replayed twice.
+
+## 8. Wire a workspace or coding IDE (modes, local `workdir`, diffs, and review)
+
+When `interface.features.workspace` is `true`, you can wire a multi-pane IDE
+(file explorer, code viewer/editor, unified diff reviewer, dynamic mode picker,
+model and reasoning effort selectors, and trace waterfall) with four extra
+calls:
+
+1. **Bind a local repository (local dev / desktop IDE) or use an isolated workspace (SaaS)**:
+   - In multi-tenant SaaS, omit `workdir`; TideRT provisions an isolated
+     per-conversation workspace automatically.
+   - On a local single-user daemon (`auth.enabled: false`, `server.cloud: false`),
+     mint the local token with `"allow_workdir": true` on
+     `POST /v1/users/{id}/token` (`GET /v1/me` reports `"allow_workdir": true`
+     so your UI knows local directory inspection is enabled).
+   - **Pre-conversation folder picker, Git branch badge, and empty-chat `@file` autocomplete**:
+     Before any conversation exists, call:
+     - `GET /v1/workspace?workdir=/Users/ada/projects/checkout` to list child
+       `directories` (`name`, `path`, `is_git_repo`, `is_project`), `parent`,
+       `home`, and `git` (`is_repo`, `branch`, `head`, `detached`, `root`).
+     - `GET /v1/workspace/files?workdir=/Users/ada/projects/checkout&q=...` to
+       populate `@file` mentions and the workspace file tree on an empty chat.
+     - `GET /v1/workspace/files/content?workdir=/Users/ada/projects/checkout&path=src/index.ts`
+       to preview source files before opening a session.
+   - Pass `"workdir": "/path/to/repo"` and the selected `"mode"` on
+     `POST /v1/conversations`:
+
+   ```json
+   {
+     "agent": "code-agent",
+     "workdir": "/Users/ada/projects/checkout",
+     "mode": "build",
+     "model": "glm-5.3",
+     "message": "Fix the token rotation check and run the test suite",
+     "client": {"surface": "desktop", "tools": ["open_diff", "open_file"]},
+     "stream": true,
+     "agents": "all"
+   }
+   ```
+
+2. **Switch mode, model, reasoning effort, or compact context**:
+   - Pass `"mode": "<mode_id>"` on `POST /v1/conversations/{id}/messages` to
+     switch into any mode listed in `interface.modes` on the next turn.
+   - Call `PATCH /v1/conversations/{id}` while idle with
+     `{"model": "...", "reasoning_effort": "high", "title": "..."}` to change
+     model, reasoning effort (`none`, `minimal`, `low`, `medium`, `high`,
+     `xhigh`), or title.
+   - Call `POST /v1/conversations/{id}/compact` when `context_window.ratio`
+     grows high to compact older turns and refresh `used_tokens`.
+   - Drive your context gauge directly from `event: context` frames during
+     streaming turns (`tokens`, `window`, `limit`, `pressure`, `compact_at`,
+     `window_known`, and `breakdown`). The runtime emits `event: context` after
+     each assistant step, after each tool batch, and before `turn.ended` or a
+     blocking `approval.requested`, so your gauge stays live without manual
+     clicks. Call `GET /v1/conversations/{id}/context` on conversation load or
+     turn settlement when your popover also displays the per-tool `tool_list`
+     schema weights.
+
+3. **Keep the file tree and diff viewer in sync**:
+   - Refresh `GET /v1/conversations/{id}/files` whenever `file.changed` arrives
+     (and once on the opening `event: conversation` frame). Paths use
+     normalized forward slashes (`src/auth/token.ts`), so split on `/` to render
+     a collapsible directory tree sorted folders-first, then alphabetically.
+   - Fetch pending unified diffs from `GET /v1/conversations/{id}/files/diff`:
+
+   ```json
+   {
+     "data": [
+       {
+         "path": "src/token.mjs",
+         "status": "modified",
+         "validation": "pending",
+         "additions": 4,
+         "deletions": 1,
+         "diff": "@@ -12,4 +12,7 @@\n+  if (generation < activeGeneration) {\n+    return { ok: false, code: 'token_revoked' }\n+  }\n"
+       }
+     ],
+     "files": [ ... ],
+     "diff": "@@ -12,4 +12,7 @@ ...",
+     "count": 1
+   }
+   ```
+
+   - **Two diff UI rules**:
+     1. Use each item's `path` field for the diff card header (`src/token.mjs`),
+        because per-file `diff` hunks can start directly at `@@ ... @@` without
+        `--- a/...` or `+++ b/...` lines.
+     2. Trust `data` from `GET /v1/conversations/{id}/files/diff` as the source
+        of truth for pending edits: once it returns `data: []` (or items with
+        `validation: "approved"`), render an empty "No pending changes" state
+        rather than falling back to historical `tool.result.diff` strings from
+        completed tool calls.
+
+4. **Accept, revert, or commit changes (`POST /v1/conversations/{id}/files/review`)**:
+   - Accept all pending workspace edits: `{"action": "approve"}` (or pass
+     `"paths": ["src/token.mjs"]` to accept specific files).
+   - Revert all pending workspace edits back to baseline: `{"action": "reject"}`
+     (or pass `"paths": ["src/token.mjs"]` for specific files).
+   - Commit pending workspace edits in Git: `{"action": "commit", "message": "feat: enforce token generation"}`
+     (with optional `"paths"`).
+   - Re-fetch `GET /v1/conversations/{id}/files/diff` and
+     `GET /v1/conversations/{id}/files` after the `200 OK` response.
+
+5. **Branch on user message edit and organize multi-session history**:
+   - Every message returned by `GET /v1/conversations/{id}/messages` (with or
+     without `?include=parts`) and every `event: message` SSE frame carries its
+     monotonic integer `seq`. To let a user edit an earlier prompt in place,
+     call `POST /v1/conversations/{id}/fork` with
+     `{"before_seq": message.seq, "title": currentTitle}` (which preserves an
+     explicit user repository `workdir` while copying auto-managed workspaces)
+     and immediately stream the revised prompt on the returned conversation ID.
+   - Group your conversation sidebar into `Running`, `Unread`, and `Idle` by
+     combining `status` (`"idle" | "running" | "waiting_approval"`) and
+     `next_cursor` pagination from `GET /v1/conversations?limit=50&cursor=...`
+     with live background `turn.started`, `approval.requested`, and `turn.ended`
+     frames on `GET /v1/events`.
+
+## Minimal zero-SDK TypeScript client (~30 lines)
+
+This reader uses standard Web Streams (`fetch` + `TextDecoder`) and runs
+unmodified in modern browsers, Electron/Tauri, Node 20+, Bun, and Deno:
+
+```ts
+export interface StreamEvent {
+  type: string;
+  seq?: number;
+  [key: string]: unknown;
+}
+
+export async function* streamTurn(
+  url: string,
+  token: string,
+  init: RequestInit = {},
+): AsyncGenerator<StreamEvent> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "text/event-stream",
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...init.headers,
+    },
   });
-  if (!res.ok) throw new Error(`events: ${res.status}`);
+  if (!res.ok || !res.body) {
+    throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+  }
   const decoder = new TextDecoder();
-  let buffer = "";
-  for await (const chunk of res.body) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let end;
-    while ((end = buffer.indexOf("\n\n")) >= 0) {
-      const block = buffer.slice(0, end);
-      buffer = buffer.slice(end + 2);
-      const type = /^event: (.+)$/m.exec(block)?.[1];
-      const data = /^data: (.+)$/m.exec(block)?.[1];
+  let buf = "";
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    buf += decoder.decode(chunk, { stream: true }).replace(/\r\n/g, "\n");
+    let cut: number;
+    while ((cut = buf.indexOf("\n\n")) >= 0) {
+      const frame = buf.slice(0, cut);
+      buf = buf.slice(cut + 2);
+      const type = /^event:\s*(.+)$/m.exec(frame)?.[1];
+      const data = /^data:\s*(.+)$/m.exec(frame)?.[1];
       if (type && data) yield { type, ...JSON.parse(data) };
     }
   }
 }
 ```
 
-Keep the last `seq` you passed to your screen: it is the `since` of the next
-request.
+Usage across the entire lifecycle:
+
+```ts
+// 1. Open and stream
+for await (const ev of streamTurn(`${BASE}/v1/conversations`, token, {
+  method: "POST",
+  body: JSON.stringify({ agent: "my-assistant", message: "Hello", stream: true }),
+})) {
+  if (ev.type === "conversation") conversationId = String(ev.id);
+  if (ev.type === "text.delta") process.stdout.write(String(ev.text));
+}
+
+// 2. Follow-up message
+for await (const ev of streamTurn(`${BASE}/v1/conversations/${conversationId}/messages`, token, {
+  method: "POST",
+  body: JSON.stringify({ message: "Next step", supersede_approvals: true, stream: true }),
+})) {
+  if (ev.type === "text.delta") process.stdout.write(String(ev.text));
+}
+```
+
+## Surface checklist: Web, Desktop, and Terminal
+
+| Concern | Web browser | Desktop (Electron / Tauri / native) | Terminal / CLI |
+| --- | --- | --- | --- |
+| **Auth** | `eut_...` with project `origins` allowlist, or BFF proxy with `sk_...` | `eut_...` (no `Origin` header required) | `eut_...` or `sk_...` (internal tools) |
+| **`client.surface`** | `"web"` | `"desktop"` | `"terminal"` |
+| **File upload (`POST /v1/files`)** | `multipart/form-data` (`FormData`) or raw `Blob` | `multipart/form-data` or raw bytes | Raw file stream with `--data-binary @file` and `?name=` |
+| **OAuth connectors** | Popup or redirect to `authorize_url` | System browser + localhost or deep-link callback | Print `authorize_url` in terminal or deposit `access_token` via `POST .../connect` |
 
 
 ========================================================================
@@ -9378,7 +10401,7 @@ that interface how it wants to be shown, and where a few settings change
 what the runtime itself does.
 
 The runtime checks `ui:` when it compiles the app (an unknown key is an
-error) and returns it, with the rest of the manifest, from
+error) and exposes it on `GET /v1/agents/{agent}` (`interface`) as well as
 `GET /api/apps/{app_id}/manifest`.
 
 ## What the runtime does with it

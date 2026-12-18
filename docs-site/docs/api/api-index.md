@@ -1,49 +1,136 @@
 ---
 id: api-index
 title: Developer API
+description: Connect Web, Desktop, or Terminal interfaces and backend services to TideRT over HTTP, JSON, and Server-Sent Events without an SDK.
 ---
 
 # Developer API
 
-The API lets your own product use your agents: talk to them from your server,
-for each of your users, follow their answers live, and manage your users and
-their plans.
+The `/v1` API connects your product to your agents over plain HTTP, JSON, and
+Server-Sent Events (SSE). It requires no SDK and works identically from a
+browser, a desktop app, a terminal client, or your backend server.
 
 ```
 https://agents.example.com/v1
 ```
 
-`https://agents.example.com` stands for your runtime's address (its
-`server.public_base_url`; `http://127.0.0.1:8000` with the quickstart).
+`https://agents.example.com` stands for your runtime's address
+(`server.public_base_url`, or `http://127.0.0.1:8000` locally). Every call runs
+through the same isolation, plans, quotas, and security policies.
 
-Every call runs through the same rules: your plans and limits, and the
-isolation between your users, with nothing to rebuild on your side.
+## Machine-readable endpoints for coding agents
 
-## Two ways in
+Every running TideRT instance serves live specifications of its `/v1` surface:
 
-| | Start with | Your calls carry |
+| Endpoint | Auth | Purpose |
 | --- | --- | --- |
-| **An API key** | One command where the runtime runs | `Authorization: Bearer sk_…`, and `Runtime-User` to act for one of your users |
-| **Your users' own tokens** | A few lines of config: the runtime trusts your identity provider | A runtime token your server got for that user (token exchange) |
+| `GET /v1/openapi.json` | None | Complete OpenAPI 3.1.0 specification for every `/v1` route. |
+| `GET /v1/llms.txt` | None | Concise integration guide and endpoint map for coding agents. |
+| `GET /v1/agents/{agent}/llms.txt` | Bearer token | Integration guide compiled from one agent's `app.yaml` (its greeting, quick prompts, slash commands, client tools, attachments, and features). |
 
-Start with a key. Move to your users' tokens when your product already signs
-its users in (Supabase, Auth0, Keycloak, your own): each call then runs with
-that user's own rights, and your MCP tools receive their token.
+Point Claude Code, Cursor, Codex, or Antigravity at `/v1/llms.txt` and
+`/v1/agents/{agent}/llms.txt` so it can wire a client interface against your
+exact agent definition in one pass.
 
-### An API key, in one command
+## Three ways to authenticate
+
+| Credential | Prefix | Issued by | Used from |
+| --- | --- | --- | --- |
+| **Project secret key** | `sk_...` | `tided key create` or dashboard | Your backend server only (`Runtime-User` selects the end user). |
+| **Client bearer token** | `eut_...` | `POST /v1/users/{id}/token` | Web browsers (checked against allowed `origins`), Desktop apps, and Terminal CLIs. |
+| **Exchanged IdP token** | `ut_...` | `POST /oauth/token` (RFC 8693) | Your backend or client after exchanging an upstream JWT (Auth0, Supabase, Keycloak, custom IdP). |
+
+### 1. Project secret key (`sk_`)
+
+Create a project key scoped to one or more agents (and optionally restrict browser or Desktop WebView origins, defaulting to `server.cors_origins`):
 
 ```bash
-./bin/tided -config runtime.yaml key create --agent my-shop-42be
+./bin/tided -config runtime.yaml key create --agent my-shop-42be --origin https://app.example.com
 ```
 
-The key is printed once; only its hash is kept. It can talk to the agents you
-name (`--agent` again for more), and nothing else. `public_api.enabled` must
-be on in the config.
+The secret is printed once; only its SHA-256 hash is stored. Pass
+`Runtime-User` with your own identifier for the end user (`user_482`, a UUID,
+or an email address) to run a request as that user:
 
-### Your users' own tokens
+```bash
+curl https://agents.example.com/v1/conversations \
+  -H "Authorization: Bearer sk_..." \
+  -H "Runtime-User: user_482"
+```
 
-Declare your identity provider and your server as a client, in the runtime's
-config:
+- A user record is created automatically on the first write (`POST`, `PUT`,
+  `PATCH`). Reads never create users (`404 user_not_found`).
+- User identifiers are 1 to 128 characters from `A-Z a-z 0-9 . _ : @ + -`.
+
+:::danger Keep `sk_` on your server
+Any request carrying a secret key and a browser `Origin` header is rejected
+with `403 server_only`. Never embed `sk_` in browser bundles, desktop binaries,
+or mobile apps. Mint an `eut_` client token instead.
+:::
+
+### 2. Client bearer token (`eut_`)
+
+When a browser, desktop app, or terminal talks directly to TideRT without
+proxying SSE streams through your backend, your backend mints a short-lived
+client token for the signed-in user:
+
+```bash
+curl -X POST https://agents.example.com/v1/users/user_482/token \
+  -H "Authorization: Bearer sk_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ttl": 3600,
+    "claims": {"tier": "pro", "org_id": "org_99"},
+    "agents": ["my-shop-42be"],
+    "mcp_tokens": {
+      "shop-api": {"access_token": "ya29...", "expires_in": 3600}
+    }
+  }'
+```
+
+```json
+{
+  "token": "eut_eyJ...",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "expires_at": "2026-12-18T00:15:00Z",
+  "user": {
+    "id": "user_482",
+    "claims": {"tier": "pro", "org_id": "org_99"},
+    "created_at": "2026-12-17T23:15:00Z"
+  },
+  "agents": ["my-shop-42be"]
+}
+```
+
+The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
+`Runtime-User` header:
+
+- **Web browsers and Desktop WebViews**: configure allowed origins on your
+  project (`origins`, and `server.cors_origins` in `runtime.yaml` for local
+  development). Local defaults include `http://localhost:3000`,
+  `http://localhost:5173`, `tauri://localhost`, and `http://tauri.localhost`.
+  Browser or WebView requests from unlisted origins are rejected with
+  `403 origin_not_allowed` or `403 cross_origin_forbidden`.
+- **Native Desktop processes and Terminal CLIs**: HTTP clients that send no
+  `Origin` header work directly with `Authorization: Bearer eut_...`.
+- **Local IDE working directories (`allow_workdir`)**: on a single-user local
+  daemon (`auth.enabled: false` and `server.cloud: false`), a local operator key
+  created via `tided key create` can pass `"allow_workdir": true` to
+  `POST /v1/users/{id}/token` so a local Web or Desktop IDE can open local
+  repositories via `workdir`. Multi-user and cloud servers reject
+  `allow_workdir` with `403 workdir_forbidden`.
+- **Scope**: an `eut_` token can only access that user's conversations, files,
+  connectors, and the project's allowed agents (further narrowed by `agents`
+  when set). Project administration routes (`/v1/users`, `/v1/plans`) return
+  `403 project_key_required`.
+- **Instant revocation**: `POST /v1/users/{id}/sign-out` invalidates every
+  active `eut_` token for that user immediately.
+
+### 3. Identity provider token exchange (RFC 8693)
+
+If you prefer TideRT to verify JWTs from your identity provider directly,
+declare the issuer and client in `runtime.yaml`:
 
 ```yaml
 auth:
@@ -61,45 +148,80 @@ auth:
       - { id: shop-backend, secret_sha256: "${SHOP_CLIENT_SECRET_SHA256}", issuers: [shop] }
 ```
 
-Your server exchanges a user's token for a runtime token (RFC 8693):
+Exchange a user JWT for a runtime token, optionally depositing upstream MCP
+OAuth tokens in the same call via `mcp_tokens` (JSON object):
 
 ```bash
-curl https://agents.example.com/oauth/token -u "shop-backend:$SHOP_CLIENT_SECRET" \
+curl https://agents.example.com/oauth/token \
+  -u "shop-backend:$SHOP_CLIENT_SECRET" \
   -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
   -d subject_token_type=urn:ietf:params:oauth:token-type:jwt \
-  -d subject_token="$USER_TOKEN"
+  -d subject_token="$USER_JWT" \
+  -d 'mcp_tokens={"shop-api":{"access_token":"...","expires_in":3600}}'
 ```
 
-and calls the API with `Authorization: Bearer <access_token>`, as that user.
-[Connect your product](https://github.com/tidert/tidert/tree/main/runtime/examples/connect-your-product)
-runs this whole path on your machine.
+See the runnable example in
+[Connect your product](https://github.com/tidert/tidert/tree/main/runtime/examples/connect-your-product).
 
-:::danger Keep `sk_` on your server
-A request carrying a secret key and an `Origin` header (a browser) is refused
-with `server_only`. Never put `sk_` in a web page, a mobile app or a repository.
-:::
+## Caller identity and preferences (`/v1/me`)
 
-## Acting for one of your users
-
-Add the `Runtime-User` header with **your own id** for that user (from your
-database: `user_482`, an e-mail, a UUID…). The call then runs as that user, with
-exactly their rights: their conversations, their plan, their connected accounts.
+Any client can inspect its resolved identity, allowed agents, preferences, and
+live plan quota:
 
 ```bash
-curl https://agents.example.com/v1/conversations \
-  -H "Authorization: Bearer sk_..." \
-  -H "Runtime-User: user_482"
+curl https://agents.example.com/v1/me \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-- The user is created the first time a **write** names them; a read never
-  creates anyone (it answers `user_not_found`).
-- Ids are 1 to 128 characters among letters, digits and `. _ : @ + -`.
-- The same id is the same person everywhere: on every device, in your site and
-  through the API.
+```json
+{
+  "kind": "project",
+  "client_token": true,
+  "project": {"id": "prj_01J...", "name": "Shop"},
+  "user": {
+    "id": "user_482",
+    "name": "Aicha Kone",
+    "email": "aicha@example.com",
+    "claims": {"tier": "pro"}
+  },
+  "timezone": "Europe/Paris",
+  "locale": "fr-FR",
+  "agents": ["my-shop-42be"],
+  "plan": {
+    "key": "pro",
+    "name": "Pro",
+    "features": {"pdf": true},
+    "usage": [
+      {"counter": "messages", "period": "day", "used": 12, "limit": 500, "resets_at": "2026-12-18T00:00:00Z"}
+    ]
+  }
+}
+```
 
-## Errors
+Update the user's time zone (IANA zone name) or locale (BCP-47 tag) so
+relative dates and agent replies match the user's device:
 
-Every error has the same shape and says whether to retry:
+```bash
+curl -X PATCH https://agents.example.com/v1/me \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"timezone":"Europe/Paris","locale":"fr-FR"}'
+```
+
+## Browser CORS headers
+
+Cross-origin browser requests receive CORS responses when the request `Origin`
+matches the server or project allowlist, and expose:
+
+`X-Trace-Id`, `Idempotent-Replayed`, `Retry-After`, `RateLimit-Limit`,
+`RateLimit-Remaining`, `RateLimit-Reset`.
+
+## Envelopes and errors
+
+List endpoints return `{ "data": [...], "next_cursor": "..." | null }`. Pass
+`cursor=<next_cursor>` to fetch the next page.
+
+Every error uses one JSON envelope and states whether the client may retry:
 
 ```json
 {
@@ -115,32 +237,35 @@ Every error has the same shape and says whether to retry:
 
 | HTTP | Meaning |
 | --- | --- |
-| 401 | Missing, invalid or revoked key |
-| 403 | Not allowed for this key (`server_only`, `user_disabled`, `project_key_required`…) |
-| 404 | Unknown agent, conversation, user or plan (also what you get for something that is not yours) |
-| 409 | Conflict (`user_conflict`, `agent_ambiguous`, `idempotency_key_in_use`) |
-| 422 | Invalid request; `fields` lists what is wrong. Unknown fields are refused. |
-| 429 | Too many requests, or the user's plan / the project's ceiling is reached (`quota`). `Retry-After` is set. |
-| 503 | Unavailable for a moment; retry. `restarting`: the runtime is being updated and your message was not recorded; send it again after `Retry-After`. |
+| 401 | Missing, malformed, expired, or revoked credential (`unauthorized`). |
+| 403 | Credential lacks permission (`server_only`, `origin_not_allowed`, `user_disabled`, `project_key_required`, `insufficient_scope`). |
+| 404 | Unknown agent, conversation, file, user, or plan, or a resource owned by another user. |
+| 409 | State conflict (`conversation_busy`, `subagent_conversation`, `agent_ambiguous`, `idempotency_key_in_use`, `idempotency_key_reused`). |
+| 413 | Request body exceeds the endpoint limit. |
+| 422 | Validation failure; `error.fields` maps invalid field names to explanations. Unknown JSON fields are rejected. |
+| 429 | Rate limit or plan quota reached (`error.quota` details the counter and reset time; `Retry-After` header is set). |
+| 503 | Temporary unavailability or graceful restart (`restarting`); retry after `Retry-After`. |
 
-## Tracing, retries and limits
+## Tracing, idempotency, and limits
 
-- **`X-Trace-Id`**: send your own (up to 64 characters `A-Z a-z 0-9 . _ : -`) or
-  get one back on every answer. Quote it when you contact us.
-- **`Idempotency-Key`** on any `POST`, `PUT` or `DELETE`: retrying with the same
-  key returns the first answer (`Idempotent-Replayed: true`) instead of acting
-  twice. The same key with a different request is refused
-  (`idempotency_key_reused`). Keys are kept 24 hours.
-- **Rate limit** per key, off by default. Set `TIDE_API_REQUESTS_PER_MIN`
-  on the runtime to turn it on: answers then carry `RateLimit-Limit` and
-  `RateLimit-Remaining`, and over it you get `429` with `Retry-After`.
-  `TIDE_LAUNCHES_PER_PROJECT_MIN` bounds new conversations per project the
-  same way. Your users' plans bound what each user spends, whatever these
-  are.
-- Bodies are JSON, at most 1 MB. Dates are ISO 8601 in UTC.
+- **`X-Trace-Id`**: send your own correlation ID (up to 64 characters from
+  `A-Z a-z 0-9 . _ : -`) or read the generated ID on every response.
+- **`Idempotency-Key`**: supported on `POST`, `PUT`, `PATCH`, and `DELETE`.
+  Retrying the same request with the same key within 24 hours replays the
+  original response (`Idempotent-Replayed: true`). Reusing a key with a
+  different payload returns `409 idempotency_key_reused`.
+- **Rate limits**: optional per-key rate limiting via
+  `TIDE_API_REQUESTS_PER_MIN` and `TIDE_LAUNCHES_PER_PROJECT_MIN`, emitting
+  `RateLimit-Limit`, `RateLimit-Remaining`, and `Retry-After`. Per-user plan
+  quotas enforce spend and message caps independently.
+- **Payload sizes and dates**: JSON request bodies are capped at 1 MB. File
+  uploads (`POST /v1/files`) accept up to 32 MB, and audio transcription
+  (`POST /v1/audio/transcriptions`) accepts up to 25 MB. All timestamps use
+  ISO 8601 / RFC 3339 in UTC.
 
-## Next
+## Next pages
 
-- [Plug in your interface](./api-your-interface.md) — what your screens send and the events they show.
-- [Conversations](./api-conversations.md) — talk to an agent from your server.
-- [Users and plans](./api-users.md) — your users, their plans and limits.
+- [Plug in your interface](./api-your-interface.md): build a Web, Desktop, or Terminal interface in under 5 minutes.
+- [Conversations](./api-conversations.md): conversations, assembled message parts, live SSE events, approvals, sub-agents, queue, fork, and memory.
+- [Agents, files and workspace](./api-agents-and-files.md): agent interface manifests, stateless invocations, screen functions, connectors, uploads, audio, workspace files, diffs, and knowledge bases.
+- [Users and plans](./api-users.md): user lifecycle, client tokens, verified claims, plans, and usage counters.

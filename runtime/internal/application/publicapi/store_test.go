@@ -127,7 +127,7 @@ func TestOriginsAreExact(t *testing.T) {
 			t.Errorf("origin %v accepted", bad)
 		}
 	}
-	ok := []string{"https://App.Client.fr/", "http://localhost:5173"}
+	ok := []string{"https://App.Client.fr/", "http://localhost:5173", "tauri://localhost"}
 	p, err := s.UpdateProject(ctx, "user:a", p.ID, ProjectPatch{Origins: &ok})
 	if err != nil {
 		t.Fatal(err)
@@ -135,6 +135,7 @@ func TestOriginsAreExact(t *testing.T) {
 	for origin, want := range map[string]bool{
 		"https://app.client.fr": true,
 		"http://localhost:5173": true,
+		"tauri://localhost":     true,
 		"https://client.fr":     false,
 		"http://app.client.fr":  false,
 		"https://evil.example":  false,

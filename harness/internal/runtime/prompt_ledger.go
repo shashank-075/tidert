@@ -226,7 +226,7 @@ func (e *Engine) ledger(sessionID, model string) *promptLedger {
 		l.bySeq = map[uint64]sized{}
 		l.byHash = map[uint64]sized{}
 		l.counting = map[pieceKey]struct{}{}
-		l.frame, l.image, l.base, l.learned = 0, 0, 0, false
+		l.frame, l.image, l.base, l.learned, l.ready = 0, 0, 0, false, false
 		l.memoKeys, l.memoTok = nil, nil
 		l.anchor = nil
 		l.near = map[pieceKey]int32{}

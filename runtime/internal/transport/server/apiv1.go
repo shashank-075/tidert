@@ -46,17 +46,28 @@ const (
 	v1Account v1Kind = "account"
 )
 
-// v1Principal is who is calling: a project's server (sk_), optionally acting
-// for one of its users, or an account (dk_ key or sign-in token).
 type v1Principal struct {
-	Kind        v1Kind
-	Scope       string
-	Project     *models.PublicProject
-	Account     string
-	User        *models.PublicEndUser
-	UserCreated bool
-	Claims      *VerifierClaims
-	bearer      string
+	Kind          v1Kind
+	ClientToken   bool
+	AllowWorkdir  bool
+	AllowedAgents []string
+	Scope         string
+	Project       *models.PublicProject
+	Account       string
+	User          *models.PublicEndUser
+	UserCreated   bool
+	Claims        *VerifierClaims
+	bearer        string
+}
+
+func (d *Daemon) v1PrincipalAllowsWorkdir(ctx context.Context, p *v1Principal) bool {
+	if p == nil {
+		return false
+	}
+	if p.Kind == v1Account {
+		return d.hostIssuer(p.Account) == nil && d.mayActOnHost(ctx)
+	}
+	return p.AllowWorkdir && !d.isolatesAgents() && p.Project != nil && p.Project.OwnerScope == publicapi.OperatorScope
 }
 
 type v1CtxKey int
@@ -149,17 +160,33 @@ func v1Decode(w http.ResponseWriter, r *http.Request, out any) bool {
 func (d *Daemon) mountAPIv1(r chi.Router) {
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(d.v1Entry, d.v1Auth, d.hostUserGuard, d.v1DelegatedScope, d.v1Limit, d.v1Idempotency)
+		r.Get("/openapi.json", d.v1OpenAPI)
+		r.Get("/llms.txt", d.v1LLMSTxt)
 		r.Get("/me", d.v1Me)
+		r.Patch("/me", d.v1PatchMe)
 		r.Get("/agents", d.v1ListAgents)
 		r.Get("/agents/lookup", d.v1LookupAgent)
 		r.Get("/agents/{agent}", d.v1GetAgent)
+		r.Get("/agents/{agent}/icon", d.v1AgentIcon)
+		r.Get("/agents/{agent}/docs", d.v1AgentDocs)
+		r.Get("/agents/{agent}/docs/{page}", d.v1AgentDocsPage)
+		r.Get("/agents/{agent}/llms.txt", d.v1AgentLLMSTxt)
+		r.Post("/agents/{agent}/invoke", d.v1InvokeAgent)
+		r.Post("/agents/{agent}/functions/{function}", d.v1CallAgentFunction)
 		r.Get("/agents/{agent}/skills", d.v1ListSkills)
 		r.Get("/agents/{agent}/skills/{skill}", d.v1GetSkill)
 		r.Put("/agents/{agent}/skills/{skill}", d.v1PutSkill)
 		r.Delete("/agents/{agent}/skills/{skill}", d.v1DeleteSkill)
+		r.Get("/agents/{agent}/snippets", d.v1ListSnippets)
+		r.Put("/agents/{agent}/snippets/{snippet}", d.v1PutSnippet)
+		r.Delete("/agents/{agent}/snippets/{snippet}", d.v1DeleteSnippet)
+		r.Get("/agents/{agent}/connectors", d.v1ListConnectors)
+		r.Post("/agents/{agent}/connectors/{connector}/connect", d.v1ConnectConnector)
+		r.Delete("/agents/{agent}/connectors/{connector}", d.v1DisconnectConnector)
 		r.Post("/conversations", d.v1CreateConversation)
 		r.Get("/conversations", d.v1ListConversations)
 		r.Get("/conversations/{conversation}", d.v1GetConversation)
+		r.Patch("/conversations/{conversation}", d.v1PatchConversation)
 		r.Delete("/conversations/{conversation}", d.v1DeleteConversation)
 		r.Post("/conversations/{conversation}/messages", d.v1SendMessage)
 		r.Get("/conversations/{conversation}/messages", d.v1ListMessages)
@@ -170,8 +197,22 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Delete("/conversations/{conversation}/replay", d.v1EndReplay)
 		r.Get("/conversations/{conversation}/agents", d.v1ListRuns)
 		r.Get("/conversations/{conversation}/context", d.v1GetContext)
+		r.Get("/conversations/{conversation}/queue", d.v1ListQueue)
+		r.Delete("/conversations/{conversation}/queue/{entry}", d.v1DeleteQueueEntry)
+		r.Post("/conversations/{conversation}/compact", d.v1CompactConversation)
+		r.Post("/conversations/{conversation}/fork", d.v1ForkConversation)
+		r.Get("/conversations/{conversation}/export", d.v1ExportConversation)
+		r.Get("/conversations/{conversation}/tasks", d.v1ListTasks)
+		r.Post("/conversations/{conversation}/tasks/{task}/cancel", d.v1CancelTask)
+		r.Get("/conversations/{conversation}/memory", d.v1ConversationMemory)
+		r.Post("/conversations/{conversation}/feedback", d.v1PostFeedback)
+		r.Get("/conversations/{conversation}/pins", d.v1GetPins)
+		r.Post("/conversations/{conversation}/pins", d.v1PostPin)
+		r.Post("/conversations/{conversation}/voice", d.v1OpenVoice)
 		r.Get("/events", d.v1AllEvents)
 		r.Post("/files", d.v1UploadFile)
+		r.Get("/files/{hash}", d.v1GetFile)
+		r.Post("/audio/transcriptions", d.v1TranscribeAudio)
 		r.Post("/conversations/{conversation}/cancel", d.v1Cancel)
 		r.Post("/conversations/{conversation}/approvals/{approval}", d.v1Approve)
 		r.Get("/users", d.v1ListUsers)
@@ -180,6 +221,7 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Delete("/users/{user}", d.v1DeleteUser)
 		r.Post("/users/{user}/sign-out", d.v1SignOutUser)
 		r.Post("/users/{user}/launch", d.v1LaunchUser)
+		r.Post("/users/{user}/token", d.v1MintUserToken)
 		r.Put("/users/{user}/plan", d.v1SetUserPlan)
 		r.Get("/plans", d.v1ListPlans)
 		r.Put("/plans/{plan}", d.v1PutPlan)
@@ -191,7 +233,14 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		}
 		r.Get("/conversations/{conversation}/files", d.v1ConversationFiles)
 		r.Get("/conversations/{conversation}/files/content", d.v1ReadConversationFile)
+		r.Put("/conversations/{conversation}/files/content", d.v1WriteConversationFile)
+		r.Post("/conversations/{conversation}/files/ops", d.v1ConversationFileOp)
 		r.Post("/conversations/{conversation}/files/link", d.v1ConversationFileLink)
+		r.Get("/conversations/{conversation}/files/diff", d.v1ConversationFilesDiff)
+		r.Post("/conversations/{conversation}/files/review", d.v1ConversationFilesReview)
+		r.Get("/workspace", d.v1WorkspaceInspect)
+		r.Get("/workspace/files", d.v1WorkspaceFiles)
+		r.Get("/workspace/files/content", d.v1WorkspaceFileContent)
 		r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 			v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "not_found", Message: "no such endpoint"})
 		})
@@ -223,11 +272,16 @@ func (d *Daemon) v1Entry(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		if r.Body != nil {
 			limit := int64(v1MaxBody)
-			if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, v1ReplaySuffix) || strings.HasSuffix(r.URL.Path, v1ReplaySuffix+"/history")) {
+			switch {
+			case r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, v1ReplaySuffix) || strings.HasSuffix(r.URL.Path, v1ReplaySuffix+"/history")):
 				limit = v1DefaultReplayMax
 				if d.cfg != nil && d.cfg.Replay.MaxBytes > 0 {
 					limit = d.cfg.Replay.MaxBytes
 				}
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/files":
+				limit = int64(v1FileMaxBytes) + (1 << 20)
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/audio/transcriptions":
+				limit = int64(transcribeMaxBytes) + (1 << 20)
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
@@ -243,10 +297,18 @@ func (d *Daemon) v1Entry(next http.Handler) http.Handler {
 
 // ---------------------------------------------------------------- identity
 
+func v1IsPublicDiscovery(r *http.Request) bool {
+	return r.Method == http.MethodGet && (r.URL.Path == "/v1/openapi.json" || r.URL.Path == "/v1/llms.txt")
+}
+
 func (d *Daemon) v1Auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tok := bearerOf(r)
 		if tok == "" {
+			if v1IsPublicDiscovery(r) {
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), v1PrincipalKey, &v1Principal{Scope: "public:" + r.RemoteAddr})))
+				return
+			}
 			v1Fail(w, r, v1Problem{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "send your key as Authorization: Bearer <key>"})
 			return
 		}
@@ -255,8 +317,10 @@ func (d *Daemon) v1Auth(next http.Handler) http.Handler {
 		switch {
 		case strings.HasPrefix(tok, publicapi.KeySecret+"_"):
 			p, prob = d.v1ProjectPrincipal(r, tok)
-		case strings.HasPrefix(tok, publicapi.KeyPublic+"_"), strings.HasPrefix(tok, publicapi.TokenPrefix):
-			prob = &v1Problem{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "publishable keys and user tokens are for browsers; the API takes a secret key (sk_)"}
+		case strings.HasPrefix(tok, publicapi.TokenPrefix):
+			p, prob = d.v1EndUserPrincipal(r, tok)
+		case strings.HasPrefix(tok, publicapi.KeyPublic+"_"):
+			prob = &v1Problem{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "publishable keys cannot call the API directly; mint a user token with POST /v1/users/{id}/token"}
 		default:
 			p, prob = d.v1AccountPrincipal(r, tok)
 		}

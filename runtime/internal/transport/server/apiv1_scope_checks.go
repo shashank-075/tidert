@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -39,6 +40,14 @@ func v1AgentAllowed(r *http.Request, agent string) bool {
 	if agent == "" {
 		return true
 	}
-	allowed, delegated := delegatedAgents(v1PrincipalOf(r.Context()).Claims)
+	p := v1PrincipalOf(r.Context())
+	if p != nil && len(p.AllowedAgents) > 0 && !slices.Contains(p.AllowedAgents, agent) {
+		return false
+	}
+	var claims *VerifierClaims
+	if p != nil {
+		claims = p.Claims
+	}
+	allowed, delegated := delegatedAgents(claims)
 	return !delegated || allowed[agent]
 }

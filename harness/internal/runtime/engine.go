@@ -1524,8 +1524,24 @@ func (e *Engine) PreWarmSession(sessionID, appID string) {
 	if err != nil || res.SystemPrompt == "" {
 		return
 	}
+	brain := agent.Brain
+	if e.Sessions != nil {
+		if st, serr := e.Sessions.State(sessionID); serr == nil && st != nil {
+			snap := st.Snapshot()
+			if m := snap.ModelOverrides[agent.ID]; m != "" {
+				brain.Model = m
+			} else {
+				for _, v := range snap.ModelOverrides {
+					if v != "" {
+						brain.Model = v
+						break
+					}
+				}
+			}
+		}
+	}
+	e.rememberParts(sessionID, brain, res.SystemPrompt, res.Tools)
 	e.recordContextParts(sessionID, res.SystemPrompt, res.Tools)
-	e.rememberParts(sessionID, agent.Brain, res.SystemPrompt, res.Tools)
 }
 
 type promptBlocks []string
@@ -1908,6 +1924,7 @@ func (e *Engine) persistAssistantStep(
 	if err != nil {
 		return 0, fmt.Errorf("runtime: persist assistant message: %w", err)
 	}
+	e.touchContext(in.SessionID)
 	return seq, nil
 }
 
