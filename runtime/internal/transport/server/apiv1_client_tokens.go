@@ -265,6 +265,9 @@ func (d *Daemon) v1MePayload(r *http.Request) map[string]any {
 	if p.ClientToken {
 		out["client_token"] = true
 	}
+	if d.v1PrincipalAllowsWorkdir(r.Context(), p) {
+		out["allow_workdir"] = true
+	}
 	if len(p.AllowedAgents) > 0 {
 		out["agents"] = p.AllowedAgents
 	}

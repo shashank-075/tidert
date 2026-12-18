@@ -463,6 +463,7 @@ func (d *Daemon) v1BuildRichMessages(sid, app string, snap sessionstore.SessionS
 		}
 		item := map[string]any{
 			"id":      strconv.FormatUint(m.Seq, 10),
+			"seq":     m.Seq,
 			"role":    m.Role,
 			"content": m.Content,
 		}

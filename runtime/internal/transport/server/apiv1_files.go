@@ -4,12 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
-	"io/fs"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -51,44 +49,20 @@ func (d *Daemon) v1ConversationFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wd := d.sessionFolder(sid)
-	files := []v1File{}
-	truncated := false
-	if wd != "" {
-		_ = filepath.WalkDir(wd, func(abs string, e fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			rel, rerr := filepath.Rel(wd, abs)
-			if rerr != nil || rel == "." {
-				return nil
-			}
-			rel = filepath.ToSlash(rel)
-			if e.IsDir() {
-				if strings.HasPrefix(e.Name(), ".") || v1SkippedDirs[e.Name()] || strings.Count(rel, "/") >= v1FileDepthMax {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if strings.HasPrefix(e.Name(), ".") || isShadowRel(rel) || !e.Type().IsRegular() {
-				return nil
-			}
-			if query != "" && !strings.Contains(strings.ToLower(rel), query) {
-				return nil
-			}
-			if len(files) >= v1FilesMax {
-				truncated = true
-				return filepath.SkipAll
-			}
-			info, ierr := e.Info()
-			if ierr != nil {
-				return nil
-			}
-			files = append(files, v1File{Path: rel, Size: info.Size(), Type: v1FileType(rel), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339)})
-			return nil
-		})
+	files, truncated := v1WalkWorkspaceFiles(wd, query)
+	out := map[string]any{
+		"conversation": v1PublicID(sid),
+		"data":         files,
+		"files":        files,
+		"truncated":    truncated,
+		"next_cursor":  nil,
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].ModifiedAt > files[j].ModifiedAt })
-	v1OK(w, http.StatusOK, map[string]any{"conversation": v1PublicID(sid), "data": files, "files": files, "truncated": truncated, "next_cursor": nil})
+	if p := v1PrincipalOf(r.Context()); wd != "" && d.v1PrincipalAllowsWorkdir(r.Context(), p) {
+		if gitInfo := v1InspectGitRepo(wd); gitInfo != nil {
+			out["git"] = gitInfo
+		}
+	}
+	v1OK(w, http.StatusOK, out)
 }
 
 func v1ValidRelativeFilePath(rel string) (string, bool) {

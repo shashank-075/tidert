@@ -238,6 +238,9 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Post("/conversations/{conversation}/files/link", d.v1ConversationFileLink)
 		r.Get("/conversations/{conversation}/files/diff", d.v1ConversationFilesDiff)
 		r.Post("/conversations/{conversation}/files/review", d.v1ConversationFilesReview)
+		r.Get("/workspace", d.v1WorkspaceInspect)
+		r.Get("/workspace/files", d.v1WorkspaceFiles)
+		r.Get("/workspace/files/content", d.v1WorkspaceFileContent)
 		r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 			v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "not_found", Message: "no such endpoint"})
 		})

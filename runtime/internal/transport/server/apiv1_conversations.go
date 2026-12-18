@@ -38,6 +38,7 @@ var (
 
 type v1Message struct {
 	ID        string  `json:"id"`
+	Seq       uint64  `json:"seq,omitempty"`
 	Role      string  `json:"role"`
 	Content   string  `json:"content"`
 	CreatedAt string  `json:"created_at,omitempty"`
@@ -245,7 +246,7 @@ func (d *Daemon) v1LastError(sid string, after uint64, replies []v1Message) map[
 }
 
 func v1MessageOf(m sessionstore.Message) v1Message {
-	return v1Message{ID: strconv.FormatUint(m.Seq, 10), Role: m.Role, Content: m.Content, CreatedAt: v1Nano(m.TsUnixNano), From: v1FromOf(m.Author)}
+	return v1Message{ID: strconv.FormatUint(m.Seq, 10), Seq: m.Seq, Role: m.Role, Content: m.Content, CreatedAt: v1Nano(m.TsUnixNano), From: v1FromOf(m.Author)}
 }
 
 func v1Nano(ns int64) string {
@@ -313,6 +314,9 @@ func (d *Daemon) v1ConversationViewFor(r *http.Request, sid, agent string) map[s
 		if r != nil && snap.Workdir != "" {
 			if p := v1PrincipalOf(r.Context()); d.v1PrincipalAllowsWorkdir(r.Context(), p) {
 				out["workdir"] = snap.Workdir
+				if gitInfo := v1InspectGitRepo(snap.Workdir); gitInfo != nil {
+					out["git"] = gitInfo
+				}
 			}
 		}
 		if len(snap.ModelOverrides) > 0 {

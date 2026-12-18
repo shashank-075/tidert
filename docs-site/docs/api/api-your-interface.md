@@ -481,8 +481,19 @@ calls:
      per-conversation workspace automatically.
    - On a local single-user daemon (`auth.enabled: false`, `server.cloud: false`),
      mint the local token with `"allow_workdir": true` on
-     `POST /v1/users/{id}/token`, then pass `"workdir": "/path/to/repo"` and the
-     selected `"mode"` on `POST /v1/conversations`:
+     `POST /v1/users/{id}/token` (`GET /v1/me` reports `"allow_workdir": true`
+     so your UI knows local directory inspection is enabled).
+   - **Pre-conversation folder picker, Git branch badge, and empty-chat `@file` autocomplete**:
+     Before any conversation exists, call:
+     - `GET /v1/workspace?workdir=/Users/ada/projects/checkout` to list child
+       `directories` (`name`, `path`, `is_git_repo`, `is_project`), `parent`,
+       `home`, and `git` (`is_repo`, `branch`, `head`, `detached`, `root`).
+     - `GET /v1/workspace/files?workdir=/Users/ada/projects/checkout&q=...` to
+       populate `@file` mentions and the workspace file tree on an empty chat.
+     - `GET /v1/workspace/files/content?workdir=/Users/ada/projects/checkout&path=src/index.ts`
+       to preview source files before opening a session.
+   - Pass `"workdir": "/path/to/repo"` and the selected `"mode"` on
+     `POST /v1/conversations`:
 
    ```json
    {
@@ -559,6 +570,20 @@ calls:
      (with optional `"paths"`).
    - Re-fetch `GET /v1/conversations/{id}/files/diff` and
      `GET /v1/conversations/{id}/files` after the `200 OK` response.
+
+5. **Branch on user message edit and organize multi-session history**:
+   - Every message returned by `GET /v1/conversations/{id}/messages` (with or
+     without `?include=parts`) and every `event: message` SSE frame carries its
+     monotonic integer `seq`. To let a user edit an earlier prompt in place,
+     call `POST /v1/conversations/{id}/fork` with
+     `{"before_seq": message.seq, "title": currentTitle}` (which preserves an
+     explicit user repository `workdir` while copying auto-managed workspaces)
+     and immediately stream the revised prompt on the returned conversation ID.
+   - Group your conversation sidebar into `Running`, `Unread`, and `Idle` by
+     combining `status` (`"idle" | "running" | "waiting_approval"`) and
+     `next_cursor` pagination from `GET /v1/conversations?limit=50&cursor=...`
+     with live background `turn.started`, `approval.requested`, and `turn.ended`
+     frames on `GET /v1/events`.
 
 ## Minimal zero-SDK TypeScript client (~30 lines)
 

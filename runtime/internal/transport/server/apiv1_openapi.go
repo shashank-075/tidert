@@ -231,7 +231,7 @@ func v1OpenAPIPaths() map[string]map[string]any {
 			"delete": op("Disconnect and revoke a user connector"),
 		},
 		"/v1/conversations": {
-			"get":  op("List and search conversations (agent, q, limit, cursor)"),
+			"get":  op("List and search conversations with live status (agent, q, limit, cursor)"),
 			"post": op("Open a conversation and optionally send or stream the first turn"),
 		},
 		"/v1/conversations/{conversation}": {
@@ -310,6 +310,15 @@ func v1OpenAPIPaths() map[string]map[string]any {
 		},
 		"/v1/conversations/{conversation}/files/review": {
 			"post": op("Approve, reject, commit or revert workspace changes"),
+		},
+		"/v1/workspace": {
+			"get": op("Inspect a local working directory, child folders, and Git branch metadata (allow_workdir only)"),
+		},
+		"/v1/workspace/files": {
+			"get": op("List and search files in a local working directory before opening a conversation (allow_workdir only)"),
+		},
+		"/v1/workspace/files/content": {
+			"get": op("Read a text file in a local working directory before opening a conversation (allow_workdir only)"),
 		},
 		"/v1/conversations/{conversation}/replay": {
 			"get":    op("Read deterministic replay status"),
@@ -429,11 +438,12 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- `context.compacted`: context window compacted (`cutoff_seq`, `used_tokens`, `tokens_freed`).\n")
 	b.WriteString("- `error`: `code`, `message`, `retryable`, `retry_after_seconds`.\n\n")
 	b.WriteString("## 4. Full Runtime Feature Endpoints\n\n")
-	b.WriteString("- Profile, time zone, locale and quota: `GET /v1/me`, `PATCH /v1/me` (`{\"timezone\":\"Europe/Paris\",\"locale\":\"fr\"}`).\n")
+	b.WriteString("- Profile, time zone, locale and quota: `GET /v1/me` (includes `allow_workdir: true` when local host directory binding is permitted), `PATCH /v1/me` (`{\"timezone\":\"Europe/Paris\",\"locale\":\"fr\"}`).\n")
+	b.WriteString("- Pre-conversation local workspace & Git inspection (`allow_workdir: true` tokens): `GET /v1/workspace?workdir=/abs/path` (child `directories`, `parent`, `home`, `is_project`, and `git` `{is_repo, branch, head, detached, root}`), `GET /v1/workspace/files?workdir=/abs/path&q=...`, `GET /v1/workspace/files/content?workdir=/abs/path&path=...`.\n")
 	b.WriteString("- File attachments: `POST /v1/files?name=doc.pdf` (raw binary or `multipart/form-data`), `GET /v1/files/{hash}?conversation={id}`.\n")
 	b.WriteString("- Speech dictation and live voice: `POST /v1/audio/transcriptions`, `POST /v1/conversations/{id}/voice`.\n")
 	b.WriteString("- Workspace files, editor and diffs: `GET /v1/conversations/{id}/files?q=...`, `GET|PUT /v1/conversations/{id}/files/content?path=...`, `POST .../files/ops`, `POST .../files/link`, `GET .../files/diff` (`data: [{path, status, validation, additions, deletions, diff}]`; use `entry.path` as card header and clear pending UI when `data` is `[]`), `POST .../files/review` (`{\"action\":\"approve\"|\"reject\",\"paths\":[...]}` where omitting `paths` applies to all pending edits; `commit`; or `{\"action\":\"revert\",\"path\":\"...\",\"revision\":1}`).\n")
-	b.WriteString("- Conversation controls: `GET /v1/conversations?q=...`, `GET /v1/conversations/{id}/context`, `PATCH /v1/conversations/{id}` (`title`, `model`, `reasoning_effort`), `POST .../cancel`, `POST .../fork` (`{\"before_seq\":24,\"title\":\"...\"}`), `POST .../compact`, `GET .../export?format=markdown|json`, `GET|DELETE .../queue[/{entry}]`, `GET|POST .../tasks[/{task}/cancel]`, `GET .../memory`, `POST .../feedback`, `GET|POST .../pins`.\n")
+	b.WriteString("- Conversation controls: `GET /v1/conversations?q=...&limit=50&cursor=...` (each row includes live `status`: `idle` | `running` | `waiting_approval`, plus `next_cursor`), `GET /v1/conversations/{id}/context`, `PATCH /v1/conversations/{id}` (`title`, `model`, `reasoning_effort`), `POST .../cancel`, `POST .../fork` (`{\"before_seq\":24,\"title\":\"...\"}` using `message.seq`), `POST .../compact`, `GET .../export?format=markdown|json`, `GET|DELETE .../queue[/{entry}]`, `GET|POST .../tasks[/{task}/cancel]`, `GET .../memory`, `POST .../feedback`, `GET|POST .../pins`.\n")
 	b.WriteString("- Dynamic manifest modes, skills and workspace controls: `workdir` (local/admin account sessions or single-user local operator tokens minted with `allow_workdir: true`), `mode` (any mode ID declared in the agent's `app.yaml` under `runtime.modes` and discovered via `interface.modes`), `skill`, and `mid_turn_mode` (`queue`, `inject`, `answer`) on conversation creation and messages.\n")
 	b.WriteString("- Stateless calls and screen functions: `POST /v1/agents/{agent}/invoke`, `POST /v1/agents/{agent}/functions/{function}`.\n")
 	b.WriteString("- User skills, snippets and OAuth connectors: `/v1/agents/{agent}/skills`, `/v1/agents/{agent}/snippets`, `/v1/agents/{agent}/connectors`.\n")
