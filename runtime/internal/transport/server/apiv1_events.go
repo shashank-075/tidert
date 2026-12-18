@@ -235,7 +235,11 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		if view.Todo == nil || view.Todo.ID == "" {
 			return "", nil, false
 		}
-		return "plan.updated", map[string]any{"todo": map[string]any{"id": view.Todo.ID, "title": view.Todo.Text, "status": view.Todo.Status}}, true
+		todo := map[string]any{"id": view.Todo.ID, "status": view.Todo.Status}
+		if view.Todo.Text != "" {
+			todo["title"] = view.Todo.Text
+		}
+		return "plan.updated", map[string]any{"todo": todo}, true
 	case sessionstore.EventContextCompacted:
 		if view.CtxCompact == nil {
 			return "", nil, false

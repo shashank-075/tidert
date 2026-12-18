@@ -1061,6 +1061,7 @@ type v1DecisionReq struct {
 	Reason   string  `json:"reason"`
 	Answer   *string `json:"answer"`
 	Output   any     `json:"output"`
+	Error    string  `json:"error"`
 	Wait     int     `json:"wait"`
 	Stream   bool    `json:"stream"`
 	Agents   string  `json:"agents"`
@@ -1080,6 +1081,9 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 			reason = *req.Answer
 		} else if req.Output != nil {
 			decision = "approve"
+		} else if req.Error != "" {
+			decision = "deny"
+			reason = req.Error
 		}
 	}
 	if req.Output != nil && reason == "" {
@@ -1126,6 +1130,9 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 	if len(reason) > maxReason {
 		v1Invalid(w, r, "reason", "at most "+strconv.Itoa(maxReason)+" characters")
 		return
+	}
+	if d.sessionStore != nil {
+		_ = d.sessionStore.FlushPending(r.Context())
 	}
 	_, _, pending := d.v1Progress(sid, 0)
 	found := false

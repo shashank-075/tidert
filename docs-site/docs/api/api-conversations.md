@@ -231,6 +231,7 @@ POST /v1/conversations/{id}/approvals/{approval}
 | `reason` | Optional text explanation passed back to the agent (for rejections or manual notes). |
 | `answer` | Convenience field for `kind: "question"` approvals (string answer chosen or typed by the user). |
 | `output` | Convenience field for `kind: "client_tool"` approvals (arbitrary JSON value or string returned to the agent as the tool result). |
+| `error` | Convenience field for `kind: "client_tool"` failures (implies `decision: "deny"` with `error` passed back as `reason`). |
 | `wait` | `0` to `100` seconds to wait for the resumed turn when `stream` is `false`. |
 | `stream` | `true` streams the resumed turn as `text/event-stream` on this response. |
 | `agents` | `"all"` includes sub-agent events when `stream: true`. |

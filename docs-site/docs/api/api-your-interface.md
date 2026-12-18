@@ -196,7 +196,7 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 | `mode.changed` | `mode`, `label` | Update the active mode selector in the composer. |
 | `widget.updated` | `id`, `kind`, `state` | Render or update a declarative UI widget. |
 | `preview.updated` | `id`, `url`, `status`, `payload` | Open or refresh a live preview pane. |
-| `plan.updated` | `goal` or `todo` (`{id, title, status}`) | Update the task checklist or goal banner. |
+| `plan.updated` | `goal` or `todo` (`{id, status, title?}`) | Update the task checklist or goal banner (preserve existing `title` when status-only updates omit `title`). |
 | `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `action`, `tool`, `server`, `call_id`, `params`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, multiple-choice question, opt-out mode-switch banner, or run a client tool. Stream closes when `until=settled` or `stream: true`. |
 | `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `reason` | Collapse the interactive controls and show the recorded outcome. |
 | `agent.started` | `run`, `agent`, `conversation`, `task` | Show a sub-agent activity card. |

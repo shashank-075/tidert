@@ -44,6 +44,8 @@ func TestV1Events_APublicShapeForEachKindOfEvent(t *testing.T) {
 		{sessionstore.Event{Type: sessionstore.EventApprovalDenied, Approval: &sessionstore.ApprovalPayload{ID: "a1"}}, "approval.resolved", map[string]any{"id": "a1", "decision": "denied"}},
 		{sessionstore.Event{Type: sessionstore.EventApprovalGranted, Approval: &sessionstore.ApprovalPayload{ID: "q1", Kind: "question", Reason: "Main room"}}, "approval.resolved", map[string]any{"id": "q1", "decision": "approved", "reason": "Main room"}},
 		{sessionstore.Event{Type: sessionstore.EventApprovalDenied, Approval: &sessionstore.ApprovalPayload{ID: "a2", Reason: "wrong date"}}, "approval.resolved", map[string]any{"id": "a2", "decision": "denied", "reason": "wrong date"}},
+		{sessionstore.Event{Type: sessionstore.EventTodoAdded, Todo: &sessionstore.TodoPayload{ID: "t1", Text: "Run npm test", Status: "pending"}}, "plan.updated", map[string]any{"todo": map[string]any{"id": "t1", "title": "Run npm test", "status": "pending"}}},
+		{sessionstore.Event{Type: sessionstore.EventTodoUpdated, Todo: &sessionstore.TodoPayload{ID: "t1", Status: "completed"}}, "plan.updated", map[string]any{"todo": map[string]any{"id": "t1", "status": "completed"}}},
 		{sessionstore.Event{Type: sessionstore.EventTurnStarted, Turn: &sessionstore.TurnPayload{TurnID: "t"}}, "turn.started", map[string]any{}},
 		{sessionstore.Event{Type: sessionstore.EventTurnEnded, Turn: &sessionstore.TurnPayload{TurnID: "t", Status: "completed"}}, "turn.ended", map[string]any{"status": "completed"}},
 		{sessionstore.Event{Type: sessionstore.EventError, Error: &sessionstore.ErrorPayload{Code: "rate_limited", Message: "busy"}}, "error", map[string]any{"code": "rate_limited", "message": "busy", "retryable": true}},
