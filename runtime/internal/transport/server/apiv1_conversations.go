@@ -1117,6 +1117,9 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 			reason = req.Error
 		}
 	}
+	if reason == "" && req.Answer != nil {
+		reason = *req.Answer
+	}
 	if req.Output != nil && reason == "" {
 		switch v := req.Output.(type) {
 		case string:
