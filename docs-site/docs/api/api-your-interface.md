@@ -213,8 +213,14 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 MCP and module tool events carry both the raw identifier (`name`, such as
 `mcp_shop__update_events`) and normalized `server` (`"shop"`) plus `tool`
 (`"update_events"`), so clients never write regex parsers for tool prefixes.
-Internal runtime discovery calls (`context_builder.*` and `agent_spawn.agent`)
-are filtered out automatically unless you pass `?internal=true` on `/events`.
+Internal runtime orchestration and plan-state calls (`context_builder.*`,
+`agent_spawn.agent`, `memory.set_goal`, `memory.task_create`, and
+`memory.task_update`) are filtered out of `tool.*` events and `parts[]`
+automatically unless you pass `?internal=true` on `/events`, because `/v1`
+surfaces sub-agents and task checklists directly through `agent.*` and
+`plan.updated` (`goal` and `todo`). Render a single live task checklist card
+from `plan.updated` / `todos` rather than displaying raw `task_create` tool
+rows.
 
 ### State reducer rules that prevent UI glitches
 

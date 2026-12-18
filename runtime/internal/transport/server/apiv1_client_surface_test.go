@@ -189,6 +189,25 @@ func TestV1_AssembledPartsCleanEventsAndWorkspaceCanvas(t *testing.T) {
 	appendEv(sessionstore.Event{
 		Type: sessionstore.EventToolCall,
 		Tool: &sessionstore.ToolPayload{
+			CallID:    "call-task",
+			Name:      "memory__task_create",
+			Arguments: map[string]any{"subject": "Verify order #42"},
+			Status:    "pending",
+		},
+	})
+	appendEv(sessionstore.Event{
+		Type: sessionstore.EventToolResult,
+		Tool: &sessionstore.ToolPayload{
+			CallID: "call-task",
+			Name:   "memory__task_create",
+			Status: "completed",
+			Output: `{"id":"t1"}`,
+			Parts:  []sessionstore.MessagePart{{Type: "text", Text: `{"id":"t1"}`}},
+		},
+	})
+	appendEv(sessionstore.Event{
+		Type: sessionstore.EventToolCall,
+		Tool: &sessionstore.ToolPayload{
 			CallID:    "call-1",
 			Name:      "mcp_shop__lookup_order",
 			Arguments: map[string]any{"order_id": "42", "intent": "Looking up invoice #42"},
@@ -211,7 +230,7 @@ func TestV1_AssembledPartsCleanEventsAndWorkspaceCanvas(t *testing.T) {
 			Role:        "assistant",
 			Reasoning:   "Invoice matches order #42.",
 			Content:     "I found order #42 for 190 EUR. Confirm the refund?",
-			ToolCallIDs: []string{"call-search", "call-1"},
+			ToolCallIDs: []string{"call-search", "call-task", "call-1"},
 		},
 	})
 	appendEv(sessionstore.Event{
@@ -278,8 +297,8 @@ func TestV1_AssembledPartsCleanEventsAndWorkspaceCanvas(t *testing.T) {
 		case "thinking":
 			sawThinking = p["text"] == "Invoice matches order #42."
 		case "tool":
-			if p["name"] == "context_builder__search_tools" {
-				t.Fatalf("internal context_builder tool leaked into assembled UI parts: %v", p)
+			if p["name"] == "context_builder__search_tools" || p["name"] == "memory__task_create" || p["name"] == "memory.task_create" {
+				t.Fatalf("internal runtime tool leaked into assembled UI parts: %v", p)
 			}
 			if p["id"] == "call-1" {
 				resMap, _ := p["result"].(map[string]any)
@@ -305,8 +324,8 @@ func TestV1_AssembledPartsCleanEventsAndWorkspaceCanvas(t *testing.T) {
 	evRec := httptest.NewRecorder()
 	x.api.ServeHTTP(evRec, evReq)
 	sseBody := evRec.Body.String()
-	if strings.Contains(sseBody, "context_builder__search_tools") {
-		t.Fatalf("internal search_tools leaked in SSE stream:\n%s", sseBody)
+	if strings.Contains(sseBody, "context_builder__search_tools") || strings.Contains(sseBody, "task_create") {
+		t.Fatalf("internal search_tools or task_create leaked in SSE stream:\n%s", sseBody)
 	}
 	if !strings.Contains(sseBody, `"tool":"lookup_order"`) || !strings.Contains(sseBody, `"server":"shop"`) || !strings.Contains(sseBody, `"client_message_id":"cmsg-1"`) {
 		t.Fatalf("decorated SSE fields missing:\n%s", sseBody)

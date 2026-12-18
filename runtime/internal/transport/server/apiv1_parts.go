@@ -88,7 +88,8 @@ func v1SplitToolName(raw string) (server, tool string) {
 
 func v1IsInternalRuntimeTool(raw string) bool {
 	canon := toolname.Canonicalize(raw)
-	if canon == "agent_spawn.agent" {
+	switch canon {
+	case "agent_spawn.agent", "memory.set_goal", "memory.task_create", "memory.task_update":
 		return true
 	}
 	return strings.HasPrefix(canon, "context_builder.") && canon != "context_builder.execute_tool"

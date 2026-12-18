@@ -411,7 +411,7 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- `turn.retry`: automatic provider retry backoff (`attempt`, `max`, `message`, `retry_in_ms`, `code`). Coalesce into one transient banner in place and clear on the next delta, tool event, or turn end.\n")
 	b.WriteString("- `mode.changed`: active mode switched (`mode`, `label`).\n")
 	b.WriteString("- `widget.updated` / `preview.updated`: declarative UI widget state (`id`, `kind`, `state`) and live preview URL (`id`, `url`, `status`).\n")
-	b.WriteString("- `plan.updated`: `goal` or `todo` (`id`, `title`, `status`).\n")
+	b.WriteString("- `plan.updated`: `goal` or `todo` (`id`, `title`, `status`). Internal `memory.set_goal`, `memory.task_create` and `memory.task_update` calls are omitted from `tool.*` and `parts[]` by default so interfaces render one live task checklist card from `plan.updated` / `todos`.\n")
 	b.WriteString("- `approval.requested`: `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `tool`, `call_id`, `params`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `to_label`, `timeout_ms`.\n")
 	b.WriteString("- `approval.resolved`: `id`, `decision` (`approved`, `denied`, `answered`), `reason`.\n")
 	b.WriteString("- `agent.started` / `agent.progress` / `agent.ended`: sub-agent runs (`run`, `agent`, `conversation`, `task`, `tool_calls`, `duration_ms`).\n")
