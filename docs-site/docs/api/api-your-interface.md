@@ -519,12 +519,15 @@ calls:
      grows high to compact older turns and refresh `used_tokens`.
    - Drive your context gauge directly from `event: context` frames during
      streaming turns (`tokens`, `window`, `limit`, `pressure`, `compact_at`,
-     `window_known`, and `breakdown`). The runtime emits `event: context` after
-     each assistant step, after each tool batch, and before `turn.ended` or a
-     blocking `approval.requested`, so your gauge stays live without manual
-     clicks. Call `GET /v1/conversations/{id}/context` on conversation load or
-     turn settlement when your popover also displays the per-tool `tool_list`
-     schema weights.
+     `window_known`, and `breakdown`). The runtime measures the context in the
+     background after each assistant step and each tool batch, and once more
+     before `turn.ended` or a blocking `approval.requested`, so your gauge stays
+     live without manual clicks and the agent never waits for it. Call
+     `GET /v1/conversations/{id}/context` on conversation load or turn
+     settlement when your popover also displays the per-tool `tool_list` schema
+     weights. It answers at once with the last measure; when that measure is
+     older than the conversation, or the conversation was just loaded from
+     disk, a fresh one follows as an `event: context` frame.
 
 3. **Keep the file tree and diff viewer in sync**:
    - Refresh `GET /v1/conversations/{id}/files` whenever `file.changed` arrives

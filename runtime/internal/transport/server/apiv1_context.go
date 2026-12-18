@@ -3,12 +3,16 @@ package server
 import (
 	"math"
 	"net/http"
-	"time"
 
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
-	"github.com/tidert/tidert/runtime/pkg/harness"
+	"github.com/tidert/tidert/runtime/internal/platform/safego"
 )
 
+// v1EnsureFreshContext never waits on a prompt build, a tool listing or a
+// remote token counter. A stale view is refreshed in the background and its
+// context event follows on the stream; a conversation with no view yet gets the
+// local measure when the engine already holds its prompt, and is warmed in the
+// background otherwise.
 func (d *Daemon) v1EnsureFreshContext(st *sessionstore.SessionState, snap sessionstore.SessionSnapshot, allowDuringRun bool) sessionstore.SessionSnapshot {
 	if d == nil || st == nil || len(snap.Messages) == 0 || snap.AppID == "" {
 		return snap
@@ -18,21 +22,19 @@ func (d *Daemon) v1EnsureFreshContext(st *sessionstore.SessionState, snap sessio
 	}
 	activeModel := d.sessionWindowBrain(snap).Model
 	if d.contextTracker != nil {
-		if v, ok := d.contextTracker.Get(snap.SessionID); ok && v.Breakdown != nil && v.UpdatedSeq >= snap.LastSeq && (activeModel == "" || v.Model == activeModel) {
+		if v, ok := d.contextTracker.Get(snap.SessionID); ok && v.Breakdown != nil && (activeModel == "" || v.Model == activeModel) {
+			if v.UpdatedSeq < snap.LastSeq {
+				d.touchContext(snap.SessionID)
+			}
 			return snap
 		}
 	}
 	if d.emitMeasuredContext(snap.SessionID) {
 		return st.Snapshot()
 	}
-	if eng, ok := d.engine.(harness.SessionPrewarmer); ok {
-		eng.PreWarmSession(snap.SessionID, snap.AppID)
-	}
-	if d.emitMeasuredContext(snap.SessionID) {
-		return st.Snapshot()
-	}
-	d.touchContextSync(snap.SessionID)
-	return st.Snapshot()
+	sid, app := snap.SessionID, snap.AppID
+	safego.Go("server.v1PrewarmContext", func() { d.preWarmContext(sid, app) })
+	return snap
 }
 
 func (d *Daemon) v1GetContext(w http.ResponseWriter, r *http.Request) {
@@ -47,23 +49,6 @@ func (d *Daemon) v1GetContext(w http.ResponseWriter, r *http.Request) {
 	}
 	snap := d.v1EnsureFreshContext(st, st.Snapshot(), true)
 	c := d.sessionContextPayload(r, snap)
-	if c["breakdown"] == nil && len(snap.Messages) > 0 && snap.AppID != "" {
-		deadline := time.Now().Add(250 * time.Millisecond)
-		for time.Now().Before(deadline) {
-			if d.contextTracker != nil {
-				if v, ok := d.contextTracker.Get(sid); ok && v.Breakdown != nil && v.Breakdown.Exact {
-					break
-				}
-			}
-			select {
-			case <-r.Context().Done():
-				deadline = time.Time{}
-			case <-time.After(15 * time.Millisecond):
-			}
-		}
-		snap = st.Snapshot()
-		c = d.sessionContextPayload(r, snap)
-	}
 	out := map[string]any{
 		"id":           v1PublicID(sid),
 		"tokens":       c["total_estimated_tokens"],
