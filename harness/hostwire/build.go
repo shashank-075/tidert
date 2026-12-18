@@ -32,6 +32,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 
 	eng.Streaming = rc.Streaming
 	eng.ContextTouch = h.ContextTouch
+	eng.ContextSettle = h.ContextSettle
 	eng.DrainMidTurnInject = h.DrainMidTurnInject
 	eng.ApprovalSummary = h.ApprovalSummary
 	eng.ContextRecordParts = h.ContextRecordParts

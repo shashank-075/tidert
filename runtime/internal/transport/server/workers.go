@@ -235,6 +235,12 @@ func (d *Daemon) startTokenCounting() {
 }
 
 func (d *Daemon) touchContext(sessionID string) {
+	if bg := d.contextBG.Load(); bg != nil {
+		bg.Touch(sessionID)
+	}
+}
+
+func (d *Daemon) settleContext(sessionID string) {
 	d.emitMeasuredContext(sessionID)
 	if bg := d.contextBG.Load(); bg != nil {
 		bg.Touch(sessionID)

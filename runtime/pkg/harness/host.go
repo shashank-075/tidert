@@ -53,6 +53,7 @@ type Host struct {
 
 	// Session and user facts.
 	ContextTouch       func(sessionID string)
+	ContextSettle      func(sessionID string)
 	ContextRecordParts func(sessionID string, system []string, tools []llm.ToolSpec)
 	ContextLookup      func(sessionID string) (contextsvc.ContextView, bool)
 	DrainMidTurnInject func(ctx context.Context, sessionID, appID string) bool

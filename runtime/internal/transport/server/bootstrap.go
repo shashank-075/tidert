@@ -736,6 +736,7 @@ func (d *Daemon) buildEngine() {
 		host.Replay = d.replays
 	}
 	host.ContextTouch = d.touchContext
+	host.ContextSettle = d.settleContext
 	host.DrainMidTurnInject = d.drainMidTurnInject
 	host.ApprovalSummary = func(userID, toolName string, params map[string]any) string {
 		summary, _ := humanApproval(toolName, params, UserLocale(userID))
