@@ -424,7 +424,9 @@ calls:
 
 3. **Keep the file tree and diff viewer in sync**:
    - Refresh `GET /v1/conversations/{id}/files` whenever `file.changed` arrives
-     (and once on the opening `event: conversation` frame).
+     (and once on the opening `event: conversation` frame). Paths use
+     normalized forward slashes (`src/auth/token.ts`), so split on `/` to render
+     a collapsible directory tree sorted folders-first, then alphabetically.
    - Fetch pending unified diffs from `GET /v1/conversations/{id}/files/diff`:
 
    ```json
