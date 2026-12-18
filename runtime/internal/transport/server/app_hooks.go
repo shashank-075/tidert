@@ -47,9 +47,9 @@ func sessionVerdictsFor(rootSessionID string) []sessionVerdict {
 
 var apiV1Mounts []func(d *Daemon, r chi.Router)
 
-func registerAPIv1Routes(mount func(d *Daemon, r chi.Router), delegated ...v1ScopedRoute) {
+func registerAPIv1Routes(mount func(d *Daemon, r chi.Router), rules ...v1ScopedRoute) {
 	apiV1Mounts = append(apiV1Mounts, mount)
-	v1DelegatedRoutes = append(v1DelegatedRoutes, delegated...)
+	v1Rights = append(v1Rights, rules...)
 }
 
 var (

@@ -159,7 +159,7 @@ func v1Decode(w http.ResponseWriter, r *http.Request, out any) bool {
 
 func (d *Daemon) mountAPIv1(r chi.Router) {
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(d.v1Entry, d.v1Auth, d.hostUserGuard, d.v1DelegatedScope, d.v1Limit, d.v1Idempotency)
+		r.Use(d.v1Entry, d.v1Auth, d.hostUserGuard, d.v1Guard(r), d.v1Limit, d.v1Idempotency)
 		r.Get("/openapi.json", d.v1OpenAPI)
 		r.Get("/llms.txt", d.v1LLMSTxt)
 		r.Get("/me", d.v1Me)
