@@ -688,6 +688,14 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 	})
 	appendEve(sessionstore.Event{
 		Type: sessionstore.EventToolCall,
+		Tool: &sessionstore.ToolPayload{CallID: "c-ask-str", Name: "context_builder__ask_user", Status: "streaming", LiveTokens: 12},
+	})
+	appendEve(sessionstore.Event{
+		Type: sessionstore.EventToolCall,
+		Tool: &sessionstore.ToolPayload{CallID: "c-edit", Name: "filesystem__edit", Status: "streaming", Detail: "/srv/secret/tenant/eve/main.go", LiveTokens: 64},
+	})
+	appendEve(sessionstore.Event{
+		Type: sessionstore.EventToolCall,
 		Tool: &sessionstore.ToolPayload{CallID: "c-edit", Name: "filesystem__edit", Arguments: map[string]any{"path": "main.go"}, Status: "pending"},
 	})
 	appendEve(sessionstore.Event{
@@ -764,6 +772,9 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 	sse := evRec.Body.String()
 	for _, must := range []string{
 		"event: tool.progress",
+		`"status":"streaming"`,
+		`"detail":"main.go"`,
+		`"live_tokens":64`,
 		`"patching main.go"`,
 		`"live_tokens":28`,
 		`--- a/main.go`,
@@ -780,7 +791,7 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 			t.Fatalf("SSE stream missing %s:\n%s", must, sse)
 		}
 	}
-	if strings.Contains(sse, "context_builder__search_tools") || strings.Contains(sse, "HIDDEN_MODE_DIRECTIVE") || strings.Contains(sse, "/srv/secret/tenant/eve") {
+	if strings.Contains(sse, "context_builder__search_tools") || strings.Contains(sse, "context_builder__ask_user") || strings.Contains(sse, "HIDDEN_MODE_DIRECTIVE") || strings.Contains(sse, "/srv/secret/tenant/eve") {
 		t.Fatalf("SSE stream leaked internal tool, system directive, or server workdir:\n%s", sse)
 	}
 

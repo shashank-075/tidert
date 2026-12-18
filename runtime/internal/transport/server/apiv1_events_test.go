@@ -30,6 +30,7 @@ func TestV1Events_APublicShapeForEachKindOfEvent(t *testing.T) {
 		{sessionstore.Event{Type: sessionstore.EventCostUpdate, Cost: &sessionstore.CostPayload{TokensIn: 1200, TokensOut: 180, ReasoningTokens: 40, UsdTotal: 0.02}}, "usage.updated", map[string]any{"input_tokens": 1200, "output_tokens": 180, "reasoning_tokens": 40}},
 		{sessionstore.Event{Type: sessionstore.EventContextTokens, CtxTokens: &sessionstore.ContextTokensPayload{Total: 4000, Limit: 200000, WindowKnown: true}}, "usage.updated", map[string]any{"used_tokens": 4000, "max_tokens": 200000, "ratio": 0.02}},
 		{sessionstore.Event{Type: sessionstore.EventSessionRenamed, Meta: &sessionstore.MetaPayload{Title: "Fix token check"}}, "conversation.updated", map[string]any{"title": "Fix token check"}},
+		{sessionstore.Event{Type: sessionstore.EventToolCall, Tool: &sessionstore.ToolPayload{CallID: "c-str", Name: "filesystem__write", Status: "streaming", Detail: "README.md", LiveTokens: 120}}, "tool.progress", map[string]any{"id": "c-str", "name": "filesystem__write", "status": "streaming", "detail": "README.md", "live_tokens": 120}},
 		{sessionstore.Event{Type: sessionstore.EventToolCall, Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "mcp_shop.refund", Arguments: map[string]any{"order": "7"}, Status: "pending"}}, "tool.call", map[string]any{"id": "c1", "name": "mcp_shop.refund", "arguments": map[string]any{"order": "7"}}},
 		{sessionstore.Event{Type: sessionstore.EventToolResult, Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "mcp_shop.refund", Status: "completed", Parts: text(`{"ok":true}`)}}, "tool.result", map[string]any{"id": "c1", "name": "mcp_shop.refund", "status": "completed", "output": `{"ok":true}`}},
 		{sessionstore.Event{Type: sessionstore.EventToolResult, Tool: &sessionstore.ToolPayload{CallID: "c2", Name: "x", Status: "errored", Error: "boom"}}, "tool.result", map[string]any{"id": "c2", "name": "x", "status": "errored", "error": "boom"}},
@@ -59,7 +60,7 @@ func TestV1Events_APublicShapeForEachKindOfEvent(t *testing.T) {
 		}
 	}
 	for _, ev := range []sessionstore.Event{
-		{Type: sessionstore.EventToolCall, Tool: &sessionstore.ToolPayload{CallID: "c", Name: "x", Status: "streaming"}},
+		{Type: sessionstore.EventToolCall, Tool: &sessionstore.ToolPayload{CallID: "c", Name: "context_builder__execute_tool", Status: "streaming"}},
 		{Type: sessionstore.EventAssistantMessage, Message: &sessionstore.MessagePayload{Role: "assistant"}},
 		{Type: sessionstore.EventSystemMessage, Message: &sessionstore.MessagePayload{Role: "system", Content: "secret prompt"}},
 		{Type: sessionstore.EventTurnPhaseChanged, Turn: &sessionstore.TurnPayload{Phase: "running"}},

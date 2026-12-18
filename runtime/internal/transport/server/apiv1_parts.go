@@ -160,6 +160,9 @@ func v1DecorateEventData(kind string, data map[string]any, folder string, showIn
 		if srv != "" {
 			data["server"] = srv
 		}
+		if detail, ok := data["detail"].(string); ok && detail != "" {
+			data["detail"] = paramsInFolder(detail, folder)
+		}
 	case "tool.result":
 		name, _ := data["name"].(string)
 		if !showInternal && v1IsInternalRuntimeTool(name) {

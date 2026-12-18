@@ -97,7 +97,24 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		return "text.delta", map[string]any{"text": text}, true
 	case sessionstore.EventToolCall:
 		t := view.Tool
-		if t == nil || t.Status != "pending" {
+		if t == nil {
+			return "", nil, false
+		}
+		if t.Status == "streaming" {
+			name, _ := v1ShownTool(t.Name, t.Arguments)
+			if name == "" || toolname.Canonicalize(name) == "context_builder.execute_tool" {
+				return "", nil, false
+			}
+			out := map[string]any{"id": t.CallID, "name": name, "status": "streaming"}
+			if t.Detail != "" {
+				out["detail"] = t.Detail
+			}
+			if t.LiveTokens > 0 {
+				out["live_tokens"] = t.LiveTokens
+			}
+			return "tool.progress", out, true
+		}
+		if t.Status != "pending" {
 			return "", nil, false
 		}
 		name, args := v1ShownTool(t.Name, t.Arguments)
