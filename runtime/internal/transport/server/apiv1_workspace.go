@@ -220,6 +220,10 @@ func (d *Daemon) v1ResolveAllowedWorkdir(w http.ResponseWriter, r *http.Request,
 	}
 
 	cleaned := filepath.Clean(candidate)
+	if v1HiddenPath(cleaned) {
+		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "workdir_forbidden", Message: "a hidden directory cannot be a working directory"})
+		return "", false
+	}
 	info, err := os.Stat(cleaned)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -242,7 +246,22 @@ func (d *Daemon) v1ResolveAllowedWorkdir(w http.ResponseWriter, r *http.Request,
 	if realPath, rerr := filepath.EvalSymlinks(cleaned); rerr == nil && realPath != "" {
 		resolved = realPath
 	}
+	if v1HiddenPath(resolved) {
+		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "workdir_forbidden", Message: "a hidden directory cannot be a working directory"})
+		return "", false
+	}
 	return resolved, true
+}
+
+// v1HiddenPath reports whether an absolute path goes through a hidden
+// directory, such as ~/.ssh or ~/.config, which the file routes never open.
+func v1HiddenPath(abs string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(abs), "/") {
+		if strings.HasPrefix(part, ".") && part != "." && part != ".." {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Daemon) v1WorkspaceInspect(w http.ResponseWriter, r *http.Request) {

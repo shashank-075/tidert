@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -551,6 +552,10 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(req.Workdir) != "" && !d.v1PrincipalAllowsWorkdir(r.Context(), p) {
 		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "workdir_forbidden", Message: "working directories are managed by the server for project users"})
+		return
+	}
+	if wd := strings.TrimSpace(req.Workdir); wd != "" && v1HiddenPath(filepath.Clean(wd)) {
+		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "workdir_forbidden", Message: "a hidden directory cannot be a working directory"})
 		return
 	}
 	if !d.v1ValidateAgentMode(w, r, req.Agent, strings.TrimSpace(req.Mode)) {
