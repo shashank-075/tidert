@@ -25,11 +25,12 @@ const (
 )
 
 type EndUserClaims struct {
-	ProjectID string `json:"p"`
-	EndUserID string `json:"u"`
-	Exp       int64  `json:"e"`
-	Gen       int    `json:"g,omitempty"`
-	AgentsCSV string `json:"a,omitempty"`
+	ProjectID    string `json:"p"`
+	EndUserID    string `json:"u"`
+	Exp          int64  `json:"e"`
+	Gen          int    `json:"g,omitempty"`
+	AgentsCSV    string `json:"a,omitempty"`
+	AllowWorkdir bool   `json:"w,omitempty"`
 }
 
 func (c EndUserClaims) Agents() []string {

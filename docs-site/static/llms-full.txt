@@ -277,7 +277,7 @@ curl https://agents.example.com/v1/conversations \
 | `agent` | Required. Agent ID from `GET /v1/agents`. |
 | `model` | Optional model override. Server credentials (`sk_`, `ut_`) may select any gateway model; client tokens (`eut_`) may only select models declared by the agent (`403 model_not_allowed` otherwise). |
 | `title` | Optional conversation title, up to 200 characters. |
-| `workdir` | Optional absolute working directory path for local developer daemons or admin accounts (`ak_`). Rejected with `403 workdir_forbidden` for project/client tokens (`sk_`, `eut_`) or paths outside the caller's allowed area on a shared server. |
+| `workdir` | Optional absolute working directory path for local developer daemons, admin account keys (`dk_`), or local single-user operator client tokens minted with `"allow_workdir": true`. Rejected with `403 workdir_forbidden` for standard project or client tokens (`sk_`, `eut_`) and on multi-tenant cloud servers. |
 | `mode` | Optional initial mode ID dynamically declared in the agent's `app.yaml` (`runtime.modes`) and discovered from `GET /v1/agents/{agent}` (`interface.modes`). Rejected with `422 invalid_request` if the mode is not declared by the agent. |
 | `skill` | Optional skill name to activate explicitly on the opening turn. |
 | `message` | Optional opening user message, up to 100,000 characters. |
@@ -554,10 +554,10 @@ exact agent definition in one pass.
 
 ### 1. Project secret key (`sk_`)
 
-Create a project key scoped to one or more agents:
+Create a project key scoped to one or more agents (and optionally restrict browser or Desktop WebView origins, defaulting to `server.cors_origins`):
 
 ```bash
-./bin/tided -config runtime.yaml key create --agent my-shop-42be
+./bin/tided -config runtime.yaml key create --agent my-shop-42be --origin https://app.example.com
 ```
 
 The secret is printed once; only its SHA-256 hash is stored. Pass
@@ -618,11 +618,20 @@ curl -X POST https://agents.example.com/v1/users/user_482/token \
 The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
 `Runtime-User` header:
 
-- **Web browsers**: configure allowed origins on your project (`origins`).
-  Browser requests from unlisted origins are rejected with
-  `403 origin_not_allowed`.
-- **Desktop and Terminal clients**: send no `Origin` header and work directly
-  with `Authorization: Bearer eut_...`.
+- **Web browsers and Desktop WebViews**: configure allowed origins on your
+  project (`origins`, and `server.cors_origins` in `runtime.yaml` for local
+  development). Local defaults include `http://localhost:3000`,
+  `http://localhost:5173`, `tauri://localhost`, and `http://tauri.localhost`.
+  Browser or WebView requests from unlisted origins are rejected with
+  `403 origin_not_allowed` or `403 cross_origin_forbidden`.
+- **Native Desktop processes and Terminal CLIs**: HTTP clients that send no
+  `Origin` header work directly with `Authorization: Bearer eut_...`.
+- **Local IDE working directories (`allow_workdir`)**: on a single-user local
+  daemon (`auth.enabled: false` and `server.cloud: false`), a local operator key
+  created via `tided key create` can pass `"allow_workdir": true` to
+  `POST /v1/users/{id}/token` so a local Web or Desktop IDE can open local
+  repositories via `workdir`. Multi-user and cloud servers reject
+  `allow_workdir` with `403 workdir_forbidden`.
 - **Scope**: an `eut_` token can only access that user's conversations, files,
   connectors, and the project's allowed agents (further narrowed by `agents`
   when set). Project administration routes (`/v1/users`, `/v1/plans`) return
@@ -835,15 +844,18 @@ curl -X POST https://agents.example.com/v1/users/user_482/token \
 | `ttl` | Token lifetime in seconds, from `60` (1 minute) to `86400` (24 hours). Defaults to `3600` (1 hour). |
 | `claims` | Optional verified claims object (up to 1000 bytes) persisted on the user record before the token is signed. |
 | `agents` | Optional subset of the project's allowed agents. The token cannot see or invoke any other agent. |
+| `allow_workdir` | Optional boolean (`false` by default). Accepted only on a single-user local operator daemon (`auth.enabled: false`, `server.cloud: false`) for projects created via `tided key create`, enabling local Web or Desktop IDEs to pass `workdir` on `POST /v1/conversations`. Rejected with `403 workdir_forbidden` on multi-user or cloud servers. |
 | `mcp_tokens` | Optional map `{ "<mcp_server>": { "access_token": "...", "refresh_token": "...", "expires_in": 3600 } }` depositing the user's upstream OAuth credentials into the runtime credential vault in the same request. |
 
 How the runtime validates `eut_...` tokens:
 
-- **Web browsers**: when an `Origin` header is present, it must match one of
-  the project's configured `origins`. Unlisted origins receive
+- **Web browsers and Desktop WebViews**: when an `Origin` header is present
+  (for example `https://app.example.com`, `http://localhost:5173`,
+  `tauri://localhost`, or `http://tauri.localhost`), it must match one of the
+  project's configured `origins`. Unlisted origins receive
   `403 origin_not_allowed`.
-- **Desktop and Terminal apps**: requests without an `Origin` header are
-  accepted directly.
+- **Native processes and Terminal apps**: requests without an `Origin` header
+  are accepted directly.
 - **Revocation**: calling `POST /v1/users/{id}/sign-out` increments the user's
   token generation counter in memory, invalidating all previously issued
   `eut_...` tokens immediately.

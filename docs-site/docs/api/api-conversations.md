@@ -54,7 +54,7 @@ curl https://agents.example.com/v1/conversations \
 | `agent` | Required. Agent ID from `GET /v1/agents`. |
 | `model` | Optional model override. Server credentials (`sk_`, `ut_`) may select any gateway model; client tokens (`eut_`) may only select models declared by the agent (`403 model_not_allowed` otherwise). |
 | `title` | Optional conversation title, up to 200 characters. |
-| `workdir` | Optional absolute working directory path for local developer daemons or admin accounts (`ak_`). Rejected with `403 workdir_forbidden` for project/client tokens (`sk_`, `eut_`) or paths outside the caller's allowed area on a shared server. |
+| `workdir` | Optional absolute working directory path for local developer daemons, admin account keys (`dk_`), or local single-user operator client tokens minted with `"allow_workdir": true`. Rejected with `403 workdir_forbidden` for standard project or client tokens (`sk_`, `eut_`) and on multi-tenant cloud servers. |
 | `mode` | Optional initial mode ID dynamically declared in the agent's `app.yaml` (`runtime.modes`) and discovered from `GET /v1/agents/{agent}` (`interface.modes`). Rejected with `422 invalid_request` if the mode is not declared by the agent. |
 | `skill` | Optional skill name to activate explicitly on the opening turn. |
 | `message` | Optional opening user message, up to 100,000 characters. |

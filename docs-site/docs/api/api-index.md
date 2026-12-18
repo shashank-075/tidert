@@ -42,10 +42,10 @@ exact agent definition in one pass.
 
 ### 1. Project secret key (`sk_`)
 
-Create a project key scoped to one or more agents:
+Create a project key scoped to one or more agents (and optionally restrict browser or Desktop WebView origins, defaulting to `server.cors_origins`):
 
 ```bash
-./bin/tided -config runtime.yaml key create --agent my-shop-42be
+./bin/tided -config runtime.yaml key create --agent my-shop-42be --origin https://app.example.com
 ```
 
 The secret is printed once; only its SHA-256 hash is stored. Pass
@@ -106,11 +106,20 @@ curl -X POST https://agents.example.com/v1/users/user_482/token \
 The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
 `Runtime-User` header:
 
-- **Web browsers**: configure allowed origins on your project (`origins`).
-  Browser requests from unlisted origins are rejected with
-  `403 origin_not_allowed`.
-- **Desktop and Terminal clients**: send no `Origin` header and work directly
-  with `Authorization: Bearer eut_...`.
+- **Web browsers and Desktop WebViews**: configure allowed origins on your
+  project (`origins`, and `server.cors_origins` in `runtime.yaml` for local
+  development). Local defaults include `http://localhost:3000`,
+  `http://localhost:5173`, `tauri://localhost`, and `http://tauri.localhost`.
+  Browser or WebView requests from unlisted origins are rejected with
+  `403 origin_not_allowed` or `403 cross_origin_forbidden`.
+- **Native Desktop processes and Terminal CLIs**: HTTP clients that send no
+  `Origin` header work directly with `Authorization: Bearer eut_...`.
+- **Local IDE working directories (`allow_workdir`)**: on a single-user local
+  daemon (`auth.enabled: false` and `server.cloud: false`), a local operator key
+  created via `tided key create` can pass `"allow_workdir": true` to
+  `POST /v1/users/{id}/token` so a local Web or Desktop IDE can open local
+  repositories via `workdir`. Multi-user and cloud servers reject
+  `allow_workdir` with `403 workdir_forbidden`.
 - **Scope**: an `eut_` token can only access that user's conversations, files,
   connectors, and the project's allowed agents (further narrowed by `agents`
   when set). Project administration routes (`/v1/users`, `/v1/plans`) return

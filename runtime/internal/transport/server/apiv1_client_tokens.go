@@ -31,12 +31,13 @@ type v1MCPTokenInput struct {
 }
 
 type v1MintTokenReq struct {
-	Email     *string                    `json:"email"`
-	Name      *string                    `json:"name"`
-	Claims    *map[string]any            `json:"claims"`
-	TTL       int                        `json:"ttl"`
-	Agents    []string                   `json:"agents"`
-	MCPTokens map[string]v1MCPTokenInput `json:"mcp_tokens"`
+	Email        *string                    `json:"email"`
+	Name         *string                    `json:"name"`
+	Claims       *map[string]any            `json:"claims"`
+	TTL          int                        `json:"ttl"`
+	Agents       []string                   `json:"agents"`
+	AllowWorkdir bool                       `json:"allow_workdir"`
+	MCPTokens    map[string]v1MCPTokenInput `json:"mcp_tokens"`
 }
 
 func (d *Daemon) v1EndUserPrincipal(r *http.Request, tok string) (*v1Principal, *v1Problem) {
@@ -73,6 +74,7 @@ func (d *Daemon) v1EndUserPrincipal(r *http.Request, tok string) (*v1Principal, 
 	return &v1Principal{
 		Kind:          v1Project,
 		ClientToken:   true,
+		AllowWorkdir:  claims.AllowWorkdir && !d.isolatesAgents() && proj.OwnerScope == publicapi.OperatorScope,
 		AllowedAgents: claims.Agents(),
 		Scope:         "u:" + proj.ID + ":" + u.ID,
 		Project:       proj,
@@ -104,6 +106,10 @@ func (d *Daemon) v1MintUserToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.Disabled {
 		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "user_disabled", Message: "this user is disabled"})
+		return
+	}
+	if req.AllowWorkdir && (d.isolatesAgents() || p.Project == nil || p.Project.OwnerScope != publicapi.OperatorScope) {
+		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "workdir_forbidden", Message: "allow_workdir is only available for local operator keys on a single-user daemon"})
 		return
 	}
 	projectAgents := publicapi.AgentsOf(p.Project)
@@ -150,11 +156,12 @@ func (d *Daemon) v1MintUserToken(w http.ResponseWriter, r *http.Request) {
 	}
 	exp := time.Now().Add(time.Duration(ttl) * time.Second)
 	tok := publicapi.MintEndUserToken(d.endUserTokenKey(), publicapi.EndUserClaims{
-		ProjectID: p.Project.ID,
-		EndUserID: fresh.ID,
-		Exp:       exp.Unix(),
-		Gen:       fresh.TokenGen,
-		AgentsCSV: strings.Join(narrowed, ","),
+		ProjectID:    p.Project.ID,
+		EndUserID:    fresh.ID,
+		Exp:          exp.Unix(),
+		Gen:          fresh.TokenGen,
+		AgentsCSV:    strings.Join(narrowed, ","),
+		AllowWorkdir: req.AllowWorkdir,
 	})
 	out := map[string]any{
 		"token":      tok,
@@ -165,6 +172,9 @@ func (d *Daemon) v1MintUserToken(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(narrowed) > 0 {
 		out["agents"] = narrowed
+	}
+	if req.AllowWorkdir {
+		out["allow_workdir"] = true
 	}
 	v1OK(w, http.StatusCreated, out)
 }

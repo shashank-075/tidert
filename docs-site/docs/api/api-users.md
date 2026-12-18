@@ -60,15 +60,18 @@ curl -X POST https://agents.example.com/v1/users/user_482/token \
 | `ttl` | Token lifetime in seconds, from `60` (1 minute) to `86400` (24 hours). Defaults to `3600` (1 hour). |
 | `claims` | Optional verified claims object (up to 1000 bytes) persisted on the user record before the token is signed. |
 | `agents` | Optional subset of the project's allowed agents. The token cannot see or invoke any other agent. |
+| `allow_workdir` | Optional boolean (`false` by default). Accepted only on a single-user local operator daemon (`auth.enabled: false`, `server.cloud: false`) for projects created via `tided key create`, enabling local Web or Desktop IDEs to pass `workdir` on `POST /v1/conversations`. Rejected with `403 workdir_forbidden` on multi-user or cloud servers. |
 | `mcp_tokens` | Optional map `{ "<mcp_server>": { "access_token": "...", "refresh_token": "...", "expires_in": 3600 } }` depositing the user's upstream OAuth credentials into the runtime credential vault in the same request. |
 
 How the runtime validates `eut_...` tokens:
 
-- **Web browsers**: when an `Origin` header is present, it must match one of
-  the project's configured `origins`. Unlisted origins receive
+- **Web browsers and Desktop WebViews**: when an `Origin` header is present
+  (for example `https://app.example.com`, `http://localhost:5173`,
+  `tauri://localhost`, or `http://tauri.localhost`), it must match one of the
+  project's configured `origins`. Unlisted origins receive
   `403 origin_not_allowed`.
-- **Desktop and Terminal apps**: requests without an `Origin` header are
-  accepted directly.
+- **Native processes and Terminal apps**: requests without an `Origin` header
+  are accepted directly.
 - **Revocation**: calling `POST /v1/users/{id}/sign-out` increments the user's
   token generation counter in memory, invalidating all previously issued
   `eut_...` tokens immediately.

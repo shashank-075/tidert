@@ -46,11 +46,10 @@ const (
 	v1Account v1Kind = "account"
 )
 
-// v1Principal is who is calling: a project's server (sk_), optionally acting
-// for one of its users, or an account (dk_ key or sign-in token).
 type v1Principal struct {
 	Kind          v1Kind
 	ClientToken   bool
+	AllowWorkdir  bool
 	AllowedAgents []string
 	Scope         string
 	Project       *models.PublicProject
@@ -59,6 +58,16 @@ type v1Principal struct {
 	UserCreated   bool
 	Claims        *VerifierClaims
 	bearer        string
+}
+
+func (d *Daemon) v1PrincipalAllowsWorkdir(ctx context.Context, p *v1Principal) bool {
+	if p == nil {
+		return false
+	}
+	if p.Kind == v1Account {
+		return d.hostIssuer(p.Account) == nil && d.mayActOnHost(ctx)
+	}
+	return p.AllowWorkdir && !d.isolatesAgents() && p.Project != nil && p.Project.OwnerScope == publicapi.OperatorScope
 }
 
 type v1CtxKey int

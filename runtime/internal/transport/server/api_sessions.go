@@ -211,6 +211,16 @@ func visitorSessionRequest(req createSessionRequest) createSessionRequest {
 }
 
 type firstMessageFollows struct{}
+type trustedWorkdirCtx struct{}
+
+func withTrustedWorkdir(ctx context.Context) context.Context {
+	return context.WithValue(ctx, trustedWorkdirCtx{}, true)
+}
+
+func trustedWorkdirOf(ctx context.Context) bool {
+	ok, _ := ctx.Value(trustedWorkdirCtx{}).(bool)
+	return ok
+}
 
 func withFirstMessageFollowing(ctx context.Context) context.Context {
 	return context.WithValue(ctx, firstMessageFollows{}, true)
@@ -269,7 +279,15 @@ func (d *Daemon) createSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if e := embedUserOf(r.Context()); e != nil && e.valid() {
+		savedWorkdir := req.Workdir
+		savedModel := req.Model
 		req = visitorSessionRequest(req)
+		if savedWorkdir != "" && trustedWorkdirOf(r.Context()) && !d.isolatesAgents() {
+			req.Workdir = savedWorkdir
+		}
+		if savedModel != "" && d.v1ClientModelAllowed(r.Context(), appID, savedModel) {
+			req.Model = savedModel
+		}
 		if req.Message != "" {
 			if !d.visitorMayWrite(r) {
 				writeError(w, http.StatusTooManyRequests, "too_many_messages", "too many messages, wait a moment before writing again")
@@ -446,6 +464,29 @@ func (d *Daemon) createSession(w http.ResponseWriter, r *http.Request) {
 		}
 		d.sessionRunner.SetFocus(sid, req.Focus)
 		d.runTurnAsync(r.Context(), sid, appID, userID, d.resolveGatewayJWT(r), req.Mode, req.Skill, req.Template)
+	} else if initialMode := strings.TrimSpace(req.Mode); initialMode != "" {
+		modeLabel := initialMode
+		if d.appMgr != nil {
+			if def, derr := d.appMgr.GetManifest(r.Context(), appID); derr == nil && def != nil && def.Runtime != nil {
+				modeLabel = labelOf(def.Runtime.Modes, initialMode)
+			}
+		}
+		_, _ = d.sessionStore.AppendDurable(ctxApp, sessionstore.Event{
+			Type:      sessionstore.EventSystemMessage,
+			SessionID: sid,
+			AppID:     appID,
+			UserID:    userID,
+			Message: &sessionstore.MessagePayload{
+				Role:    "system",
+				Content: "Mode switched to: " + initialMode,
+				Extra: map[string]any{
+					"source":     "mode_switch",
+					"mode_id":    initialMode,
+					"mode_label": modeLabel,
+					"position":   "append",
+				},
+			},
+		})
 	}
 
 	resp := map[string]any{
@@ -1242,12 +1283,16 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 		defer cancelA()
 		return d.sessionStore.AppendDurable(ctxA, ev)
 	}
+	effectiveMode := strings.TrimSpace(req.Mode)
+	if effectiveMode == "" && state != nil {
+		effectiveMode = state.Snapshot().ActiveMode
+	}
 	in := harness.TurnInput{
 		AppID:           appID,
 		SessionID:       sid,
 		UserID:          userIDOf(r.Context()),
 		UserJWT:         d.resolveGatewayJWT(r),
-		Mode:            req.Mode,
+		Mode:            effectiveMode,
 		Skill:           req.Skill,
 		Template:        req.Template,
 		ClientMessageID: req.ClientMessageID,

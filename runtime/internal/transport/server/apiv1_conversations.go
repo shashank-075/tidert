@@ -288,7 +288,7 @@ func (d *Daemon) v1ConversationViewFor(r *http.Request, sid, agent string) map[s
 			out["reasoning_effort"] = snap.ReasoningEffort
 		}
 		if r != nil && snap.Workdir != "" {
-			if p := v1PrincipalOf(r.Context()); p != nil && p.Kind == v1Account && d.hostIssuer(p.Account) == nil && d.mayActOnHost(r.Context()) {
+			if p := v1PrincipalOf(r.Context()); d.v1PrincipalAllowsWorkdir(r.Context(), p) {
 				out["workdir"] = snap.Workdir
 			}
 		}
@@ -516,7 +516,7 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "agent_not_found", Message: "no agent with this id for this key"})
 		return
 	}
-	if strings.TrimSpace(req.Workdir) != "" && (p.Kind != v1Account || d.hostIssuer(p.Account) != nil) {
+	if strings.TrimSpace(req.Workdir) != "" && !d.v1PrincipalAllowsWorkdir(r.Context(), p) {
 		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "workdir_forbidden", Message: "working directories are managed by the server for project users"})
 		return
 	}
@@ -544,8 +544,11 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		body["client_context"] = mergedCtx
 	}
 	creator := r
+	if strings.TrimSpace(req.Workdir) != "" && d.v1PrincipalAllowsWorkdir(r.Context(), p) {
+		creator = creator.WithContext(withTrustedWorkdir(creator.Context()))
+	}
 	if req.Message != "" {
-		creator = r.WithContext(withFirstMessageFollowing(r.Context()))
+		creator = creator.WithContext(withFirstMessageFollowing(creator.Context()))
 	}
 	x := d.v1Call(creator, http.MethodPost, "/api/apps/"+url.PathEscape(req.Agent)+"/sessions", nil, body)
 	if x.Status != http.StatusCreated && x.Status != http.StatusOK {
