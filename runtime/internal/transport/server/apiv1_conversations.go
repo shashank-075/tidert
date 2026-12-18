@@ -307,7 +307,7 @@ func (d *Daemon) v1ConversationViewFor(r *http.Request, sid, agent string) map[s
 				}
 			}
 		}
-		if cw := v1ContextWindowOf(snap); cw != nil {
+		if cw := d.v1ContextWindowFor(r, snap); cw != nil {
 			out["context_window"] = cw
 		}
 		if !d.appHidesWork(agent) {
@@ -1016,7 +1016,7 @@ func (d *Daemon) v1ListMessages(w http.ResponseWriter, r *http.Request) {
 	snap := st.Snapshot()
 	if include == "parts" || include == "all" {
 		data, next := d.v1BuildRichMessages(sid, agent, snap, after, limit)
-		out := d.v1ConversationView(sid, agent)
+		out := d.v1ConversationViewFor(r, sid, agent)
 		out["data"] = data
 		out["next_cursor"] = next
 		v1OK(w, http.StatusOK, out)

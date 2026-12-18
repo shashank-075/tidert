@@ -250,6 +250,9 @@ func v1OpenAPIPaths() map[string]map[string]any {
 		"/v1/conversations/{conversation}/agents": {
 			"get": op("List sub-agent runs of this conversation"),
 		},
+		"/v1/conversations/{conversation}/context": {
+			"get": op("Read exact context window size, model limit, pressure, compaction point and part-by-part token breakdown"),
+		},
 		"/v1/conversations/{conversation}/queue": {
 			"get": op("List messages waiting in the turn queue"),
 		},
@@ -404,7 +407,8 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- `text.delta`: assistant answer chunk (`text`).\n")
 	b.WriteString("- `message`: recorded message (`role`, `content`, `reasoning`, `client_message_id`, `attachments`, `from`).\n")
 	b.WriteString("- `conversation.updated`: live conversation metadata update such as auto-generated `title` (auto-titling runs asynchronously 1-5s after the first turn's `turn.ended`; either listen on `GET /v1/events` or re-fetch `GET /v1/conversations/{id}` ~2-5s after turn 1 settles while showing a prompt preview immediately at turn start).\n")
-	b.WriteString("- `usage.updated`: exact provider token usage (`input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `used_tokens`, `max_tokens`, `ratio`). Drive context meters and trace totals directly from this event.\n")
+	b.WriteString("- `usage.updated`: exact provider step token usage (`input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `used_tokens`).\n")
+	b.WriteString("- `context`: exact post-turn context window measure (`tokens`, `window`, `limit`, `pressure`, `window_known`, `compact_at`, and `breakdown` splitting `total` into `instructions`, `tools`, `summary`, `recalls`, `user`, `last_user`, `assistant`, `tool_calls`, `tool_results`, `media`, `framing`). Pair with `GET /v1/conversations/{id}/context` on click to inspect `breakdown.tool_list` (heaviest tool definitions first).\n")
 	b.WriteString("- `tool.call`: `id`, `tool` (clean name), `server`, `intent`, `arguments`.\n")
 	b.WriteString("- `tool.progress`: emitted both while the model streams a tool call's JSON arguments (`status: \"streaming\"`, `id`, `tool`, `server`, optional `detail` target path/command, `live_tokens`) and while a running tool streams live output (`status: \"running\"`, `output`, `detail`, `live_tokens`). Upsert tool steps by `id` on the first `tool.progress` or `tool.call` so your UI shows an active working step immediately after any opening `text.delta` without a silent gap while large payloads stream.\n")
 	b.WriteString("- `tool.result`: `id`, `tool`, `server`, `status` (`completed` or `errored`), `duration_ms` (exact tool execution time, excluding model JSON streaming), `result` (parsed JSON), `diff` (unified diff on file edits), `error`.\n")
@@ -423,7 +427,7 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- File attachments: `POST /v1/files?name=doc.pdf` (raw binary or `multipart/form-data`), `GET /v1/files/{hash}?conversation={id}`.\n")
 	b.WriteString("- Speech dictation and live voice: `POST /v1/audio/transcriptions`, `POST /v1/conversations/{id}/voice`.\n")
 	b.WriteString("- Workspace files, editor and diffs: `GET /v1/conversations/{id}/files?q=...`, `GET|PUT /v1/conversations/{id}/files/content?path=...`, `POST .../files/ops`, `POST .../files/link`, `GET .../files/diff` (`data: [{path, status, validation, additions, deletions, diff}]`; use `entry.path` as card header and clear pending UI when `data` is `[]`), `POST .../files/review` (`{\"action\":\"approve\"|\"reject\",\"paths\":[...]}` where omitting `paths` applies to all pending edits; `commit`; or `{\"action\":\"revert\",\"path\":\"...\",\"revision\":1}`).\n")
-	b.WriteString("- Conversation controls: `GET /v1/conversations?q=...`, `PATCH /v1/conversations/{id}` (`title`, `model`, `reasoning_effort`), `POST .../cancel`, `POST .../fork` (`{\"before_seq\":24,\"title\":\"...\"}`), `POST .../compact`, `GET .../export?format=markdown|json`, `GET|DELETE .../queue[/{entry}]`, `GET|POST .../tasks[/{task}/cancel]`, `GET .../memory`, `POST .../feedback`, `GET|POST .../pins`.\n")
+	b.WriteString("- Conversation controls: `GET /v1/conversations?q=...`, `GET /v1/conversations/{id}/context`, `PATCH /v1/conversations/{id}` (`title`, `model`, `reasoning_effort`), `POST .../cancel`, `POST .../fork` (`{\"before_seq\":24,\"title\":\"...\"}`), `POST .../compact`, `GET .../export?format=markdown|json`, `GET|DELETE .../queue[/{entry}]`, `GET|POST .../tasks[/{task}/cancel]`, `GET .../memory`, `POST .../feedback`, `GET|POST .../pins`.\n")
 	b.WriteString("- Dynamic manifest modes, skills and workspace controls: `workdir` (local/admin account sessions or single-user local operator tokens minted with `allow_workdir: true`), `mode` (any mode ID declared in the agent's `app.yaml` under `runtime.modes` and discovered via `interface.modes`), `skill`, and `mid_turn_mode` (`queue`, `inject`, `answer`) on conversation creation and messages.\n")
 	b.WriteString("- Stateless calls and screen functions: `POST /v1/agents/{agent}/invoke`, `POST /v1/agents/{agent}/functions/{function}`.\n")
 	b.WriteString("- User skills, snippets and OAuth connectors: `/v1/agents/{agent}/skills`, `/v1/agents/{agent}/snippets`, `/v1/agents/{agent}/connectors`.\n")
