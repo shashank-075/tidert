@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/application/mode"
+	"github.com/tidert/tidert/runtime/internal/application/publicapi"
 	"github.com/tidert/tidert/runtime/internal/application/usersnippets"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/functions"
 	"github.com/tidert/tidert/runtime/internal/transport/server/mcpoauth"
@@ -418,6 +421,9 @@ func (d *Daemon) v1InvokeAgent(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "timeout_seconds", "0 to 300 seconds")
 		return
 	}
+	if !d.v1InvokeAllowed(w, r, appID) {
+		return
+	}
 	if d.oneShot == nil {
 		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "one-shot invocation is not ready", RetryAfter: 5})
 		return
@@ -736,4 +742,35 @@ func (d *Daemon) v1DisconnectConnector(w http.ResponseWriter, r *http.Request) {
 		d.mcpCatalog.invalidate(appID)
 	}
 	v1OK(w, http.StatusOK, map[string]any{"id": connectorID, "status": "disconnected", "deleted": true})
+}
+
+// v1InvokeAllowed applies to a one-shot invocation the checks a message goes
+// through: an account may only run an agent it can see, and a project's user
+// spends a message of their plan, refused once it is used up.
+func (d *Daemon) v1InvokeAllowed(w http.ResponseWriter, r *http.Request, appID string) bool {
+	p := v1PrincipalOf(r.Context())
+	if p == nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnauthorized, Code: "unauthorized", Message: "invalid, expired or revoked key"})
+		return false
+	}
+	if p.Kind == v1Account && d.appMgr != nil {
+		app, err := d.appMgr.GetApp(r.Context(), appID)
+		if err != nil || !d.appRunnable(r.Context(), app, p.Account) {
+			v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "agent_not_found", Message: "no agent with this id for this key"})
+			return false
+		}
+	}
+	if p.Kind == v1Project && p.Project != nil && p.User != nil && d.gdb != nil {
+		b, err := publicapi.New(d.gdb).Consume(r.Context(), p.Project, p.User, publicapi.CounterMessages, 1, time.Now())
+		if err != nil {
+			slog.Warn("plans: an invocation could not be counted", "project", p.Project.ID, "err", err)
+		}
+		if b != nil {
+			rec := httptest.NewRecorder()
+			writeQuotaReached(rec, b)
+			v1Relay(w, r, v1Reply{Status: rec.Code, Body: rec.Body.Bytes()})
+			return false
+		}
+	}
+	return true
 }
