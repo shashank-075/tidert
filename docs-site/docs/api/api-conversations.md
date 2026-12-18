@@ -84,7 +84,8 @@ opening turn finishes to update the sidebar title without a page reload.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /v1/conversations` | List the user's conversations, newest first. Query parameters: `agent`, `q` (case-insensitive title and content search), `limit` (1 to 100), `cursor`. |
-| `GET /v1/conversations/{id}` | Read conversation metadata: `status`, `title`, `model`, `mode`, `reasoning_effort`, `workdir` (local/admin host callers only), `last_seq`, `pending_approvals`, `context_window` (`used_tokens`, `max_tokens`, `ratio`, `compactions`), `goal`, `todos`, `widgets`, `previews`, and `last_error`. |
+| `GET /v1/conversations/{id}` | Read conversation metadata: `status`, `title`, `model`, `mode`, `reasoning_effort`, `workdir` (local/admin host callers only), `last_seq`, `pending_approvals`, `context_window` (`used_tokens`, `max_tokens`, `limit`, `ratio`, `compact_at`, `window_known`, `compactions`, `breakdown`), `goal`, `todos`, `widgets`, `previews`, and `last_error`. |
+| `GET /v1/conversations/{id}/context` | Read how full the conversation's context is (`tokens`, `window`, `limit`, `available`, `pressure`, `compact_at`, `window_known`, `compactions`) and [what it is made of](../language/06-context-management.md#what-the-context-is-made-of) (`breakdown`, including `tool_list` heaviest-first when work is visible). |
 | `PATCH /v1/conversations/{id}` | Update `title` (1 to 200 chars), `model`, and/or `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) on idle conversations. |
 | `DELETE /v1/conversations/{id}` | Permanently delete the conversation and all of its sub-agent conversations (`204` or `{"deleted": true}`). |
 

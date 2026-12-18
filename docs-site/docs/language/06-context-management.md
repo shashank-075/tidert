@@ -24,6 +24,51 @@ messages stay intact. It changes only what the model sees: the session
 log keeps every message, and [recall](#recall-memory-beyond-the-visible-context)
 can bring them back.
 
+## What the context is made of
+
+After each turn the runtime measures the request the model will receive next,
+then splits it into parts. The split is computed in the background, after the
+turn, so it never delays an answer. Every part is a count in the model's own
+tokenizer, or the provider's own count for a model whose maker publishes no
+tokenizer. The runtime never shows a guess.
+
+| Part | What it holds |
+|------|---------------|
+| `instructions` | The system prompt and everything injected with it |
+| `tools` | The tool definitions sent to the model; `tool_list` gives each tool's weight, heaviest first |
+| `summary` | The summary that replaced older messages after a compaction |
+| `recalls` | Earlier messages brought back by [recall](#recall-memory-beyond-the-visible-context) |
+| `user` | The user's messages; `last_user` is the last one, and is part of `user` |
+| `assistant` | The agent's replies |
+| `tool_calls` | The tool calls the agent made: names and arguments, as sent |
+| `tool_results` | What the tools answered |
+| `media` | Images |
+| `framing` | What the provider adds around the messages, and anything it counts that is not listed above |
+
+The parts add up to `total`, the size of the context. `framing` is the
+remainder: `framing_measured` is `true` when the total is the provider's count
+of the last request, then adjusted for what changed since. If a provider counts
+fewer tokens than the parts hold, `framing` is 0 and not measured, and `total`
+stays the sum of the parts. `exact` is `false` for a moment while a new piece
+is being counted.
+
+Clients get the split in three places:
+
+- the `context_tokens` event, field `breakdown` (without `tool_list`);
+- the session's `context`, field `breakdown`;
+- `GET /v1/conversations/{id}/context`, and the `context` event of the
+  [public stream](../api/api-your-interface.md#3-show-each-event).
+
+A visitor of an embedded agent, and anyone using an app that hides its work
+(`ui.features.show_work: false`), sees the parts but never `tool_list`: tool
+names stay private.
+
+Each turn's trace carries the same parts as `tide.context.*` attributes. The
+gateway adds `gateway.context` to the trace of each model call: the same
+parts, counted with the model's own tokenizer. For a model whose maker
+publishes no tokenizer, `measured` is `false` and only the number of pieces of
+each kind is given.
+
 ## Where the model's window comes from
 
 Compaction needs the model's context window. The runtime takes the first it

@@ -302,19 +302,7 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		}
 		return "usage.updated", out, true
 	case sessionstore.EventContextTokens:
-		if view.CtxTokens == nil || view.CtxTokens.Total <= 0 {
-			return "", nil, false
-		}
-		out := map[string]any{"used_tokens": view.CtxTokens.Total}
-		maxTok := view.CtxTokens.Limit
-		if maxTok <= 0 {
-			maxTok = view.CtxTokens.Window
-		}
-		if view.CtxTokens.WindowKnown && maxTok > 0 {
-			out["max_tokens"] = maxTok
-			out["ratio"] = float64(view.CtxTokens.Total) / float64(maxTok)
-		}
-		return "usage.updated", out, true
+		return v1ContextEvent(view.CtxTokens)
 	case sessionstore.EventSessionRenamed:
 		if view.Meta == nil || strings.TrimSpace(view.Meta.Title) == "" {
 			return "", nil, false

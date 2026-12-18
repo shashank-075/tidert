@@ -38,6 +38,37 @@ type ContextMeasure struct {
 	Tools    int
 	Messages int
 	Exact    bool
+	// Parts is what the request is made of, piece by piece, counted the way the request is.
+	Parts ContextParts
+}
+
+// ContextParts splits a request into what it is made of. Every figure is a count of the text the model receives, by
+// the model's own tokenizer or its provider; Framing is the rest of the measure, what the provider adds around the
+// messages, and FramingMeasured says whether it comes from the provider's count of the last request or from what was
+// learned before it. LastUser is part of User. Total is the sum of the parts: the measure's Total, unless the provider
+// counted fewer tokens than the pieces hold, when Framing is 0 and not measured.
+type ContextParts struct {
+	Total           int
+	Instructions    int
+	Tools           int
+	ToolList        []ToolTokens
+	Summary         int
+	Recalls         int
+	User            int
+	LastUser        int
+	Assistant       int
+	ToolCalls       int
+	ToolResults     int
+	Media           int
+	Framing         int
+	FramingMeasured bool
+	Exact           bool
+}
+
+// ToolTokens is what one tool's definition weighs in the request.
+type ToolTokens struct {
+	Name   string
+	Tokens int
 }
 
 type SessionPrewarmer interface {

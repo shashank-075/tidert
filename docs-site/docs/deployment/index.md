@@ -207,13 +207,24 @@ records the call as before, and the runtime works with any gateway.
 Token counts are the provider's own. The gateway asks every provider
 to report usage, including on streams. When a provider still sends
 none (an answer cut short, a client gone, a provider that never
-reports it), the gateway estimates the tokens from the prompt it sent
-and the text it received, with the model's tokenizer when it knows it.
-Such a call is stored with `usage_source = "estimate"` (otherwise
-`"provider"`), its span carries `gateway.usage.estimated`, the
-dashboard marks it "estimated", and `/admin/usage/summary` returns
-`estimated_requests`. An estimated call never feeds the measured
-weight of a tool.
+reports it), the gateway counts the call itself, after the request is
+over, so the client never waits for it:
+
+- for a model whose tokenizer is public, it counts the prompt it sent
+  (messages, tool calls and tool definitions) and the text it received
+  with that tokenizer, exactly. The call is stored with
+  `usage_source = "counted"`, its span carries `gateway.usage.counted`,
+  and the dashboard marks it "counted by the gateway". The count leaves
+  out the few tokens the provider adds around each message;
+- for a model whose maker publishes no tokenizer, nothing can count it
+  exactly. The call is still billed, with a count in the nearest
+  vocabulary, but it is stored with `usage_source = "estimate"`, its
+  span carries `gateway.usage.estimated`, the dashboard shows its
+  tokens as "not measured", and `/admin/usage/summary` returns how many
+  such calls there were in `estimated_requests`.
+
+Otherwise `usage_source` is `"provider"`. A call that is not the
+provider's count never feeds the measured weight of a tool.
 
 A sub-agent's turn joins the trace of the turn that started it: its
 span hangs under that turn, and its own model calls and sub-agents

@@ -54,6 +54,7 @@ type SessionState struct {
 	ContextSystemTokens  int
 	ContextToolsTokens   int
 	ContextMessageTokens int
+	ContextBreakdown     *ContextBreakdown
 
 	ContextProviderTokens int
 	// ContextProviderSeq is the event that brought ContextProviderTokens: the provider read every message before it.
@@ -452,6 +453,7 @@ func (s *SessionState) Snapshot() SessionSnapshot {
 		ContextSystemTokens:      s.ContextSystemTokens,
 		ContextToolsTokens:       s.ContextToolsTokens,
 		ContextMessageTokens:     s.ContextMessageTokens,
+		ContextBreakdown:         s.ContextBreakdown,
 		ContextProviderTokens:    s.ContextProviderTokens,
 		ContextProviderSeq:       s.ContextProviderSeq,
 		ContextMeasured:          s.ContextMeasured,

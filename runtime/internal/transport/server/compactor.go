@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -1044,7 +1045,9 @@ func plainText(m sessionstore.Message) string {
 			if p.ToolCall != nil {
 				parts = append(parts, p.ToolCall.Name)
 				if len(p.ToolCall.Args) > 0 {
-					parts = append(parts, fmt.Sprintf("%v", p.ToolCall.Args))
+					if raw, err := json.Marshal(p.ToolCall.Args); err == nil {
+						parts = append(parts, string(raw))
+					}
 				}
 				sawPart = true
 			}

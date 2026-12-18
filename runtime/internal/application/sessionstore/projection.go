@@ -641,6 +641,10 @@ func applyLocked(s *SessionState, ev *Event) {
 			s.ContextSystemTokens = ev.CtxTokens.System
 			s.ContextToolsTokens = ev.CtxTokens.Tools
 			s.ContextMessageTokens = ev.CtxTokens.Messages
+			if ev.CtxTokens.Breakdown != nil {
+				b := *ev.CtxTokens.Breakdown
+				s.ContextBreakdown = &b
+			}
 			if ev.CtxTokens.Generation != 0 {
 				s.ContextTokensGeneration = ev.CtxTokens.Generation
 			}

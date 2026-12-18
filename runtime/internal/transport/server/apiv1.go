@@ -196,6 +196,7 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Get("/conversations/{conversation}/replay", d.v1ReplayStatus)
 		r.Delete("/conversations/{conversation}/replay", d.v1EndReplay)
 		r.Get("/conversations/{conversation}/agents", d.v1ListRuns)
+		r.Get("/conversations/{conversation}/context", d.v1GetContext)
 		r.Get("/conversations/{conversation}/queue", d.v1ListQueue)
 		r.Delete("/conversations/{conversation}/queue/{entry}", d.v1DeleteQueueEntry)
 		r.Post("/conversations/{conversation}/compact", d.v1CompactConversation)

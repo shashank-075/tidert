@@ -139,7 +139,7 @@ require (
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/maximhq/bifrost/core v1.16.0 // indirect
-	github.com/mbathe/anytok/sdks/go v0.8.0 // indirect
+	github.com/mbathe/anytok/sdks/go v0.11.1 // indirect
 	github.com/microsoft/go-mssqldb v1.6.0 // indirect
 	github.com/mitchellh/copystructure v1.2.0 // indirect
 	github.com/mitchellh/reflectwalk v1.0.2 // indirect

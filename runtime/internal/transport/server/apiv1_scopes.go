@@ -62,6 +62,7 @@ var v1DelegatedRoutes = []v1ScopedRoute{
 	{http.MethodGet, "/v1/conversations/*/messages", "conversations:read"},
 	{http.MethodGet, "/v1/conversations/*/events", "conversations:read"},
 	{http.MethodGet, "/v1/conversations/*/agents", "conversations:read"},
+	{http.MethodGet, "/v1/conversations/*/context", "conversations:read"},
 	{http.MethodGet, "/v1/events", "conversations:read"},
 	{http.MethodGet, "/v1/conversations/*/files", "conversations:read"},
 	{http.MethodGet, "/v1/conversations/*/files/content", "conversations:read"},

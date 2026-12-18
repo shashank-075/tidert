@@ -62,5 +62,6 @@ func (e *Engine) MeasureContext(sessionID, model string) (harness.ContextMeasure
 		}
 	}
 	out.Messages = max(out.Total-out.System-out.Tools, 0)
+	out.Parts = e.partsOf(sessionID, l, fixed, system, view, snap.Recalls, m)
 	return out, true
 }

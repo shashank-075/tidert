@@ -676,7 +676,7 @@ func (d *Daemon) sessionContextPayload(r *http.Request, snap sessionstore.Sessio
 	}
 	view := contextsvc.ResolveWithRuntimeAndGateway(snap, brain, 0, gw)
 	thr := d.sessionCompactionThreshold(snap)
-	return map[string]any{
+	out := map[string]any{
 		"total_estimated_tokens": view.TokensUsed,
 		"system_prompt_tokens":   snap.ContextSystemTokens,
 		"tools_schema_tokens":    snap.ContextToolsTokens,
@@ -691,6 +691,27 @@ func (d *Daemon) sessionContextPayload(r *http.Request, snap sessionstore.Sessio
 		"compact_at":             contextsvc.CompactionTriggerPoint(view.MaxTokens, thr),
 		"source":                 sessionstore.TokenSourceExact,
 	}
+	if b := d.contextBreakdown(r, snap); b != nil {
+		out["breakdown"] = b
+	}
+	return out
+}
+
+// contextBreakdown is what a session's context is made of, as the caller may see it: the tool list names the tools,
+// which a visitor, or anyone when the app hides its work, never sees.
+func (d *Daemon) contextBreakdown(r *http.Request, snap sessionstore.SessionSnapshot) *contextsvc.Breakdown {
+	var b contextsvc.Breakdown
+	if v, ok := d.contextTracker.Get(snap.SessionID); ok && v.Breakdown != nil {
+		b = *v.Breakdown
+	} else if snap.ContextBreakdown != nil {
+		b.ContextBreakdown = *snap.ContextBreakdown
+	} else {
+		return nil
+	}
+	if embedUserOf(r.Context()) != nil || d.appHidesWork(snap.AppID) {
+		b.ToolList = nil
+	}
+	return &b
 }
 
 func parseSubSessionID(sid string) (parentID, agentID, runID string) {

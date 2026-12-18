@@ -48,6 +48,10 @@ type ContextView struct {
 
 	LiveOutput int `json:"live_output"`
 
+	// Breakdown is what the context is made of, with every tool's own weight. Absent until the engine has measured a
+	// request for the session.
+	Breakdown *Breakdown `json:"breakdown,omitempty"`
+
 	// WindowKnown mirrors Snapshot.WindowKnown — false means do not
 	// trigger ratio-based compaction against a fabricated limit.
 	WindowKnown bool `json:"window_known"`
@@ -129,6 +133,23 @@ func (v ContextView) WithExactTotal(total, system, tools, messages int) ContextV
 	v.Exact = true
 	v.Source = "tokenizer"
 	v.derive()
+	return v
+}
+
+// Breakdown is a context's parts, and the weight of each tool the request offers, heaviest first.
+type Breakdown struct {
+	sessionstore.ContextBreakdown
+	ToolList []ToolTokens `json:"tool_list,omitempty"`
+}
+
+type ToolTokens struct {
+	Name   string `json:"name"`
+	Tokens int    `json:"tokens"`
+}
+
+// WithBreakdown is the view with what its context is made of.
+func (v ContextView) WithBreakdown(b *Breakdown) ContextView {
+	v.Breakdown = b
 	return v
 }
 

@@ -358,7 +358,7 @@ func (s *Store) measureNextInput(ctx context.Context, sinceNs, untilNs int64, tr
 		var attrs map[string]any
 		_ = json.Unmarshal(raw, &attrs)
 		in := attrNumber(attrs, "usage.input_tokens")
-		if in <= 0 || attrs["gateway.usage.estimated"] == true {
+		if in <= 0 || attrs["gateway.usage.estimated"] == true || attrs["gateway.usage.counted"] == true {
 			in = -1
 		}
 		k := agentKey{trace, parent}
