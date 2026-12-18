@@ -335,6 +335,35 @@ func v1TodosOf(todos []sessionstore.Todo) []map[string]any {
 	return out
 }
 
+func v1QueueOf(rows []sessionstore.QueueEntry) []map[string]any {
+	var items []map[string]any
+	for _, q := range rows {
+		if q.Status != "queued" {
+			continue
+		}
+		row := map[string]any{
+			"id":       q.ID,
+			"message":  q.Message,
+			"position": q.Position,
+			"status":   q.Status,
+		}
+		if q.CorrelationID != "" {
+			row["client_message_id"] = q.CorrelationID
+		}
+		if q.Inject {
+			row["inject"] = true
+		}
+		if q.AttachmentCount > 0 {
+			row["attachment_count"] = q.AttachmentCount
+		}
+		if q.EnqueuedAt > 0 {
+			row["created_at"] = v1Nano(q.EnqueuedAt)
+		}
+		items = append(items, row)
+	}
+	return items
+}
+
 func (d *Daemon) v1SupersedePendingApprovals(r *http.Request, sid, agent string) {
 	_, _, pending := d.v1Progress(sid, 0)
 	if len(pending) == 0 {

@@ -178,9 +178,10 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		if card, ok := a.Payload["card"].(string); ok && card != "" {
 			out["card"] = card
 		}
-		// An approval the guard asks for: which rule, and the reason to show in the user's language.
 		if g, ok := a.Payload["guard"]; ok {
 			out["guard"] = g
+		}
+		if a.Reason != "" && a.Kind != "question" {
 			out["reason"] = a.Reason
 		}
 		if a.Kind == "question" {
@@ -192,9 +193,6 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 			}
 		}
 		if a.Kind == "mode_switch" {
-			if a.Reason != "" {
-				out["reason"] = a.Reason
-			}
 			for _, k := range []string{"from", "to", "from_label", "to_label", "timeout_ms"} {
 				if v, ok := a.Payload[k]; ok {
 					out[k] = v
@@ -214,6 +212,9 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 			}
 		}
 		out := map[string]any{"id": view.Approval.ID, "decision": decision}
+		if view.Type == sessionstore.EventApprovalGranted && view.Approval.Status == "approved_always" {
+			out["scope"] = "session"
+		}
 		if view.Approval.Reason != "" {
 			out["reason"] = view.Approval.Reason
 		}
@@ -357,6 +358,68 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 			out["payload"] = view.Preview.Payload
 		}
 		return "preview.updated", out, true
+	case sessionstore.EventMessageQueued:
+		if view.Queue == nil || view.Queue.ID == "" {
+			return "", nil, false
+		}
+		out := map[string]any{
+			"action":   "queued",
+			"id":       view.Queue.ID,
+			"message":  view.Queue.Message,
+			"position": view.Queue.Position,
+		}
+		if view.Queue.CorrelationID != "" {
+			out["client_message_id"] = view.Queue.CorrelationID
+		}
+		if view.Queue.Inject {
+			out["inject"] = true
+		}
+		if view.Queue.AttachmentCount > 0 {
+			out["attachment_count"] = view.Queue.AttachmentCount
+		}
+		return "queue.updated", out, true
+	case sessionstore.EventMessageStarted, sessionstore.EventMessageDone:
+		cid := view.CorrelationID
+		id := ""
+		if view.Queue != nil {
+			id = view.Queue.ID
+			if cid == "" {
+				cid = view.Queue.CorrelationID
+			}
+		}
+		if id == "" && cid == "" {
+			return "", nil, false
+		}
+		out := map[string]any{"action": "started"}
+		if id != "" {
+			out["id"] = id
+		}
+		if cid != "" {
+			out["client_message_id"] = cid
+		}
+		return "queue.updated", out, true
+	case sessionstore.EventMessageCancelled:
+		cid := view.CorrelationID
+		id := ""
+		if view.Queue != nil {
+			id = view.Queue.ID
+			if cid == "" {
+				cid = view.Queue.CorrelationID
+			}
+		}
+		if id == "" && cid == "" {
+			return "", nil, false
+		}
+		out := map[string]any{"action": "cancelled"}
+		if id != "" {
+			out["id"] = id
+		}
+		if cid != "" {
+			out["client_message_id"] = cid
+		}
+		return "queue.updated", out, true
+	case sessionstore.EventQueueCleared:
+		return "queue.updated", map[string]any{"action": "cleared"}, true
 	case sessionstore.EventError:
 		e := view.Error
 		if e == nil {
@@ -518,6 +581,36 @@ func (d *Daemon) v1Pump(w http.ResponseWriter, r *http.Request, flusher http.Flu
 	}
 }
 
+func (d *Daemon) v1HasQueuedTurn(sid string) bool {
+	if d == nil || d.sessionStore == nil || sid == "" {
+		return false
+	}
+	st, err := d.sessionStore.State(sid)
+	if err != nil || st == nil {
+		return false
+	}
+	st.RLock()
+	defer st.RUnlock()
+	for _, q := range st.Queue {
+		if q.Status == "queued" && !q.Inject {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Daemon) v1WrapSendForQueue(sid string, send func(sessionstore.Event) bool) func(sessionstore.Event) bool {
+	return func(ev sessionstore.Event) bool {
+		if !send(ev) {
+			return false
+		}
+		if ev.Type == sessionstore.EventTurnEnded && d.v1HasQueuedTurn(sid) {
+			return false
+		}
+		return true
+	}
+}
+
 func (d *Daemon) v1StreamEvents(w http.ResponseWriter, r *http.Request, sid string, since uint64, settled bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok || d.sessionStore == nil {
@@ -532,7 +625,7 @@ func (d *Daemon) v1StreamEvents(w http.ResponseWriter, r *http.Request, sid stri
 	defer l.stop()
 	v1OpenStream(w)
 	showInternal := r.URL.Query().Get("internal") == "true"
-	send := v1EventSenderOpts(w, sid, d.sessionFolder(sid), since, settled, showInternal)
+	send := d.v1WrapSendForQueue(sid, v1EventSenderOpts(w, sid, d.sessionFolder(sid), since, settled, showInternal))
 	if err := d.sessionStore.FlushPending(r.Context()); err == nil && d.sessionPaths.Root != "" {
 		if res, err := sessionstore.ReadJSONL(d.sessionPaths.EventsFile(sid), sessionstore.JSONLBestEffort, ""); err == nil {
 			for _, ev := range res.Events {
@@ -579,7 +672,7 @@ func (d *Daemon) v1StreamFromStartOpts(w http.ResponseWriter, r *http.Request, s
 	} else {
 		send = v1EventSenderOpts(w, sid, d.sessionFolder(sid), 0, true, showInternal)
 	}
-	d.v1Pump(w, r, flusher, l, send)
+	d.v1Pump(w, r, flusher, l, d.v1WrapSendForQueue(sid, send))
 }
 
 func (d *Daemon) v1PrepareStream(w http.ResponseWriter, r *http.Request, sid string, family bool) (*v1Live, func(), bool) {
@@ -624,7 +717,7 @@ func (d *Daemon) v1RunPreparedStream(w http.ResponseWriter, r *http.Request, sid
 	} else {
 		send = v1EventSenderOpts(w, sid, d.sessionFolder(sid), since, true, showInternal)
 	}
-	d.v1Pump(w, r, flusher, l, send)
+	d.v1Pump(w, r, flusher, l, d.v1WrapSendForQueue(sid, send))
 }
 
 func v1Since(r *http.Request) uint64 {

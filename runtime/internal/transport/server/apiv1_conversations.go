@@ -310,6 +310,12 @@ func (d *Daemon) v1ConversationViewFor(r *http.Request, sid, agent string) map[s
 		if cw := d.v1ContextWindowFor(r, snap); cw != nil {
 			out["context_window"] = cw
 		}
+		st.RLock()
+		qRows := append([]sessionstore.QueueEntry(nil), st.Queue...)
+		st.RUnlock()
+		if q := v1QueueOf(qRows); len(q) > 0 {
+			out["queue"] = q
+		}
 		if !d.appHidesWork(agent) {
 			if snap.Goal != "" {
 				out["goal"] = snap.Goal
@@ -1103,8 +1109,11 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 			reason = string(raw)
 		}
 	}
-	if decision != "approve" && decision != "deny" {
-		v1Invalid(w, r, "decision", "approve or deny (or provide answer / output)")
+	if decision == "approved_always" {
+		decision = "approve_always"
+	}
+	if decision != "approve" && decision != "approve_always" && decision != "deny" {
+		v1Invalid(w, r, "decision", "approve, approve_always or deny (or provide answer / output)")
 		return
 	}
 	if req.Wait < 0 || req.Wait > v1MaxWait {
@@ -1119,7 +1128,7 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "agents", "omit or set to all")
 		return
 	}
-	if _, delegated := v1Scopes(v1PrincipalOf(r.Context())); delegated && decision == "approve" {
+	if _, delegated := v1Scopes(v1PrincipalOf(r.Context())); delegated && (decision == "approve" || decision == "approve_always") {
 		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "approve_in_app", Message: "a connected application may deny an action but never approve it; the person approves it in the app"})
 		return
 	}
@@ -1147,6 +1156,10 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "approval_not_found", Message: "no action waiting with this id in this conversation"})
 		return
 	}
+	internalAction := decision
+	if decision == "approve_always" {
+		internalAction = "approved_always"
+	}
 	beforeSeq := d.v1LastSeq(sid)
 	if req.Stream {
 		family := req.Agents == "all" || r.URL.Query().Get("agents") == "all"
@@ -1156,23 +1169,23 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		}
 		defer stop()
 		x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/approve", nil,
-			map[string]any{"session_id": sid, "approval_id": id, "action": decision, "reason": reason})
+			map[string]any{"session_id": sid, "approval_id": id, "action": internalAction, "reason": reason})
 		if x.Status >= 300 {
 			v1Relay(w, r, x)
 			return
 		}
-		header := d.v1ConversationView(sid, agent)
+		header := d.v1ConversationViewFor(r, sid, agent)
 		d.v1RunPreparedStream(w, r, sid, beforeSeq, family, header, l)
 		return
 	}
 	v1HoldOpen(w, req.Wait)
 	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/approve", nil,
-		map[string]any{"session_id": sid, "approval_id": id, "action": decision, "reason": reason})
+		map[string]any{"session_id": sid, "approval_id": id, "action": internalAction, "reason": reason})
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return
 	}
-	out := d.v1ConversationView(sid, agent)
+	out := d.v1ConversationViewFor(r, sid, agent)
 	if req.Wait > 0 {
 		for k, v := range d.v1Await(r, sid, beforeSeq, "", req.Wait) {
 			out[k] = v

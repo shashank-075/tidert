@@ -198,8 +198,9 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 | `widget.updated` | `id`, `kind`, `state` | Render or update a declarative UI widget. |
 | `preview.updated` | `id`, `url`, `status`, `payload` | Open or refresh a live preview pane. |
 | `plan.updated` | `goal` or `todo` (`{id, status, title?}`) | Update the task checklist or goal banner (preserve existing `title` when status-only updates omit `title`). |
-| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `action`, `tool`, `server`, `call_id`, `params`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, multiple-choice question, opt-out mode-switch banner, or run a client tool. Stream closes when `until=settled` or `stream: true`. |
-| `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `reason` | Collapse the interactive controls and show the recorded outcome. |
+| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `action`, `tool`, `server`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, multiple-choice question, opt-out mode-switch banner, or run a client tool. Stream closes when `until=settled` or `stream: true`. |
+| `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `scope`, `reason` | Collapse the interactive controls and show the recorded outcome (`scope: "session"` when resolved with `approve_always`). |
+| `queue.updated` | `action` (`queued`, `started`, `cancelled`, `cleared`), `id`, `client_message_id`, `message`, `position`, `inject` | Update the live queued-messages bar above the composer; cancel any queued item mid-turn via `DELETE /v1/conversations/{id}/queue/{id}`. |
 | `agent.started` | `run`, `agent`, `conversation`, `task` | Show a sub-agent activity card. |
 | `agent.progress` | `run`, `status`, `current_tool`, `tool_calls`, `duration_ms`, `usage` | Update sub-agent tool count and elapsed duration. |
 | `agent.ended` | `run`, `status`, `result`, `error`, `duration_ms`, `usage` | Complete the sub-agent card. |

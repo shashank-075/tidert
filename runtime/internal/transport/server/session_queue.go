@@ -114,13 +114,22 @@ func (d *Daemon) deleteQueueEntry(w http.ResponseWriter, r *http.Request) {
 	appID := chi.URLParam(r, "app_id")
 	uid := userIDOf(r.Context())
 
-	removed := d.sessionRunner != nil && d.sessionRunner.CancelQueued(sid, entryID)
-	cid := entryID
-	if !removed {
-		cid, removed = d.queuedInjectFor(sid, entryID)
+	targetCID, isInject, found := d.queuedEntryFor(sid, entryID)
+	removed := false
+	if found && isInject {
+		removed = true
+	} else {
+		lookup := entryID
+		if found && targetCID != "" {
+			lookup = targetCID
+		}
+		removed = d.sessionRunner != nil && d.sessionRunner.CancelQueued(sid, lookup)
+		if removed && targetCID == "" {
+			targetCID = lookup
+		}
 	}
-	if removed {
-		d.emitQueueCancelled(sid, appID, uid, cid)
+	if removed && targetCID != "" {
+		d.emitQueueCancelled(sid, appID, uid, targetCID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_id": sid,
@@ -151,22 +160,26 @@ func (d *Daemon) clearQueue(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (d *Daemon) queuedInjectFor(sid, entryID string) (string, bool) {
+func (d *Daemon) queuedEntryFor(sid, entryID string) (string, bool, bool) {
 	if d.sessionStore == nil || entryID == "" {
-		return "", false
+		return "", false, false
 	}
 	state, err := d.sessionStore.State(sid)
 	if err != nil || state == nil {
-		return "", false
+		return "", false, false
 	}
 	state.RLock()
 	defer state.RUnlock()
 	for _, e := range state.Queue {
-		if e.Inject && e.Status == "queued" && (e.CorrelationID == entryID || e.ID == entryID) {
-			return e.CorrelationID, e.CorrelationID != ""
+		if e.Status == "queued" && (e.CorrelationID == entryID || e.ID == entryID) {
+			cid := e.CorrelationID
+			if cid == "" {
+				cid = e.ID
+			}
+			return cid, e.Inject, true
 		}
 	}
-	return "", false
+	return "", false, false
 }
 
 func (d *Daemon) emitQueueCancelled(sid, appID, uid, clientMessageID string) {

@@ -131,31 +131,13 @@ func (d *Daemon) v1ListQueue(w http.ResponseWriter, r *http.Request) {
 	st.RLock()
 	rows := append([]sessionstore.QueueEntry(nil), st.Queue...)
 	st.RUnlock()
-	var items []map[string]any
-	for _, q := range rows {
-		if q.Status != "queued" {
-			continue
-		}
-		row := map[string]any{
-			"id":       q.ID,
-			"message":  q.Message,
-			"position": q.Position,
-			"status":   q.Status,
-		}
-		if q.CorrelationID != "" {
-			row["client_message_id"] = q.CorrelationID
-		}
-		if q.EnqueuedAt > 0 {
-			row["created_at"] = v1Nano(q.EnqueuedAt)
-		}
-		items = append(items, row)
-	}
+	items := v1QueueOf(rows)
 	v1OK(w, http.StatusOK, map[string]any{"data": nonNil(items), "next_cursor": nil})
 }
 
 func (d *Daemon) v1DeleteQueueEntry(w http.ResponseWriter, r *http.Request) {
 	sid, agent, ok := d.v1Conversation(w, r)
-	if !ok || v1RefuseRun(w, r, sid, "modify") {
+	if !ok {
 		return
 	}
 	entry := chi.URLParam(r, "entry")
@@ -190,7 +172,7 @@ func (d *Daemon) v1CompactConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	var body map[string]any
 	_ = x.decode(&body)
-	out := d.v1ConversationView(sid, agent)
+	out := d.v1ConversationViewFor(r, sid, agent)
 	if compacted, has := body["context_compacted"]; has {
 		out["compacted"] = compacted
 	}
@@ -241,7 +223,7 @@ func (d *Daemon) v1ForkConversation(w http.ResponseWriter, r *http.Request) {
 	if title := strings.TrimSpace(req.Title); title != "" {
 		_ = d.v1Call(r, http.MethodPatch, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+newID, nil, map[string]any{"title": title})
 	}
-	out := d.v1ConversationView(newID, agent)
+	out := d.v1ConversationViewFor(r, newID, agent)
 	out["forked_from"] = v1PublicID(sid)
 	v1OK(w, http.StatusCreated, out)
 }
