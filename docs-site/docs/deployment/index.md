@@ -61,6 +61,33 @@ Whichever way:
   (`production`, `staging`) prefixes each app id the gateway sees, on
   model calls and on agent-turn traces alike (`production/assistant`).
 
+### Local or server profile
+
+The runtime sizes itself for where it runs. `server.profile`
+(`TIDE_SERVER__PROFILE`) takes `local` or `server`; left unset, the runtime is
+`local` when `server.cloud` and `auth.enabled` are both off, and `server`
+otherwise. A team's own server with authentication on is therefore a `server`,
+even when it is not a cloud host. Any other value stops the runtime at start.
+
+| Setting | `server` | `local` |
+| --- | --- | --- |
+| `sessions.max_states_in_memory` | 100000 | 256 |
+| `sessions.state_idle_evict_after` | 30m | 3m |
+| `sessions.eviction_interval` | 1m | 30s |
+| `sessions.queue_cap_per_shard` | 16384 | 1024 |
+| `sessions.fd_cache_per_shard` | 512 | 16 |
+| `workers.llm.concurrency` | 4096 | 32 |
+| `workers.llm.buffer_size` | 16384 | 256 |
+| `runtime.token_count_workers` | 4 | 2 |
+| `runtime.summary_workers` | 8 | 2 to 4, by CPU count |
+
+These are defaults: a value set in the config file or the environment always
+wins. On a `local` runtime, Go's memory is also kept low according to the
+machine's RAM: a soft limit of 192 MiB up to 5 GiB of RAM, 288 MiB up to
+9 GiB, 448 MiB above, with `GOGC` at 70, 80 or 85. Setting `GOMEMLIMIT` or
+`GOGC` in the environment replaces them. A `server` runtime leaves Go's memory
+settings to the host.
+
 ## Updating without cutting a turn
 
 When the runtime is asked to stop (`SIGTERM` or `SIGINT`), it lets the running

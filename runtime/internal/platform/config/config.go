@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -462,9 +463,15 @@ type Sessions struct {
 	Capabilities           []string      `koanf:"capabilities"`
 }
 
+const (
+	ProfileLocal  = "local"
+	ProfileServer = "server"
+)
+
 type Server struct {
 	Host          string `koanf:"host"`
 	Port          int    `koanf:"port"`
+	Profile       string `koanf:"profile"`
 	PublicBaseURL string `koanf:"public_base_url"`
 	// WebBaseURL is the browser-facing front origin, when it differs from
 	// PublicBaseURL, the API origin.
@@ -527,6 +534,8 @@ type Runtime struct {
 	Streaming           bool              `koanf:"streaming"`
 	TitleProvider       string            `koanf:"title_provider"`
 	TitleModel          string            `koanf:"title_model"`
+	TokenCountWorkers   int               `koanf:"token_count_workers"`
+	SummaryWorkers      int               `koanf:"summary_workers"`
 	Context             map[string]string `koanf:"context"`
 }
 
@@ -691,6 +700,8 @@ func Defaults() Config {
 			MaxCallAppDepth:           4,
 			AgentMessageMaxHops:       8,
 			AgentMessageTimeout:       30 * time.Minute,
+			TokenCountWorkers:         4,
+			SummaryWorkers:            8,
 		},
 		Logging: Logging{
 			Level:  "info",
@@ -699,18 +710,43 @@ func Defaults() Config {
 	}
 }
 
-func Load(path string) (*Config, error) {
-	k := koanf.New(".")
+func LocalDefaults() Config {
 	cfg := Defaults()
-	if err := k.Load(structProvider(&cfg), nil); err != nil {
-		return nil, fmt.Errorf("config: load defaults: %w", err)
-	}
+	cfg.Sessions.QueueCapPerShard = 1024
+	cfg.Sessions.FDCachePerShard = 16
+	cfg.Sessions.MaxStatesInMemory = 256
+	cfg.Sessions.StateIdleEvictAfter = 3 * time.Minute
+	cfg.Sessions.EvictionInterval = 30 * time.Second
+	cfg.Workers.LLM.Concurrency = 32
+	cfg.Workers.LLM.BufferSize = 256
+	cfg.Runtime.TokenCountWorkers = 2
+	cfg.Runtime.SummaryWorkers = min(4, max(2, runtime.NumCPU()))
+	return cfg
+}
 
+func (c *Config) IsLocal() bool {
+	if c == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Server.Profile)) {
+	case ProfileLocal:
+		return true
+	case ProfileServer:
+		return false
+	default:
+		return !c.Server.Cloud && !c.Auth.Enabled
+	}
+}
+
+func Load(path string) (*Config, error) {
+	var fileLoaded bool
+	userK := koanf.New(".")
 	if path != "" {
 		if _, err := os.Stat(path); err == nil {
-			if err := k.Load(expandedFile{path: path}, yaml.Parser()); err != nil {
+			if err := userK.Load(expandedFile{path: path}, yaml.Parser()); err != nil {
 				return nil, fmt.Errorf("config: read %s: %w", path, err)
 			}
+			fileLoaded = true
 		} else {
 			// Not fatal on purpose (TestConfig_MissingFileIsNotFatal) - a
 			// self-hosted binary should still boot without its file. But a
@@ -726,6 +762,29 @@ func Load(path string) (*Config, error) {
 	envProvider := env.Provider("TIDE_", ".", func(s string) string {
 		return strings.ReplaceAll(strings.ToLower(strings.TrimPrefix(s, "TIDE_")), "__", ".")
 	})
+	if err := userK.Load(envProvider, nil); err != nil {
+		return nil, fmt.Errorf("config: load env: %w", err)
+	}
+
+	var probe Config
+	if err := userK.UnmarshalWithConf("", &probe, koanf.UnmarshalConf{Tag: "koanf"}); err != nil {
+		return nil, fmt.Errorf("config: unmarshal: %w", err)
+	}
+
+	cfg := Defaults()
+	if probe.IsLocal() {
+		cfg = LocalDefaults()
+	}
+
+	k := koanf.New(".")
+	if err := k.Load(structProvider(&cfg), nil); err != nil {
+		return nil, fmt.Errorf("config: load defaults: %w", err)
+	}
+	if fileLoaded {
+		if err := k.Load(expandedFile{path: path}, yaml.Parser()); err != nil {
+			return nil, fmt.Errorf("config: read %s: %w", path, err)
+		}
+	}
 	if err := k.Load(envProvider, nil); err != nil {
 		return nil, fmt.Errorf("config: load env: %w", err)
 	}
@@ -750,6 +809,9 @@ func Load(path string) (*Config, error) {
 }
 
 func (c *Config) Validate() error {
+	if p := strings.ToLower(strings.TrimSpace(c.Server.Profile)); p != "" && p != ProfileLocal && p != ProfileServer {
+		return fmt.Errorf("config: server.profile must be %q or %q (got %q)", ProfileLocal, ProfileServer, c.Server.Profile)
+	}
 	if c.Server.Port < 1 || c.Server.Port > 65535 {
 		return fmt.Errorf("config: server.port %d out of range (1-65535)", c.Server.Port)
 	}

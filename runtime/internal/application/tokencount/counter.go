@@ -57,10 +57,25 @@ func Prefix(text, model string, limit int) string {
 	if limit <= 0 {
 		return ""
 	}
-	if len(text) <= limit || NearestCount(text, model) <= limit {
+	if len(text) <= limit {
 		return text
 	}
-	end := sort.Search(len(text), func(n int) bool { return NearestCount(text[:runeStart(text, n)], model) > limit })
+	lo := 0
+	hi := min(len(text), max(limit*6, 64))
+	for hi < len(text) && NearestCount(text[:runeStart(text, hi)], model) <= limit {
+		lo = hi
+		if hi > len(text)/2 {
+			hi = len(text)
+		} else {
+			hi *= 2
+		}
+	}
+	if hi == len(text) && NearestCount(text, model) <= limit {
+		return text
+	}
+	end := lo + sort.Search(hi-lo, func(d int) bool {
+		return NearestCount(text[:runeStart(text, lo+d)], model) > limit
+	})
 	return text[:runeStart(text, max(end-1, 0))]
 }
 
@@ -69,10 +84,27 @@ func Suffix(text, model string, limit int) string {
 	if limit <= 0 {
 		return ""
 	}
-	if len(text) <= limit || NearestCount(text, model) <= limit {
+	if len(text) <= limit {
 		return text
 	}
-	start := sort.Search(len(text), func(n int) bool { return NearestCount(text[runeEnd(text, n):], model) <= limit })
+	okStart := len(text)
+	span := min(len(text), max(limit*6, 64))
+	for span < len(text) && NearestCount(text[runeEnd(text, len(text)-span):], model) <= limit {
+		okStart = len(text) - span
+		if span > len(text)/2 {
+			span = len(text)
+		} else {
+			span *= 2
+		}
+	}
+	if span == len(text) && NearestCount(text, model) <= limit {
+		return text
+	}
+	lo := len(text) - span
+	hi := okStart
+	start := lo + sort.Search(hi-lo, func(d int) bool {
+		return NearestCount(text[runeEnd(text, lo+d):], model) <= limit
+	})
 	return text[runeEnd(text, start):]
 }
 

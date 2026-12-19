@@ -78,3 +78,48 @@ func TestOfflineExactCount_IsTheSameFromManyGoroutines(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestPrefixAndSuffix_MaximalityOnLargeMultilingualOutput(t *testing.T) {
+	chunk := "2026-12-19T00:12:34Z INFO [worker-3] requête traitée avec succès 東京 👨‍👩‍👧 latency=4.2ms payload={\"ok\":true,\"items\":[1,2,3,4,5]}\n"
+	large := strings.Repeat(chunk, 3000) // ~410 KB
+	for _, limit := range []int{1, 15, 250, 2000} {
+		p := Prefix(large, "glm-5", limit)
+		if got := NearestCount(p, "glm-5"); got > limit {
+			t.Fatalf("Prefix(limit=%d) has %d tokens > limit", limit, got)
+		}
+		if len(p) < len(large) {
+			_, rSize := utf8.DecodeRuneInString(large[len(p):])
+			if next := NearestCount(large[:len(p)+rSize], "glm-5"); next <= limit {
+				t.Fatalf("Prefix(limit=%d) not maximal: adding next rune gives %d tokens <= limit", limit, next)
+			}
+		}
+
+		s := Suffix(large, "glm-5", limit)
+		if got := NearestCount(s, "glm-5"); got > limit {
+			t.Fatalf("Suffix(limit=%d) has %d tokens > limit", limit, got)
+		}
+		if len(s) < len(large) {
+			prevIdx := len(large) - len(s)
+			_, rSize := utf8.DecodeLastRuneInString(large[:prevIdx])
+			if prev := NearestCount(large[prevIdx-rSize:], "glm-5"); prev <= limit {
+				t.Fatalf("Suffix(limit=%d) not maximal: prepending prev rune gives %d tokens <= limit", limit, prev)
+			}
+		}
+	}
+}
+
+func BenchmarkPrefix_500KB_To2000Tokens(b *testing.B) {
+	large := strings.Repeat(`{"file":"internal/server/daemon.go","line":412,"msg":"checking connection state and workspace diff"} `+"\n", 5000)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = Prefix(large, "glm-5", 2000)
+	}
+}
+
+func BenchmarkSuffix_500KB_To2000Tokens(b *testing.B) {
+	large := strings.Repeat(`{"file":"internal/server/daemon.go","line":412,"msg":"checking connection state and workspace diff"} `+"\n", 5000)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = Suffix(large, "glm-5", 2000)
+	}
+}

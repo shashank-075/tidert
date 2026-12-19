@@ -239,6 +239,7 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Get("/conversations/{conversation}/files/diff", d.v1ConversationFilesDiff)
 		r.Post("/conversations/{conversation}/files/review", d.v1ConversationFilesReview)
 		r.Get("/workspace", d.v1WorkspaceInspect)
+		r.Post("/workspace/git-init", d.v1WorkspaceGitInit)
 		r.Get("/workspace/files", d.v1WorkspaceFiles)
 		r.Get("/workspace/files/content", d.v1WorkspaceFileContent)
 		r.NotFound(func(w http.ResponseWriter, r *http.Request) {

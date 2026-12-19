@@ -30,7 +30,7 @@ func newFDCache(max int) *fdCache {
 	}
 	return &fdCache{
 		max:     max,
-		entries: make(map[string]*fdEntry, max),
+		entries: make(map[string]*fdEntry, min(max, 8)),
 		order:   list.New(),
 	}
 }

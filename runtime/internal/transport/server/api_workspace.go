@@ -43,6 +43,9 @@ func (d *Daemon) sessionWorkdir(ctx context.Context, sid string) (string, error)
 const workspaceCallTimeout = 120 * time.Second
 
 func (d *Daemon) invokeWorkspace(ctx context.Context, action, workdir string, extra map[string]any) (any, error) {
+	if d == nil || d.bus == nil {
+		return nil, fmt.Errorf("workspace service unavailable")
+	}
 	ctx, cancel := context.WithTimeout(ctx, workspaceCallTimeout)
 	defer cancel()
 	params := map[string]any{"workdir": workdir}

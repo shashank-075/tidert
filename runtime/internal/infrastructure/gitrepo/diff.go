@@ -2,12 +2,27 @@ package gitrepo
 
 import (
 	"bytes"
+	"time"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	fdiff "github.com/go-git/go-git/v5/plumbing/format/diff"
+	udiff "github.com/go-git/go-git/v5/utils/diff"
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
+
+func computeLineDiffs(oldContent, newContent string) []diffmatchpatch.Diff {
+	if oldContent == newContent {
+		return nil
+	}
+	if oldContent == "" {
+		return []diffmatchpatch.Diff{{Type: diffmatchpatch.DiffInsert, Text: newContent}}
+	}
+	if newContent == "" {
+		return []diffmatchpatch.Diff{{Type: diffmatchpatch.DiffDelete, Text: oldContent}}
+	}
+	return udiff.DoWithTimeout(oldContent, newContent, 250*time.Millisecond)
+}
 
 func encodeUnified(path, oldContent, newContent string, diffs []diffmatchpatch.Diff) (string, error) {
 	if oldContent == newContent {

@@ -59,6 +59,7 @@ func (x *MetaIndex) note(dir, user string) {
 }
 
 func (x *MetaIndex) forget(dir string) {
+	forgetCachedMeta(dir)
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	user := x.userOf[dir]
@@ -78,7 +79,7 @@ func (x *MetaIndex) build() {
 		if _, _, isSub := SubAgentSession(DecodeSessionDir(filepath.Base(dir))); isSub {
 			return nil
 		}
-		if m, err := ReadMeta(path); err == nil && m != nil {
+		if m, err := ReadMetaCached(path); err == nil && m != nil {
 			x.mu.Lock()
 			_, known := x.userOf[dir]
 			x.mu.Unlock()

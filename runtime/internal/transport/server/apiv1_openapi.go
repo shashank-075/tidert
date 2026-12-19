@@ -314,6 +314,9 @@ func v1OpenAPIPaths() map[string]map[string]any {
 		"/v1/workspace": {
 			"get": op("Inspect a local working directory, child folders, and Git branch metadata (allow_workdir only)"),
 		},
+		"/v1/workspace/git-init": {
+			"post": op("Initialize a Git repository in a local working directory (allow_workdir only)"),
+		},
 		"/v1/workspace/files": {
 			"get": op("List and search files in a local working directory before opening a conversation (allow_workdir only)"),
 		},
@@ -439,7 +442,7 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- `error`: `code`, `message`, `retryable`, `retry_after_seconds`.\n\n")
 	b.WriteString("## 4. Full Runtime Feature Endpoints\n\n")
 	b.WriteString("- Profile, time zone, locale and quota: `GET /v1/me` (includes `allow_workdir: true` when local host directory binding is permitted), `PATCH /v1/me` (`{\"timezone\":\"Europe/Paris\",\"locale\":\"fr\"}`).\n")
-	b.WriteString("- Pre-conversation local workspace & Git inspection (`allow_workdir: true` tokens): `GET /v1/workspace?workdir=/abs/path` (child `directories`, `parent`, `home`, `is_project`, and `git` `{is_repo, branch, head, detached, root}`), `GET /v1/workspace/files?workdir=/abs/path&q=...`, `GET /v1/workspace/files/content?workdir=/abs/path&path=...`.\n")
+	b.WriteString("- Pre-conversation local workspace & Git inspection (`allow_workdir: true` tokens): `GET /v1/workspace?workdir=/abs/path` (child `directories`, `parent`, `home`, `is_project`, and `git` `{is_repo, branch, head, detached, root}`), `POST /v1/workspace/git-init` (`{\"workdir\":\"/abs/path\"}`), `GET /v1/workspace/files?workdir=/abs/path&q=...`, `GET /v1/workspace/files/content?workdir=/abs/path&path=...`.\n")
 	b.WriteString("- File attachments: `POST /v1/files?name=doc.pdf` (raw binary or `multipart/form-data`), `GET /v1/files/{hash}?conversation={id}`.\n")
 	b.WriteString("- Speech dictation and live voice: `POST /v1/audio/transcriptions`, `POST /v1/conversations/{id}/voice`.\n")
 	b.WriteString("- Workspace files, editor and diffs: `GET /v1/conversations/{id}/files?q=...`, `GET|PUT /v1/conversations/{id}/files/content?path=...`, `POST .../files/ops`, `POST .../files/link`, `GET .../files/diff` (`data: [{path, status, validation, additions, deletions, diff}]`; use `entry.path` as card header and clear pending UI when `data` is `[]`), `POST .../files/review` (`{\"action\":\"approve\",\"paths\":[...]}` where omitting `paths` approves all pending edits; `{\"action\":\"reject\",\"paths\":[...]}`, or `{\"action\":\"reject\",\"all\":true}` to reject every pending edit, refused when the workspace is the user's own Git repository; `commit`; or `{\"action\":\"revert\",\"path\":\"...\",\"revision\":1}`).\n")

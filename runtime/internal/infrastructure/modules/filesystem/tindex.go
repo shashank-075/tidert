@@ -21,7 +21,7 @@ const (
 	tindexTTL          = 10 * time.Minute
 	tindexDirtyFloor   = 64
 	tindexDirtyPercent = 4
-	tindexMaxRoots     = 32
+	tindexMaxRoots     = 6
 )
 
 type tindexState int
@@ -258,9 +258,10 @@ func (t *tindex) buildLocked(gen int) (ok bool, ix *csindex.Index, path string, 
 	_ = os.Remove(tmp)
 
 	var attempted []string
+	peekBuf := make([]byte, 8192)
 	w := csindex.Create(tmp)
 	for _, p := range t.collectIndexable() {
-		r, closeFn, good := openForIndex(p, t.maxBytes)
+		r, closeFn, good := openForIndexBuf(p, t.maxBytes, peekBuf)
 		if !good {
 			continue
 		}
@@ -360,6 +361,10 @@ func (t *tindex) candidates(pattern string) (paths []string, usable bool) {
 }
 
 func openForIndex(path string, maxBytes int64) (io.Reader, func(), bool) {
+	return openForIndexBuf(path, maxBytes, make([]byte, 8192))
+}
+
+func openForIndexBuf(path string, maxBytes int64, peekBuf []byte) (io.Reader, func(), bool) {
 	st, err := os.Lstat(path)
 	if err != nil || !st.Mode().IsRegular() {
 		return nil, nil, false
@@ -375,12 +380,53 @@ func openForIndex(path string, maxBytes int64) (io.Reader, func(), bool) {
 	if err != nil {
 		return nil, nil, false
 	}
-	peek := make([]byte, 8192)
-	n, _ := io.ReadFull(f, peek)
-	peek = peek[:n]
+	n, _ := io.ReadFull(f, peekBuf)
+	peek := peekBuf[:n]
 	if isBinary(peek) {
 		_ = f.Close()
 		return nil, nil, false
 	}
 	return io.MultiReader(bytes.NewReader(peek), f), func() { _ = f.Close() }, true
+}
+
+func (m *tindexManager) purgeIdle(now time.Time) {
+	m.mu.Lock()
+	var victims []*tindex
+	for k, t := range m.byRoot {
+		t.mu.Lock()
+		last := t.usedAt
+		if last.IsZero() {
+			last = t.builtAt
+		}
+		idle := !t.building && t.state == tsReady && !last.IsZero() && now.Sub(last) > tindexTTL
+		t.mu.Unlock()
+		if idle {
+			victims = append(victims, t)
+			delete(m.byRoot, k)
+		}
+	}
+	m.mu.Unlock()
+
+	for _, victim := range victims {
+		victim.mu.Lock()
+		if victim.ix != nil {
+			_ = victim.ix.Close()
+			victim.ix = nil
+		}
+		if victim.openPath != "" {
+			_ = os.Remove(victim.openPath)
+			victim.openPath = ""
+		}
+		victim.unindexed = nil
+		victim.dirty = nil
+		victim.state = tsIdle
+		victim.mu.Unlock()
+	}
+}
+
+func PurgeIdleCaches() {
+	now := time.Now()
+	tindexes.purgeIdle(now)
+	sindexes.purgeIdle(now)
+	purgeIdleCGraphs(now)
 }

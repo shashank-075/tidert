@@ -2,12 +2,17 @@ package server
 
 import (
 	"context"
-	"github.com/tidert/tidert/runtime/internal/platform/safego"
 	"runtime/debug"
 	"time"
+
+	"github.com/tidert/tidert/runtime/internal/infrastructure/modules/filesystem"
+	"github.com/tidert/tidert/runtime/internal/platform/safego"
 )
 
-const quietBeforeRelease = 15 * time.Second
+const (
+	quietBeforeRelease = 15 * time.Second
+	bootSettleRelease  = 5 * time.Second
+)
 
 func releaseWhenQuiet(ctx context.Context, every time.Duration, activity func() uint64, release func()) {
 	t := time.NewTicker(every)
@@ -28,9 +33,38 @@ func releaseWhenQuiet(ctx context.Context, every time.Duration, activity func() 
 	}
 }
 
-func (d *Daemon) startMemoryRelease(ctx context.Context) {
-	if d.sessionRunner == nil {
-		return
+func (d *Daemon) noteMemoryActivity() {
+	if d != nil {
+		d.memActivity.Add(1)
 	}
-	safego.Go("server.releaseWhenQuiet", func() { releaseWhenQuiet(ctx, quietBeforeRelease, d.sessionRunner.turnsEnded.Load, debug.FreeOSMemory) })
+}
+
+func (d *Daemon) memoryActivityCount() uint64 {
+	var total uint64
+	if d.sessionRunner != nil {
+		total += d.sessionRunner.turnsEnded.Load()
+	}
+	if d.sessionStore != nil {
+		total += d.sessionStore.Stats().StatesEvicted
+	}
+	total += d.memActivity.Load()
+	return total
+}
+
+func releaseIdleDaemonMemory() {
+	filesystem.PurgeIdleCaches()
+	debug.FreeOSMemory()
+}
+
+func (d *Daemon) startMemoryRelease(ctx context.Context) {
+	safego.Go("server.releaseBootMemory", func() {
+		select {
+		case <-time.After(bootSettleRelease):
+			releaseIdleDaemonMemory()
+		case <-ctx.Done():
+		}
+	})
+	safego.Go("server.releaseWhenQuiet", func() {
+		releaseWhenQuiet(ctx, quietBeforeRelease, d.memoryActivityCount, releaseIdleDaemonMemory)
+	})
 }

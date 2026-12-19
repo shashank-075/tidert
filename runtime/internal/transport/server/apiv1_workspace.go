@@ -5,12 +5,14 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	gogit "github.com/go-git/go-git/v5"
 	"github.com/tidert/tidert/runtime/internal/application/workdir"
 )
 
@@ -318,6 +320,50 @@ func (d *Daemon) v1WorkspaceInspect(w http.ResponseWriter, r *http.Request) {
 		out["git"] = gitInfo
 	}
 	v1OK(w, http.StatusOK, out)
+}
+
+func (d *Daemon) v1WorkspaceGitInit(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Workdir string `json:"workdir"`
+	}
+	if !v1Decode(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Workdir) == "" {
+		v1Invalid(w, r, "workdir", "an absolute directory path is required")
+		return
+	}
+	wd, ok := d.v1ResolveAllowedWorkdir(w, r, req.Workdir)
+	if !ok {
+		return
+	}
+	if existing := v1InspectGitRepo(wd); existing != nil && existing.IsRepo {
+		v1OK(w, http.StatusOK, map[string]any{
+			"workdir":     wd,
+			"initialized": false,
+			"git":         existing,
+		})
+		return
+	}
+
+	cmd := exec.CommandContext(r.Context(), "git", "-C", wd, "init")
+	if err := cmd.Run(); err != nil {
+		if _, gerr := gogit.PlainInit(wd, false); gerr != nil {
+			v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+			return
+		}
+	}
+
+	_, _ = d.invokeWorkspace(r.Context(), "baseline", wd, nil)
+	gitInfo := v1InspectGitRepo(wd)
+	if gitInfo == nil {
+		gitInfo = &v1GitInfo{IsRepo: true, Branch: "main", Root: wd}
+	}
+	v1OK(w, http.StatusCreated, map[string]any{
+		"workdir":     wd,
+		"initialized": true,
+		"git":         gitInfo,
+	})
 }
 
 func (d *Daemon) v1WorkspaceFiles(w http.ResponseWriter, r *http.Request) {

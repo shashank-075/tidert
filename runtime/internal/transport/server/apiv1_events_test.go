@@ -29,6 +29,7 @@ func TestV1Events_APublicShapeForEachKindOfEvent(t *testing.T) {
 		{sessionstore.Event{Type: sessionstore.EventAssistantMessage, Message: &sessionstore.MessagePayload{Role: "assistant", Content: "Done", Reasoning: "Checked types first."}}, "message", map[string]any{"role": "assistant", "content": "Done", "reasoning": "Checked types first."}},
 		{sessionstore.Event{Type: sessionstore.EventCostUpdate, Cost: &sessionstore.CostPayload{TokensIn: 1200, TokensOut: 180, ReasoningTokens: 40, UsdTotal: 0.02}}, "usage.updated", map[string]any{"input_tokens": 1200, "output_tokens": 180, "reasoning_tokens": 40}},
 		{sessionstore.Event{Type: sessionstore.EventContextTokens, CtxTokens: &sessionstore.ContextTokensPayload{Total: 4000, Limit: 200000, Pressure: 0.02, WindowKnown: true}}, "context", map[string]any{"tokens": 4000, "limit": 200000, "pressure": 0.02, "window_known": true}},
+		{sessionstore.Event{Type: sessionstore.EventContextCompacting, CtxCompact: &sessionstore.ContextCompactPayload{CutoffSeq: 24, Strategy: "summarize", TokensBefore: 112000}}, "context.compacting", map[string]any{"cutoff_seq": 24, "strategy": "summarize", "used_tokens": 112000}},
 		{sessionstore.Event{Type: sessionstore.EventSessionRenamed, Meta: &sessionstore.MetaPayload{Title: "Fix token check"}}, "conversation.updated", map[string]any{"title": "Fix token check"}},
 		{sessionstore.Event{Type: sessionstore.EventToolCall, Tool: &sessionstore.ToolPayload{CallID: "c-str", Name: "filesystem__write", Status: "streaming", Detail: "README.md", LiveTokens: 120}}, "tool.progress", map[string]any{"id": "c-str", "name": "filesystem__write", "status": "streaming", "detail": "README.md", "live_tokens": 120}},
 		{sessionstore.Event{Type: sessionstore.EventToolCall, Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "mcp_shop.refund", Arguments: map[string]any{"order": "7"}, Status: "pending"}}, "tool.call", map[string]any{"id": "c1", "name": "mcp_shop.refund", "arguments": map[string]any{"order": "7"}}},
@@ -55,6 +56,7 @@ func TestV1Events_APublicShapeForEachKindOfEvent(t *testing.T) {
 		{sessionstore.Event{Type: sessionstore.EventSessionInterrupt}, "turn.ended", map[string]any{"status": "interrupted"}},
 		{sessionstore.Event{Type: sessionstore.EventTurnEnded, Turn: &sessionstore.TurnPayload{TurnID: "t", Status: "completed"}}, "turn.ended", map[string]any{"status": "completed"}},
 		{sessionstore.Event{Type: sessionstore.EventError, Error: &sessionstore.ErrorPayload{Code: "rate_limited", Message: "busy"}}, "error", map[string]any{"code": "rate_limited", "message": "busy", "retryable": true}},
+		{sessionstore.Event{Type: sessionstore.EventError, Error: &sessionstore.ErrorPayload{Code: "daemon_restarted", Message: `turn a9dc75f6-4f20-498a-b976-14f7597d5dfe was in phase "running" at daemon restart`}}, "error", map[string]any{"code": "daemon_restarted", "message": "The runtime restarted before this turn finished.", "retryable": true}},
 	} {
 		kind, data, ok := v1PublicEvent(c.ev)
 		raw, _ := json.Marshal(data)
@@ -397,5 +399,30 @@ func TestV1Events_MultiPlanSubmissionAndHydration(t *testing.T) {
 		if !strings.Contains(hydrated, want) {
 			t.Fatalf("missing %q in hydrated messages:\n%s", want, hydrated)
 		}
+	}
+}
+
+func TestV1Events_SanitizesTurnRetryMessage(t *testing.T) {
+	ev := sessionstore.Event{
+		Type:      sessionstore.EventTurnRetry,
+		SessionID: "conv-retry",
+		Retry: &sessionstore.RetryPayload{
+			Attempt:   2,
+			Max:       4,
+			Code:      "network_error",
+			Message:   `Post "https://gateway.internal.example/v1/chat/completions": dial tcp: lookup gateway.internal.example on 127.0.0.53:53: no such host`,
+			RetryInMs: 3000,
+		},
+	}
+	kind, data, ok := v1PublicEvent(ev)
+	if !ok || kind != "turn.retry" {
+		t.Fatalf("unexpected v1PublicEvent result: ok=%v kind=%q", ok, kind)
+	}
+	msg, _ := data["message"].(string)
+	if strings.Contains(msg, "gateway.internal.example") || strings.Contains(msg, "Post ") {
+		t.Fatalf("internal gateway URL leaked in turn.retry message: %q", msg)
+	}
+	if msg != "Network connection unavailable (DNS lookup failed)" {
+		t.Fatalf("unexpected sanitized retry message: %q", msg)
 	}
 }

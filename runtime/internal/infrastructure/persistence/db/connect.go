@@ -48,7 +48,7 @@ func Open(opts Options, logger *slog.Logger) (*gorm.DB, error) {
 	gcfg := &gorm.Config{
 		// A statement is prepared once, the least used ones are closed.
 		PrepareStmt:        true,
-		PrepareStmtMaxSize: 512,
+		PrepareStmtMaxSize: 128,
 		Logger:             newGormLogger(logger, opts.LogLevel),
 		NowFunc: func() time.Time {
 			return time.Now().UTC()
@@ -130,6 +130,9 @@ func SQLiteDSNWithPragmas(dsn string) string {
 	}
 	if !strings.Contains(dsn, "_pragma=synchronous") {
 		add = append(add, "_pragma=synchronous(NORMAL)")
+	}
+	if !strings.Contains(dsn, "_pragma=temp_store") {
+		add = append(add, "_pragma=temp_store(MEMORY)")
 	}
 	if len(add) == 0 {
 		return dsn

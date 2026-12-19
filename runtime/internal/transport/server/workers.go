@@ -230,7 +230,11 @@ func (d *Daemon) startTokenCounting() {
 		logger:           d.logger,
 	}
 	bg := contextsvc.NewBackground(counter, &contextViewSource{d: d}, d.onContextRecomputed).WithLogger(d.logger)
-	bg.Start(4)
+	countWorkers := d.cfg.Runtime.TokenCountWorkers
+	if countWorkers <= 0 {
+		countWorkers = 4
+	}
+	bg.Start(countWorkers)
 	d.contextBG.Store(bg)
 }
 

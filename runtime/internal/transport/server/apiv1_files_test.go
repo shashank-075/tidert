@@ -1,7 +1,9 @@
 package server
 
 import (
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -98,10 +100,17 @@ func TestV1Files_DiffAndReviewApproveAndRejectAllOrSelected(t *testing.T) {
 	owner := embedUserPrefix + u.ID
 	wd := t.TempDir()
 	orig := filepath.Join(wd, "src", "token.mjs")
+	targetFile := filepath.Join(wd, "target", "deploy.yaml")
 	if err := os.MkdirAll(filepath.Dir(orig), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Dir(targetFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(orig, []byte("export const active = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(targetFile, []byte("env: prod\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := x.d.invokeWorkspace(context.Background(), "baseline", wd, nil); err != nil {
@@ -115,6 +124,11 @@ func TestV1Files_DiffAndReviewApproveAndRejectAllOrSelected(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	rec, listOut := x.do(t, "GET", "/v1/conversations/"+sid+"/files?q=target/deploy.yaml", clientAuth, "")
+	if rec.Code != http.StatusOK || len(listOut["data"].([]any)) != 1 {
+		t.Fatalf("expected target/deploy.yaml to remain visible in file list, got: %d %v", rec.Code, listOut)
+	}
+
 	if err := os.WriteFile(orig, []byte("export const active = 2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +139,14 @@ func TestV1Files_DiffAndReviewApproveAndRejectAllOrSelected(t *testing.T) {
 	files, _ := diffOut["data"].([]any)
 	if len(files) != 1 {
 		t.Fatalf("expected 1 modified file, got: %v", diffOut)
+	}
+	legacyFiles, _ := diffOut["files"].([]any)
+	if len(legacyFiles) != 1 {
+		t.Fatalf("expected files array alongside data, got: %v", diffOut)
+	}
+	combinedDiff, _ := diffOut["diff"].(string)
+	if !strings.Contains(combinedDiff, "+export const active = 2") {
+		t.Fatalf("expected combined diff field on response, got: %q", combinedDiff)
 	}
 	f0 := files[0].(map[string]any)
 	if f0["path"] != "src/token.mjs" || !strings.Contains(f0["diff"].(string), "+export const active = 2") {
@@ -155,7 +177,83 @@ func TestV1Files_DiffAndReviewApproveAndRejectAllOrSelected(t *testing.T) {
 		t.Fatalf("POST /files/review approve all: %d %v", rec.Code, appOut)
 	}
 	rec, diffAfter := x.do(t, "GET", "/v1/conversations/"+sid+"/files/diff", clientAuth, "")
-	if rec.Code != http.StatusOK || len(diffAfter["data"].([]any)) != 0 {
-		t.Fatalf("expected 0 pending changes after approve all, got: %d %v", rec.Code, diffAfter)
+	if rec.Code != http.StatusOK || len(diffAfter["data"].([]any)) != 0 || len(diffAfter["files"].([]any)) != 0 || diffAfter["diff"] != "" {
+		t.Fatalf("expected 0 pending changes and empty combined diff after approve all, got: %d %v", rec.Code, diffAfter)
+	}
+}
+
+func TestV1OKCompressed_PooledGzipRoundTripsCleanly(t *testing.T) {
+	payload := map[string]any{
+		"data": strings.Repeat("optimized low-bandwidth 4g payload ", 120),
+	}
+	for i := 0; i < 8; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/v1/conversations/c1/messages", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		v1OKCompressed(rec, req, http.StatusOK, payload)
+		if got := rec.Header().Get("Content-Encoding"); got != "gzip" {
+			t.Fatalf("iter %d: Content-Encoding = %q, want gzip", i, got)
+		}
+		gr, err := gzip.NewReader(rec.Body)
+		if err != nil {
+			t.Fatalf("iter %d: gzip.NewReader: %v", i, err)
+		}
+		raw, err := io.ReadAll(gr)
+		_ = gr.Close()
+		if err != nil {
+			t.Fatalf("iter %d: ReadAll: %v", i, err)
+		}
+		var decoded map[string]string
+		if err := json.Unmarshal(raw, &decoded); err != nil || decoded["data"] != payload["data"] {
+			t.Fatalf("iter %d: round-trip mismatch: err=%v", i, err)
+		}
+	}
+}
+
+func TestV1SessionContainsQuery_ScansColdJournalWithoutHydratingState(t *testing.T) {
+	_, bus, _, paths, cleanup := setupBridge(t)
+	defer cleanup()
+	d := signingTestDaemon()
+	d.sessionStore = bus
+	d.sessionPaths = paths
+
+	sid := "cold-search-01"
+	if _, err := bus.AppendDurable(context.Background(), sessionstore.Event{
+		Type: sessionstore.EventSessionStarted, SessionID: sid, AppID: "coder", UserID: "u1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bus.AppendDurable(context.Background(), sessionstore.Event{
+		Type: sessionstore.EventUserMessage, SessionID: sid, AppID: "coder", UserID: "u1",
+		Message: &sessionstore.MessagePayload{Role: "user", Content: "optimiser la consommation RAM pour Abidjan et Dakar"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bus.Drop(sid)
+	if _, loaded := bus.LoadedState(sid); loaded {
+		t.Fatal("expected session to be evicted before cold search")
+	}
+
+	if !d.v1SessionContainsQuery(sid, "abidjan") {
+		t.Fatal("expected cold journal scan to match 'abidjan'")
+	}
+	if d.v1SessionContainsQuery(sid, "nonexistent_token_xyz") {
+		t.Fatal("unexpected match for absent query")
+	}
+	if _, loaded := bus.LoadedState(sid); loaded {
+		t.Fatal("cold journal search must not hydrate and retain SessionState in memory")
+	}
+}
+
+func BenchmarkV1OKCompressed_PooledGzip_64KB(b *testing.B) {
+	payload := map[string]any{
+		"data": strings.Repeat(`{"id":"42","role":"assistant","content":"optimisation memoire et vitesse du daemon tided"}`+"\n", 700),
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/conversations/c1/messages?include=parts", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		rec := httptest.NewRecorder()
+		v1OKCompressed(rec, req, http.StatusOK, payload)
 	}
 }

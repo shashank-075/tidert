@@ -257,8 +257,51 @@ func TestV1Workspace_AHiddenDirectoryIsNeverAWorkingDirectory(t *testing.T) {
 				t.Fatalf("%s opened a hidden directory: %d %v", path, rec.Code, out)
 			}
 		}
+		if rec, out := x.do(t, "POST", "/v1/workspace/git-init", auth, `{"workdir":"`+filepath.ToSlash(wd)+`"}`); rec.Code != http.StatusForbidden {
+			t.Fatalf("git-init opened a hidden directory: %d %v", rec.Code, out)
+		}
 	}
 	if rec, out := x.do(t, "GET", "/v1/workspace?workdir="+url.QueryEscape(home), auth, ""); rec.Code != http.StatusOK {
 		t.Fatalf("a plain directory was refused: %d %v", rec.Code, out)
+	}
+}
+
+func TestV1Workspace_GitInitCreatesRepositoryIdempotently(t *testing.T) {
+	x := newV1Harness(t)
+	projID, sk, _ := x.project(t, `{"enabled":true}`)
+	x.d.gdb.Model(&models.PublicProject{}).Where("id = ?", projID).Updates(map[string]any{
+		"owner_scope": publicapi.OperatorScope,
+		"agents":      `["shop"]`,
+	})
+	serverAuth := map[string]string{"Authorization": "Bearer " + sk}
+
+	rec, ideMint := x.do(t, "POST", "/v1/users/local-dev/token", serverAuth, `{"allow_workdir":true}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("mint allow_workdir: %d %v", rec.Code, ideMint)
+	}
+	ideAuth := map[string]string{"Authorization": "Bearer " + ideMint["token"].(string)}
+
+	plainDir := filepath.Join(t.TempDir(), "fresh-project")
+	if err := os.MkdirAll(plainDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	rec, before := x.do(t, "GET", "/v1/workspace?workdir="+url.QueryEscape(plainDir), ideAuth, "")
+	if rec.Code != http.StatusOK || before["git"] != nil {
+		t.Fatalf("expected plain folder without git info, got %d %v", rec.Code, before)
+	}
+
+	rec, initOut := x.do(t, "POST", "/v1/workspace/git-init", ideAuth, `{"workdir":`+`"`+filepath.ToSlash(plainDir)+`"}`)
+	if rec.Code != http.StatusCreated || initOut["initialized"] != true {
+		t.Fatalf("expected 201 initialized=true, got %d %v", rec.Code, initOut)
+	}
+	gitMap, _ := initOut["git"].(map[string]any)
+	if gitMap == nil || gitMap["is_repo"] != true {
+		t.Fatalf("expected git.is_repo=true after init, got %v", initOut)
+	}
+
+	rec, againOut := x.do(t, "POST", "/v1/workspace/git-init", ideAuth, `{"workdir":`+`"`+filepath.ToSlash(plainDir)+`"}`)
+	if rec.Code != http.StatusOK || againOut["initialized"] != false {
+		t.Fatalf("expected 200 initialized=false on repeat call, got %d %v", rec.Code, againOut)
 	}
 }

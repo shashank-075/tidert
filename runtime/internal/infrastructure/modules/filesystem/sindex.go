@@ -27,7 +27,10 @@ const (
 var sindexIgnoredDirs = map[string]bool{
 	".git": true, "node_modules": true, "vendor": true, "dist": true,
 	"build": true, "target": true, ".idea": true, ".vscode": true,
-	".next": true, "__pycache__": true, ".venv": true, "venv": true,
+	".next": true, ".nuxt": true, ".turbo": true, ".cache": true,
+	".gradle": true, ".pnpm-store": true, ".yarn": true,
+	"__pycache__": true, ".venv": true, "venv": true,
+	".tide": true, ".tide-bin": true, ".tide-data": true, ".tide-work": true,
 }
 
 type sChunk struct {
@@ -114,6 +117,28 @@ func (m *sindexManager) evictLRULocked() {
 	}
 	if oldestKey != "" {
 		delete(m.byRoot, oldestKey)
+	}
+}
+
+func (m *sindexManager) purgeIdle(now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, s := range m.byRoot {
+		s.mu.Lock()
+		last := s.usedAt
+		if last.IsZero() {
+			last = s.builtAt
+		}
+		idle := !s.building && s.ready && !last.IsZero() && now.Sub(last) > sindexTTL
+		if idle {
+			s.chunks = nil
+			s.bm25 = nil
+			s.ready = false
+		}
+		s.mu.Unlock()
+		if idle {
+			delete(m.byRoot, k)
+		}
 	}
 }
 

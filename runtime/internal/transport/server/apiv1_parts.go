@@ -484,6 +484,38 @@ func (d *Daemon) v1BuildRichMessages(sid, app string, snap sessionstore.SessionS
 			for _, b := range m.Attachments {
 				parts = append(parts, map[string]any{"type": "attachment", "hash": b.Hash, "name": b.Name, "mime": b.Mime, "size": b.Size})
 			}
+			var nextUserSeq uint64 = math.MaxUint64
+			for j := idx + 1; j < len(clientMsgs); j++ {
+				if clientMsgs[j].Role == "user" {
+					nextUserSeq = clientMsgs[j].Seq
+					break
+				}
+			}
+			var turnIn, turnOut, turnReasoning, turnCacheRead int64
+			var turnCalls int
+			for _, tu := range snap.TurnUsage {
+				if tu.UserSeq >= m.Seq && tu.UserSeq < nextUserSeq {
+					turnIn += tu.TokensIn
+					turnOut += tu.TokensOut
+					turnReasoning += tu.ReasoningTokens
+					turnCacheRead += tu.CacheReadTokens
+					turnCalls += tu.LLMCalls
+				}
+			}
+			if turnCalls > 0 || turnIn > 0 || turnOut > 0 {
+				turnUsage := map[string]any{
+					"input_tokens":  turnIn,
+					"output_tokens": turnOut,
+					"llm_calls":     turnCalls,
+				}
+				if turnReasoning > 0 {
+					turnUsage["reasoning_tokens"] = turnReasoning
+				}
+				if turnCacheRead > 0 {
+					turnUsage["cache_read_tokens"] = turnCacheRead
+				}
+				item["usage"] = turnUsage
+			}
 			item["parts"] = nonNil(parts)
 			out = append(out, item)
 			continue

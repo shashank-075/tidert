@@ -1,14 +1,17 @@
 package server
 
 import (
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -22,7 +25,53 @@ const (
 	v1FileContentMax = 200 * 1024
 )
 
-var v1SkippedDirs = map[string]bool{"node_modules": true, "__pycache__": true, "venv": true, ".venv": true}
+var v1SkippedDirs = map[string]bool{
+	"node_modules": true,
+	"__pycache__":  true,
+	"venv":         true,
+	".venv":        true,
+	".next":        true,
+	".nuxt":        true,
+	".turbo":       true,
+	".gradle":      true,
+	".pnpm-store":  true,
+	".yarn":        true,
+	".tide":        true,
+	".tide-bin":    true,
+	".tide-data":   true,
+	".tide-work":   true,
+}
+
+var v1GzipWriterPool = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.DefaultCompression)
+		return w
+	},
+}
+
+func v1OKCompressed(w http.ResponseWriter, r *http.Request, status int, body any) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		v1OK(w, status, body)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if len(raw) >= 2048 && r != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Vary", "Accept-Encoding")
+		w.WriteHeader(status)
+		gz := v1GzipWriterPool.Get().(*gzip.Writer)
+		gz.Reset(w)
+		_, _ = gz.Write(raw)
+		_ = gz.Close()
+		gz.Reset(io.Discard)
+		v1GzipWriterPool.Put(gz)
+		return
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
+	_, _ = w.Write([]byte("\n"))
+}
 
 type v1File struct {
 	Path       string `json:"path"`
@@ -62,7 +111,7 @@ func (d *Daemon) v1ConversationFiles(w http.ResponseWriter, r *http.Request) {
 			out["git"] = gitInfo
 		}
 	}
-	v1OK(w, http.StatusOK, out)
+	v1OKCompressed(w, r, http.StatusOK, out)
 }
 
 func v1ValidRelativeFilePath(rel string) (string, bool) {
@@ -370,8 +419,11 @@ func v1NormalizeWorkspaceDiff(data any) any {
 	files := make([]map[string]any, 0, len(rawFiles))
 	var combined []string
 	for _, entry := range rawFiles {
-		item := make(map[string]any, len(entry)+3)
+		item := make(map[string]any, 6)
 		for k, v := range entry {
+			if k == "unified_diff_pending" || k == "insertions_pending" || k == "deletions_pending" {
+				continue
+			}
 			item[k] = v
 		}
 		unified, _ := entry["unified_diff_pending"].(string)
@@ -389,10 +441,13 @@ func v1NormalizeWorkspaceDiff(data any) any {
 	}
 	out := make(map[string]any, len(m)+4)
 	for k, v := range m {
+		if k == "files" {
+			continue
+		}
 		out[k] = v
 	}
-	out["files"] = files
 	out["data"] = files
+	out["files"] = files
 	out["diff"] = strings.Join(combined, "\n")
 	out["next_cursor"] = nil
 	return out
@@ -424,7 +479,7 @@ func (d *Daemon) v1ConversationFilesDiff(w http.ResponseWriter, r *http.Request)
 			v1OK(w, http.StatusOK, map[string]any{"path": cleanRel, "diff": "", "unified": "", "additions": 0, "deletions": 0})
 			return
 		}
-		v1OK(w, http.StatusOK, v1NormalizeWorkspaceDiff(data))
+		v1OKCompressed(w, r, http.StatusOK, v1NormalizeWorkspaceDiff(data))
 		return
 	}
 	data, err := d.invokeWorkspace(r.Context(), "changes", wd, map[string]any{"include_diffs": true})
@@ -432,7 +487,7 @@ func (d *Daemon) v1ConversationFilesDiff(w http.ResponseWriter, r *http.Request)
 		v1OK(w, http.StatusOK, map[string]any{"data": []any{}, "files": []any{}, "diff": "", "count": 0, "next_cursor": nil})
 		return
 	}
-	v1OK(w, http.StatusOK, v1NormalizeWorkspaceDiff(data))
+	v1OKCompressed(w, r, http.StatusOK, v1NormalizeWorkspaceDiff(data))
 }
 
 func (d *Daemon) v1ConversationFilesReview(w http.ResponseWriter, r *http.Request) {

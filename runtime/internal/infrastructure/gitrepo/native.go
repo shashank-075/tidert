@@ -165,6 +165,18 @@ func InitRepo(workdir, remoteURL, branch string) error {
 }
 
 func NativeStatus(workdir string) (uncommitted int, head string, err error) {
+	gitDir := filepath.Join(workdir, ".git")
+	if !HasGitRepo(workdir) {
+		return 0, "", ErrNoNativeRepo
+	}
+	if ch, ok := fastGitChanges(gitDir, workdir); ok {
+		if sha, unborn, hok := fastGitHeadSHA(gitDir); hok {
+			if !unborn {
+				head = sha
+			}
+			return len(ch), head, nil
+		}
+	}
 	repo, wt, err := nativeOpen(workdir)
 	if err != nil {
 		return 0, "", err

@@ -257,7 +257,7 @@ func (d *Daemon) v1ExportConversation(w http.ResponseWriter, r *http.Request) {
 	body["agent"] = agent
 	delete(body, "session_id")
 	delete(body, "app_id")
-	v1OK(w, http.StatusOK, body)
+	v1OKCompressed(w, r, http.StatusOK, body)
 }
 
 func (d *Daemon) v1ListTasks(w http.ResponseWriter, r *http.Request) {

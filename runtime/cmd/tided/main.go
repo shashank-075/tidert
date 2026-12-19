@@ -69,6 +69,7 @@ func (p *program) Start(service.Service) error {
 	if err != nil {
 		return fmt.Errorf("config load: %w", err)
 	}
+	memwatch.TuneRuntime(cfg.IsLocal(), nil)
 	// Refuse to be the second daemon on this data directory. Two of them share
 	// one database and one apps tree, so the newcomer quietly corrupts the
 	// state of the one already serving.

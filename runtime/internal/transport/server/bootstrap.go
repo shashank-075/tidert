@@ -202,6 +202,7 @@ type Daemon struct {
 	streams streamsEnd
 	// stopServices stops what Start started, once the turns are over.
 	stopServices context.CancelFunc
+	memActivity  atomic.Uint64
 	cfgMu        sync.RWMutex
 	cfgPath      string
 }
@@ -989,7 +990,10 @@ func (d *Daemon) buildEngine() {
 	}
 	d.compactor = compactor
 	if !contextBGSummaryDisabled() {
-		workers := 8
+		workers := d.cfg.Runtime.SummaryWorkers
+		if workers <= 0 {
+			workers = 8
+		}
 		sm := newSummaryMaintainer(d.sessionStore, compactor, d.llmClient, d.logger)
 		sm.Start(workers)
 		d.summaryMaintainer = sm

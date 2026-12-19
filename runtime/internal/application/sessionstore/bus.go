@@ -596,6 +596,16 @@ func (b *Bus) AppendMany(ctx context.Context, evs []Event) ([]uint64, error) {
 	return out, nil
 }
 
+func (b *Bus) LoadedState(sid string) (*SessionState, bool) {
+	if sid == "" {
+		return nil, false
+	}
+	if s, ok := b.states.Load(sid); ok {
+		return s.(*SessionState), true
+	}
+	return nil, false
+}
+
 // Peek reads a session without keeping it: the one in memory as it is, without counting as a use (so idle
 // eviction still frees it), else read from disk and let go. For watchers that look at many sessions often.
 func (b *Bus) Peek(sid string) (*SessionState, error) {

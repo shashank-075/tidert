@@ -8,8 +8,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
+
+type cachedMetaEntry struct {
+	modNano int64
+	size    int64
+	meta    Meta
+}
+
+var metaFileCache sync.Map // clean meta.json path -> cachedMetaEntry
+
+func forgetCachedMeta(dir string) {
+	metaFileCache.Delete(filepath.Join(filepath.Clean(dir), metaFilename))
+}
 
 type Meta struct {
 	SessionID      string `json:"session_id"`
@@ -59,6 +72,36 @@ func ReadMeta(path string) (*Meta, error) {
 	return &m, nil
 }
 
+func ReadMetaCached(path string) (*Meta, error) {
+	clean := filepath.Clean(path)
+	info, err := os.Stat(clean)
+	if err != nil {
+		metaFileCache.Delete(clean)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("meta stat: %w", err)
+	}
+	if info.Size() == 0 {
+		return nil, nil
+	}
+	modNano := info.ModTime().UnixNano()
+	sz := info.Size()
+	if v, ok := metaFileCache.Load(clean); ok {
+		ce := v.(cachedMetaEntry)
+		if ce.modNano == modNano && ce.size == sz {
+			cp := ce.meta
+			return &cp, nil
+		}
+	}
+	m, err := ReadMeta(clean)
+	if err != nil || m == nil {
+		return m, err
+	}
+	metaFileCache.Store(clean, cachedMetaEntry{modNano: modNano, size: sz, meta: *m})
+	return m, nil
+}
+
 func WriteMetaAtomic(dir string, m *Meta, fsync bool) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("meta mkdir: %w", err)
@@ -89,8 +132,18 @@ func WriteMetaAtomic(dir string, m *Meta, fsync bool) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("meta close: %w", err)
 	}
-	if err := os.Rename(tmpPath, filepath.Join(dir, metaFilename)); err != nil {
+	finalPath := filepath.Clean(filepath.Join(dir, metaFilename))
+	if err := os.Rename(tmpPath, finalPath); err != nil {
 		return fmt.Errorf("meta rename: %w", err)
+	}
+	if info, stErr := os.Stat(finalPath); stErr == nil {
+		metaFileCache.Store(finalPath, cachedMetaEntry{
+			modNano: info.ModTime().UnixNano(),
+			size:    info.Size(),
+			meta:    *m,
+		})
+	} else {
+		metaFileCache.Delete(finalPath)
 	}
 	noteMeta(dir, m)
 	return nil

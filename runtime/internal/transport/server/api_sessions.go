@@ -1596,18 +1596,40 @@ func (d *Daemon) walkSessionMeta(appID, userID string) ([]sessionSummary, error)
 			paths = append(paths, path)
 		}
 	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	if len(paths) <= 32 {
+		out := make([]sessionSummary, 0, len(paths))
+		for i := range paths {
+			if s := d.readSessionSummary(paths[i], appID, userID); s != nil {
+				out = append(out, *s)
+			}
+		}
+		return out, nil
+	}
 	summaries := make([]*sessionSummary, len(paths))
-	sem := make(chan struct{}, 16)
+	workers := min(4, len(paths))
+	var nextIdx int
+	var idxMu sync.Mutex
 	var wg sync.WaitGroup
-	for i := range paths {
+	for w := 0; w < workers; w++ {
 		wg.Add(1)
-		sem <- struct{}{}
-		go func(i int) {
+		go func() {
 			defer safego.Recover("server.walkSessionMeta")
 			defer wg.Done()
-			defer func() { <-sem }()
-			summaries[i] = d.readSessionSummary(paths[i], appID, userID)
-		}(i)
+			for {
+				idxMu.Lock()
+				i := nextIdx
+				if i >= len(paths) {
+					idxMu.Unlock()
+					return
+				}
+				nextIdx++
+				idxMu.Unlock()
+				summaries[i] = d.readSessionSummary(paths[i], appID, userID)
+			}
+		}()
 	}
 	wg.Wait()
 	out := make([]sessionSummary, 0, len(paths))
@@ -1621,7 +1643,7 @@ func (d *Daemon) walkSessionMeta(appID, userID string) ([]sessionSummary, error)
 
 func (d *Daemon) readSessionSummary(path, appID, userID string) *sessionSummary {
 	dir := filepath.Dir(path)
-	meta, err := sessionstore.ReadMeta(path)
+	meta, err := sessionstore.ReadMetaCached(path)
 	if err != nil || meta == nil {
 		return nil
 	}

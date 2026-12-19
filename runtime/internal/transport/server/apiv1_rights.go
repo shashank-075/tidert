@@ -129,6 +129,7 @@ var v1Rights = []v1ScopedRoute{
 	{http.MethodDelete, "/v1/plans/{plan}", v1ProjectKey, v1NotDelegated},
 
 	{http.MethodGet, "/v1/workspace", v1LocalFolders, v1NotDelegated},
+	{http.MethodPost, "/v1/workspace/git-init", v1LocalFolders, v1NotDelegated},
 	{http.MethodGet, "/v1/workspace/files", v1LocalFolders, v1NotDelegated},
 	{http.MethodGet, "/v1/workspace/files/content", v1LocalFolders, v1NotDelegated},
 }

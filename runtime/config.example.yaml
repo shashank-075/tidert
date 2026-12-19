@@ -11,6 +11,9 @@
 server:
   host: "127.0.0.1"
   port: 8000
+  # profile: "local" sizes the runtime for one person on a laptop, "server"
+  # for a team or a host; unset, local means neither cloud nor auth is on.
+  # profile: "server"
   read_timeout: "30s"
   write_timeout: "30s"
   shutdown_timeout: "30s"
