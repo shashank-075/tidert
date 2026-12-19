@@ -4,9 +4,34 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/maximhq/bifrost/core/schemas"
 )
+
+func envPositiveInt(key string, fallback int) int {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return fallback
+}
+
+func newProviderConfig() *schemas.ProviderConfig {
+	cfg := &schemas.ProviderConfig{
+		NetworkConfig: schemas.NetworkConfig{
+			MaxConnsPerHost: envPositiveInt("TIDE_GATEWAY_PROVIDER_MAX_CONNS_PER_HOST", 32768),
+		},
+	}
+	if c := envPositiveInt("TIDE_GATEWAY_PROVIDER_CONCURRENCY", 0); c > 0 {
+		cfg.ConcurrencyAndBufferSize.Concurrency = c
+	}
+	if b := envPositiveInt("TIDE_GATEWAY_PROVIDER_BUFFER_SIZE", 0); b > 0 {
+		cfg.ConcurrencyAndBufferSize.BufferSize = b
+	}
+	return cfg
+}
 
 type StaticAccount struct {
 	providers map[schemas.ModelProvider]providerEntry
@@ -29,7 +54,7 @@ func (a *StaticAccount) AddFromEnv(provider schemas.ModelProvider, envVar string
 		return fmt.Errorf("env var %s not set for provider %s", envVar, provider)
 	}
 	a.providers[provider] = providerEntry{
-		config: &schemas.ProviderConfig{},
+		config: newProviderConfig(),
 		keys: []schemas.Key{{
 			ID:     fmt.Sprintf("%s-default", provider),
 			Value:  schemas.SecretVar{Val: apiKey},

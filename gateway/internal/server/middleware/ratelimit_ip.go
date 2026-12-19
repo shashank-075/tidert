@@ -15,9 +15,17 @@ import (
 const TrustedProxiesEnv = "TIDE_GATEWAY_TRUSTED_PROXIES"
 
 func RateLimitByIP(rl *ratelimit.Limiter, trustProxyHeaders bool) func(http.Handler) http.Handler {
+	return RateLimitByIPWithServiceProof(rl, trustProxyHeaders, "")
+}
+
+func RateLimitByIPWithServiceProof(rl *ratelimit.Limiter, trustProxyHeaders bool, serviceProof string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if rl == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if serviceProof != "" && serviceProofValid(r, serviceProof) {
 				next.ServeHTTP(w, r)
 				return
 			}

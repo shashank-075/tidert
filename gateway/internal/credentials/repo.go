@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/safego"
@@ -59,9 +60,11 @@ type Repo struct {
 	pool   *db.Pool
 	cipher *Cipher
 
-	cache       sync.Map // "alias:"+alias OR "cred:"+credID -> cachedCred
-	routesCache sync.Map // alias(string) -> cachedRoutes
-	ttl         time.Duration
+	cache         sync.Map
+	routesCache   sync.Map
+	providerCache sync.Map
+	sf            singleflight.Group
+	ttl           time.Duration
 }
 
 type cachedCred struct {
@@ -85,25 +88,27 @@ func NewRepo(pool *db.Pool, cipher *Cipher, ttl time.Duration) *Repo {
 	}
 }
 
-func (r *Repo) routesCacheGet(alias string) ([]Resolved, bool) {
+func (r *Repo) routesCacheGet(alias string) (routes []Resolved, fresh bool, found bool) {
 	if v, ok := r.routesCache.Load(alias); ok {
 		c := v.(cachedRoutes)
-		if time.Now().Before(c.expireAt) {
-			return c.value, true
-		}
+		return c.value, time.Now().Before(c.expireAt), true
 	}
-	return nil, false
+	return nil, false, false
 }
 
 func (r *Repo) routesCachePut(alias string, v []Resolved) {
 	r.routesCache.Store(alias, cachedRoutes{value: v, expireAt: time.Now().Add(r.ttl)})
 }
 
-// InvalidateRoutes drops the cached route fan-out for one alias so the
-// next ResolveAllRoutesForAlias re-reads from DB. Called by the cluster
-// sync listener on `gateway_config_cache_changed` events of kind
-// "route" / "credential" / "provider".
+func (r *Repo) clearProviderCache() {
+	r.providerCache.Range(func(k, _ any) bool {
+		r.providerCache.Delete(k)
+		return true
+	})
+}
+
 func (r *Repo) InvalidateRoutes(alias string) {
+	r.clearProviderCache()
 	if alias == "" {
 		r.routesCache.Range(func(k, _ any) bool {
 			r.routesCache.Delete(k)
@@ -114,14 +119,12 @@ func (r *Repo) InvalidateRoutes(alias string) {
 	r.routesCache.Delete(alias)
 }
 
-func (r *Repo) cacheGet(key string) (Resolved, bool) {
+func (r *Repo) cacheGet(key string) (val Resolved, fresh bool, found bool) {
 	if v, ok := r.cache.Load(key); ok {
 		c := v.(cachedCred)
-		if time.Now().Before(c.expireAt) {
-			return c.value, true
-		}
+		return c.value, time.Now().Before(c.expireAt), true
 	}
-	return Resolved{}, false
+	return Resolved{}, false, false
 }
 
 func (r *Repo) cachePut(key string, v Resolved) {
@@ -130,10 +133,9 @@ func (r *Repo) cachePut(key string, v Resolved) {
 
 func (r *Repo) Invalidate(key string) {
 	r.cache.Delete(key)
+	r.clearProviderCache()
 }
 
-// InvalidateAll empties the decrypted credential cache so the next resolve
-// reads fresh data from the DB. Called by /admin/diag/refresh-cache.
 func (r *Repo) InvalidateAll() {
 	r.cache.Range(func(k, _ any) bool {
 		r.cache.Delete(k)
@@ -169,10 +171,32 @@ func (r *Repo) Resolve(ctx context.Context, alias string) (Resolved, error) {
 // returns as soon as the row is decrypted.
 func (r *Repo) ResolveForProvider(ctx context.Context, alias, providerSlugFallback string) (Resolved, error) {
 	cacheKey := "alias:" + alias
-	if v, ok := r.cacheGet(cacheKey); ok {
+	if v, fresh, found := r.cacheGet(cacheKey); found {
+		if !fresh {
+			safego.Go("credentials.refreshAlias", func() {
+				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _, _ = r.sf.Do("cred:"+cacheKey+":"+providerSlugFallback, func() (any, error) {
+					return r.loadAndCacheForProvider(bg, cacheKey, alias, providerSlugFallback)
+				})
+			})
+		}
 		return v, nil
 	}
 
+	val, err, _ := r.sf.Do("cred:"+cacheKey+":"+providerSlugFallback, func() (any, error) {
+		if v, fresh, found := r.cacheGet(cacheKey); found && fresh {
+			return v, nil
+		}
+		return r.loadAndCacheForProvider(ctx, cacheKey, alias, providerSlugFallback)
+	})
+	if err != nil {
+		return Resolved{}, err
+	}
+	return val.(Resolved), nil
+}
+
+func (r *Repo) loadAndCacheForProvider(ctx context.Context, cacheKey, alias, providerSlugFallback string) (Resolved, error) {
 	resolved, err := r.resolveOneShot(ctx, alias)
 	if err == nil {
 		r.cachePut(cacheKey, resolved)
@@ -253,9 +277,31 @@ func (r *Repo) resolveOneShot(ctx context.Context, alias string) (Resolved, erro
 // One DB round-trip; cheap even with many routes per alias because the
 // payloads are small (encrypted_value plus metadata).
 func (r *Repo) ResolveAllRoutesForAlias(ctx context.Context, alias string) ([]Resolved, error) {
-	if cached, ok := r.routesCacheGet(alias); ok {
+	if cached, fresh, found := r.routesCacheGet(alias); found {
+		if !fresh {
+			safego.Go("credentials.refreshRoutes", func() {
+				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _, _ = r.sf.Do("routes:"+alias, func() (any, error) {
+					return r.queryRoutesForAlias(bg, alias)
+				})
+			})
+		}
 		return cached, nil
 	}
+	val, err, _ := r.sf.Do("routes:"+alias, func() (any, error) {
+		if cached, fresh, found := r.routesCacheGet(alias); found && fresh {
+			return cached, nil
+		}
+		return r.queryRoutesForAlias(ctx, alias)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return val.([]Resolved), nil
+}
+
+func (r *Repo) queryRoutesForAlias(ctx context.Context, alias string) ([]Resolved, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT
 		  r.credential_id, r.provider_slug, r.real_model_id,
@@ -325,6 +371,35 @@ func (r *Repo) ResolveAllRoutesForAlias(ctx context.Context, alias string) ([]Re
 // PickBestRoute's tie-break favours the freshly-rotated key when health
 // scores are equal.
 func (r *Repo) ListActiveForProvider(ctx context.Context, providerSlug string) ([]Resolved, error) {
+	if v, ok := r.providerCache.Load(providerSlug); ok {
+		c := v.(cachedRoutes)
+		if !time.Now().Before(c.expireAt) {
+			safego.Go("credentials.refreshProvider", func() {
+				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _, _ = r.sf.Do("provider:"+providerSlug, func() (any, error) {
+					return r.queryActiveForProvider(bg, providerSlug)
+				})
+			})
+		}
+		return c.value, nil
+	}
+	val, err, _ := r.sf.Do("provider:"+providerSlug, func() (any, error) {
+		if v, ok := r.providerCache.Load(providerSlug); ok {
+			c := v.(cachedRoutes)
+			if time.Now().Before(c.expireAt) {
+				return c.value, nil
+			}
+		}
+		return r.queryActiveForProvider(ctx, providerSlug)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return val.([]Resolved), nil
+}
+
+func (r *Repo) queryActiveForProvider(ctx context.Context, providerSlug string) ([]Resolved, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT c.id, c.provider_slug, c.label, c.encrypted_value, c.category,
 		       p.auth_type, p.compat, COALESCE(p.metadata, '{}'::jsonb)
@@ -365,6 +440,7 @@ func (r *Repo) ListActiveForProvider(ctx context.Context, providerSlug string) (
 	if rerr := rows.Err(); rerr != nil {
 		return nil, rerr
 	}
+	r.providerCache.Store(providerSlug, cachedRoutes{value: out, expireAt: time.Now().Add(r.ttl)})
 	return out, nil
 }
 

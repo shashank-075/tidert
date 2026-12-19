@@ -1,9 +1,7 @@
-// Lock-free per-user rate limiter. Buckets live in a sync.Map so concurrent
-// Allow() calls from different users never serialise on a shared mutex; each
-// bucket's golang.org/x/time/rate.Limiter is already goroutine-safe.
 package ratelimit
 
 import (
+	"hash/maphash"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,14 +11,22 @@ import (
 	"github.com/tidert/tidert/gateway/internal/safego"
 )
 
-const maxLimiterBuckets = 65536
+const (
+	limiterShardCount  = 256
+	maxBucketsPerShard = 4096
+)
+
+var limiterSeed = maphash.MakeSeed()
+
+type limiterShard struct {
+	mu      sync.RWMutex
+	buckets map[string]*entry
+}
 
 type Limiter struct {
-	rps      rate.Limit
-	burst    int
-	buckets  sync.Map
-	count    atomic.Int64
-	overflow *rate.Limiter
+	rps    rate.Limit
+	burst  int
+	shards [limiterShardCount]limiterShard
 
 	maxAge   time.Duration
 	gcMu     sync.Mutex
@@ -35,40 +41,87 @@ type entry struct {
 }
 
 func New(rps float64, burst int) *Limiter {
-	return &Limiter{
+	l := &Limiter{
 		rps:      rate.Limit(rps),
 		burst:    burst,
-		overflow: rate.NewLimiter(rate.Limit(rps), burst),
 		maxAge:   10 * time.Minute,
 		gcPeriod: time.Minute,
 	}
+	for i := range l.shards {
+		l.shards[i].buckets = make(map[string]*entry)
+	}
+	return l
+}
+
+func (l *Limiter) shard(key string) *limiterShard {
+	return &l.shards[maphash.String(limiterSeed, key)&(limiterShardCount-1)]
 }
 
 func (l *Limiter) Allow(userID string) bool {
 	now := time.Now()
-	var e *entry
-	if v, ok := l.buckets.Load(userID); ok {
-		e = v.(*entry)
-	} else {
-		if l.count.Load() >= maxLimiterBuckets {
-			safego.Go("ratelimit.gc", func() { l.gc(now) })
-			return l.overflow.Allow()
-		}
-		fresh := &entry{limiter: rate.NewLimiter(l.rps, l.burst)}
-		fresh.lastSeen.Store(now.UnixNano())
-		if actual, loaded := l.buckets.LoadOrStore(userID, fresh); loaded {
-			e = actual.(*entry)
-		} else {
-			l.count.Add(1)
-			e = fresh
-		}
-	}
-	e.lastSeen.Store(now.UnixNano())
+	nowNano := now.UnixNano()
+	sh := l.shard(userID)
 
-	if next := l.nextGC.Load(); now.UnixNano() >= next && l.nextGC.CompareAndSwap(next, now.Add(l.gcPeriod).UnixNano()) {
+	sh.mu.RLock()
+	e := sh.buckets[userID]
+	sh.mu.RUnlock()
+
+	if e == nil {
+		sh.mu.Lock()
+		e = sh.buckets[userID]
+		if e == nil {
+			if len(sh.buckets) >= maxBucketsPerShard {
+				l.evictInShardLocked(sh, nowNano)
+			}
+			e = &entry{limiter: rate.NewLimiter(l.rps, l.burst)}
+			e.lastSeen.Store(nowNano)
+			sh.buckets[userID] = e
+		}
+		sh.mu.Unlock()
+	} else {
+		e.lastSeen.Store(nowNano)
+	}
+
+	if next := l.nextGC.Load(); nowNano >= next && l.nextGC.CompareAndSwap(next, now.Add(l.gcPeriod).UnixNano()) {
 		safego.Go("ratelimit.gc", func() { l.gc(now) })
 	}
 	return e.limiter.Allow()
+}
+
+func (l *Limiter) evictInShardLocked(sh *limiterShard, nowNano int64) {
+	cutoff := nowNano - int64(l.maxAge)
+	evicted := 0
+	var oldestKey string
+	var oldestSeen int64
+	sampled := 0
+	for k, v := range sh.buckets {
+		seen := v.lastSeen.Load()
+		if seen < cutoff {
+			delete(sh.buckets, k)
+			evicted++
+			if evicted >= 64 {
+				return
+			}
+			continue
+		}
+		if sampled < 16 {
+			if oldestKey == "" || seen < oldestSeen {
+				oldestKey = k
+				oldestSeen = seen
+			}
+			sampled++
+			if evicted > 0 && sampled >= 16 {
+				return
+			}
+		} else if evicted > 0 {
+			return
+		} else {
+			break
+		}
+	}
+	if evicted == 0 && oldestKey != "" {
+		delete(sh.buckets, oldestKey)
+	}
 }
 
 func (l *Limiter) gc(now time.Time) {
@@ -78,34 +131,36 @@ func (l *Limiter) gc(now time.Time) {
 	defer l.gcMu.Unlock()
 	l.sweeps.Add(1)
 	cutoff := now.Add(-l.maxAge).UnixNano()
-	l.buckets.Range(func(k, v any) bool {
-		e := v.(*entry)
-		if e.lastSeen.Load() < cutoff {
-			if _, loaded := l.buckets.LoadAndDelete(k); loaded {
-				l.count.Add(-1)
+	for i := range l.shards {
+		sh := &l.shards[i]
+		sh.mu.Lock()
+		for k, e := range sh.buckets {
+			if e.lastSeen.Load() < cutoff {
+				delete(sh.buckets, k)
 			}
 		}
-		return true
-	})
+		sh.mu.Unlock()
+	}
 }
 
 func (l *Limiter) Size() int {
 	n := 0
-	l.buckets.Range(func(_, _ any) bool { n++; return true })
+	for i := range l.shards {
+		sh := &l.shards[i]
+		sh.mu.RLock()
+		n += len(sh.buckets)
+		sh.mu.RUnlock()
+	}
 	return n
 }
 
-// Snapshot returns the user's current token budget so middleware can
-// expose X-RateLimit-* headers (Limit / Remaining / Reset). Reset is
-// in seconds-from-now until the bucket refills to full burst. Returns
-// (burst, burst, 0) for users that have never been seen — they have a
-// full budget. Read-only, never mutates state.
 func (l *Limiter) Snapshot(userID string) (limit int, remaining int, resetSeconds int) {
 	limit = l.burst
-	if v, ok := l.buckets.Load(userID); ok {
-		e := v.(*entry)
-		// rate.Limiter.Tokens() returns the float bucket level at this
-		// instant. Floor to int for header transport.
+	sh := l.shard(userID)
+	sh.mu.RLock()
+	e := sh.buckets[userID]
+	sh.mu.RUnlock()
+	if e != nil {
 		tokens := e.limiter.Tokens()
 		if tokens < 0 {
 			tokens = 0

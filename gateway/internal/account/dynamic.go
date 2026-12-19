@@ -250,7 +250,7 @@ func (a *DynamicAccount) GetConfigForProvider(providerKey schemas.ModelProvider)
 	info, hasInfo := a.providers[slug]
 	a.mu.RUnlock()
 
-	cfg := &schemas.ProviderConfig{}
+	cfg := newProviderConfig()
 	if !hasInfo {
 		return cfg, nil
 	}

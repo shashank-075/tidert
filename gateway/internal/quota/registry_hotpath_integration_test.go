@@ -100,10 +100,8 @@ func TestRegistry_IdleUsersLeaveTheCache(t *testing.T) {
 	if n := r.Sweep(20 * time.Millisecond); n != 1 {
 		t.Fatalf("swept %d, want the idle user only", n)
 	}
-	r.mu.RLock()
-	_, idle := r.users["idle"]
-	_, busy := r.users["busy"]
-	r.mu.RUnlock()
+	idle := r.hasCachedUser("idle")
+	busy := r.hasCachedUser("busy")
 	if idle || !busy {
 		t.Fatalf("idle kept=%v busy kept=%v", idle, busy)
 	}

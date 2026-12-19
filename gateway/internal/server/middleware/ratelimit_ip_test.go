@@ -123,3 +123,42 @@ func TestRateLimitByIP_NilLimiterIsPassThrough(t *testing.T) {
 		t.Fatal("nil limiter must pass through to next handler")
 	}
 }
+
+func TestRateLimitByIPWithServiceProof_RuntimeServiceHeaderBypassesIPCap(t *testing.T) {
+	const secret = "runtime-gateway-shared-secret"
+	cases := []struct {
+		name       string
+		headerName string
+		headerVal  string
+		reqs       int
+		wantLast   int
+	}{
+		{name: "valid X-Runtime-Service bypasses IP cap", headerName: "X-Runtime-Service", headerVal: secret, reqs: 10, wantLast: http.StatusOK},
+		{name: "valid X-TideRT-Service bypasses IP cap", headerName: "X-TideRT-Service", headerVal: secret, reqs: 10, wantLast: http.StatusOK},
+		{name: "wrong service secret is throttled", headerName: "X-Runtime-Service", headerVal: "wrong-secret", reqs: 2, wantLast: http.StatusTooManyRequests},
+		{name: "missing service header is throttled", headerName: "", headerVal: "", reqs: 2, wantLast: http.StatusTooManyRequests},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rl := ratelimit.New(0.1, 1)
+			h := RateLimitByIPWithServiceProof(rl, false, secret)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
+			var lastCode int
+			for range tc.reqs {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+				req.RemoteAddr = "198.51.100.42:9000"
+				if tc.headerName != "" {
+					req.Header.Set(tc.headerName, tc.headerVal)
+				}
+				h.ServeHTTP(rec, req)
+				lastCode = rec.Code
+			}
+			if lastCode != tc.wantLast {
+				t.Fatalf("last status = %d, want %d", lastCode, tc.wantLast)
+			}
+		})
+	}
+}

@@ -530,10 +530,13 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	attr := chatAttribution(r)
-	attr.body = body
+	if h.Content != nil && h.Content.ContentEnabled() {
+		attr.body = body
+	}
 
 	started := time.Now()
 	if req.Stream {
+		body = nil
 		h.handleStream(w, r, bfCtx, bfReq, started, resolvedModel, attr)
 		return
 	}
@@ -1197,7 +1200,7 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 	// OpenAI-shaped clients receive the right signal even though the
 	// raw text already streamed past. Index by choice index to support
 	// multi-choice streams.
-	xmlBuffer := map[int]*strings.Builder{}
+	var xmlBuffer map[int]*strings.Builder
 	streamID := ""
 	xmlLastModel := ""
 
@@ -1324,18 +1327,13 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 					if d.Content == nil || *d.Content == "" {
 						continue
 					}
-					buf, ok := xmlBuffer[ch.Index]
-					if !ok {
-						buf = &strings.Builder{}
-						xmlBuffer[ch.Index] = buf
-					}
-					buf.WriteString(*d.Content)
+					captureStreamXMLCandidate(&xmlBuffer, ch.Index, *d.Content)
 				}
 			}
 			if streamID == "" {
 				streamID = streamResponseID(chunk)
 			}
-			if err := writeSSEEvent(w, bifrostStreamChunkToLiteLLM(chunk, streamID)); err != nil {
+			if err := writeSSEStreamChunk(w, chunk, streamID); err != nil {
 				log.Warn().Err(err).Msg("failed to write stream chunk")
 				continue
 			}

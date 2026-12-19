@@ -754,39 +754,43 @@ func (e *Engine) flushOnce(ctx context.Context) (err error) {
 	if len(batch) == 0 || e.pool == nil {
 		return nil
 	}
-	// Batched UPSERT via UNNEST. Sets value to the snapshotted total
-	// (NOT incremental delta) so the DB always reflects the latest RAM
-	// state; this also means crash-recovery is just "read DB at boot".
-	users := make([]string, len(batch))
-	metrics := make([]string, len(batch))
-	keys := make([]string, len(batch))
-	values := make([]float64, len(batch))
-	resets := make([]time.Time, len(batch))
-	for i, p := range batch {
-		users[i] = p.userID
-		metrics[i] = p.metric
-		keys[i] = p.windowKey
-		values[i] = p.value
-		resets[i] = p.resetAt
+	const flushChunkSize = 8192
+	for start := 0; start < len(batch); start += flushChunkSize {
+		chunk := batch[start:min(start+flushChunkSize, len(batch))]
+		users := make([]string, len(chunk))
+		metrics := make([]string, len(chunk))
+		keys := make([]string, len(chunk))
+		values := make([]float64, len(chunk))
+		resets := make([]time.Time, len(chunk))
+		for i, p := range chunk {
+			users[i] = p.userID
+			metrics[i] = p.metric
+			keys[i] = p.windowKey
+			values[i] = p.value
+			resets[i] = p.resetAt
+		}
+		bg, cancel := context.WithTimeout(ctx, 10*time.Second)
+		_, err = e.pool.Exec(bg, `
+			INSERT INTO gateway_quota_counters
+				(user_id, metric, window_key, value, reset_at, updated_at)
+			SELECT u, m, w, v, r, NOW()
+			FROM UNNEST(
+				$1::text[],
+				$2::text[],
+				$3::text[],
+				$4::float8[],
+				$5::timestamptz[]
+			) AS x(u, m, w, v, r)
+			ON CONFLICT (user_id, metric, window_key) DO UPDATE
+			SET value = EXCLUDED.value,
+			    updated_at = NOW()
+		`, users, metrics, keys, values, resets)
+		cancel()
+		if err != nil {
+			return err
+		}
 	}
-	bg, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	_, err = e.pool.Exec(bg, `
-		INSERT INTO gateway_quota_counters
-			(user_id, metric, window_key, value, reset_at, updated_at)
-		SELECT u, m, w, v, r, NOW()
-		FROM UNNEST(
-			$1::text[],
-			$2::text[],
-			$3::text[],
-			$4::float8[],
-			$5::timestamptz[]
-		) AS x(u, m, w, v, r)
-		ON CONFLICT (user_id, metric, window_key) DO UPDATE
-		SET value = EXCLUDED.value,
-		    updated_at = NOW()
-	`, users, metrics, keys, values, resets)
-	return err
+	return nil
 }
 
 // supervisorLoop walks dirty users and sets sticky blocks when a quota rule

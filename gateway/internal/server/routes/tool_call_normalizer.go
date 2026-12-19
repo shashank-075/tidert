@@ -171,6 +171,24 @@ func normalizeXMLToolCalls(choice map[string]any, msg map[string]any) bool {
 //
 // No-op when the buffer has no XML calls or fails to parse - the
 // upstream's original chunks already reached the wire untouched.
+func captureStreamXMLCandidate(bufs *map[int]*strings.Builder, index int, delta string) {
+	if delta == "" {
+		return
+	}
+	if buf, ok := (*bufs)[index]; ok {
+		buf.WriteString(delta)
+		return
+	}
+	if idx := strings.IndexByte(delta, '<'); idx >= 0 {
+		if *bufs == nil {
+			*bufs = make(map[int]*strings.Builder, 1)
+		}
+		buf := &strings.Builder{}
+		buf.WriteString(delta[idx:])
+		(*bufs)[index] = buf
+	}
+}
+
 func emitXMLToolCallsCorrection(w http.ResponseWriter, flusher http.Flusher, bufs map[int]*strings.Builder, chunkID, model string) {
 	if len(bufs) == 0 {
 		return

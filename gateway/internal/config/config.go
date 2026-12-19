@@ -4,27 +4,31 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type Config struct {
-	AnalyticsMaxDays    int
-	ListenAddr          string
-	LogLevel            string
-	ShutdownGracePeriod time.Duration
-	ReadHeaderTimeout   time.Duration
-	ReadTimeout         time.Duration
-	WriteTimeout        time.Duration
-	IdleTimeout         time.Duration
-	RequestIdleTimeout  time.Duration
-	MaxRequestBytes     int64
-	BifrostPoolSize     int
-	JWKSURL             string
-	JWTIssuer           string
-	JWTAcceptIssuers    []string
-	AuthIssuers         string
+	AnalyticsMaxDays       int
+	ListenAddr             string
+	LogLevel               string
+	ShutdownGracePeriod    time.Duration
+	ReadHeaderTimeout      time.Duration
+	ReadTimeout            time.Duration
+	WriteTimeout           time.Duration
+	IdleTimeout            time.Duration
+	RequestIdleTimeout     time.Duration
+	MaxRequestBytes        int64
+	BifrostPoolSize        int
+	H2MaxConcurrentStreams int
+	UsageWorkers           int
+	UsageQueueSize         int
+	JWKSURL                string
+	JWTIssuer              string
+	JWTAcceptIssuers       []string
+	AuthIssuers            string
 	// AdminKey is a secret of the operator that signs in as an
 	// administrator: the dashboard\'s first sign-in, scripts. 32+ characters.
 	AdminKey     string
@@ -165,15 +169,18 @@ func Load() Config {
 		// cap (Bifrost grows the pool on demand) — sizing it large just
 		// reduces GC pressure under sustained load. 5000 covers a comfortable
 		// 5K req/s working set on a single instance.
-		BifrostPoolSize:  getInt("TIDE_GATEWAY_BIFROST_POOL_SIZE", 5000),
-		UserRPS:          getFloat("TIDE_GATEWAY_USER_RPS", 5000),
-		UserBurst:        getInt("TIDE_GATEWAY_USER_BURST", 10000),
-		JWKSURL:          getString("TIDE_GATEWAY_AUTH_JWKS_URL", ""),
-		JWTIssuer:        getString("TIDE_GATEWAY_AUTH_ISSUER", "tide"),
-		JWTAcceptIssuers: parseJSONStringList(getString("TIDE_GATEWAY_AUTH_ACCEPT_ISSUERS", "")),
-		AuthIssuers:      getString("TIDE_GATEWAY_AUTH_ISSUERS", ""),
-		AdminKey:         getString("TIDE_GATEWAY_ADMIN_KEY", ""),
-		AuthDisabled:     getString("TIDE_GATEWAY_AUTH_DISABLED", "") == "1",
+		BifrostPoolSize:        getInt("TIDE_GATEWAY_BIFROST_POOL_SIZE", 5000),
+		H2MaxConcurrentStreams: getInt("TIDE_GATEWAY_H2_MAX_CONCURRENT_STREAMS", 4096),
+		UsageWorkers:           getInt("TIDE_GATEWAY_USAGE_WORKERS", max(8, runtime.NumCPU())),
+		UsageQueueSize:         getInt("TIDE_GATEWAY_USAGE_QUEUE_SIZE", 65536),
+		UserRPS:                getFloat("TIDE_GATEWAY_USER_RPS", 5000),
+		UserBurst:              getInt("TIDE_GATEWAY_USER_BURST", 10000),
+		JWKSURL:                getString("TIDE_GATEWAY_AUTH_JWKS_URL", ""),
+		JWTIssuer:              getString("TIDE_GATEWAY_AUTH_ISSUER", "tide"),
+		JWTAcceptIssuers:       parseJSONStringList(getString("TIDE_GATEWAY_AUTH_ACCEPT_ISSUERS", "")),
+		AuthIssuers:            getString("TIDE_GATEWAY_AUTH_ISSUERS", ""),
+		AdminKey:               getString("TIDE_GATEWAY_ADMIN_KEY", ""),
+		AuthDisabled:           getString("TIDE_GATEWAY_AUTH_DISABLED", "") == "1",
 		// Off by default — additive feature flag, opt-in. Set to "1" to
 		// turn on personal API keys (sk-tide-* tokens).
 		APIKeysEnabled:       getString("TIDE_GATEWAY_API_KEYS_ENABLED", "") == "1",

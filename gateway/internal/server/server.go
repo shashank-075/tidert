@@ -251,7 +251,7 @@ func New(cfg config.Config, deps Deps) *Server {
 		// IP rate limit FIRST — runs before the JWT verifier so an
 		// unauth'd flood can't exhaust the JWKS lookup path.
 		if deps.IPLimiter != nil {
-			pr.Use(mw.RateLimitByIP(deps.IPLimiter, cfg.TrustProxyHeaders))
+			pr.Use(mw.RateLimitByIPWithServiceProof(deps.IPLimiter, cfg.TrustProxyHeaders, cfg.ServiceSecret()))
 		}
 		if deps.Verifier != nil && !cfg.AuthDisabled {
 			pr.Use(mw.RequireAuth(deps.Verifier, cfg.ServiceSecret()))
@@ -612,8 +612,12 @@ func New(cfg config.Config, deps Deps) *Server {
 	// The plain-HTTP path uses h2c (HTTP/2 cleartext) so dev/internal
 	// clients can multiplex too — Caddy / nginx terminate TLS in front
 	// and forward h2c over loopback for max throughput.
+	h2MaxStreams := uint32(4096)
+	if cfg.H2MaxConcurrentStreams > 0 {
+		h2MaxStreams = uint32(cfg.H2MaxConcurrentStreams)
+	}
 	h2s := &http2.Server{
-		MaxConcurrentStreams: 1000,
+		MaxConcurrentStreams: h2MaxStreams,
 		MaxReadFrameSize:     1 << 20, // 1 MiB
 		IdleTimeout:          cfg.IdleTimeout,
 	}

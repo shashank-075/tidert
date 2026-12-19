@@ -17,50 +17,35 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/rs/zerolog/log"
+	"golang.org/x/sync/singleflight"
 )
 
-// APIKeyPrefix is the user-visible string every personal API key starts
-// with. The middleware uses it to route the request to the API key
-// verifier instead of the JWT verifier. Picked to match the convention
-// every major LLM provider follows (sk-, sk-ant-, sk-or-, …) so users
-// recognize what they're holding at a glance.
 const APIKeyPrefix = "sk-tide-"
 
 const (
 	apiKeyCacheTTL              = 60 * time.Second
-	apiKeyCacheMax              = 1 << 16
+	apiKeyShardCount            = 256
+	apiKeyPerShardMax           = 4096
+	apiKeyUnknownPerShardMax    = 1024
 	apiKeyMissTTL               = 30 * time.Second
 	apiKeyDBTimeout             = 5 * time.Second
 	apiKeyLastUsedFlushInterval = 5 * time.Second
-	apiKeyLastUsedBatchMax      = 100
-	apiKeyLastUsedChannelBuf    = 256
+	apiKeyLastUsedBatchMax      = 512
+	apiKeyLastUsedChannelBuf    = 16384
 )
 
-// APIKeyVerifier resolves "sk-tide-*" tokens to a *Principal. The
-// hot path is:
-//  1. SHA-256 the token  (~100ns)
-//  2. LRU cache lookup   (~5ns when hit)
-//  3. DB query           (~200µs when miss, indexed)
-//  4. async last_used_at update (batched, never blocks the caller)
-//
-// Result is the SAME *Principal type returned by the JWT verifier, so
-// every downstream handler (quota, usage, billing, BYOK) is blind to
-// the auth method.
-type APIKeyVerifier struct {
-	pool  APIKeyStore
-	cache *lru.Cache[string, apiKeyCacheEntry]
-	// unknown remembers, for a short while, hashes that matched no live key,
-	// so a key tried again and again does not reach the database each time.
+type apiKeyShard struct {
+	cache   *lru.Cache[string, apiKeyCacheEntry]
 	unknown *lru.Cache[string, time.Time]
+	sf      singleflight.Group
+}
 
-	// keyIDIndex maps key UUID → token hash so Invalidate(keyID) can
-	// reach into the LRU without the original secret. Kept in sync at
-	// every cache set/evict. sync.Map gives us atomic point operations
-	// (Store/Delete) without serialising the verify hot path on a mutex.
-	keyIDIndex sync.Map // map[string]string  (keyID → hash)
+type APIKeyVerifier struct {
+	pool   APIKeyStore
+	shards [apiKeyShardCount]apiKeyShard
+	ready  bool
 
-	// Pending last_used_at updates. Goroutine-safe drop-on-full (channel
-	// buffer) — last_used_at is observability, not correctness.
+	keyIDIndex     sync.Map
 	pendingUpdates chan string
 
 	hits   atomic.Uint64
@@ -72,13 +57,10 @@ type APIKeyVerifier struct {
 
 type apiKeyCacheEntry struct {
 	principal *Principal
-	keyID     string // for async last_used_at update
+	keyID     string
 	expiresAt time.Time
 }
 
-// NewAPIKeyVerifier wires the verifier and starts the background
-// last_used_at flusher. Call Close() at shutdown to drain pending
-// updates.
 type APIKeyStore interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
@@ -88,80 +70,112 @@ func NewAPIKeyVerifier(ctx context.Context, pool APIKeyStore) (*APIKeyVerifier, 
 	if pool == nil {
 		return nil, errors.New("apikey: pool is required")
 	}
-	v := &APIKeyVerifier{}
-	cache, err := lru.NewWithEvict[string, apiKeyCacheEntry](apiKeyCacheMax, func(h string, e apiKeyCacheEntry) {
-		v.keyIDIndex.CompareAndDelete(e.keyID, h)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("apikey: lru init: %w", err)
+	v := &APIKeyVerifier{
+		pool:           pool,
+		pendingUpdates: make(chan string, apiKeyLastUsedChannelBuf),
+		bgDone:         make(chan struct{}),
+		ready:          true,
 	}
-	unknown, err := lru.New[string, time.Time](apiKeyCacheMax)
-	if err != nil {
-		return nil, fmt.Errorf("apikey: lru init: %w", err)
+	evict := func(h string, e apiKeyCacheEntry) {
+		v.keyIDIndex.CompareAndDelete(e.keyID, h)
+	}
+	for i := range v.shards {
+		cache, err := lru.NewWithEvict[string, apiKeyCacheEntry](apiKeyPerShardMax, evict)
+		if err != nil {
+			return nil, fmt.Errorf("apikey: lru init: %w", err)
+		}
+		unknown, err := lru.New[string, time.Time](apiKeyUnknownPerShardMax)
+		if err != nil {
+			return nil, fmt.Errorf("apikey: lru init: %w", err)
+		}
+		v.shards[i] = apiKeyShard{cache: cache, unknown: unknown}
 	}
 	bgCtx, cancel := context.WithCancel(ctx)
-	*v = APIKeyVerifier{
-		pool:           pool,
-		cache:          cache,
-		unknown:        unknown,
-		pendingUpdates: make(chan string, apiKeyLastUsedChannelBuf),
-		bgCancel:       cancel,
-		bgDone:         make(chan struct{}),
-	}
+	v.bgCancel = cancel
 	go v.lastUsedFlushLoop(bgCtx)
 	return v, nil
 }
 
-// Close drains the last_used_at queue and stops the background worker.
-// Idempotent.
+func (v *APIKeyVerifier) shardForHash(h string) *apiKeyShard {
+	if len(h) >= 2 {
+		hi := unhexNibble(h[0])
+		lo := unhexNibble(h[1])
+		return &v.shards[(hi<<4)|lo]
+	}
+	return &v.shards[0]
+}
+
+func unhexNibble(c byte) byte {
+	switch {
+	case c >= '0' && c <= '9':
+		return c - '0'
+	case c >= 'a' && c <= 'f':
+		return c - 'a' + 10
+	case c >= 'A' && c <= 'F':
+		return c - 'A' + 10
+	default:
+		return 0
+	}
+}
+
 func (v *APIKeyVerifier) Close() {
-	if v == nil {
+	if v == nil || !v.ready {
 		return
 	}
 	v.bgCancel()
 	<-v.bgDone
 }
 
-// Stats returns cache hit/miss counters for /diagnostics or metrics
-// scraping. Lock-free atomic load.
 func (v *APIKeyVerifier) Stats() (hits, misses uint64) {
 	return v.hits.Load(), v.misses.Load()
 }
 
-// Verify resolves an API key token to a *Principal. Returns a friendly
-// error string the middleware can pass straight to the client.
-//
-// Hot path: 1 prefix check + 1 SHA-256 + 1 LRU lookup ≈ 150ns when cached.
-// Cold path: + 1 indexed DB query ≈ 200µs.
-//
-// Errors are intentionally generic ("invalid_token: api_key_not_found")
-// — never leak whether a key exists, is revoked, or is expired (timing
-// attack hygiene).
 func (v *APIKeyVerifier) Verify(token string) (*Principal, error) {
 	if !strings.HasPrefix(token, APIKeyPrefix) {
 		return nil, errors.New("invalid_token: not_an_api_key")
 	}
-	// Defensive: a half-initialised verifier (e.g. constructed in tests
-	// without NewAPIKeyVerifier) must not panic — return a clean error.
-	if v == nil || v.cache == nil || v.pool == nil {
+	if v == nil || !v.ready || v.pool == nil {
 		return nil, errors.New("invalid_token: api_keys_disabled")
 	}
 
-	h := apiKeyHash(token)
+	sum := sha256.Sum256([]byte(token))
+	var hexBuf [64]byte
+	hex.Encode(hexBuf[:], sum[:])
+	h := string(hexBuf[:])
+	sh := &v.shards[sum[0]]
+	now := time.Now()
 
-	if hit, ok := v.cache.Get(h); ok {
-		if time.Now().Before(hit.expiresAt) {
+	if hit, ok := sh.cache.Get(h); ok {
+		if now.Before(hit.expiresAt) {
 			v.hits.Add(1)
 			v.touchLastUsed(hit.keyID)
 			return hit.principal, nil
 		}
-		v.cache.Remove(h)
+		sh.cache.Remove(h)
 	}
-	if until, ok := v.unknown.Get(h); ok && time.Now().Before(until) {
+	if until, ok := sh.unknown.Get(h); ok && now.Before(until) {
 		return nil, errors.New("invalid_token: api_key_not_found")
 	}
 	v.misses.Add(1)
 
+	res, err, _ := sh.sf.Do(h, func() (any, error) {
+		if hit, ok := sh.cache.Get(h); ok && time.Now().Before(hit.expiresAt) {
+			return hit, nil
+		}
+		if until, ok := sh.unknown.Get(h); ok && time.Now().Before(until) {
+			return nil, errors.New("invalid_token: api_key_not_found")
+		}
+		return v.lookupAndCache(sh, h)
+	})
+	if err != nil {
+		return nil, err
+	}
+	entry := res.(apiKeyCacheEntry)
+	v.touchLastUsed(entry.keyID)
+	return entry.principal, nil
+}
+
+func (v *APIKeyVerifier) lookupAndCache(sh *apiKeyShard, h string) (apiKeyCacheEntry, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), apiKeyDBTimeout)
 	defer cancel()
 
@@ -179,18 +193,16 @@ func (v *APIKeyVerifier) Verify(token string) (*Principal, error) {
 		  AND (expires_at IS NULL OR expires_at > NOW())
 	`, h).Scan(&keyID, &userID, &scopes, &expiresAt)
 	if err != nil {
-		// Don't disclose whether the key exists, was revoked, or expired.
-		// Logged in debug for ops, returned generically to the client.
 		if errors.Is(err, pgx.ErrNoRows) {
-			v.unknown.Add(h, time.Now().Add(apiKeyMissTTL))
+			sh.unknown.Add(h, time.Now().Add(apiKeyMissTTL))
 		}
 		log.Debug().Err(err).Msg("api key lookup failed")
-		return nil, errors.New("invalid_token: api_key_not_found")
+		return apiKeyCacheEntry{}, errors.New("invalid_token: api_key_not_found")
 	}
 
 	p := &Principal{
 		UserID:    userID,
-		Roles:     scopes, // scopes ≈ what the user is allowed to do
+		Roles:     scopes,
 		TokenType: "api_key",
 		JTI:       keyID,
 		RawClaims: map[string]any{
@@ -210,35 +222,25 @@ func (v *APIKeyVerifier) Verify(token string) (*Principal, error) {
 			ttl = until
 		}
 	}
+	entry := apiKeyCacheEntry{
+		principal: p,
+		keyID:     keyID,
+		expiresAt: time.Now().Add(max(ttl, 0)),
+	}
 	if ttl > 0 {
-		v.cache.Add(h, apiKeyCacheEntry{
-			principal: p,
-			keyID:     keyID,
-			expiresAt: time.Now().Add(ttl),
-		})
-		// Keep reverse index in sync so Invalidate(keyID) can find the
-		// hash without the original secret.
+		sh.cache.Add(h, entry)
 		v.keyIDIndex.Store(keyID, h)
 	}
-
-	v.touchLastUsed(keyID)
-	return p, nil
+	return entry, nil
 }
 
-// Invalidate removes any cached entry for the given key UUID. Called by
-// the DELETE /v1/api-keys/{id} route the instant a key is revoked, so
-// the next call with that key hits the DB → sees revoked_at IS NOT NULL
-// → returns "not found" — no 60-second lag.
-//
-// Safe to call on a non-cached key (no-op). Safe to call concurrently
-// with Verify (sync.Map handles the index point op; cache.Remove holds
-// LRU's own mutex briefly).
 func (v *APIKeyVerifier) Invalidate(keyID string) {
-	if v == nil || keyID == "" {
+	if v == nil || !v.ready || keyID == "" {
 		return
 	}
 	if h, ok := v.keyIDIndex.LoadAndDelete(keyID); ok {
-		v.cache.Remove(h.(string))
+		hs := h.(string)
+		v.shardForHash(hs).cache.Remove(hs)
 	}
 }
 

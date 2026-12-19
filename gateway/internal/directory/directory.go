@@ -1,10 +1,8 @@
-// Package directory keeps the users the gateway sees: their id, and the
-// email and name their tokens carried. A request only touches memory; the
-// rows are written in batches in the background.
 package directory
 
 import (
 	"context"
+	"hash/maphash"
 	"sync"
 	"time"
 
@@ -13,51 +11,78 @@ import (
 	"github.com/tidert/tidert/gateway/internal/db"
 )
 
-// rewriteAfter is how long a seen user is not written again.
-const rewriteAfter = 5 * time.Minute
+const (
+	rewriteAfter      = 5 * time.Minute
+	maxPending        = 262_144
+	dirShardCount     = 256
+	maxPendingPerPart = maxPending / dirShardCount
+	dirFlushChunk     = 8192
+)
 
-// maxPending bounds the users waiting for the next write.
-const maxPending = 100_000
+var dirSeed = maphash.MakeSeed()
 
 type entry struct {
 	email, name string
 	seen        time.Time
 }
 
-// Directory buffers sightings and writes them.
-type Directory struct {
-	pool     *db.Pool
-	mu       sync.Mutex
+type dirShard struct {
+	mu       sync.RWMutex
 	pending  map[string]entry
 	lastSent map[string]time.Time
+}
+
+type Directory struct {
+	pool     *db.Pool
+	shards   [dirShardCount]dirShard
 	interval time.Duration
 	done     chan struct{}
 }
 
 func New(pool *db.Pool) *Directory {
-	return &Directory{pool: pool, pending: map[string]entry{}, lastSent: map[string]time.Time{}, interval: 5 * time.Second}
+	d := &Directory{pool: pool, interval: 5 * time.Second}
+	for i := range d.shards {
+		d.shards[i].pending = make(map[string]entry)
+		d.shards[i].lastSent = make(map[string]time.Time)
+	}
+	return d
 }
 
-// Saw records that a user made a request. Pure memory.
+func (d *Directory) shard(userID string) *dirShard {
+	return &d.shards[maphash.String(dirSeed, userID)&(dirShardCount-1)]
+}
+
 func (d *Directory) Saw(userID, email, name string) {
 	if d == nil || userID == "" {
 		return
 	}
 	now := time.Now()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if last, ok := d.lastSent[userID]; ok && now.Sub(last) < rewriteAfter {
-		if prev, ok := d.pending[userID]; !ok || (prev.email == email && prev.name == name) {
+	sh := d.shard(userID)
+
+	sh.mu.RLock()
+	last, seen := sh.lastSent[userID]
+	prev, hasPending := sh.pending[userID]
+	sh.mu.RUnlock()
+	if seen && now.Sub(last) < rewriteAfter && (!hasPending || (prev.email == email && prev.name == name)) {
+		return
+	}
+	if hasPending && prev.email == email && prev.name == name {
+		return
+	}
+
+	sh.mu.Lock()
+	if last, ok := sh.lastSent[userID]; ok && now.Sub(last) < rewriteAfter {
+		if prev, ok := sh.pending[userID]; !ok || (prev.email == email && prev.name == name) {
+			sh.mu.Unlock()
 			return
 		}
 	}
-	if len(d.pending) >= maxPending {
-		return
+	if len(sh.pending) < maxPendingPerPart {
+		sh.pending[userID] = entry{email: email, name: name, seen: now}
 	}
-	d.pending[userID] = entry{email: email, name: name, seen: now}
+	sh.mu.Unlock()
 }
 
-// Start writes the sightings every interval until ctx is done.
 func (d *Directory) Start(ctx context.Context) {
 	d.done = make(chan struct{})
 	go func() {
@@ -77,7 +102,6 @@ func (d *Directory) Start(ctx context.Context) {
 	}()
 }
 
-// Stop waits for the background loop to end and writes what is left.
 func (d *Directory) Stop(ctx context.Context) error {
 	if d == nil {
 		return nil
@@ -92,52 +116,68 @@ func (d *Directory) Stop(ctx context.Context) error {
 	return d.Flush(ctx)
 }
 
-// Flush writes the pending sightings in one statement per batch.
+type pendingUser struct {
+	id string
+	entry
+}
+
 func (d *Directory) Flush(ctx context.Context) error {
 	if d == nil || d.pool == nil {
 		return nil
 	}
-	d.mu.Lock()
-	batch := d.pending
-	d.pending = map[string]entry{}
 	now := time.Now()
-	for id := range batch {
-		d.lastSent[id] = now
-	}
-	for id, at := range d.lastSent {
-		if now.Sub(at) > rewriteAfter {
-			delete(d.lastSent, id)
+	var batch []pendingUser
+	for i := range d.shards {
+		sh := &d.shards[i]
+		sh.mu.Lock()
+		if len(sh.pending) > 0 {
+			for id, e := range sh.pending {
+				batch = append(batch, pendingUser{id: id, entry: e})
+				sh.lastSent[id] = now
+			}
+			sh.pending = make(map[string]entry)
 		}
+		for id, at := range sh.lastSent {
+			if now.Sub(at) > rewriteAfter {
+				delete(sh.lastSent, id)
+			}
+		}
+		sh.mu.Unlock()
 	}
-	d.mu.Unlock()
 	if len(batch) == 0 {
 		return nil
 	}
-	ids := make([]string, 0, len(batch))
-	emails := make([]string, 0, len(batch))
-	names := make([]string, 0, len(batch))
-	seen := make([]time.Time, 0, len(batch))
-	for id, e := range batch {
-		ids, emails, names, seen = append(ids, id), append(emails, e.email), append(names, e.name), append(seen, e.seen)
-	}
-	_, err := d.pool.Exec(ctx, `
-		INSERT INTO gateway_users (user_id, email, name, first_seen_at, last_seen_at)
-		SELECT u, NULLIF(e, ''), NULLIF(n, ''), s, s
-		FROM UNNEST($1::text[], $2::text[], $3::text[], $4::timestamptz[]) AS x(u, e, n, s)
-		ON CONFLICT (user_id) DO UPDATE SET
-			email = COALESCE(EXCLUDED.email, gateway_users.email),
-			name = COALESCE(EXCLUDED.name, gateway_users.name),
-			last_seen_at = GREATEST(gateway_users.last_seen_at, EXCLUDED.last_seen_at)
-	`, ids, emails, names, seen)
-	if err != nil {
-		d.mu.Lock()
-		for id, e := range batch {
-			if _, newer := d.pending[id]; !newer && len(d.pending) < maxPending {
-				d.pending[id] = e
-			}
-			delete(d.lastSent, id)
+	for start := 0; start < len(batch); start += dirFlushChunk {
+		end := min(start+dirFlushChunk, len(batch))
+		chunk := batch[start:end]
+		ids := make([]string, len(chunk))
+		emails := make([]string, len(chunk))
+		names := make([]string, len(chunk))
+		seen := make([]time.Time, len(chunk))
+		for i, u := range chunk {
+			ids[i], emails[i], names[i], seen[i] = u.id, u.email, u.name, u.seen
 		}
-		d.mu.Unlock()
+		_, err := d.pool.Exec(ctx, `
+			INSERT INTO gateway_users (user_id, email, name, first_seen_at, last_seen_at)
+			SELECT u, NULLIF(e, ''), NULLIF(n, ''), s, s
+			FROM UNNEST($1::text[], $2::text[], $3::text[], $4::timestamptz[]) AS x(u, e, n, s)
+			ON CONFLICT (user_id) DO UPDATE SET
+				email = COALESCE(EXCLUDED.email, gateway_users.email),
+				name = COALESCE(EXCLUDED.name, gateway_users.name),
+				last_seen_at = GREATEST(gateway_users.last_seen_at, EXCLUDED.last_seen_at)
+		`, ids, emails, names, seen)
+		if err != nil {
+			for _, u := range batch[start:] {
+				sh := d.shard(u.id)
+				sh.mu.Lock()
+				if _, newer := sh.pending[u.id]; !newer && len(sh.pending) < maxPendingPerPart {
+					sh.pending[u.id] = u.entry
+				}
+				delete(sh.lastSent, u.id)
+				sh.mu.Unlock()
+			}
+			return err
+		}
 	}
-	return err
+	return nil
 }

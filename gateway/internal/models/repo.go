@@ -8,7 +8,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/tidert/tidert/gateway/internal/db"
+	"github.com/tidert/tidert/gateway/internal/safego"
 )
 
 type Model struct {
@@ -71,9 +74,10 @@ type Model struct {
 type Repo struct {
 	pool *db.Pool
 
-	cache              sync.Map // alias(string) -> cachedModel
+	cache              sync.Map
 	listCache          atomic.Pointer[cachedList]
 	listAvailableCache atomic.Pointer[cachedList]
+	sf                 singleflight.Group
 	ttl                time.Duration
 }
 
@@ -112,16 +116,39 @@ func (r *Repo) InvalidateAll() {
 func (r *Repo) Get(ctx context.Context, alias string) (Model, error) {
 	if v, ok := r.cache.Load(alias); ok {
 		c := v.(cachedModel)
-		if time.Now().Before(c.expireAt) {
-			return c.value, nil
+		if !time.Now().Before(c.expireAt) {
+			safego.Go("models.refreshAlias", func() {
+				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _, _ = r.sf.Do("get:"+alias, func() (any, error) {
+					m, err := r.load(bg, alias)
+					if err == nil {
+						r.cache.Store(alias, cachedModel{value: m, expireAt: time.Now().Add(r.ttl)})
+					}
+					return m, err
+				})
+			})
 		}
+		return c.value, nil
 	}
-	m, err := r.load(ctx, alias)
+	val, err, _ := r.sf.Do("get:"+alias, func() (any, error) {
+		if v, ok := r.cache.Load(alias); ok {
+			c := v.(cachedModel)
+			if time.Now().Before(c.expireAt) {
+				return c.value, nil
+			}
+		}
+		m, lerr := r.load(ctx, alias)
+		if lerr != nil {
+			return Model{}, lerr
+		}
+		r.cache.Store(alias, cachedModel{value: m, expireAt: time.Now().Add(r.ttl)})
+		return m, nil
+	})
 	if err != nil {
 		return Model{}, err
 	}
-	r.cache.Store(alias, cachedModel{value: m, expireAt: time.Now().Add(r.ttl)})
-	return m, nil
+	return val.(Model), nil
 }
 
 func (r *Repo) load(ctx context.Context, alias string) (Model, error) {
@@ -171,10 +198,31 @@ func (r *Repo) load(ctx context.Context, alias string) (Model, error) {
 }
 
 func (r *Repo) List(ctx context.Context) ([]Model, error) {
-	if c := r.listCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {
+	if c := r.listCache.Load(); c != nil && c.value != nil {
+		if !time.Now().Before(c.expireAt) {
+			safego.Go("models.refreshList", func() {
+				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _, _ = r.sf.Do("list", func() (any, error) {
+					return r.queryList(bg)
+				})
+			})
+		}
 		return c.value, nil
 	}
+	val, err, _ := r.sf.Do("list", func() (any, error) {
+		if c := r.listCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {
+			return c.value, nil
+		}
+		return r.queryList(ctx)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return val.([]Model), nil
+}
 
+func (r *Repo) queryList(ctx context.Context) ([]Model, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT alias, provider_slug, real_model_id,
 		       COALESCE(cost_per_1k_input_tokens, 0)::float8,
@@ -249,15 +297,31 @@ func (r *Repo) List(ctx context.Context) ([]Model, error) {
 // Same allocation pattern + 30s cache as List(); the filter adds a single
 // JOIN + EXISTS subquery, both keyed on indexed columns.
 func (r *Repo) ListAvailable(ctx context.Context) ([]Model, error) {
-	if c := r.listAvailableCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {
+	if c := r.listAvailableCache.Load(); c != nil && c.value != nil {
+		if !time.Now().Before(c.expireAt) {
+			safego.Go("models.refreshListAvailable", func() {
+				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _, _ = r.sf.Do("list_available", func() (any, error) {
+					return r.queryListAvailable(bg)
+				})
+			})
+		}
 		return c.value, nil
 	}
+	val, err, _ := r.sf.Do("list_available", func() (any, error) {
+		if c := r.listAvailableCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {
+			return c.value, nil
+		}
+		return r.queryListAvailable(ctx)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return val.([]Model), nil
+}
 
-	// `categories` is computed via a correlated subquery against
-	// gateway_credentials so a single round-trip returns model rows AND
-	// their tier coverage. DISTINCT + ORDER BY at the SQL layer mean the
-	// resulting array is already deduplicated and stable across calls
-	// (the cache hash is implicit).
+func (r *Repo) queryListAvailable(ctx context.Context) ([]Model, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT m.alias, m.provider_slug, m.real_model_id,
 		       COALESCE(m.cost_per_1k_input_tokens, 0)::float8,

@@ -8,7 +8,9 @@ import (
 	"github.com/tidert/tidert/gateway/internal/alerts"
 	"github.com/tidert/tidert/gateway/internal/datasets"
 	"github.com/tidert/tidert/gateway/internal/evals"
+	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	bifrost "github.com/maximhq/bifrost/core"
@@ -75,8 +77,24 @@ func stopWithin(name string, f func(context.Context) error) func() {
 	}
 }
 
+var tuneDefaultTransportOnce sync.Once
+
+func tuneDefaultHTTPTransport() {
+	tuneDefaultTransportOnce.Do(func() {
+		tr, ok := http.DefaultTransport.(*http.Transport)
+		if !ok || tr.MaxIdleConnsPerHost != 0 {
+			return
+		}
+		tr.MaxIdleConns = 16384
+		tr.MaxIdleConnsPerHost = 4096
+		tr.IdleConnTimeout = 90 * time.Second
+		tr.ForceAttemptHTTP2 = true
+	})
+}
+
 // Build wires the gateway from its configuration.
 func Build(parent context.Context, cfg config.Config) (*App, error) {
+	tuneDefaultHTTPTransport()
 	staticAcc := account.New()
 	registerProviders(staticAcc)
 	acc := account.NewDynamic(staticAcc)
@@ -194,11 +212,15 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 	var recorder *usage.Recorder
 	var traceStore *traces.Store
 	if pool != nil {
-		// Sized for sustained 5K req/s: 8 workers draining a 32K-event
-		// queue. With ~5 ms per insert that's a drain rate of ~1600 evt/s
-		// per worker → 12 800 evt/s aggregate, comfortable margin above
-		// the gateway's actual throughput. Queue holds a 6 s burst.
-		recorder = usage.NewRecorder(db.NewUsageRepo(pool), 8, 32768)
+		usageWorkers := cfg.UsageWorkers
+		if usageWorkers <= 0 {
+			usageWorkers = 8
+		}
+		usageQueue := cfg.UsageQueueSize
+		if usageQueue <= 0 {
+			usageQueue = 65536
+		}
+		recorder = usage.NewRecorder(db.NewUsageRepo(pool), usageWorkers, usageQueue)
 		if observe, stop, err := callspans.Start(ctx); err != nil {
 			log.Warn().Err(err).Msg("model call traces are off: the OpenTelemetry exporter could not start")
 		} else if observe != nil {
