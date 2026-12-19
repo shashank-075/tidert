@@ -186,6 +186,43 @@ curl https://agents.example.com/v1/audio/transcriptions \
 }
 ```
 
+## Pre-conversation local workspace and Git initialization
+
+On a single-user local daemon (`server.profile: local`), a client holding an
+`eut_` token minted with `"allow_workdir": true` (or a local admin account key)
+can browse folders, inspect Git branch metadata, initialize Git on an
+unversioned project folder, and power `@file` autocomplete on an empty chat
+before any conversation is created:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/workspace?workdir=<abs_path>` | Inspect `<abs_path>` (defaults to the user's home directory when omitted): returns `workdir`, `name`, `parent`, `home`, `is_project`, `directories: [{name, path, is_git_repo, is_project}]`, and optional `git: {is_repo, branch, head, detached, root}`. |
+| `POST /v1/workspace/git-init` | Initialize a Git repository and workspace diff baseline in `{"workdir": "/abs/path"}`. Returns `201 Created` (`initialized: true`, `git`) when newly initialized, or `200 OK` (`initialized: false`, `git`) if already inside a Git repository. |
+| `GET /v1/workspace/files?workdir=<abs_path>&q=<filter>` | List and search regular files in `<abs_path>` (`workdir`, `data: [{path, size, type, modified_at}]`, `files`, `truncated`, optional `git`). |
+| `GET /v1/workspace/files/content?workdir=<abs_path>&path=<rel>` | Read a UTF-8 text file up to 200 KB (`workdir`, `path`, `size`, `type`, `content`). |
+
+Hidden directories (`~/.ssh`, `~/.config`, `.git`) and symlinks resolving
+through hidden directories are always refused with `403 workdir_forbidden`.
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/workspace/git-init \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"workdir":"/Users/ada/projects/new-service"}'
+```
+
+```json
+{
+  "workdir": "/Users/ada/projects/new-service",
+  "initialized": true,
+  "git": {
+    "is_repo": true,
+    "branch": "main",
+    "root": "/Users/ada/projects/new-service"
+  }
+}
+```
+
 ## Conversation workspace and diff review
 
 Agents running with a workspace (`runtime.workdir_mode` other than `none`) can
@@ -200,8 +237,8 @@ review workflow:
 | `PUT /v1/conversations/{id}/files/content?path=<rel>` | Create or overwrite a workspace file up to 200 KB (send JSON `{"content": "..."}` or raw bytes). Emits `file.changed`. |
 | `POST /v1/conversations/{id}/files/ops` | Move (`{"op": "move", "path": "a.txt", "to": "dir/b.txt"}`) or delete (`{"op": "delete", "path": "a.txt"}`) a workspace file. |
 | `POST /v1/conversations/{id}/files/link` | Issue a short-lived signed download URL (`{"path": "report.pdf"}` -> `{"url": "/s/files/...", "expires_in": 300}`) suitable for `<a href>` or binary downloads. |
-| `GET /v1/conversations/{id}/files/diff` | Inspect pending workspace changes (`?path=<rel>` for one file's unified diff, or omit `path` for `data: [{path, status, validation, additions, deletions, diff}]` and combined `diff`). |
-| `POST /v1/conversations/{id}/files/review` | Review agent file edits: `{"action": "approve" \| "reject" \| "commit" \| "revert", "paths": ["src/app.ts"], "message": "..."}` (omit `paths` on `approve` or `reject` to apply to all pending changes; `revert` takes `path` and 1-based `revision`). |
+| `GET /v1/conversations/{id}/files/diff` | Inspect pending workspace changes (`?path=<rel>` for one file's unified diff, or omit `path` for `data: [{path, status, validation, additions, deletions, diff}]`, `files`, and combined `diff`). |
+| `POST /v1/conversations/{id}/files/review` | Review agent file edits: `{"action": "approve" \| "reject" \| "commit" \| "revert", "paths": ["src/app.ts"], "all": true, "message": "..."}` (omit `paths` on `approve` to accept all pending changes; `reject` requires explicit `paths`, or `"all": true` on auto-managed workspaces; `revert` takes `path` and 1-based `revision`). |
 
 Every workspace file operation is confined to the conversation root via
 `os.OpenRoot` and symlink-safe path policies; hidden segments (`.git`, `.env`)
@@ -261,11 +298,18 @@ curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/
   -H "Content-Type: application/json" \
   -d '{"action":"approve","paths":["src/token.mjs"],"message":"Approve token check"}'
 
-# 3. Revert (reject) all pending edits back to baseline (or pass "paths" for specific files)
+# 3a. Revert (reject) specific files (works on both user Git repositories and managed workspaces)
 curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"action":"reject"}'
+  -d '{"action":"reject","paths":["src/token.mjs"]}'
+
+# 3b. Revert (reject) every pending edit in an auto-managed session workspace
+# (refused when workdir is the user's own Git repository so pre-existing user changes are protected)
+curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"reject","all":true}'
 
 # 4. Restore one file to a 1-based historical revision as a new pending change
 curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \

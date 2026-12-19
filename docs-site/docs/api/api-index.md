@@ -109,19 +109,23 @@ The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
 - **Web browsers and Desktop WebViews**: configure allowed origins on your
   project (`origins`, and `server.cors_origins` in `runtime.yaml` for local
   development). Local defaults include `http://localhost:3000` and
-  `http://localhost:5173`. A desktop app built on Tauri adds its own origins
-  (`tauri://localhost`, `http://tauri.localhost`): they are not in the defaults
-  because every Tauri app on the machine shares them.
+  `http://localhost:5173`. A desktop app built on Tauri adds its own WebView
+  origins (`tauri://localhost` on macOS/Linux, `http://tauri.localhost`, and
+  `https://tauri.localhost` on Windows WebView2) via `--origin` on
+  `tided key create`: they are not in the defaults because every Tauri app on
+  the machine shares them.
   Browser or WebView requests from unlisted origins are rejected with
   `403 origin_not_allowed` or `403 cross_origin_forbidden`.
 - **Native Desktop processes and Terminal CLIs**: HTTP clients that send no
   `Origin` header work directly with `Authorization: Bearer eut_...`.
 - **Local IDE working directories (`allow_workdir`)**: on a single-user local
-  daemon (`auth.enabled: false` and `server.cloud: false`), a local operator key
-  created via `tided key create` can pass `"allow_workdir": true` to
-  `POST /v1/users/{id}/token` so a local Web or Desktop IDE can open local
-  repositories via `workdir`. Multi-user and cloud servers reject
-  `allow_workdir` with `403 workdir_forbidden`.
+  daemon (`server.profile: local`, the default when `auth.enabled` and
+  `server.cloud` are both `false`), a local operator key created via
+  `tided key create` can pass `"allow_workdir": true` to
+  `POST /v1/users/{id}/token` so a local Web or Desktop IDE can inspect folders,
+  initialize Git, and bind local repositories via `workdir`. Multi-user and
+  cloud servers (`server.profile: server`) reject `allow_workdir` with
+  `403 workdir_forbidden`.
 - **Scope**: an `eut_` token can only access that user's conversations, files,
   connectors, and the project's allowed agents (further narrowed by `agents`
   when set). Project administration routes (`/v1/users`, `/v1/plans`) return

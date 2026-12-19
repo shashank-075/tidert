@@ -188,7 +188,7 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 | `text.delta` | `text` | Append streaming text to the active assistant message. |
 | `message` | `id`, `role`, `content`, `reasoning`, `client_message_id`, `attachments`, `from` | Finalize the user or assistant message (`content` holds the full text streamed by `text.delta`, and `reasoning` holds non-streamed thinking blocks when provided). |
 | `conversation.updated` | `title` | Update the conversation title in the sidebar as soon as auto-titling completes. |
-| `usage.updated` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `used_tokens` | Update live step token counters and execution trace metrics during the turn. |
+| `usage.updated` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens`, `used_tokens` | Update live step token counters and execution trace metrics during the turn. |
 | `context` | `tokens`, `window`, `limit`, `pressure`, `window_known`, `compact_at`, `breakdown` | Update the circular context window gauge and its [part-by-part breakdown](../language/06-context-management.md#what-the-context-is-made-of) (`instructions`, `tools`, `summary`, `recalls`, `user`, `last_user`, `assistant`, `tool_calls`, `tool_results`, `media`, `framing`). Sent after each turn. |
 | `tool.call` | `id`, `name`, `tool`, `server`, `intent`, `arguments` | Finalize parsed tool arguments and mark execution active on step `id` (use `intent` when present, or `tool` and `server`). |
 | `tool.progress` | `id`, `name`, `tool`, `server`, `status`, `detail`, `output`, `live_tokens` | Upsert or update tool step `id` in real time: `status: "streaming"` arrives immediately as the model begins generating a tool call's JSON arguments (`detail`, `live_tokens`) before `tool.call`, and `status: "running"` streams live command `output` during execution. |
@@ -206,8 +206,9 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 | `agent.ended` | `run`, `status`, `result`, `error`, `duration_ms`, `usage` | Complete the sub-agent card. |
 | `task.updated` | `task_id`, `status`, `tool`, `label`, `elapsed_ms`, `error` | Update background job indicator. |
 | `file.changed` | `path`, `action` (`created`, `modified`, `deleted`), `size` | Refresh the workspace file tree or open preview pane. |
-| `context.compacted` | `cutoff_seq`, `used_tokens`, `tokens_freed` | Update the context usage indicator. |
-| `error` | `code`, `message`, `retryable` | Show a user-safe failure notice; offer Retry when `retryable` is `true`. Log `message` rather than displaying provider internals verbatim. |
+| `context.compacting` | `cutoff_seq`, `reason`, `strategy`, `used_tokens` | Show an animated `Compacting context...` status step inside the active turn rollup header and composer status bar while compaction runs. |
+| `context.compacted` | `cutoff_seq`, `used_tokens`, `tokens_freed` | Clear the compacting spinner, record the completed compaction step, and update the context usage gauge. |
+| `error` | `code`, `message`, `retryable` | Show a user-safe failure notice (`message` is already sanitized for user display, e.g. `daemon_restarted`); offer a one-click Retry when `retryable` is `true`. |
 | `turn.ended` | `status` (`done`, `errored`, `interrupted`) | Hide the working indicator and re-enable input. |
 
 ### Clean tool names and parsed results
@@ -229,7 +230,7 @@ cluttering the input after completion.
 
 ### State reducer rules that prevent UI glitches
 
-Follow these seven rules in your client state reducer:
+Follow these eight rules in your client state reducer:
 
 1. **Optimistic sidebar entry, background turn indicators, and post-turn auto-title**:
    when opening a new conversation with `stream: true`, insert the session into
@@ -254,12 +255,19 @@ Follow these seven rules in your client state reducer:
    Permanent upstream `4xx` errors (`model_unavailable` for `410`,
    `model_not_found_at_provider` for `404`, `invalid_argument` for `400`/`422`)
    skip retries and emit `error` with `retryable: false` immediately.
-3. **Drive token meters and traces from `usage.updated`**: `usage.updated`
-   streams exact provider token counts after each model call (`input_tokens`,
-   `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `used_tokens`,
-   `max_tokens`, `ratio`). Use `used_tokens` / `max_tokens` for your context
-   gauge and sum `input_tokens + output_tokens` per event for your execution
-   trace waterfall instead of estimating tokens from string length.
+3. **Separate the context window gauge from cumulative turn token totals**:
+   `event: context` (`tokens`, `window`, `pressure`, `breakdown`) measures how
+   full the *current* model prompt window is right now — drive your circular
+   context gauge directly from `event: context` so it updates automatically
+   after every step without requiring a click. By contrast, `usage.updated`
+   streams per-LLM-call billing deltas (`input_tokens`, `output_tokens`,
+   `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens`) during a live
+   turn, and `GET /v1/conversations/{id}/messages?include=parts` attaches
+   aggregated per-turn `usage` (`input_tokens`, `output_tokens`, `llm_calls`,
+   `reasoning_tokens`, `cache_read_tokens`) to each `role: "user"` message so
+   historical reloads and per-turn trace summaries always display exact input
+   AND output token totals (never `0` output tokens after reopening a past
+   session).
 4. **Render `message.reasoning` when `thinking.delta` was not streamed**:
    models or gateways that return reasoning in one block instead of streaming
    deltas attach it to `message.reasoning` (when `features.show_work` is `true`).
@@ -299,7 +307,10 @@ Follow these seven rules in your client state reducer:
    `tool.progress` `streaming` timestamp), and measure the turn rollup's overall
    duration from active wall-clock turn time (`turn.started` to `turn.ended`
    minus any paused approval or question interval) rather than summing tool
-   durations.
+   durations. Keep scroll bottom padding dynamically matched to your floating
+   composer + docked banner height and auto-scroll while the user is near the
+   bottom so active tool steps and streaming deltas never slip behind the input
+   box.
 7. **Settle all in-flight state cleanly on Stop (`POST .../cancel`) and serialize relaunch**:
    when the user clicks Stop (`POST /v1/conversations/{id}/cancel`), abort your
    active SSE `AbortController` immediately, finalize any streaming reasoning or
@@ -312,6 +323,22 @@ Follow these seven rules in your client state reducer:
    turn starts. Always await any in-flight `/cancel` request before sending the
    next `POST .../messages` so a fast Stop-then-Send never collides with the
    aborting turn.
+8. **Distinguish upstream LLM retries from client-to-daemon disconnects**:
+   handle both network layers cleanly above the composer:
+   - *Upstream provider retry (`event: turn.retry`)*: the SSE connection to
+     TideRT is healthy while the daemon backs off against an upstream LLM error
+     (`429`, `503`, network timeout). Render a calm status pill above the
+     composer (`Retrying (2/4) in 3s...`) and clear it on the next progress
+     event.
+   - *Client-to-daemon disconnect or daemon restart*: if the `fetch` SSE stream
+     or `GET /v1/events` drops unexpectedly, display a `Reconnecting to
+     runtime...` banner above the composer, probe `GET /v1/me` with jittered
+     exponential backoff (`500 ms -> 1 s -> 2 s -> 5 s`), then re-hydrate
+     `GET /v1/conversations/{id}/messages?include=parts` and resume
+     `GET /v1/conversations/{id}/events?since=<last_seq>&until=settled&agents=all`.
+     If the daemon itself restarted while a turn was running, `last_error`
+     reports `code: "daemon_restarted"` (`retryable: true`) with a user-safe
+     message so your UI can offer a clean one-click `Retry`.
 
 ## 5. Approvals, questions, and client tools
 
@@ -457,13 +484,16 @@ GET /v1/conversations/{id}/messages?include=parts
 ```
 
 The response includes the conversation metadata (`status`, `last_seq`,
-`pending_approvals`, `context_window`, `goal`, `todos`) and `data`, where every
-message carries an ordered `parts` array (`thinking`, `tool` with parsed
-`result`, `subagent`, `text`, `approval`, `attachment`). Each `approval` part
-carries `status` (`"pending"`, `"approved"`, `"denied"`, or `"answered"`), and
-resolved `kind: "question"` parts retain `question` alongside `reason` (the
-submitted answer) so your UI renders interactive controls only when
-`status === "pending"` and a compact answered summary otherwise.
+`pending_approvals`, `context_window` with `compacting: true` when compaction is
+in flight, `goal`, `todos`) and `data`, where every user message carries per-turn
+`usage` (`input_tokens`, `output_tokens`, `llm_calls`, optional
+`reasoning_tokens` and `cache_read_tokens`) and every message carries an ordered
+`parts` array (`thinking`, `tool` with parsed `result`, `subagent`, `text`,
+`approval`, `attachment`). Each `approval` part carries `status` (`"pending"`,
+`"approved"`, `"denied"`, or `"answered"`), and resolved `kind: "question"`
+parts retain `question` alongside `reason` (the submitted answer) so your UI
+renders interactive controls only when `status === "pending"` and a compact
+answered summary otherwise.
 
 1. Render `data` and `pending_approvals` directly into your state store.
 2. If `status === "running"`, attach to the live tail from `last_seq`:
@@ -485,11 +515,15 @@ calls:
      mint the local token with `"allow_workdir": true` on
      `POST /v1/users/{id}/token` (`GET /v1/me` reports `"allow_workdir": true`
      so your UI knows local directory inspection is enabled).
-   - **Pre-conversation folder picker, Git branch badge, and empty-chat `@file` autocomplete**:
+   - **Pre-conversation folder picker, Git branch badge, one-click `git init`, and empty-chat `@file` autocomplete**:
      Before any conversation exists, call:
      - `GET /v1/workspace?workdir=/Users/ada/projects/checkout` to list child
        `directories` (`name`, `path`, `is_git_repo`, `is_project`), `parent`,
        `home`, and `git` (`is_repo`, `branch`, `head`, `detached`, `root`).
+     - `POST /v1/workspace/git-init` with `{"workdir": "/Users/ada/projects/new-app"}`
+       when `git` is absent so the user can initialize a Git repository and its
+       diff baseline in one click (`201 Created`, returning `initialized: true`
+       and `git`).
      - `GET /v1/workspace/files?workdir=/Users/ada/projects/checkout&q=...` to
        populate `@file` mentions and the workspace file tree on an empty chat.
      - `GET /v1/workspace/files/content?workdir=/Users/ada/projects/checkout&path=src/index.ts`
@@ -588,7 +622,216 @@ calls:
      combining `status` (`"idle" | "running" | "waiting_approval"`) and
      `next_cursor` pagination from `GET /v1/conversations?limit=50&cursor=...`
      with live background `turn.started`, `approval.requested`, and `turn.ended`
-     frames on `GET /v1/events`.
+     frames on `GET /v1/events` (marking any non-active conversation `unread`
+     when `turn.ended` or `approval.requested` arrives for it in the background,
+     and clearing `unread` when the user opens it).
+
+### End-to-end blueprint for a full coding IDE
+
+Every feature of a full desktop or web coding assistant maps 1:1 onto `/v1`
+without private endpoints:
+
+| IDE component | Endpoints & SSE events |
+| --- | --- |
+| **Auth & local daemon broker** | `tided key create --agent <id> --origin ...` -> local broker mints `POST /v1/users/{id}/token` (`allow_workdir: true` on local single-user daemon); `GET /v1/me` & `PATCH /v1/me` (`timezone`, `locale`). |
+| **Folder picker & Git status bar** | `GET /v1/workspace?workdir=...` (`directories`, `git.branch`, `git.head`); one-click `POST /v1/workspace/git-init` when `git` is absent. |
+| **History sidebar (`Running` / `Unread` / `Idle`)** | `GET /v1/conversations?q=...&limit=50&cursor=...` + background `GET /v1/events` (`turn.started`, `approval.requested`, `conversation.updated`, `turn.ended`); per-row `...` menu for `PATCH` rename, `POST .../fork`, `GET .../export?format=markdown`, and `DELETE`. |
+| **Composer (`@file`, `/slash`, modes, effort, voice)** | `@file` from `GET /v1/workspace/files` (empty chat) or `GET /v1/conversations/{id}/files`; `/slash` and dynamic `modes` + `models` from `GET /v1/agents/{agent}`; `reasoning_effort` via `PATCH /v1/conversations/{id}`; attachments via `POST /v1/files`; dictation via `POST /v1/audio/transcriptions`. |
+| **Live turn rollup, compaction & retry banners** | `stream: true` on `POST /v1/conversations`, `POST .../messages`, and `POST .../approvals/{id}`; `thinking.delta`, `tool.progress` (`streaming` / `running`), `tool.call`, `tool.result`, `context.compacting` / `context.compacted`, `turn.retry`, `mode.changed`, and opt-out `approval.requested` (`kind: "mode_switch"`). |
+| **Plan & Markdown artifact viewer** | `approval.requested` (`kind: "question"`, `response_type: "plan"`, `content`, `steps`) + historical `approval` parts in `?include=parts`; approve with edited Markdown `answer` and atomic `mode: "build"`. Dock live `plan.updated` (`goal`, `todo`) checklist above the composer during execution. |
+| **Context gauge & per-turn trace waterfall** | Live context ring from `event: context` + `GET /v1/conversations/{id}/context` (`breakdown.tool_list`); per-turn trace grouped by user turn using `usage.updated` (live) and `message.usage` (`input_tokens`, `output_tokens`, `llm_calls`) + `parts[]` tool `duration_ms` on `?include=parts`. |
+| **Workspace explorer & diff review** | `GET|PUT /v1/conversations/{id}/files/content`, `POST .../files/ops`, `GET .../files/diff` (`data`, `files`, `diff`), and `POST .../files/review` (`approve`, `reject` with `paths` on user Git repos or `all: true` on managed workspaces, `commit`, `revert`). |
+
+### Packaging a Desktop sidecar (Tauri / Electron) or local Web broker
+
+Because TideRT refuses any request carrying a project secret key (`sk_...`) and a
+browser/WebView `Origin` header (`403 server_only`), never pass `sk_...` into
+WebView JavaScript. Instead, keep `sk_...` inside the native host process (Rust
+in Tauri, Main process in Electron, or a tiny dev-server middleware) and hand
+only an `eut_...` client token to the UI:
+
+1. **First-boot sidecar config (`runtime.yaml`) and project key creation**:
+   ```yaml
+   server:
+     host: 127.0.0.1
+     port: 18920
+     public_base_url: http://127.0.0.1:18920
+     cors_origins:
+       - http://localhost:5173
+       - tauri://localhost
+       - http://tauri.localhost
+       - https://tauri.localhost
+   public_api:
+     enabled: true
+   database:
+     driver: sqlite
+     dsn: "/path/to/app-data/runtime.db"
+   sessions:
+     root: "/path/to/app-data/sessions"
+   apps:
+     root: "/path/to/app-data/apps"
+     env:
+       all: true
+     install:
+       - "/path/to/app-data/agent-bundle/code-agent"
+   ```
+
+   Mint the local operator key once before starting `tided -config runtime.yaml`:
+   ```bash
+   tided -config runtime.yaml key create --agent code-agent \
+     --origin http://localhost:5173 \
+     --origin tauri://localhost \
+     --origin http://tauri.localhost \
+     --origin https://tauri.localhost
+   ```
+
+2. **Native IPC token broker (no `Origin` header)**: when the WebView boots and
+   invokes your IPC command (for example `invoke("get_runtime_session")` in
+   Tauri), the native host calls `POST http://127.0.0.1:18920/v1/users/local/token`
+   with `Authorization: Bearer sk_...` and
+   `{"ttl": 86400, "allow_workdir": true, "agents": ["code-agent"]}`, then
+   returns `{ baseUrl: "http://127.0.0.1:18920", token: "eut_..." }` to the
+   WebView. From that point on, the WebView talks directly to
+   `http://127.0.0.1:18920/v1/*` with `Authorization: Bearer eut_...`.
+
+### Reference `app.yaml` for a multi-mode coding agent
+
+Drop this manifest into `agent-bundle/code-agent/app.yaml` (or install it with
+`tide install ./code-agent`) to enable dynamic `plan` / `build` modes,
+interactive Markdown plan reviews, live task checklists, sub-agents, workspace
+diffs, and IDE client tools:
+
+```yaml
+schema_version: 1
+
+app:
+  app_id: code-agent
+  name: Code Studio
+  version: "1.0.0"
+  category: coding
+  description: "Multi-mode coding assistant powered by TideRT /v1."
+  attachments: [document, image]
+
+dev:
+  allow_user_skills: true
+
+ui:
+  greeting: "Select a repository or describe what to build."
+  features:
+    attachments: true
+    slash_commands: true
+    skills: true
+    tasks_panel: true
+    tools_panel: true
+    show_work: true
+  thinking:
+    visible: true
+  workspace:
+    default_open: true
+    shown_views: [code, changes]
+  client_tools:
+    - name: open_file
+      description: "Open a workspace file in the IDE editor pane."
+      timeout: 15
+      parameters:
+        type: object
+        properties:
+          path: { type: string }
+          line: { type: integer }
+        required: [path]
+    - name: open_diff
+      description: "Focus the unified diff review panel in the IDE."
+      timeout: 15
+      parameters:
+        type: object
+        properties:
+          path: { type: string }
+
+runtime:
+  mode: conversation
+  entry_agent: main
+  workdir_mode: auto
+  workbench: true
+  mid_turn_messages: inject
+  default_mode: build
+  agent_can_switch_mode: true
+  context:
+    max_tokens: 128000
+    strategy: summarize
+    auto_compact: true
+  modes:
+    plan:
+      label: "Plan"
+      description: "Read-only codebase exploration and structured architecture planning"
+      tool_grants:
+        - { module: filesystem, tools: [read, glob, grep] }
+        - { module: vcs, tools: [git_status, git] }
+        - { module: lsp, tools: [diagnostics] }
+        - { module: web, tools: [search, fetch] }
+      system_prompt: |
+        Explore in read-only mode, clarify ambiguities via ask_user(response_type: "answer"),
+        then submit a structured Markdown blueprint (diagrams, tables, file plan) via
+        ask_user(response_type: "plan"). Once approved, switch to build mode and execute.
+    build:
+      label: "Build"
+      description: "Full editing, shell execution, and sub-agent delegation"
+      system_prompt: |
+        Track multi-step work with memory.set_goal, memory.task_create, and memory.task_update.
+        Edit with filesystem.edit, surface changes via open_diff, and verify with bash.run.
+
+agents:
+  - id: main
+    role: coordinator
+    brain:
+      provider: openai
+      backend: openai_compat
+      model: "{{env.TIDE_LLM_MODEL}}"
+      config:
+        api_key: "{{env.TIDE_LLM_API_KEY}}"
+        base_url: "{{env.TIDE_LLM_BASE_URL}}"
+    delegate_to:
+      - id: explorer
+        instructions: "Delegate fast read-only repository searches to explorer."
+    modules: [filesystem, bash, vcs, lsp, web, memory, agent_spawn, context_builder]
+  - id: explorer
+    role: specialist
+    specialty: "Fast read-only codebase search and symbol tracing."
+    brain:
+      provider: openai
+      backend: openai_compat
+      model: "{{env.TIDE_LLM_MODEL}}"
+      config:
+        api_key: "{{env.TIDE_LLM_API_KEY}}"
+        base_url: "{{env.TIDE_LLM_BASE_URL}}"
+    modules:
+      - filesystem: [read, glob, grep]
+      - vcs: [git_status, git]
+
+tools:
+  modules:
+    filesystem: {}
+    bash: {}
+    vcs: {}
+    lsp: {}
+    web: {}
+    memory: {}
+    agent_spawn: {}
+  capabilities:
+    default_policy: auto
+    approval_on_message: answer
+    grant:
+      - module: filesystem
+      - module: bash
+      - module: vcs
+      - module: lsp
+      - module: web
+      - module: memory
+      - module: agent_spawn
+      - { module: context_builder, tools: [ask_user, run_parallel, background_run, use_skill] }
+    approve:
+      - { module: filesystem, tools: [delete], reason: "Confirm permanent file deletion" }
+      - { module: vcs, tools: [commit_push, open_pr], reason: "Confirm pushing commits or opening a PR" }
+```
 
 ## Minimal zero-SDK TypeScript client (~30 lines)
 

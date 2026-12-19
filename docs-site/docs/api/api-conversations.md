@@ -146,9 +146,16 @@ curl "https://agents.example.com/v1/conversations/34428ad3-.../messages?include=
   "data": [
     {
       "id": "10",
+      "seq": 10,
       "role": "user",
       "content": "Refund invoice #42",
       "attachments": [{ "hash": "9f86...", "name": "invoice.pdf", "mime": "application/pdf", "size": 18420 }],
+      "usage": {
+        "input_tokens": 2980,
+        "output_tokens": 145,
+        "llm_calls": 2,
+        "cache_read_tokens": 2100
+      },
       "parts": [
         { "type": "text", "text": "Refund invoice #42" },
         { "type": "attachment", "hash": "9f86...", "name": "invoice.pdf", "mime": "application/pdf", "size": 18420 }
@@ -191,14 +198,19 @@ curl "https://agents.example.com/v1/conversations/34428ad3-.../messages?include=
 ```
 
 Every `parts[]` item has a `type` discriminator: `thinking`, `tool`,
-`subagent`, `approval`, `text`, or `attachment`. On `approval` parts, `status`
-uses the same canonical values as `approval.resolved` (`"pending"`,
-`"approved"`, `"denied"`, or `"answered"`), and resolved `kind: "question"`
-parts preserve both `question` (the agent's original prompt) and `reason` (the
-user's submitted answer) so reloaded history renders a read-only answered
-summary rather than an active form. Internal runtime discovery
-calls are omitted automatically, and workspace paths inside tool arguments are
-relativized to the conversation folder.
+`subagent`, `approval`, `text`, or `attachment`. Each `role: "user"` item also
+includes aggregated per-turn `usage` (`input_tokens`, `output_tokens`,
+`llm_calls`, plus optional `reasoning_tokens` and `cache_read_tokens`) covering
+all model calls executed during that turn, while `context_window` reports the
+current prompt window occupancy (`used_tokens`, `max_tokens`, `ratio`,
+`compactions`, and `"compacting": true` whenever compaction is in flight). On
+`approval` parts, `status` uses the same canonical values as
+`approval.resolved` (`"pending"`, `"approved"`, `"denied"`, or `"answered"`),
+and resolved `kind: "question"` parts preserve both `question` (the agent's
+original prompt) and `reason` (the user's submitted answer) so reloaded history
+renders a read-only answered summary rather than an active form. Internal
+runtime discovery calls are omitted automatically, and workspace paths inside
+tool arguments are relativized to the conversation folder.
 
 ## Stream events (`GET /v1/conversations/{id}/events`)
 
@@ -233,9 +245,10 @@ POST /v1/conversations/{id}/approvals/{approval}
 
 | Field | Rules |
 | --- | --- |
-| `decision` | `"approve"` or `"deny"`. Optional when `answer` or `output` is provided (defaults to `"approve"`). |
+| `decision` | `"approve"`, `"approve_always"` (allow matching tool actions for the remainder of the session; emits `scope: "session"` on `approval.resolved`), or `"deny"`. Optional when `answer` or `output` is provided (defaults to `"approve"`). |
 | `reason` | Optional text explanation passed back to the agent (for rejections or manual notes). |
-| `answer` | Convenience field for `kind: "question"` approvals (string answer chosen or typed by the user). |
+| `answer` | Convenience field for `kind: "question"` approvals (string answer chosen or typed by the user, or user-edited Markdown plan document when `response_type: "plan"`). |
+| `mode` | Optional target mode ID from `interface.modes` (accepted on `response_type: "plan"` approvals to switch mode — for example from `"plan"` to `"build"` — and resume execution atomically; `422` on non-plan approvals). |
 | `output` | Convenience field for `kind: "client_tool"` approvals (arbitrary JSON value or string returned to the agent as the tool result). |
 | `error` | Convenience field for `kind: "client_tool"` failures (implies `decision: "deny"` with `error` passed back as `reason`). |
 | `wait` | `0` to `100` seconds to wait for the resumed turn when `stream` is `false`. |
@@ -293,7 +306,8 @@ arrive inline on the parent stream with `conversation` (the `sub_` ID) and
 | `POST /v1/conversations/{id}/compact` | Trigger context window compaction (`keep_recent` optional) and return updated token metrics. |
 | `POST /v1/conversations/{id}/fork` | Branch a new conversation from the current state or before a journal sequence number (`message.seq`) with `{"before_seq": 24, "title": "Alternative branch"}`. Preserves explicit user repository `workdir` paths untouched while cloning auto-managed session folders. Returns the new conversation view (`201`) with `forked_from`. |
 | `GET /v1/conversations/{id}/export` | Download the conversation transcript (`?format=markdown` default, or `?format=json`). |
-| `GET /v1/workspace` | Inspect a local working directory, child `directories`, `parent`, `home`, and `git` (`branch`, `head`, `root`) before opening a conversation (`allow_workdir: true` tokens only). |
+| `GET /v1/workspace` | Inspect a local working directory, child `directories`, `parent`, `home`, `is_project`, and `git` (`is_repo`, `branch`, `head`, `detached`, `root`) before opening a conversation (`allow_workdir: true` tokens only). |
+| `POST /v1/workspace/git-init` | Initialize a Git repository and diff baseline in a local working directory (`{"workdir": "/abs/path"}`, `allow_workdir: true` tokens only). |
 | `GET /v1/workspace/files` | List and search files (`?workdir=...&q=...`) in a local working directory before opening a conversation (`allow_workdir: true` tokens only). |
 | `GET /v1/workspace/files/content` | Read a text file (`?workdir=...&path=...`) in a local working directory before opening a conversation (`allow_workdir: true` tokens only). |
 | `GET /v1/conversations/{id}/tasks` | List background tasks spawned inside the conversation (`task_id`, `tool`, `label`, `status`, `elapsed_ms`, `error`). |
