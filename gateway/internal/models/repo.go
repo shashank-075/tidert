@@ -2,12 +2,15 @@ package models
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/tidert/tidert/gateway/internal/db"
@@ -114,9 +117,13 @@ func (r *Repo) InvalidateAll() {
 }
 
 func (r *Repo) Get(ctx context.Context, alias string) (Model, error) {
+	now := time.Now()
 	if v, ok := r.cache.Load(alias); ok {
 		c := v.(cachedModel)
-		if !time.Now().Before(c.expireAt) {
+		if now.Before(c.expireAt) {
+			return c.value, nil
+		}
+		if now.Before(c.expireAt.Add(r.ttl)) {
 			safego.Go("models.refreshAlias", func() {
 				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
@@ -124,12 +131,14 @@ func (r *Repo) Get(ctx context.Context, alias string) (Model, error) {
 					m, err := r.load(bg, alias)
 					if err == nil {
 						r.cache.Store(alias, cachedModel{value: m, expireAt: time.Now().Add(r.ttl)})
+					} else if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+						r.cache.Delete(alias)
 					}
 					return m, err
 				})
 			})
+			return c.value, nil
 		}
-		return c.value, nil
 	}
 	val, err, _ := r.sf.Do("get:"+alias, func() (any, error) {
 		if v, ok := r.cache.Load(alias); ok {
@@ -140,6 +149,9 @@ func (r *Repo) Get(ctx context.Context, alias string) (Model, error) {
 		}
 		m, lerr := r.load(ctx, alias)
 		if lerr != nil {
+			if errors.Is(lerr, pgx.ErrNoRows) || errors.Is(lerr, sql.ErrNoRows) {
+				r.cache.Delete(alias)
+			}
 			return Model{}, lerr
 		}
 		r.cache.Store(alias, cachedModel{value: m, expireAt: time.Now().Add(r.ttl)})
@@ -198,8 +210,12 @@ func (r *Repo) load(ctx context.Context, alias string) (Model, error) {
 }
 
 func (r *Repo) List(ctx context.Context) ([]Model, error) {
+	now := time.Now()
 	if c := r.listCache.Load(); c != nil && c.value != nil {
-		if !time.Now().Before(c.expireAt) {
+		if now.Before(c.expireAt) {
+			return c.value, nil
+		}
+		if now.Before(c.expireAt.Add(r.ttl)) {
 			safego.Go("models.refreshList", func() {
 				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
@@ -207,8 +223,8 @@ func (r *Repo) List(ctx context.Context) ([]Model, error) {
 					return r.queryList(bg)
 				})
 			})
+			return c.value, nil
 		}
-		return c.value, nil
 	}
 	val, err, _ := r.sf.Do("list", func() (any, error) {
 		if c := r.listCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {
@@ -297,8 +313,12 @@ func (r *Repo) queryList(ctx context.Context) ([]Model, error) {
 // Same allocation pattern + 30s cache as List(); the filter adds a single
 // JOIN + EXISTS subquery, both keyed on indexed columns.
 func (r *Repo) ListAvailable(ctx context.Context) ([]Model, error) {
+	now := time.Now()
 	if c := r.listAvailableCache.Load(); c != nil && c.value != nil {
-		if !time.Now().Before(c.expireAt) {
+		if now.Before(c.expireAt) {
+			return c.value, nil
+		}
+		if now.Before(c.expireAt.Add(r.ttl)) {
 			safego.Go("models.refreshListAvailable", func() {
 				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
@@ -306,8 +326,8 @@ func (r *Repo) ListAvailable(ctx context.Context) ([]Model, error) {
 					return r.queryListAvailable(bg)
 				})
 			})
+			return c.value, nil
 		}
-		return c.value, nil
 	}
 	val, err, _ := r.sf.Do("list_available", func() (any, error) {
 		if c := r.listAvailableCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {

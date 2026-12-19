@@ -125,7 +125,8 @@ Enabled automatically:
 - HTTP path: h2c (HTTP/2 cleartext) for reverse-proxied deployments
 
 Tuned for high concurrency:
-`MaxConcurrentStreams=1000`, `MaxReadFrameSize=1 MiB`. Clients that
+`MaxConcurrentStreams=4096` (`TIDE_GATEWAY_H2_MAX_CONCURRENT_STREAMS`),
+`MaxReadFrameSize=1 MiB`. Clients that
 only speak HTTP/1.1 still work — Go's wrapper handles both.
 
 ## Capacity tuning
@@ -141,11 +142,16 @@ quota, not the gateway.
 | Setting | Env | Default | When to raise |
 |---|---|---|---|
 | sync.Pool init (no concurrency cap) | `TIDE_GATEWAY_BIFROST_POOL_SIZE` | 5000 | >5K req/s sustained: 10000 to cut GC pressure |
+| HTTP/2 max concurrent streams | `TIDE_GATEWAY_H2_MAX_CONCURRENT_STREAMS` | 4096 | High-fanout runtime proxies multiplexing over one h2/h2c connection |
+| Usage recorder workers | `TIDE_GATEWAY_USAGE_WORKERS` | max(8, NumCPU) | >15K req/s sustained DB usage drain |
+| Usage recorder queue size | `TIDE_GATEWAY_USAGE_QUEUE_SIZE` | 65536 | Longer DB maintenance or burst absorption window |
+| Upstream provider max conns/host | `TIDE_GATEWAY_PROVIDER_MAX_CONNS_PER_HOST` | 32768 | >32K simultaneous open streams to one provider host |
+| Upstream provider workers / buffer | `TIDE_GATEWAY_PROVIDER_CONCURRENCY` / `_BUFFER_SIZE` | 1000 / 5000 | >5K stream-opens/s against a single provider |
 | Per-user RPS / burst | `TIDE_GATEWAY_USER_RPS` / `_BURST` | 5000 / 10000 | Shared dashboards behind one user |
 | Per-IP RPS / burst (pre-auth) | `TIDE_GATEWAY_PREAUTH_IP_RPS` / `_BURST` | 200 / 400 | Large NAT (mobile carrier) → 1000 / 2000 |
 | DB pool max conns | `TIDE_GATEWAY_DB_MAX_CONNS` | 200 | >10K req/s: 800 + PgBouncer |
 | Read / Write / Idle timeout | `TIDE_GATEWAY_READ_S` / `_WRITE_S` / `_IDLE_S` | 60 / 600 / 300 | Long streaming responses: raise WRITE_S |
-| Max request body | `TIDE_GATEWAY_MAX_REQUEST_BYTES` | 4 MB | Large image-in-prompt: 10 MB |
+| Max request body | `TIDE_GATEWAY_MAX_REQUEST_BYTES` | 20 MB | Multi-image vision payloads exceeding 20 MB |
 | systemd FD limit | unit `LimitNOFILE` | 1 048 576 | almost never |
 | systemd proc limit | unit `LimitNPROC` | 65 536 | almost never |
 
