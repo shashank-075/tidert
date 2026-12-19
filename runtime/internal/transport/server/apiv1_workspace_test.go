@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tidert/tidert/runtime/internal/application/publicapi"
@@ -221,5 +222,43 @@ func TestAPI_ForkSession_PreservesExplicitUserRepositoryWorkdir(t *testing.T) {
 	msgs := sessionstore.ClientMessages(snap.Messages)
 	if len(msgs) != 2 {
 		t.Fatalf("expected 2 messages before seq 4 (turn 1 only), got %d", len(msgs))
+	}
+}
+
+func TestV1Workspace_AHiddenDirectoryIsNeverAWorkingDirectory(t *testing.T) {
+	x := newV1Harness(t)
+	projID, sk, _ := x.project(t, `{"enabled":true}`)
+	x.d.gdb.Model(&models.PublicProject{}).Where("id = ?", projID).Updates(map[string]any{
+		"owner_scope": publicapi.OperatorScope,
+		"agents":      `["shop"]`,
+	})
+	rec, minted := x.do(t, "POST", "/v1/users/local-dev/token", map[string]string{"Authorization": "Bearer " + sk}, `{"allow_workdir":true}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("mint: %d %v", rec.Code, minted)
+	}
+	auth := map[string]string{"Authorization": "Bearer " + minted["token"].(string)}
+
+	home := t.TempDir()
+	ssh := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(ssh, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ssh, "id_ed25519"), []byte("PRIVATE KEY"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, "keys")
+	if err := os.Symlink(ssh, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, wd := range []string{ssh, link} {
+		for _, path := range []string{"/v1/workspace?workdir=" + url.QueryEscape(wd), "/v1/workspace/files/content?workdir=" + url.QueryEscape(wd) + "&path=id_ed25519"} {
+			rec, out := x.do(t, "GET", path, auth, "")
+			if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "PRIVATE KEY") {
+				t.Fatalf("%s opened a hidden directory: %d %v", path, rec.Code, out)
+			}
+		}
+	}
+	if rec, out := x.do(t, "GET", "/v1/workspace?workdir="+url.QueryEscape(home), auth, ""); rec.Code != http.StatusOK {
+		t.Fatalf("a plain directory was refused: %d %v", rec.Code, out)
 	}
 }

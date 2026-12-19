@@ -387,7 +387,9 @@ its own `id`, status, and edited content in history.
 - **Approve (with optional in-place Markdown edits and atomic mode switch)**:
   pass `"decision": "approve"`, optional `"answer"` containing the user's edited
   Markdown document, and optional `"mode"` (such as `"build"`) so the runtime
-  switches modes and resumes execution immediately:
+  switches modes and resumes execution immediately. `mode` is accepted only on a
+  plan approval (`422` on any other action), and the previous mode is restored
+  when the approval itself fails:
 
 ```json
 {
@@ -519,12 +521,15 @@ calls:
      grows high to compact older turns and refresh `used_tokens`.
    - Drive your context gauge directly from `event: context` frames during
      streaming turns (`tokens`, `window`, `limit`, `pressure`, `compact_at`,
-     `window_known`, and `breakdown`). The runtime emits `event: context` after
-     each assistant step, after each tool batch, and before `turn.ended` or a
-     blocking `approval.requested`, so your gauge stays live without manual
-     clicks. Call `GET /v1/conversations/{id}/context` on conversation load or
-     turn settlement when your popover also displays the per-tool `tool_list`
-     schema weights.
+     `window_known`, and `breakdown`). The runtime measures the context in the
+     background after each assistant step and each tool batch, and once more
+     before `turn.ended` or a blocking `approval.requested`, so your gauge stays
+     live without manual clicks and the agent never waits for it. Call
+     `GET /v1/conversations/{id}/context` on conversation load or turn
+     settlement when your popover also displays the per-tool `tool_list` schema
+     weights. It answers at once with the last measure; when that measure is
+     older than the conversation, or the conversation was just loaded from
+     disk, a fresh one follows as an `event: context` frame.
 
 3. **Keep the file tree and diff viewer in sync**:
    - Refresh `GET /v1/conversations/{id}/files` whenever `file.changed` arrives
@@ -564,7 +569,7 @@ calls:
 4. **Accept, revert, or commit changes (`POST /v1/conversations/{id}/files/review`)**:
    - Accept all pending workspace edits: `{"action": "approve"}` (or pass
      `"paths": ["src/token.mjs"]` to accept specific files).
-   - Revert all pending workspace edits back to baseline: `{"action": "reject"}`
+   - Revert all pending workspace edits back to baseline: `{"action": "reject", "all": true}`. A reject without `paths` and without `all` is refused. When the workspace is the user's own Git repository, `all` is refused too, because its pending changes may be the user's own: name the paths.
      (or pass `"paths": ["src/token.mjs"]` for specific files).
    - Commit pending workspace edits in Git: `{"action": "commit", "message": "feat: enforce token generation"}`
      (with optional `"paths"`).

@@ -122,11 +122,6 @@ func Classify(err error) Info {
 			Error: "The requested model or endpoint was not found at the provider.",
 			Code:  "model_not_found_at_provider", Category: "configuration", Retry: false, Detail: detail,
 		}
-	case strings.Contains(low, "provider api error") && (strings.Contains(low, "status 400") || strings.Contains(low, "status 422")):
-		return Info{
-			Error: "The AI provider rejected the request parameters.",
-			Code:  "invalid_argument", Category: "provider", Retry: false, Detail: detail,
-		}
 	case strings.Contains(low, "invalidargument") || strings.Contains(low, "code = notfound"):
 		return Info{Error: cleaned, Code: "invalid_argument", Category: "configuration", Retry: false, Detail: detail}
 	// The gateway refuses a published project with an empty balance: final until
@@ -152,6 +147,13 @@ func Classify(err error) Info {
 		return Info{Error: "Rate limited by the provider. Please wait a moment.", Code: "rate_limited", Category: "rate_limit", Retry: true, Detail: detail}
 	case anyOf(low, "context length", "context window", "maximum context", "token limit", "too long"):
 		return Info{Error: "Message too long for the model's context window.", Code: "context_overflow", Category: "provider", Retry: false, Detail: detail}
+	// After billing, auth, rate limits and context overflow: providers answer
+	// those with a 400 too, and each tells the user something more useful.
+	case strings.Contains(low, "provider api error") && (strings.Contains(low, "status 400") || strings.Contains(low, "status 422")):
+		return Info{
+			Error: "The AI provider rejected the request parameters.",
+			Code:  "invalid_argument", Category: "provider", Retry: false, Detail: detail,
+		}
 	case strings.Contains(low, "lock timeout") || strings.Contains(low, "session lock"):
 		return Info{Error: "Another turn is still running on this session. Wait for it to finish.", Code: "session_busy", Category: "internal", Retry: true, Detail: detail}
 	case strings.Contains(low, "loop_guard_hard_kill") || strings.Contains(low, "turn aborted to prevent runaway"):

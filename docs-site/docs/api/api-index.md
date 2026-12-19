@@ -108,8 +108,10 @@ The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
 
 - **Web browsers and Desktop WebViews**: configure allowed origins on your
   project (`origins`, and `server.cors_origins` in `runtime.yaml` for local
-  development). Local defaults include `http://localhost:3000`,
-  `http://localhost:5173`, `tauri://localhost`, and `http://tauri.localhost`.
+  development). Local defaults include `http://localhost:3000` and
+  `http://localhost:5173`. A desktop app built on Tauri adds its own origins
+  (`tauri://localhost`, `http://tauri.localhost`): they are not in the defaults
+  because every Tauri app on the machine shares them.
   Browser or WebView requests from unlisted origins are rejected with
   `403 origin_not_allowed` or `403 cross_origin_forbidden`.
 - **Native Desktop processes and Terminal CLIs**: HTTP clients that send no

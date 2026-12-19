@@ -131,6 +131,12 @@ or `/oauth/token`.
 Upload files up to 32 MB once and reference their SHA-256 `hash` in
 `attachments` when creating a conversation or sending a message.
 
+Only the caller that uploaded a file may attach it or index it, for 24 hours
+after the upload; a file your project's server key uploads may be used by that
+key for any of your users, but not by a token an end user holds. Knowing a
+file's hash is not enough. After 24 hours, or after the runtime restarts,
+upload the file again: the same content keeps the same hash and is stored once.
+
 `POST /v1/files` accepts both `multipart/form-data` (standard browser
 `FormData` with a `file` field) and raw binary bodies (convenient from CLIs and
 servers with `?name=`):
@@ -708,8 +714,10 @@ The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
 
 - **Web browsers and Desktop WebViews**: configure allowed origins on your
   project (`origins`, and `server.cors_origins` in `runtime.yaml` for local
-  development). Local defaults include `http://localhost:3000`,
-  `http://localhost:5173`, `tauri://localhost`, and `http://tauri.localhost`.
+  development). Local defaults include `http://localhost:3000` and
+  `http://localhost:5173`. A desktop app built on Tauri adds its own origins
+  (`tauri://localhost`, `http://tauri.localhost`): they are not in the defaults
+  because every Tauri app on the machine shares them.
   Browser or WebView requests from unlisted origins are rejected with
   `403 origin_not_allowed` or `403 cross_origin_forbidden`.
 - **Native Desktop processes and Terminal CLIs**: HTTP clients that send no
@@ -941,7 +949,8 @@ How the runtime validates `eut_...` tokens:
   (for example `https://app.example.com`, `http://localhost:5173`,
   `tauri://localhost`, or `http://tauri.localhost`), it must match one of the
   project's configured `origins`. Unlisted origins receive
-  `403 origin_not_allowed`.
+  `403 origin_not_allowed`. `tided key create` adds no origin unless you pass
+  `--origin`, once per origin.
 - **Native processes and Terminal apps**: requests without an `Origin` header
   are accepted directly.
 - **Revocation**: calling `POST /v1/users/{id}/sign-out` increments the user's
@@ -1448,7 +1457,9 @@ its own `id`, status, and edited content in history.
 - **Approve (with optional in-place Markdown edits and atomic mode switch)**:
   pass `"decision": "approve"`, optional `"answer"` containing the user's edited
   Markdown document, and optional `"mode"` (such as `"build"`) so the runtime
-  switches modes and resumes execution immediately:
+  switches modes and resumes execution immediately. `mode` is accepted only on a
+  plan approval (`422` on any other action), and the previous mode is restored
+  when the approval itself fails:
 
 ```json
 {
@@ -1580,12 +1591,15 @@ calls:
      grows high to compact older turns and refresh `used_tokens`.
    - Drive your context gauge directly from `event: context` frames during
      streaming turns (`tokens`, `window`, `limit`, `pressure`, `compact_at`,
-     `window_known`, and `breakdown`). The runtime emits `event: context` after
-     each assistant step, after each tool batch, and before `turn.ended` or a
-     blocking `approval.requested`, so your gauge stays live without manual
-     clicks. Call `GET /v1/conversations/{id}/context` on conversation load or
-     turn settlement when your popover also displays the per-tool `tool_list`
-     schema weights.
+     `window_known`, and `breakdown`). The runtime measures the context in the
+     background after each assistant step and each tool batch, and once more
+     before `turn.ended` or a blocking `approval.requested`, so your gauge stays
+     live without manual clicks and the agent never waits for it. Call
+     `GET /v1/conversations/{id}/context` on conversation load or turn
+     settlement when your popover also displays the per-tool `tool_list` schema
+     weights. It answers at once with the last measure; when that measure is
+     older than the conversation, or the conversation was just loaded from
+     disk, a fresh one follows as an `event: context` frame.
 
 3. **Keep the file tree and diff viewer in sync**:
    - Refresh `GET /v1/conversations/{id}/files` whenever `file.changed` arrives
@@ -1625,7 +1639,7 @@ calls:
 4. **Accept, revert, or commit changes (`POST /v1/conversations/{id}/files/review`)**:
    - Accept all pending workspace edits: `{"action": "approve"}` (or pass
      `"paths": ["src/token.mjs"]` to accept specific files).
-   - Revert all pending workspace edits back to baseline: `{"action": "reject"}`
+   - Revert all pending workspace edits back to baseline: `{"action": "reject", "all": true}`. A reject without `paths` and without `all` is refused. When the workspace is the user's own Git repository, `all` is refused too, because its pending changes may be the user's own: name the paths.
      (or pass `"paths": ["src/token.mjs"]` for specific files).
    - Commit pending workspace edits in Git: `{"action": "commit", "message": "feat: enforce token generation"}`
      (with optional `"paths"`).

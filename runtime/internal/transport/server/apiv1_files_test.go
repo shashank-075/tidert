@@ -132,6 +132,13 @@ func TestV1Files_DiffAndReviewApproveAndRejectAllOrSelected(t *testing.T) {
 	}
 
 	rec, rejOut := x.do(t, "POST", "/v1/conversations/"+sid+"/files/review", clientAuth, `{"action":"reject"}`)
+	if rec.Code != http.StatusUnprocessableEntity && rec.Code != http.StatusBadRequest {
+		t.Fatalf("reject without paths nor all must be refused, got %d %v", rec.Code, rejOut)
+	}
+	if raw, _ := os.ReadFile(orig); string(raw) != "export const active = 2\n" {
+		t.Fatalf("a refused reject changed the file: %q", string(raw))
+	}
+	rec, rejOut = x.do(t, "POST", "/v1/conversations/"+sid+"/files/review", clientAuth, `{"action":"reject","all":true}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /files/review reject all: %d %v", rec.Code, rejOut)
 	}

@@ -38,6 +38,10 @@ func TestClassify(t *testing.T) {
 		{"stream: provider error: rpc error: code = Unknown desc = bifrost: provider API error (status 410)", "model_unavailable", "provider", false},
 		{"stream: provider error: rpc error: code = Unknown desc = bifrost: provider API error (status 404)", "model_not_found_at_provider", "configuration", false},
 		{"stream: provider error: rpc error: code = Unknown desc = bifrost: provider API error (status 400)", "invalid_argument", "provider", false},
+		{"bifrost: provider API error (status 400): insufficient balance on this account", "insufficient_balance", "billing", false},
+		{"bifrost: provider API error (status 400): invalid api key", "auth_error", "auth", false},
+		{"bifrost: provider API error (status 400): prompt is too long for this model", "context_overflow", "provider", false},
+		{"bifrost: provider API error (status 422): unknown field temperature", "invalid_argument", "provider", false},
 		{"some totally unexpected thing", "internal_error", "internal", true},
 	}
 	for _, c := range cases {

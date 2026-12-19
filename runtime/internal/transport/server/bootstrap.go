@@ -114,6 +114,7 @@ type Daemon struct {
 	bridge          *SocketIOBridge
 	workspaceLive   *workspaceLive
 	blobStore       *blobstore.Store
+	v1Uploads       v1UploadGrants
 	// objects are the buckets every file lives in: R2 in production, so no file stays on any server.
 	objects         objstore.Buckets
 	officeConverter *officeConverter
@@ -736,6 +737,7 @@ func (d *Daemon) buildEngine() {
 		host.Replay = d.replays
 	}
 	host.ContextTouch = d.touchContext
+	host.ContextSettle = d.settleContext
 	host.DrainMidTurnInject = d.drainMidTurnInject
 	host.ApprovalSummary = func(userID, toolName string, params map[string]any) string {
 		summary, _ := humanApproval(toolName, params, UserLocale(userID))

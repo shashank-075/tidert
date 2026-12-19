@@ -637,6 +637,13 @@ func (d *Daemon) v1TranscribeAudio(w http.ResponseWriter, r *http.Request) {
 	if i := strings.IndexByte(lang, '-'); i > 0 {
 		lang = lang[:i]
 	}
+	if agentID != "" {
+		p := v1PrincipalOf(r.Context())
+		if !v1AgentRe.MatchString(agentID) || !v1AgentAllowed(r, agentID) || (p != nil && p.Kind == v1Project && !v1ProjectHas(p, agentID)) {
+			v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "agent_not_found", Message: "no agent with this id for this key"})
+			return
+		}
+	}
 	model := "whisper-1"
 	if d.cfg != nil && d.cfg.Voice.STTModel != "" {
 		model = d.cfg.Voice.STTModel

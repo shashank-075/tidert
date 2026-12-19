@@ -124,6 +124,12 @@ or `/oauth/token`.
 Upload files up to 32 MB once and reference their SHA-256 `hash` in
 `attachments` when creating a conversation or sending a message.
 
+Only the caller that uploaded a file may attach it or index it, for 24 hours
+after the upload; a file your project's server key uploads may be used by that
+key for any of your users, but not by a token an end user holds. Knowing a
+file's hash is not enough. After 24 hours, or after the runtime restarts,
+upload the file again: the same content keeps the same hash and is stored once.
+
 `POST /v1/files` accepts both `multipart/form-data` (standard browser
 `FormData` with a `file` field) and raw binary bodies (convenient from CLIs and
 servers with `?name=`):

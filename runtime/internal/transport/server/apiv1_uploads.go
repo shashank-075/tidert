@@ -55,6 +55,7 @@ func (d *Daemon) v1UploadFile(w http.ResponseWriter, r *http.Request) {
 			v1Invalid(w, r, "file", "the file is empty")
 			return
 		}
+		d.v1Uploads.grant(ref.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...)
 		v1OK(w, http.StatusCreated, v1Attachment{Hash: ref.Hash, Mime: ref.Mime, Size: ref.Size, Name: v1FileName(name)})
 		return
 	}
@@ -70,6 +71,7 @@ func (d *Daemon) v1UploadFile(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "body", "the file is empty")
 		return
 	}
+	d.v1Uploads.grant(ref.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...)
 	v1OK(w, http.StatusCreated, v1Attachment{Hash: ref.Hash, Mime: ref.Mime, Size: ref.Size, Name: v1FileName(name)})
 }
 
@@ -105,7 +107,7 @@ func (d *Daemon) v1Attachments(w http.ResponseWriter, r *http.Request, in []v1At
 			return nil, false
 		}
 		size, err := d.blobStore.Size(r.Context(), a.Hash)
-		if err != nil {
+		if err != nil || !d.v1Uploads.allowed(a.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...) {
 			v1Invalid(w, r, "attachments", "no file with hash "+a.Hash+": upload it with POST /v1/files first")
 			return nil, false
 		}

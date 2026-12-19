@@ -102,6 +102,7 @@ type Engine struct {
 	promptLedgers      sessionCache[*promptLedger]
 	SessionCacheSize   int
 	ContextTouch       func(sessionID string)
+	ContextSettle      func(sessionID string)
 	ContextRecordParts func(sessionID string, system []string, tools []llm.ToolSpec)
 	PrepareSummary     func(sessionID, jwt string)
 	MicroCompactView   bool
@@ -1485,7 +1486,7 @@ func (e *Engine) runPhases(
 		slog.Uint64("seq", lastSeq),
 	)
 	e.emitTokenUsage(ctx, in, tr.ID, turnUsage, usage)
-	e.touchContext(in.SessionID)
+	e.settleContext(in.SessionID)
 	if e.PrepareSummary != nil {
 		e.PrepareSummary(in.SessionID, llm.UserJWTFromContext(ctx))
 	}
@@ -1497,6 +1498,14 @@ func (e *Engine) touchContext(sessionID string) {
 	if e.ContextTouch != nil {
 		e.ContextTouch(sessionID)
 	}
+}
+
+func (e *Engine) settleContext(sessionID string) {
+	if e.ContextSettle != nil {
+		e.ContextSettle(sessionID)
+		return
+	}
+	e.touchContext(sessionID)
 }
 
 func (e *Engine) PreWarmSession(sessionID, appID string) {
@@ -2605,6 +2614,7 @@ func (e *Engine) awaitApproval(
 		}
 		approvalExtra["card"] = card
 	}
+	e.settleContext(sessionID)
 	_, _ = e.Sessions.AppendDurable(ctx, sessionstore.Event{
 		Type:          sessionstore.EventApprovalRequest,
 		SessionID:     sessionID,

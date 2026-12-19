@@ -41,6 +41,11 @@ func TestConfig_DefaultsAreApplied(t *testing.T) {
 	if cfg.Auth.UserIDClaim != "sub" {
 		t.Errorf("Auth.UserIDClaim = %q, want sub", cfg.Auth.UserIDClaim)
 	}
+	for _, o := range cfg.Server.CORSOrigins {
+		if strings.Contains(o, "tauri") {
+			t.Errorf("the Tauri origins are shared by every Tauri app on the machine and must not be allowed by default: %q", o)
+		}
+	}
 	if len(cfg.Server.CORSOrigins) == 0 {
 		t.Error("Server.CORSOrigins default must include localhost dev origins")
 	}

@@ -74,6 +74,17 @@ The maintainer on triage duty gives every new issue and pull request a first ans
   goes through the public API. Run it with
   `make -C runtime build && cd runtime && TIDE_E2E_BIN=$PWD/bin go test -tags e2e ./e2e/`.
 
+## Adding a /v1 route
+
+Every route under `/v1` has one rule in `v1Rights`
+(`runtime/internal/transport/server/apiv1_rights.go`): who may call it (public,
+any caller, server side only, the project's secret key only, or a caller allowed
+to open local folders) and the scope a connected application needs, or `-` when
+it can never call it. The guard applies the rule before the handler runs; a
+route without a rule is refused, and a test fails until the route and the table
+agree. The handler still checks that the conversation, agent or file belongs to
+the caller.
+
 ## Adding a module
 
 A module embeds `module.Base` from `runtime/pkg/module`, registers itself in an `init()` function and is compiled into the daemon by a blank import in `runtime/cmd/tided/main.go`. Follow [How to write a module](docs-site/docs/howtos/write-a-module.md); `internal/infrastructure/modules/decide/` is a short reference.

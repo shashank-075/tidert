@@ -1014,7 +1014,7 @@ func TestV1_ContextEmitsBeforeTurnSettledAndHydratesColdConversations(t *testing
 			UserID:    owner,
 			Message:   &sessionstore.MessagePayload{Role: "assistant", Content: "Updated context live."},
 		})
-		x.d.touchContext(sid)
+		x.d.settleContext(sid)
 		_, _ = bus.AppendDurable(ctx, sessionstore.Event{
 			Type:      sessionstore.EventTurnEnded,
 			SessionID: sid,
