@@ -126,7 +126,7 @@ func (d *Daemon) channelHandOff(ctx context.Context, row models.ChannelMemberSes
 		brief += " (" + why + ")"
 	}
 	brief += ". It is yours now: answer it in the channel.\n\n" + received + channelRulesReminder(def.Channel, target)
-	if e := d.channelDeliverToMember(ctx, row.ChannelSession, target, brief, "", hops, ""); e != nil {
+	if e := d.channelDeliverToMember(ctx, row.ChannelSession, target, brief, sessionstore.SpeakerAgent, "", hops, ""); e != nil {
 		d.channelMemberUnreachable(row.ChannelSession, chanApp, chanOwner, to, e)
 	}
 }

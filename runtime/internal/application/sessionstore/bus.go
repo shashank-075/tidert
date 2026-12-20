@@ -596,6 +596,16 @@ func (b *Bus) AppendMany(ctx context.Context, evs []Event) ([]uint64, error) {
 	return out, nil
 }
 
+func (b *Bus) LoadedState(sid string) (*SessionState, bool) {
+	if sid == "" {
+		return nil, false
+	}
+	if s, ok := b.states.Load(sid); ok {
+		return s.(*SessionState), true
+	}
+	return nil, false
+}
+
 // Peek reads a session without keeping it: the one in memory as it is, without counting as a use (so idle
 // eviction still frees it), else read from disk and let go. For watchers that look at many sessions often.
 func (b *Bus) Peek(sid string) (*SessionState, error) {
@@ -605,11 +615,27 @@ func (b *Bus) Peek(sid string) (*SessionState, error) {
 	if s, ok := b.states.Load(sid); ok {
 		return s.(*SessionState), nil
 	}
-	res, err := Load(b.cfg.Paths, sid, LoadOptions{Mode: JSONLStrict})
+	res, err := b.load(sid)
 	if err != nil {
 		return nil, err
 	}
 	return res.State, nil
+}
+
+// load reads a session from disk. A damaged line in its journal is reported, kept aside and skipped: it must cost that
+// line, not the whole conversation.
+func (b *Bus) load(sid string) (*LoadResult, error) {
+	res, err := Load(b.cfg.Paths, sid, LoadOptions{Mode: JSONLStrict})
+	if err == nil {
+		return res, nil
+	}
+	saved, again := Load(b.cfg.Paths, sid, LoadOptions{Mode: JSONLBestEffort})
+	if again != nil {
+		return nil, err
+	}
+	b.log.Warn("bus: a session's journal has a damaged line, left by a crash or the disk; the rest was loaded",
+		slog.String("sid", sid), slog.Int("bad_lines", saved.BadEventLines), slog.String("err", err.Error()))
+	return saved, nil
 }
 
 func (b *Bus) State(sid string) (*SessionState, error) {
@@ -620,7 +646,7 @@ func (b *Bus) State(sid string) (*SessionState, error) {
 		b.touchSession(sid)
 		return s.(*SessionState), nil
 	}
-	res, err := Load(b.cfg.Paths, sid, LoadOptions{Mode: JSONLStrict})
+	res, err := b.load(sid)
 	if err != nil {
 		return nil, err
 	}
@@ -654,7 +680,7 @@ func (b *Bus) stateForLocked(sid string) *SessionState {
 	if s, ok := b.states.Load(sid); ok {
 		return s.(*SessionState)
 	}
-	res, err := Load(b.cfg.Paths, sid, LoadOptions{Mode: JSONLStrict})
+	res, err := b.load(sid)
 	if err != nil {
 		b.log.Warn("bus: cold load failed, starting empty session",
 			slog.String("sid", sid), slog.String("err", err.Error()))

@@ -123,12 +123,6 @@ func TestLiveConcurrent_ModeBehaviorIsolation(t *testing.T) {
 				},
 				ModesOrder: []string{"ask", "build"},
 			},
-			Security: &schema.SecurityBlock{Behavior: &schema.BehaviorConfig{
-				RuleDefinitions: []schema.BehaviorRuleDefinition{{
-					ID: "audit_writes", When: schema.RuleWhenPreTool, Action: schema.RuleActionWarn,
-					Trigger: []string{"filesystem.write"}, Message: "Writes are audited.",
-				}},
-			}},
 		},
 		BundleDir: workspace,
 	}
@@ -137,7 +131,7 @@ func TestLiveConcurrent_ModeBehaviorIsolation(t *testing.T) {
 	client := liveLLMClient(t)
 	cb := wiring.New(staticActionsSource{all: universe})
 	disp := &meta.MetaDispatcher{
-		IndexLookup: func(appID, agentID string) *index.ToolIndex { return cb.IndexFor(appID, agentID) },
+		IndexLookup: func(appID, agentID, userID string) *index.ToolIndex { return cb.IndexFor(appID, agentID, userID) },
 		Inner:       dispatch.NewBusAdapter(bus),
 	}
 	e, err := dgruntime.New(&stubApps{app: app}, store, client, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -150,10 +144,9 @@ func TestLiveConcurrent_ModeBehaviorIsolation(t *testing.T) {
 
 	const n = 8
 	type result struct {
-		sid     string
-		mode    string
-		wrote   bool
-		audited bool
+		sid   string
+		mode  string
+		wrote bool
 	}
 	results := make([]result, n)
 	var wg sync.WaitGroup
@@ -187,12 +180,6 @@ func TestLiveConcurrent_ModeBehaviorIsolation(t *testing.T) {
 					(ev.Tool.Name == "filesystem.write" || ev.Tool.Name == "filesystem__write") {
 					r.wrote = true
 				}
-				if ev.Type == sessionstore.EventSystemMessage && ev.Message != nil && ev.Message.Extra != nil {
-					if s, _ := ev.Message.Extra["source"].(string); s == "behavior_enforcement" &&
-						strings.Contains(ev.Message.Content, "audit_writes") {
-						r.audited = true
-					}
-				}
 			}
 			results[i] = r
 		}(i)
@@ -219,9 +206,6 @@ func TestLiveConcurrent_ModeBehaviorIsolation(t *testing.T) {
 		data, _ := os.ReadFile(fname)
 		if !strings.Contains(strings.ToUpper(string(data)), fmt.Sprintf("SESSION %d", i)) {
 			t.Errorf("session %d (build): content cross-contaminated, got %q", i, string(data))
-		}
-		if r.wrote && !r.audited {
-			t.Errorf("session %d (build): write happened but no per-session audit_writes warning", i)
 		}
 	}
 

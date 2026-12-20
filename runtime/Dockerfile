@@ -8,10 +8,17 @@ COPY runtime/ ./
 COPY harness/ ../harness/
 ENV CGO_ENABLED=1
 ARG BUILD_JOBS=4
-RUN set -e; for c in tided tide-worker tide-worker-llm tide-worker-embeddings tide-worker-tokenizer tide-background; do \
+# The embeddings worker loads ONNX Runtime from its own folder: tool search ranks by meaning with it.
+RUN scripts/fetch-onnxruntime.sh linux "$(go env GOARCH)" /out
+RUN set -e; for c in tided tide-worker tide-worker-llm tide-background; do \
       if [ -f cmd/$c/go.mod ]; then go build -C cmd/$c -p "$BUILD_JOBS" -trimpath -tags treesitter -ldflags "-s -w" -o /out/$c .; \
       else go build -p "$BUILD_JOBS" -trimpath -tags treesitter -ldflags "-s -w" -o /out/$c ./cmd/$c; fi; \
-    done
+    done; \
+    go build -p "$BUILD_JOBS" -trimpath -tags "treesitter onnx" -ldflags "-s -w" -o /out/tide-worker-embeddings ./cmd/tide-worker-embeddings
+COPY LICENSE LICENSE_EE.md LICENSING.md NOTICE /out/
+COPY gateway/scripts/third-party-licenses.sh /tmp/
+RUN bash /tmp/third-party-licenses.sh /out/THIRD_PARTY_LICENSES.txt cmd/tided:.:treesitter .:./cmd/tide-worker:treesitter \
+      .:./cmd/tide-worker-llm:treesitter .:./cmd/tide-background:treesitter .:./cmd/tide-worker-embeddings:treesitter,onnx
 
 FROM debian:bookworm-slim
 RUN apt-get update \

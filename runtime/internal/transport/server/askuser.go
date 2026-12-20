@@ -72,6 +72,9 @@ func (b *askUserBridge) Ask(ctx context.Context, req harness.AskUserRequest) (st
 
 	id := uuid.NewString()
 	payload := map[string]any{}
+	if req.Question != "" {
+		payload["question"] = req.Question
+	}
 	if req.Content != "" {
 		payload["content"] = req.Content
 	}
@@ -176,7 +179,16 @@ func (b *askUserBridge) Ask(ctx context.Context, req harness.AskUserRequest) (st
 		}
 	}
 	switch res.Result {
-	case approval.ResultApproved:
+	case approval.ResultApproved, approval.ResultApprovedAlways:
+		if req.ResponseType == "plan" {
+			if res.Reason != "" {
+				return res.Reason, nil
+			}
+			if req.Content != "" {
+				return req.Content, nil
+			}
+			return "The user APPROVED the plan.", nil
+		}
 		if req.ResponseType == "approval" {
 			if res.Reason == "" {
 				return "The user APPROVED.", nil
@@ -184,7 +196,13 @@ func (b *askUserBridge) Ask(ctx context.Context, req harness.AskUserRequest) (st
 			return "The user APPROVED. Feedback: " + res.Reason, nil
 		}
 		return res.Reason, nil
-	case approval.ResultDenied:
+	case approval.ResultDenied, approval.ResultAnswered:
+		if req.ResponseType == "plan" {
+			if res.Reason == "" {
+				return "The user requested changes to the plan. Do not implement yet; ask what to adjust and submit an updated plan.", nil
+			}
+			return "The user requested changes to the plan: " + res.Reason + "\nRevise and submit an updated plan before implementing.", nil
+		}
 		if req.ResponseType == "approval" {
 			if res.Reason == "" {
 				return "The user REJECTED. Do not proceed - ask what to change.", nil

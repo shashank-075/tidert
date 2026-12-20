@@ -322,3 +322,32 @@ func TestCTX8_MaintainerWaitsUntilCompactionIsNear(t *testing.T) {
 		t.Errorf("with no known window nothing is prepared, got %d calls", n)
 	}
 }
+
+// Production 15/12: summaries were prepared after almost every turn, because the runtime's own estimate of the context
+// (a byte for a token where it had no tokenizer) said it was near its compaction point. The provider's count decides.
+func TestCTX8_TheProvidersCountDecidesWhetherCompactionIsNear(t *testing.T) {
+	bus := newCompactorTestBus(t)
+	sid := "ctx8-provider"
+	seedWithApp(t, bus, sid, "app1", 12)
+	window := 100 * 12 * ctx8MessageTokens
+	add := func(ev sessionstore.Event) {
+		ev.SessionID, ev.AppID, ev.UserID = sid, "app1", "u"
+		if _, err := bus.AppendDurable(context.Background(), ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(sessionstore.Event{Type: sessionstore.EventTokenUsage, Cost: &sessionstore.CostPayload{TokensIn: int64(window / 10), ContextTokens: int64(window / 10)}})
+	add(sessionstore.Event{Type: sessionstore.EventContextTokens, CtxTokens: &sessionstore.ContextTokensPayload{Total: window}})
+	apps := &fakeApps{app: &appmgr.RuntimeApp{Definition: &schema.AppDefinition{
+		Agents: []schema.Agent{{Brain: schema.Brain{Provider: "fake", Model: "fake-1", Context: &schema.ContextConfig{MaxTokens: window}}}},
+	}}}
+	llm := &fakeLLM{reply: "S"}
+	m := newSummaryMaintainer(bus, newContextCompactor(bus, apps, llm, discardLog()), llm, discardLog())
+	if m.near(sid) {
+		t.Fatal("the provider counted a tenth of the window: compaction is not near")
+	}
+	m.prepare(sid)
+	if n := llm.callCount(); n != 0 {
+		t.Errorf("no summary is prepared far from compaction, got %d calls", n)
+	}
+}

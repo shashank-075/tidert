@@ -2,6 +2,7 @@ package config
 
 import (
 	"net/url"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -27,5 +28,34 @@ func TestDefaults_TheGatewayNeverProxiesMediaToItself(t *testing.T) {
 	}
 	if gw != "8002" {
 		t.Fatalf("the image's healthcheck probes 8002, the gateway listens on %s", c.ListenAddr)
+	}
+}
+
+func TestDefaults_GatewayConcurrencyAndUsageSettings(t *testing.T) {
+	for _, k := range []string{
+		"TIDE_GATEWAY_H2_MAX_CONCURRENT_STREAMS",
+		"TIDE_GATEWAY_USAGE_WORKERS",
+		"TIDE_GATEWAY_USAGE_QUEUE_SIZE",
+	} {
+		t.Setenv(k, "")
+	}
+	c := Load()
+	if c.H2MaxConcurrentStreams != 4096 {
+		t.Fatalf("H2MaxConcurrentStreams = %d, want 4096", c.H2MaxConcurrentStreams)
+	}
+	wantWorkers := max(8, runtime.NumCPU())
+	if c.UsageWorkers != wantWorkers {
+		t.Fatalf("UsageWorkers = %d, want %d", c.UsageWorkers, wantWorkers)
+	}
+	if c.UsageQueueSize != 65536 {
+		t.Fatalf("UsageQueueSize = %d, want 65536", c.UsageQueueSize)
+	}
+
+	t.Setenv("TIDE_GATEWAY_H2_MAX_CONCURRENT_STREAMS", "8192")
+	t.Setenv("TIDE_GATEWAY_USAGE_WORKERS", "16")
+	t.Setenv("TIDE_GATEWAY_USAGE_QUEUE_SIZE", "131072")
+	overridden := Load()
+	if overridden.H2MaxConcurrentStreams != 8192 || overridden.UsageWorkers != 16 || overridden.UsageQueueSize != 131072 {
+		t.Fatalf("env overrides ignored: %+v", overridden)
 	}
 }

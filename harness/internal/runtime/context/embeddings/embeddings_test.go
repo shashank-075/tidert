@@ -251,7 +251,7 @@ func TestBuildCorpus_IncludesAllFields(t *testing.T) {
 	corpus := embeddings.BuildCorpus(idx.Tools)
 	got := corpus["filesystem.read"]
 	for _, want := range []string{
-		"filesystem.read",
+		"read: ",
 		"Read the contents of a file from disk",
 		"io", "files",
 		"lire",

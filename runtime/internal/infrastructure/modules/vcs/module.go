@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 
@@ -22,8 +23,15 @@ import (
 	domainmodule "github.com/tidert/tidert/runtime/internal/domain/module"
 	"github.com/tidert/tidert/runtime/internal/domain/tool"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/gitrepo"
+	bashmod "github.com/tidert/tidert/runtime/internal/infrastructure/modules/bash"
 	"github.com/tidert/tidert/runtime/pkg/module"
 )
+
+func init() {
+	gitrepo.CommandRunner = func(ctx context.Context, workdir string, network bool, args, env []string) (*exec.Cmd, func(), error) {
+		return bashmod.SandboxedCommand(ctx, workdir, nil, network, "git", args, env)
+	}
+}
 
 // RepoInfo describes the GitHub repository a workspace is bound to.
 type RepoInfo struct {
@@ -378,6 +386,57 @@ func (m *Module) linkRepo(ctx context.Context, raw json.RawMessage) (tool.Result
 	}}, nil
 }
 
+var allowedGitSubcommands = map[string]bool{
+	"status": true, "diff": true, "log": true, "show": true,
+	"branch": true, "checkout": true, "switch": true, "restore": true,
+	"add": true, "rm": true, "mv": true, "commit": true,
+	"merge": true, "rebase": true, "cherry-pick": true, "reset": true,
+	"stash": true, "tag": true, "rev-parse": true, "ls-files": true,
+	"remote": true, "fetch": true, "pull": true, "push": true,
+	"ls-remote": true, "blame": true, "shortlog": true, "describe": true, "clean": true,
+}
+
+func validateGitArgs(args []string) string {
+	sub := ""
+	for _, a := range args {
+		t := strings.TrimSpace(a)
+		if t == "" {
+			continue
+		}
+		lower := strings.ToLower(t)
+		if strings.Contains(lower, ".tide") || strings.Contains(lower, ".appdb") {
+			return "refused: git must not touch .tide/ or .appdb/ internal daemon directories"
+		}
+		if strings.HasPrefix(lower, "ext::") || strings.HasPrefix(lower, "file://") || strings.Contains(lower, "://") && !strings.HasPrefix(lower, "https://") {
+			return "refused: only https:// remote URLs are permitted"
+		}
+		if sub == "" {
+			if strings.HasPrefix(t, "-") {
+				return "refused: git global flags before the subcommand are not allowed"
+			}
+			if !allowedGitSubcommands[lower] {
+				return "refused: unsupported git subcommand " + t
+			}
+			sub = lower
+			continue
+		}
+		for _, blocked := range []string{
+			"-c", "--config", "--config-env", "-C",
+			"--git-dir", "--work-tree", "--exec-path",
+			"--upload-pack", "--receive-pack", "-u",
+			"--namespace", "--super-prefix", "--bare",
+		} {
+			if t == blocked || strings.HasPrefix(t, blocked+"=") || (len(blocked) == 2 && strings.HasPrefix(t, blocked)) {
+				return "refused: disallowed git option " + blocked
+			}
+		}
+	}
+	if sub == "" {
+		return "args must begin with a git subcommand"
+	}
+	return ""
+}
+
 func (m *Module) gitCmd(ctx context.Context, raw json.RawMessage) (tool.Result, error) {
 	var p struct {
 		Args []string `json:"args"`
@@ -390,17 +449,8 @@ func (m *Module) gitCmd(ctx context.Context, raw json.RawMessage) (tool.Result, 
 	if !ok {
 		return fail("no workspace directory in context"), nil
 	}
-	// Protect the daemon's internal store and the git-dir isolation: never let
-	// the agent aim git at .tide/ or repoint --git-dir/--work-tree.
-	for _, a := range p.Args {
-		if strings.Contains(a, ".tide") {
-			return fail("refused: git must not touch .tide/ — it is the daemon's internal git/review store."), nil
-		}
-		if a == "-C" || a == "--git-dir" || strings.HasPrefix(a, "--git-dir=") ||
-			a == "--work-tree" || strings.HasPrefix(a, "--work-tree=") ||
-			a == "--exec-path" || strings.HasPrefix(a, "--exec-path=") {
-			return fail("refused: -C / --git-dir / --work-tree are managed by the workspace and cannot be overridden."), nil
-		}
+	if msg := validateGitArgs(p.Args); msg != "" {
+		return fail(msg), nil
 	}
 	token := ""
 	if r := current(); r.Token != nil {

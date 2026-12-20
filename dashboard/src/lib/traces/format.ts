@@ -35,3 +35,17 @@ export function markOf(name: string, attrs: Record<string, unknown>): { color: s
   }
   return m;
 }
+
+const COMPACTION_REASONS: Record<string, string> = {
+  threshold: "the next request reached the trigger",
+  threshold_at_rest: "above the trigger between two turns",
+  provider_refused: "the provider refused the request as too long",
+  model_change: "the new model has a smaller window",
+  requested: "asked by a person or a client",
+  hook: "a hook of the app",
+  recap_update: "recap completed, no message removed",
+};
+
+export function compactionReason(reason: string): string {
+  return COMPACTION_REASONS[reason] ?? reason;
+}

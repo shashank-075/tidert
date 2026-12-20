@@ -47,10 +47,13 @@ type Host struct {
 	Knowledge    KnowledgeGrants
 	Connectors   ConnectorResolver
 	Embeddings   embeddings.EmbeddingClient
-	AppFunctions func(appID, bundleDir string) []llm.ToolSpec
+	// ToolSearchModel names the embedding model tool search ranks with; empty uses embeddings.ToolSearchModel.
+	ToolSearchModel string
+	AppFunctions    func(appID, bundleDir string) []llm.ToolSpec
 
 	// Session and user facts.
 	ContextTouch       func(sessionID string)
+	ContextSettle      func(sessionID string)
 	ContextRecordParts func(sessionID string, system []string, tools []llm.ToolSpec)
 	ContextLookup      func(sessionID string) (contextsvc.ContextView, bool)
 	DrainMidTurnInject func(ctx context.Context, sessionID, appID string) bool
@@ -96,6 +99,7 @@ type Host struct {
 	KnowledgeSearch  KnowledgeSearcher
 	IdentityResolver func(ctx context.Context, userID, handle string) (appID, agentID string, err error)
 	SkillLoader      SkillLoader
+	UserSkills       UserSkills
 	Progress         func(ctx context.Context, ev sessionstore.Event)
 	Replay           ToolReplayer
 }

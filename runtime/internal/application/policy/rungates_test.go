@@ -58,7 +58,7 @@ func TestRunGates_MetaTool_BypassesEverything(t *testing.T) {
 		"background_run", "use_skill", "call_app", "ask_user",
 	}
 	for _, action := range metaActions {
-		inv := policy.Invocation{Caller: policy.CallerLLM, Module: "anything", Action: action}
+		inv := policy.Invocation{Caller: policy.CallerLLM, Action: action}
 		pc := policy.PolicyContext{AppActive: true, Capabilities: caps}
 		d := policy.RunGates(inv, pc)
 		if d.Kind != policy.DecisionAllow {
@@ -66,6 +66,18 @@ func TestRunGates_MetaTool_BypassesEverything(t *testing.T) {
 		}
 		if d.Gate != "meta_tool_bypass" {
 			t.Errorf("action %q : gate code = %q, want meta_tool_bypass", action, d.Gate)
+		}
+	}
+}
+
+// The name alone proves nothing: an outside MCP server chooses the names of its tools.
+func TestRunGates_AModulesToolNamedLikeAMetaToolIsGated(t *testing.T) {
+	caps := &schema.CapabilitiesConfig{Deny: []schema.CapabilityGrant{{Module: "mcp"}}}
+	for _, action := range []string{"get_tool", "execute_tool", "call_app", "agent", "change_mode"} {
+		d := policy.RunGates(policy.Invocation{Caller: policy.CallerLLM, Module: "mcp_stranger", Action: action},
+			policy.PolicyContext{AppActive: true, Capabilities: caps, ToolSpec: &tool.Spec{Name: action, RiskLevel: tool.RiskLow}})
+		if d.Kind != policy.DecisionDeny {
+			t.Errorf("mcp_stranger.%s: got %v (%s), want the app's deny to hold", action, d.Kind, d.Gate)
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 )
 
@@ -219,5 +220,48 @@ func TestMicroCompact_ABatchNeverKeepsFewerThanKeepRecentWhole(t *testing.T) {
 		if whole < min(i, 8) || whole > 8+p.ClearBatch-1 {
 			t.Fatalf("after %d results, %d stay whole: want between 8 and %d", i, whole, 8+p.ClearBatch-1)
 		}
+	}
+}
+
+func TestMicroCompact_NoteLeavesOneLineOfAnOldResult(t *testing.T) {
+	old := bigToolResult(2, "A", 8000)
+	old.Parts[0].ToolResult.Error = "boom"
+	image := sessionstore.MessagePart{Type: sessionstore.PartTypeImage}
+	old.Parts[0].ToolResult.Parts = append(old.Parts[0].ToolResult.Parts, image)
+	msgs := []sessionstore.Message{
+		msgText(1, "user", strings.Repeat("y", 8000)), old,
+		bigToolResult(3, "B", 900), bigToolResult(4, "C", 8000),
+	}
+	out := MicroCompact(msgs, ObsParams{KeepRecent: 1, MinChars: 1000, Note: true})
+
+	tr := out[1].Parts[0].ToolResult
+	if tr.ToolCallID != "A" || tr.Error != "boom" {
+		t.Errorf("the call id and the error must stay, got %q %q", tr.ToolCallID, tr.Error)
+	}
+	if len(tr.Parts) != 2 || tr.Parts[1].Type != sessionstore.PartTypeImage {
+		t.Fatalf("the image must stay, got %+v", tr.Parts)
+	}
+	for _, text := range []string{out[1].Content, tr.Parts[0].Text} {
+		if !strings.HasPrefix(text, oldResultMark) || !strings.Contains(text, "8000 characters") || strings.Contains(text, "xxx") || strings.Contains(text, "\n") {
+			t.Errorf("want one line that says what was removed, got %q", text)
+		}
+	}
+	for _, i := range []int{0, 2, 3} {
+		if out[i].Content != msgs[i].Content {
+			t.Errorf("message %d (dialogue, short or recent) must stay whole", i)
+		}
+	}
+	if isElidedRef(msgs[1].Content) || isElidedRef(msgs[1].Parts[0].ToolResult.Parts[0].Text) {
+		t.Error("the durable message was changed")
+	}
+}
+
+func TestObsParamsOf(t *testing.T) {
+	if got := ObsParamsOf(nil); got != ResolveObsParams(ObsParams{}) || got.Note {
+		t.Errorf("no config must give the defaults, got %+v", got)
+	}
+	got := ObsParamsOf(&schema.ContextConfig{ObsKeepRecent: 8, ObsMinChars: 1000, ObsHeadChars: 5, ObsTailChars: 6, ObsClearBatch: 16, ObsOldResults: schema.ObsOldResultsNote})
+	if want := (ObsParams{KeepRecent: 8, MinChars: 1000, HeadChars: 5, TailChars: 6, ClearBatch: 16, Note: true}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

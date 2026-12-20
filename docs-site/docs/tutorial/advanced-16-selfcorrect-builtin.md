@@ -20,7 +20,7 @@ in the tool result and can read them before its next move.
 | Extensions | Catches |
 |---|---|
 | `.json`, `.jsonc`, `.excalidraw` | JSON syntax errors, with line + column |
-| `.yaml`, `.yml` | YAML syntax errors - and if the file is part of an app bundle (the manifest itself, or any file under a `fragments/`/`behavior/`-style bundle folder), the **real TideRT compiler** runs instead of a plain syntax check, so a bad `include:` or a schema error surfaces the same diagnostic `tide install` would give |
+| `.yaml`, `.yml` | YAML syntax errors - and if the file is part of an app bundle (the manifest itself, or any file under its `fragments/` folder), the **real TideRT compiler** runs instead of a plain syntax check, so a bad `include:` or a schema error surfaces the same diagnostic `tide install` would give |
 | `.html`, `.htm` | Malformed HTML tokens |
 | `.xml`, `.xsd`, `.xsl`, `.svg` | XML syntax errors |
 | `.mmd`, `.mermaid` | Mermaid-specific issues: missing diagram header, unbalanced `subgraph`/`end`, reserved words used as node ids |

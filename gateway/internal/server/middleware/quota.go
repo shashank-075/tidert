@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tidert/tidert/gateway/internal/wire"
 
 	"github.com/tidert/tidert/gateway/internal/auth"
+	"github.com/tidert/tidert/gateway/internal/extension"
 	"github.com/tidert/tidert/gateway/internal/metrics"
-	"github.com/tidert/tidert/gateway/internal/products"
 	"github.com/tidert/tidert/gateway/internal/quota"
 )
 
@@ -20,7 +21,7 @@ import (
 // no per-call DB IO in steady state). An at-limit user is refused on the
 // very next request instead of one supervisor tick later, and blocks
 // survive restarts (first request re-evaluates the Boot-restored counters).
-func RequireQuota(engine *quota.Engine, sold *products.Store) func(http.Handler) http.Handler {
+func RequireQuota(engine *quota.Engine, gate extension.AccessGate) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p, ok := auth.FromContext(r.Context())
@@ -32,13 +33,23 @@ func RequireQuota(engine *quota.Engine, sold *products.Store) func(http.Handler)
 				next.ServeHTTP(w, r)
 				return
 			}
-			if sub, block, routed := sold.RouteFrom(p.UserID, wire.Header(r.Header, "App-Id"), wire.Header(r.Header, "App-Origin"), time.Now()); routed {
-				if block != nil {
-					writeProductBlock(w, block)
+			appID := wire.Header(r.Header, "App-Id")
+			appOrigin := wire.Header(r.Header, "App-Origin")
+			if boundApp := principalBoundApp(p); boundApp != "" {
+				appID = boundApp
+				appOrigin = ""
+			}
+			if gate != nil {
+				allowTrial := p.TokenType != "api_key" && (engine == nil || engine.CheckBlock(p.UserID) == nil)
+				if routedReq, routed := gate(w, r, p.UserID, appID, appOrigin, allowTrial); routed {
+					if routedReq != nil {
+						if hold := quota.WalletHoldFrom(routedReq.Context()); hold != nil {
+							defer hold.Release()
+						}
+						next.ServeHTTP(w, routedReq)
+					}
 					return
 				}
-				next.ServeHTTP(w, r.WithContext(products.WithSubscription(r.Context(), sub)))
-				return
 			}
 			if engine == nil {
 				next.ServeHTTP(w, r)
@@ -49,8 +60,23 @@ func RequireQuota(engine *quota.Engine, sold *products.Store) func(http.Handler)
 			ctx := quota.WithSessionID(r.Context(), wire.Header(r.Header, "Session-Id"))
 			r = r.WithContext(ctx)
 			block, overageMode, release := engine.Admit(r.Context(), p.UserID)
+			if block != nil && block.Reason == "wallet_in_use" {
+				quota.WaitForWallet(r.Context(), func() bool {
+					block, overageMode, release = engine.Admit(r.Context(), p.UserID)
+					return block == nil || block.Reason != "wallet_in_use"
+				})
+			}
 			if block == nil {
-				defer release()
+				hold := (*quota.WalletHold)(nil)
+				if overageMode {
+					hold = engine.HoldWallet(p.UserID, release)
+				}
+				if hold != nil {
+					defer hold.Release()
+					r = r.WithContext(quota.WithWalletHold(r.Context(), hold))
+				} else {
+					defer release()
+				}
 				if overageMode {
 					// Plan is exhausted but the USD wallet is covering this
 					// request — tag it so the async recorder debits the wallet
@@ -69,10 +95,14 @@ func RequireQuota(engine *quota.Engine, sold *products.Store) func(http.Handler)
 			w.Header().Set("X-Quota-Current", strconv.FormatFloat(block.Actual, 'f', -1, 64))
 			retryAfter := block.BlockedUntil.UTC().Format("2006-01-02T15:04:05Z")
 			w.Header().Set("X-Quota-Reset", retryAfter)
-			if wait := time.Until(block.BlockedUntil); wait > 0 && wait < time.Minute {
+			status := http.StatusTooManyRequests
+			if block.Reason == "wallet_empty" {
+				status = http.StatusPaymentRequired
+			}
+			if wait := time.Until(block.BlockedUntil); status != http.StatusPaymentRequired && wait > 0 && wait < time.Minute {
 				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 			}
-			w.WriteHeader(http.StatusTooManyRequests)
+			w.WriteHeader(status)
 			// "error" is the OpenAI-shape block standard clients parse;
 			// "detail" keeps the machine-readable legacy structure. The
 			// structured fields ALSO ride in error.param (JSON string —
@@ -88,9 +118,13 @@ func RequireQuota(engine *quota.Engine, sold *products.Store) func(http.Handler)
 				message, errType = "This service is temporarily unavailable.", "project_balance_exhausted"
 			}
 			if block.Reason == "wallet_in_use" {
-				message, errType = "The remaining balance is held by requests in progress. Retry in a moment.", "wallet_in_use"
+				message, errType = "Too many requests at once for the remaining credit. Retry in a moment.", "wallet_in_use"
+			}
+			if block.Reason == "wallet_empty" {
+				message, errType = "Insufficient wallet balance. Top up your account to continue.", "insufficient_balance"
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
+				"type": "error",
 				"error": map[string]any{
 					"message": message,
 					"type":    errType,
@@ -111,31 +145,16 @@ func RequireQuota(engine *quota.Engine, sold *products.Store) func(http.Handler)
 	}
 }
 
-// writeProductBlock answers a request a product subscription can no longer
-// pay for this period. The account plan is left alone: product usage is never
-// moved onto it.
-func writeProductBlock(w http.ResponseWriter, b *products.Block) {
-	if b.Missing {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusPaymentRequired)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"error":  map[string]any{"message": "This product needs an active subscription.", "type": "subscription_required", "code": "subscription_required"},
-			"detail": map[string]any{"code": "subscription_required", "product": b.Product, "tier": b.Tier},
-		})
-		return
+func principalBoundApp(p *auth.Principal) string {
+	if p == nil || len(p.RawClaims) == 0 {
+		return ""
 	}
-	resets := b.Resets.UTC().Format("2006-01-02T15:04:05Z")
-	param, _ := json.Marshal(map[string]any{"product": b.Product, "tier": b.Tier, "limit": b.Credits, "actual": b.Used, "retry_after": resets})
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Quota-Reset", resets)
-	w.WriteHeader(http.StatusTooManyRequests)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"error": map[string]any{
-			"message": "This month's credits for this product are used up. Move to a bigger plan or wait for the next period.",
-			"type":    "quota_exceeded",
-			"code":    "quota_exceeded",
-			"param":   string(param),
-		},
-		"detail": map[string]any{"code": "product_quota_exceeded", "product": b.Product, "tier": b.Tier, "limit": b.Credits, "actual": b.Used, "retry_after": resets},
-	})
+	for _, k := range []string{"app", "app_id"} {
+		if s, ok := p.RawClaims[k].(string); ok {
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return ""
 }

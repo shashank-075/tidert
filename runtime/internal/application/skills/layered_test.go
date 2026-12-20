@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tidert/tidert/runtime/pkg/harness"
@@ -15,6 +16,7 @@ import (
 )
 
 type userLayer struct {
+	own   []harness.SkillEntry
 	entry harness.SkillEntry
 	found bool
 	err   error
@@ -25,6 +27,8 @@ func (u *userLayer) Load(_ context.Context, _, _, _ string) (harness.SkillEntry,
 	u.calls++
 	return u.entry, u.found, u.err
 }
+
+func (u *userLayer) UserSkills(_, _ string) []harness.SkillEntry { return u.own }
 
 func bundleWith(t *testing.T) *skills.BundleLoader {
 	t.Helper()
@@ -71,13 +75,23 @@ func TestLayered_FallsThroughToApp(t *testing.T) {
 	}
 }
 
-func TestLayered_UserErrorFallsThrough(t *testing.T) {
+func TestLayered_AUserSkillThatCannotBeReadIsAnError(t *testing.T) {
 	user := &userLayer{err: errors.New("db down")}
 	l := skills.NewLayered(user, bundleWith(t))
 
 	got, err := l.Load(context.Background(), "app1", "user-A", "/commit")
-	if err != nil || got.Content != "APP COMMIT BODY" {
-		t.Fatalf("expected app fallback on user error, got content=%q err=%v", got.Content, err)
+	if err == nil || !strings.Contains(err.Error(), "try again") || got.Content != "" {
+		t.Fatalf("the agent must not get the app's skill in place of the user's: content=%q err=%v", got.Content, err)
+	}
+}
+
+func TestLayered_AnUnknownNameIsAnsweredWithWhatExists(t *testing.T) {
+	user := &userLayer{own: []harness.SkillEntry{{Command: "/titles"}}}
+	l := skills.NewLayered(user, bundleWith(t))
+
+	_, err := l.Load(context.Background(), "app1", "user-A", "/title")
+	if err == nil || !strings.Contains(err.Error(), "/commit") || !strings.Contains(err.Error(), "/titles") {
+		t.Fatalf("the error names the app's skills and the user's: %v", err)
 	}
 }
 

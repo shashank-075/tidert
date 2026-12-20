@@ -41,6 +41,41 @@ jobs:
             deps
           requireScope: false
 
+  no-ai-attribution:
+    name: No AI tool credited
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/no-ai-attribution.sh "${{ github.repository }}" "${{ github.event.pull_request.number }}"
+
+  # Accepted once per person: a merged pull request with the box ticked counts for the next ones.
+  cla:
+    name: Contributor agreement accepted
+    if: ${{ !contains(fromJSON('["mbathe", "dependabot[bot]"]'), github.event.pull_request.user.login) }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BODY: ${{ github.event.pull_request.body }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          REPO: ${{ github.repository }}
+        run: |
+          accepted='^[[:space:]]*[-*] \[x\] .*I have read \[CLA\.md\].* I accept it for all my contributions to TideRT|^I have read CLA\.md and I accept it for all my contributions to TideRT'
+          if grep -qiE "$accepted" <<<"$BODY"; then exit 0; fi
+          earlier=$(gh api --paginate -X GET search/issues -f q="repo:$REPO type:pr is:merged author:$AUTHOR" --jq '.items[].body // ""')
+          if grep -qiE "$accepted" <<<"$earlier"; then exit 0; fi
+          echo "::error::First contribution: accept the contributor agreement (CLA.md) by ticking its box in the description of this pull request. You do it once."
+          exit 1
+
   labels:
     name: Area labels
     # A fork's pull request gets a read-only token, so it cannot be labelled from here.

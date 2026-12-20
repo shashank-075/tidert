@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -256,6 +257,20 @@ func providerSupportsPenalties(name string) bool {
 		return false
 	}
 	return true
+}
+
+// rejectsAssistantReasoning reports whether the provider refuses
+// reasoning_content on assistant messages, as Groq does. Matched on the
+// endpoint too, since a Groq URL may be declared under another provider name.
+func rejectsAssistantReasoning(req *llm.ChatRequest) bool {
+	if strings.EqualFold(strings.TrimSpace(req.Provider), "groq") {
+		return true
+	}
+	if req.BaseURL == "" {
+		return false
+	}
+	u, err := url.Parse(req.BaseURL)
+	return err == nil && strings.EqualFold(u.Hostname(), "api.groq.com")
 }
 
 // ResolveProvider picks the bifrost provider for a request.

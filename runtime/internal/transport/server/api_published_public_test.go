@@ -239,6 +239,17 @@ func TestOperatorKey_ActsForItsUsersAsTheAgentsPublisher(t *testing.T) {
 		t.Fatalf("owner = %q, want the agent's publisher, whose secrets the agent reads", owner)
 	}
 
+	x.d.appMgr = &fakeAppMgr{apps: map[string]*appmgr.RuntimeApp{
+		"support": {Meta: &appmgr.App{AppID: "support"}},
+	}}
+	localID, err := x.d.exchangeEndUserToken(context.Background(), out.Token)
+	if err != nil {
+		t.Fatalf("a locally installed agent without a publisher must still work with tided key create: %v", err)
+	}
+	if owner, _ := localID.Claims.Raw["owner"].(string); owner != "local" {
+		t.Fatalf("local owner = %q, want local", owner)
+	}
+
 	x.d.appMgr = &fakeAppMgr{apps: map[string]*appmgr.RuntimeApp{}}
 	if _, err := x.d.exchangeEndUserToken(context.Background(), out.Token); err == nil {
 		t.Error("a key whose agent is not installed still acts")

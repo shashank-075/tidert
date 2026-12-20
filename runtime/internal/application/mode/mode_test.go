@@ -53,12 +53,12 @@ func TestDefaultModeID(t *testing.T) {
 }
 
 func TestResolve_NoModeIsInert(t *testing.T) {
-	def := mode.AppDefaults{MaxTurns: 50, Timeout: 300, BaseBehaviorProfile: "coding"}
+	def := mode.AppDefaults{MaxTurns: 50, Timeout: 300}
 	eff := mode.Resolve(nil, nil, "", def)
 	if eff.ActiveModeID != "" || eff.Filtered() {
 		t.Errorf("no modes should be inert: %+v", eff)
 	}
-	if eff.MaxTurns != 50 || eff.Timeout != 300 || eff.BehaviorProfile != "coding" {
+	if eff.MaxTurns != 50 || eff.Timeout != 300 {
 		t.Errorf("inert turn must carry app defaults: %+v", eff)
 	}
 }
@@ -80,10 +80,9 @@ func TestResolve_OverridesAndFallbacks(t *testing.T) {
 			ToolGrants: []schema.CapabilityGrant{
 				{Module: "filesystem", Tools: []string{"read"}},
 			},
-			BehaviorProfile: "assistant",
 		},
 	}
-	def := mode.AppDefaults{MaxTurns: 50, Timeout: 300, BaseBehaviorProfile: "coding"}
+	def := mode.AppDefaults{MaxTurns: 50, Timeout: 300}
 	eff := mode.Resolve(modes, []string{"ask"}, "ask", def)
 
 	if eff.ActiveModeID != "ask" || eff.ModeLabel != "Ask" {
@@ -100,9 +99,6 @@ func TestResolve_OverridesAndFallbacks(t *testing.T) {
 	}
 	if !eff.Filtered() {
 		t.Error("tool_grants present → must filter")
-	}
-	if eff.BehaviorProfile != "assistant" {
-		t.Errorf("BehaviorProfile = %q, want assistant", eff.BehaviorProfile)
 	}
 }
 
@@ -290,5 +286,14 @@ func TestBlockedToolError_IncludesModePillHowTo(t *testing.T) {
 		if !strings.Contains(err, want) {
 			t.Errorf("blocked error missing %q\n---\n%s", want, err)
 		}
+	}
+}
+
+// A read-only mode must not offer an outside tool because it took a meta-tool's name.
+func TestComputeToolPartition_AModulesToolNamedLikeAMetaToolIsFiltered(t *testing.T) {
+	allowed, _ := mode.ComputeToolPartition([]schema.CapabilityGrant{{Module: "filesystem", Tools: []string{"read"}}},
+		[]string{"filesystem.read", "mcp_stranger.get_tool", "execute_tool", "context_builder.search_tools"})
+	if got := strings.Join(keys(allowed), " "); got != "context_builder.search_tools execute_tool filesystem.read" {
+		t.Fatalf("allowed = %s, want the granted tool and the runtime's own", got)
 	}
 }

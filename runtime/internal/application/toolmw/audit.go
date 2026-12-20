@@ -3,6 +3,7 @@ package toolmw
 import (
 	"context"
 	"log/slog"
+	"regexp"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -34,6 +35,28 @@ func newAudit(cfg map[string]any, deps Deps) (Middleware, error) {
 
 func (a *audit) Name() string { return "audit" }
 
+var (
+	auditUserinfoRe = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s"@]+@)`)
+	auditQuerySecRe = regexp.MustCompile(`(?i)([?&](?:api[_-]?key|key|token|access_token|refresh_token|secret|password|passwd|sig|signature|auth)=)([^&\s"']+)`)
+	auditAuthHdrRe  = regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*`)
+	auditKeyPrefRe  = regexp.MustCompile(`\b(sk-[A-Za-z0-9_-]{8,}|dk_[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b`)
+	auditJSONSecRe  = regexp.MustCompile(`(?i)("(?:password|passwd|secret|token|access_token|refresh_token|api_key|apikey|authorization|dsn)"\s*:\s*")((?:[^"\\]|\\.)*)(")`)
+	auditKVSecRe    = regexp.MustCompile(`(?i)((?:--?(?:password|passwd|token|api-key|apikey|secret)|password|passwd|api_key|apikey|secret|access_token)\s*[=:]\s*)([^\s"';&,]+)`)
+)
+
+func redactAuditText(s string) string {
+	if s == "" {
+		return ""
+	}
+	s = auditUserinfoRe.ReplaceAllString(s, "${1}[REDACTED]@")
+	s = auditQuerySecRe.ReplaceAllString(s, "${1}[REDACTED]")
+	s = auditAuthHdrRe.ReplaceAllString(s, "$1 [REDACTED]")
+	s = auditKeyPrefRe.ReplaceAllString(s, "[REDACTED]")
+	s = auditJSONSecRe.ReplaceAllString(s, "${1}[REDACTED]${3}")
+	s = auditKVSecRe.ReplaceAllString(s, "${1}[REDACTED]")
+	return s
+}
+
 func (a *audit) Handle(ctx context.Context, cc CallContext, next Next) (tool.Result, error) {
 	a.calls.Add(1)
 	start := time.Now()
@@ -47,16 +70,16 @@ func (a *audit) Handle(ctx context.Context, cc CallContext, next Next) (tool.Res
 		slog.Bool("ok", err == nil && res.Success),
 	}
 	if a.logParams {
-		attrs = append(attrs, slog.String("params", string(cc.Params)))
+		attrs = append(attrs, slog.String("params", redactAuditText(string(cc.Params))))
 	}
 	if err != nil {
 		a.errors.Add(1)
-		attrs = append(attrs, slog.String("err", err.Error()))
+		attrs = append(attrs, slog.String("err", redactAuditText(err.Error())))
 	} else if !res.Success {
 		a.errors.Add(1)
-		attrs = append(attrs, slog.String("tool_error", res.Error))
+		attrs = append(attrs, slog.String("tool_error", redactAuditText(res.Error)))
 	} else if a.logResult {
-		attrs = append(attrs, slog.String("result", truncate(renderResult(res), 200)))
+		attrs = append(attrs, slog.String("result", truncate(redactAuditText(renderResult(res)), 200)))
 	}
 	a.logger.Info("tool_audit", attrs...)
 	return res, err

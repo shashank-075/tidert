@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import type { AuthFieldSpec, ProviderRow } from "@/lib/api/config";
+import { safeExternalHref } from "@/lib/safeHref";
 import { DeviceFlowDialog } from "./DeviceFlowDialog";
 
 type Props = {
@@ -266,13 +267,13 @@ export function DynamicCredentialForm({
         </div>
       )}
 
-      {apiKeyUrl && !isCopilot && !isClaudeCode && !isVertex && (
+      {safeExternalHref(apiKeyUrl) && !isCopilot && !isClaudeCode && !isVertex && (
         <div className="rounded-md border border-border bg-secondary/40 px-3 py-2 flex items-center justify-between gap-2">
           <div className="text-xs text-muted-foreground">
-            No key yet? Grab one from {provider.name}'s console.
+            No key yet? Grab one from {provider?.name}'s console.
           </div>
           <Button asChild type="button" size="sm" variant="outline">
-            <a href={apiKeyUrl} target="_blank" rel="noreferrer">
+            <a href={safeExternalHref(apiKeyUrl)!} target="_blank" rel="noopener noreferrer">
               <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
               Get an API key
             </a>

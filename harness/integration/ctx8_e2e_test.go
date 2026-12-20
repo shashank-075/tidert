@@ -65,7 +65,7 @@ func seedOverPressure(t *testing.T, bus *sessionstore.Bus, sid string) {
 	}
 	if _, err := bus.AppendDurable(context.Background(), sessionstore.Event{
 		Type: sessionstore.EventTokenUsage, SessionID: sid, AppID: "ctx8app",
-		Cost: &sessionstore.CostPayload{TokensIn: 700, TokensOut: 200},
+		Cost: &sessionstore.CostPayload{TokensIn: 700, TokensOut: 200, ContextTokens: 900},
 	}); err != nil {
 		t.Fatal(err)
 	}

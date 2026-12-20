@@ -4,11 +4,17 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
+	"mime"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 )
+
+const DefaultMaxJSONBytes = 16 << 20
+
+var ErrUnsupportedContentType = errors.New("Content-Type must be application/json")
 
 type VisitorWriter struct{ http.ResponseWriter }
 
@@ -91,12 +97,34 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 	})
 }
 
+func validateJSONRequest(r *http.Request) error {
+	ct := strings.TrimSpace(r.Header.Get("Content-Type"))
+	if ct == "" {
+		if r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Mode") != "" {
+			return ErrUnsupportedContentType
+		}
+		return nil
+	}
+	mt, _, err := mime.ParseMediaType(ct)
+	if err != nil {
+		return ErrUnsupportedContentType
+	}
+	mt = strings.ToLower(strings.TrimSpace(mt))
+	if mt != "application/json" && !strings.HasSuffix(mt, "+json") {
+		return ErrUnsupportedContentType
+	}
+	return nil
+}
+
 func ReadJSON(r *http.Request, out any) error {
 	if r.Body == nil {
 		return errors.New("empty body")
 	}
 	defer r.Body.Close()
-	dec := json.NewDecoder(r.Body)
+	if err := validateJSONRequest(r); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, DefaultMaxJSONBytes))
 	dec.DisallowUnknownFields()
 	return dec.Decode(out)
 }
@@ -106,7 +134,10 @@ func ReadJSONLenient(r *http.Request, out any) error {
 		return errors.New("empty body")
 	}
 	defer r.Body.Close()
-	return json.NewDecoder(r.Body).Decode(out)
+	if err := validateJSONRequest(r); err != nil {
+		return err
+	}
+	return json.NewDecoder(io.LimitReader(r.Body, DefaultMaxJSONBytes)).Decode(out)
 }
 
 func ParseIntQuery(r *http.Request, key string, def int) int {

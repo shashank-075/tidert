@@ -20,7 +20,7 @@ package messagenorm
 type Rule struct {
 	// Name is a stable, machine-readable identifier used in metrics
 	// and logs. Format: lowercase snake_case (e.g. "ensure_content_field",
-	// "anthropic_extract_system"). NEVER change a name once shipped;
+	// "anthropic_default_max_tokens"). NEVER change a name once shipped;
 	// dashboards key off it.
 	Name string
 

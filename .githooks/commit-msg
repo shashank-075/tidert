@@ -1,0 +1,11 @@
+#!/bin/sh
+# Removes the lines an AI tool adds to a commit message to credit itself: TideRT credits the people who contribute.
+tools='anthropic|claude code|claude\.ai|cursor|copilot|openai|chatgpt|codex|devin-ai|devin\.ai|gemini|google-labs-jules|(^|[^a-z])aider([^a-z]|$)|windsurf|codeium|(^|[^a-z])cline([^a-z]|$)|kiro\.dev|tabnine|sourcegraph'
+tmp=$(mktemp) || exit 1
+awk -v tools="$tools" '
+  { l = tolower($0) }
+  (l ~ /^[[:space:]]*(co-authored-by|made-with|assisted-by|ai-assisted-by|generated-by|generated-with|created-by|written-by|authored-by):/ || l ~ /^[^a-z0-9]*(generated|created|written|made|coded|authored) (with|by|using) /) && l ~ tools { next }
+  l ~ /^[[:space:]]*(x-ai-[a-z-]+|agent-logs-url):/ { next }
+  { print }
+' "$1" > "$tmp" && cat "$tmp" > "$1"
+rm -f "$tmp"

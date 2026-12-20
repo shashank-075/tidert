@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
 	"github.com/tidert/tidert/gateway/internal/alerts"
 	"github.com/tidert/tidert/gateway/internal/datasets"
-	"github.com/tidert/tidert/gateway/internal/evals"
-	"slices"
-	"time"
+	"github.com/tidert/tidert/gateway/internal/extension"
 
 	bifrost "github.com/maximhq/bifrost/core"
 	"github.com/maximhq/bifrost/core/schemas"
@@ -18,7 +21,6 @@ import (
 	"github.com/tidert/tidert/gateway/internal/account"
 	"github.com/tidert/tidert/gateway/internal/auth"
 	"github.com/tidert/tidert/gateway/internal/background"
-	"github.com/tidert/tidert/gateway/internal/billing"
 	"github.com/tidert/tidert/gateway/internal/categories"
 	"github.com/tidert/tidert/gateway/internal/config"
 	"github.com/tidert/tidert/gateway/internal/credentials"
@@ -29,12 +31,10 @@ import (
 	"github.com/tidert/tidert/gateway/internal/models"
 	"github.com/tidert/tidert/gateway/internal/oauthflow"
 	"github.com/tidert/tidert/gateway/internal/pricecatalog"
-	"github.com/tidert/tidert/gateway/internal/products"
 	"github.com/tidert/tidert/gateway/internal/quota"
 	"github.com/tidert/tidert/gateway/internal/ratelimit"
 	"github.com/tidert/tidert/gateway/internal/responsecache"
 	"github.com/tidert/tidert/gateway/internal/routehealth"
-	"github.com/tidert/tidert/gateway/internal/safego"
 	"github.com/tidert/tidert/gateway/internal/server"
 	"github.com/tidert/tidert/gateway/internal/telemetry/callspans"
 	"github.com/tidert/tidert/gateway/internal/traces"
@@ -75,8 +75,24 @@ func stopWithin(name string, f func(context.Context) error) func() {
 	}
 }
 
+var tuneDefaultTransportOnce sync.Once
+
+func tuneDefaultHTTPTransport() {
+	tuneDefaultTransportOnce.Do(func() {
+		tr, ok := http.DefaultTransport.(*http.Transport)
+		if !ok || tr.MaxIdleConnsPerHost != 0 {
+			return
+		}
+		tr.MaxIdleConns = 16384
+		tr.MaxIdleConnsPerHost = 4096
+		tr.IdleConnTimeout = 90 * time.Second
+		tr.ForceAttemptHTTP2 = true
+	})
+}
+
 // Build wires the gateway from its configuration.
 func Build(parent context.Context, cfg config.Config) (*App, error) {
+	tuneDefaultHTTPTransport()
 	staticAcc := account.New()
 	registerProviders(staticAcc)
 	acc := account.NewDynamic(staticAcc)
@@ -194,11 +210,15 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 	var recorder *usage.Recorder
 	var traceStore *traces.Store
 	if pool != nil {
-		// Sized for sustained 5K req/s: 8 workers draining a 32K-event
-		// queue. With ~5 ms per insert that's a drain rate of ~1600 evt/s
-		// per worker → 12 800 evt/s aggregate, comfortable margin above
-		// the gateway's actual throughput. Queue holds a 6 s burst.
-		recorder = usage.NewRecorder(db.NewUsageRepo(pool), 8, 32768)
+		usageWorkers := cfg.UsageWorkers
+		if usageWorkers <= 0 {
+			usageWorkers = 8
+		}
+		usageQueue := cfg.UsageQueueSize
+		if usageQueue <= 0 {
+			usageQueue = 65536
+		}
+		recorder = usage.NewRecorder(db.NewUsageRepo(pool), usageWorkers, usageQueue)
 		if observe, stop, err := callspans.Start(ctx); err != nil {
 			log.Warn().Err(err).Msg("model call traces are off: the OpenTelemetry exporter could not start")
 		} else if observe != nil {
@@ -236,7 +256,7 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		credCipher = cipher
 		credRepo = credentials.NewRepo(pool, cipher, time.Duration(cfg.CredentialTTLSeconds)*time.Second)
 		modelRepo = models.NewRepo(pool, 60*time.Second)
-		modelRepo.ReloadDefaultMarkup(ctx)
+		modelRepo.ReloadSettings(ctx)
 		log.Info().Msg("credentials + models repos initialised (db-resolved keys)")
 	} else if pool != nil {
 		log.Warn().Msg("MASTER_KEY missing — falling back to env-var keys only (no per-request credential resolution)")
@@ -294,10 +314,6 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 	if pool != nil {
 		datasetStore = datasets.NewStore(pool)
 		datasetStore.MaxEventsBytes = cfg.Datasets.MaxEventsBytes
-	}
-	var evalStore *evals.Store
-	if datasetStore != nil {
-		evalStore = evals.NewStore(pool, datasetStore)
 	}
 	var alertEngine *alerts.Engine
 	if pool != nil {
@@ -388,30 +404,19 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		}
 	}
 
-	// Stripe billing. A disabled service (empty secret key) is harmless:
-	// the billing endpoints answer 503 until the keys are configured.
-	stripeSvc := billing.NewService(cfg.StripeSecretKey, cfg.StripeWebhookSecret)
-	catalog, err := products.ParseCatalog(cfg.Products)
+	exts, err := extension.Start(ctx, extension.Host{
+		Config:   &cfg,
+		DB:       pool,
+		Quota:    quotaEngine,
+		Plans:    plansReg,
+		Datasets: datasetStore,
+		OnClose:  func(name string, stop func(context.Context) error) { a.onClose(stopWithin(name, stop)) },
+	})
 	if err != nil {
-		log.Error().Err(err).Msg("products: catalog ignored")
-		catalog = nil
+		return nil, err
 	}
-	productStore := products.NewStore(pool, catalog)
-	if pool != nil {
-		productStore.Start(ctx)
-		a.onClose(stopWithin("product usage", productStore.Stop))
-	}
-	if stripeSvc.Enabled() {
-		log.Info().Bool("webhook_configured", stripeSvc.WebhookConfigured()).Msg("stripe billing enabled")
-		// Safety net behind the webhook: poll Stripe and repair any plan/mirror
-		// desync left by a missed event. Skipped when plans/quota are off or the
-		// interval is 0.
-		if plansReg != nil && quotaEngine != nil && cfg.StripeReconcileInterval > 0 {
-			rec := billing.NewReconciler(pool, stripeSvc, plansReg, quotaEngine, cfg.StripeReconcileInterval)
-			safego.Go("billing.reconciler", func() { rec.Run(ctx) })
-		}
-	} else {
-		log.Info().Msg("stripe billing disabled (no STRIPE_SECRET_KEY)")
+	if names := extension.Names(); len(names) > 0 {
+		log.Info().Strs("extensions", names).Msg("gateway extensions started")
 	}
 
 	var userDir *directory.Directory
@@ -448,14 +453,12 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		ResponseCache: responsecache.NewCache(5 * time.Minute),
 		GlobalCost:    globalCost,
 		Categories:    categoryStore,
-		Stripe:        stripeSvc,
-		Products:      productStore,
+		Extensions:    exts,
 		Directory:     userDir,
 		Prices:        prices,
 		Traces:        traceStore,
 		Alerts:        alertEngine,
 		Datasets:      datasetStore,
-		Evals:         evalStore,
 	})
 
 	ok = true

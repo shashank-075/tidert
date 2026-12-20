@@ -21,7 +21,7 @@ schema exactly.
 | `runtime` | no | Modes, workdir, hooks, injection |
 | `agents` | no | Agent list |
 | `tools` | no | `modules`, `capabilities`, `channels` |
-| `security` | no | `behavior`, credentials schema |
+| `security` | no | Credentials schema, guard |
 | `ui` | no | Client manifest |
 | `dev` | no | Variables, skills, secrets helpers |
 | `flow` | no | Declarative flow graph |
@@ -151,7 +151,12 @@ runtime:
   tool_focus:
     core: [search_entities, open_page]
     budget: 12000          # tokens the loaded tools may take
+    add_used: at_compaction  # found tools join the list at the next compaction (default: immediately)
 ```
+
+`add_used: at_compaction` keeps the list the same for the whole turn, so the
+provider's prompt cache holds; see
+[Tool search](../reference/runtime/tool-search.md#keep-the-list-put-add_used).
 
 An agent that does different work can have its own core. It replaces the
 app's for that agent only, so a coordinator keeps a short list while a
@@ -206,18 +211,11 @@ rewritten to `filesystem`. The Git module remains registered as
 
 ```yaml
 security:
-  behavior:
-    profile: coding          # dev|coding|research|data|creative|assistant
-    classify_turns: true
-    rules: {}                # boolean / threshold overrides
-    rule_definitions: []     # declarative rules
-    state_tracking: {}
-    classifier: {}
-    brain: {}                # optional classifier brain
   credentials_schema: {}
+  guard: {}                # a decision model checks some calls
 ```
 
-Full behavior: [Behavior](43-behavior.md).
+See [Credentials](../reference/runtime/credentials.md) and [Guard](43-guard.md).
 
 ## Minimal valid sketch
 

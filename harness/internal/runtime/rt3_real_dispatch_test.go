@@ -83,8 +83,8 @@ func buildRealBus(t *testing.T, workspace string) (
 
 	cb := wiring.New(realDispatchActionsSource{})
 	disp := &meta.MetaDispatcher{
-		IndexLookup: func(appID, agentID string) *index.ToolIndex {
-			return cb.IndexFor(appID, agentID)
+		IndexLookup: func(appID, agentID, userID string) *index.ToolIndex {
+			return cb.IndexFor(appID, agentID, userID)
 		},
 		Inner: dispatch.NewBusAdapter(bus),
 	}
@@ -231,8 +231,8 @@ func TestRT3_RealFilesystemList(t *testing.T) {
 
 	cb := wiring.New(staticActionsSource{all: universe})
 	disp := &meta.MetaDispatcher{
-		IndexLookup: func(appID, agentID string) *index.ToolIndex {
-			return cb.IndexFor(appID, agentID)
+		IndexLookup: func(appID, agentID, userID string) *index.ToolIndex {
+			return cb.IndexFor(appID, agentID, userID)
 		},
 		Inner: dispatch.NewBusAdapter(bus),
 	}
@@ -294,8 +294,8 @@ func TestRT3_UnknownModule(t *testing.T) {
 
 	cb := wiring.New(staticActionsSource{all: universe})
 	disp := &meta.MetaDispatcher{
-		IndexLookup: func(appID, agentID string) *index.ToolIndex {
-			return cb.IndexFor(appID, agentID)
+		IndexLookup: func(appID, agentID, userID string) *index.ToolIndex {
+			return cb.IndexFor(appID, agentID, userID)
 		},
 		Inner: dispatch.NewBusAdapter(bus),
 	}
@@ -327,8 +327,8 @@ func buildContextOnly(universe []policy.AvailableAction) *wiring.Builder {
 
 func buildMetaDispatcherWith(cb *wiring.Builder, inner runtime.ToolDispatcher) *meta.MetaDispatcher {
 	return &meta.MetaDispatcher{
-		IndexLookup: func(appID, agentID string) *index.ToolIndex {
-			return cb.IndexFor(appID, agentID)
+		IndexLookup: func(appID, agentID, userID string) *index.ToolIndex {
+			return cb.IndexFor(appID, agentID, userID)
 		},
 		Inner: inner,
 	}

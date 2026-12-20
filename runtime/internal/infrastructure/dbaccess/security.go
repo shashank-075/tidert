@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/tidert/tidert/runtime/internal/platform/safehttp"
 )
 
 var readLeading = map[string]bool{
@@ -81,6 +83,10 @@ var cteDefRe = regexp.MustCompile(`(?i)(?:\bwith\s+(?:recursive\s+)?|,\s*)([a-zA
 // query-local, not real tables, and are treated as implicitly allowed so a
 // legitimate query built entirely from allowed tables never gets rejected
 // just because its own CTE alias isn't itself in the list.
+var commaJoinFromRe = regexp.MustCompile(`(?i)\bfrom\s+([^;()]+?)(?:\bwhere\b|\bgroup\b|\border\b|\blimit\b|\bhaving\b|\bunion\b|\bintersect\b|\bexcept\b|\bjoin\b|\bleft\b|\bright\b|\binner\b|\bfull\b|\bcross\b|$)`)
+
+var leadingTableTokenRe = regexp.MustCompile(`^\s*(?:only\s+)?((?:"[^"]*"|` + "`[^`]*`" + `|[a-zA-Z_][a-zA-Z0-9_]*)(?:\s*\.\s*(?:"[^"]*"|` + "`[^`]*`" + `|[a-zA-Z_][a-zA-Z0-9_]*))*)`)
+
 func guardTableAccess(query string, pol SecurityPolicy) error {
 	if len(pol.AllowedTables) == 0 {
 		return nil
@@ -97,6 +103,20 @@ func guardTableAccess(query string, pol SecurityPolicy) error {
 		ref := normalizeTableName(m[1])
 		if !allowed[ref] {
 			return fmt.Errorf("table %q is not in allowed_tables", ref)
+		}
+	}
+	for _, fm := range commaJoinFromRe.FindAllStringSubmatch(clean, -1) {
+		parts := strings.Split(fm[1], ",")
+		if len(parts) <= 1 {
+			continue
+		}
+		for _, item := range parts[1:] {
+			if tm := leadingTableTokenRe.FindStringSubmatch(item); tm != nil {
+				ref := normalizeTableName(tm[1])
+				if ref != "" && !allowed[ref] {
+					return fmt.Errorf("table %q is not in allowed_tables", ref)
+				}
+			}
 		}
 	}
 	return nil
@@ -222,16 +242,16 @@ var tokenRe = regexp.MustCompile(`[a-zA-Z_][a-zA-Z0-9_]*`)
 func tokenize(s string) []string { return tokenRe.FindAllString(s, -1) }
 
 func guardEgress(kind, dsn string, pol SecurityPolicy) error {
-	if pol.Egress != "guarded" {
+	if pol.Egress != "guarded" && !safehttp.EgressGuarded() {
 		return nil
 	}
 	host := hostFromDSN(kind, dsn)
 	if host == "" {
-		return nil
+		return fmt.Errorf("egress blocked: missing database host")
 	}
 	ips, err := net.LookupIP(host)
 	if err != nil {
-		return nil
+		return fmt.Errorf("egress blocked: resolve %s: %w", host, err)
 	}
 	for _, ip := range ips {
 		if dbBlockedIP(ip) {
@@ -242,10 +262,7 @@ func guardEgress(kind, dsn string, pol SecurityPolicy) error {
 }
 
 func dbBlockedIP(ip net.IP) bool {
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4
-	}
-	return ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
+	return safehttp.BlockedIP(ip)
 }
 
 var mysqlTCPRe = regexp.MustCompile(`@tcp\(([^:)]+)`)

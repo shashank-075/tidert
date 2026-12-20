@@ -27,7 +27,7 @@ func TestContextGuard_ATurnThatFillsTheWindowTightensItsToolResults(t *testing.T
 
 	var levels []int
 	for range 4 {
-		e.guardContextPressure(context.Background(), TurnInput{AppID: "pressure-test-app", SessionID: "s1"}, agent, &snap, pol, &keep, &pressure, 252_313)
+		e.guardContextPressure(context.Background(), TurnInput{AppID: "pressure-test-app", SessionID: "s1"}, agent, &snap, pol, &keep, &pressure, 252_313, 0)
 		levels = append(levels, pressure)
 	}
 	if want := []int{1, 2, 3, 3}; !equalInts(levels, want) {

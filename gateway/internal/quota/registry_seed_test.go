@@ -2,10 +2,21 @@ package quota
 
 import "time"
 
-// seedUser puts a resolved plan in the registry's cache, as if it had been read.
 func seedUser(r *Registry, userID, planID string, def *Definition) {
-	e := &userEntry{hasRow: true, planID: planID, fetched: time.Now(), gen: r.gen,
-		rec: userPlanRecord{UserID: userID, PlanID: planID, Effective: def, CachedAt: time.Now()}}
-	e.lastUsed.Store(time.Now().UnixNano())
-	r.users[userID] = e
+	now := time.Now()
+	snap := r.currentPlans()
+	var gen uint64
+	if snap != nil {
+		gen = snap.gen
+	}
+	e := &userEntry{hasRow: true, planID: planID, fetched: now}
+	e.resolved.Store(&resolvedUserPlan{
+		gen: gen,
+		rec: userPlanRecord{UserID: userID, PlanID: planID, Effective: def, CachedAt: now},
+	})
+	e.lastUsed.Store(now.UnixNano())
+	sh := r.userShard(userID)
+	sh.mu.Lock()
+	sh.users[userID] = e
+	sh.mu.Unlock()
 }

@@ -71,7 +71,7 @@ func scanPromptDir(dir, kind string, declared map[string]struct{}, bag *diagnost
 func isKnownVariable(v string, declared map[string]struct{}) bool {
 	if dot := strings.Index(v, "."); dot > 0 {
 		switch v[:dot] {
-		case "env", "sys", "secret", "app", "var", "prompt", "skill", "behavior", "asset", "asset_b64":
+		case "env", "sys", "secret", "app", "var", "prompt", "skill", "asset", "asset_b64":
 			return true
 		}
 	}

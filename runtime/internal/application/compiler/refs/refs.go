@@ -36,6 +36,7 @@ func Check(file string, doc *yaml.Node, def *schema.AppDefinition, cat *catalog.
 	c := &checker{file: file, doc: doc, cat: cat, bag: bag, def: def, ids: agentIDs(def)}
 	c.checkAgents()
 	c.checkTools()
+	c.checkGuard()
 	c.checkFixedWorkdir()
 	c.checkRuntime()
 	c.checkFlow()

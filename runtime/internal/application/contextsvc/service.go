@@ -14,23 +14,29 @@ const DefaultOutputReserved = 4096
 // compaction fires when the app declares none.
 const DefaultCompactionThreshold = 0.95
 
+// The headroom left above the default compaction point: a tenth of the limit, at least compactionMinBuffer tokens, at
+// most compactionAbsBuffer and never more than a quarter of the limit. The count is exact: the headroom only has to
+// hold what a turn adds before the next measure.
 const (
 	compactionAbsBuffer     = 13000
+	compactionMinBuffer     = 2000
+	compactionBufferFrac    = 0.10
 	compactionMaxBufferFrac = 0.25
 )
 
 // CompactionTriggerPoint is where compaction actually fires: the ratio point,
-// or a fixed headroom off the ceiling when that comes first. One
+// or, with the default ratio, a fixed headroom off the ceiling when that comes
+// first. A ratio an app declares is its own choice and is kept as it is. One
 // implementation, because a client that recomputes it drifts the day it moves.
 func CompactionTriggerPoint(limit int, threshold float64) int {
 	if limit <= 0 || threshold <= 0 {
 		return 0
 	}
 	ratioPoint := int(float64(limit) * threshold)
-	buffer := compactionAbsBuffer
-	if maxBuf := int(float64(limit) * compactionMaxBufferFrac); buffer > maxBuf {
-		buffer = maxBuf
+	if threshold != DefaultCompactionThreshold {
+		return ratioPoint
 	}
+	buffer := min(max(int(float64(limit)*compactionBufferFrac), compactionMinBuffer), compactionAbsBuffer, int(float64(limit)*compactionMaxBufferFrac))
 	if bufferPoint := limit - buffer; bufferPoint < ratioPoint {
 		return bufferPoint
 	}

@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/tidert/tidert/gateway/internal/db"
 )
+
+const registryUserShardCount = 256
+
+var registryShardSeed = maphash.MakeSeed()
 
 type planRecord struct {
 	ID        string
@@ -20,19 +26,29 @@ type planRecord struct {
 	Quota     *Definition
 }
 
+type planSnapshot struct {
+	plans     map[string]*planRecord
+	defaultID string
+	loaded    time.Time
+	gen       uint64
+}
+
 type userPlanRecord struct {
 	UserID      string
 	PlanID      string
 	Override    *Definition
 	Effective   *Definition
-	ExtraUsage  []byte // raw extra_usage_def jsonb (for /v1/quota/me)
-	OverrideRaw []byte // raw override_quota_def jsonb (for /v1/quota/me)
+	ExtraUsage  []byte
+	OverrideRaw []byte
 	HasOverride bool
 	CachedAt    time.Time
 }
 
-// userEntry is what is known of one user's plan: the row as read (or its
-// absence), and the limits computed from it for the plans of generation gen.
+type resolvedUserPlan struct {
+	gen uint64
+	rec userPlanRecord
+}
+
 type userEntry struct {
 	hasRow      bool
 	planID      string
@@ -41,10 +57,15 @@ type userEntry struct {
 	overrideRaw []byte
 	extraRaw    []byte
 	fetched     time.Time
-	gen         uint64
-	rec         userPlanRecord
+	resolved    atomic.Pointer[resolvedUserPlan]
 	lastUsed    atomic.Int64
 	refreshing  atomic.Bool
+}
+
+type registryUserShard struct {
+	mu    sync.RWMutex
+	users map[string]*userEntry
+	sf    singleflight.Group
 }
 
 type Registry struct {
@@ -53,15 +74,16 @@ type Registry struct {
 	mu          sync.RWMutex
 	plans       map[string]*planRecord
 	defaultID   string
-	users       map[string]*userEntry
 	gen         uint64
-	reloading   atomic.Bool
-	userTTL     time.Duration
 	plansLoaded time.Time
-	plansTTL    time.Duration
+	planSnap    atomic.Pointer[planSnapshot]
 
-	// testProjectOwner resolves a project in test mode to its creator, whose
-	// plan then applies (set by the engine).
+	userShards [registryUserShardCount]registryUserShard
+
+	reloading atomic.Bool
+	userTTL   time.Duration
+	plansTTL  time.Duration
+
 	testProjectOwner func(id string) (string, bool)
 }
 
@@ -72,25 +94,75 @@ func NewRegistry(pool *db.Pool, userTTL, plansTTL time.Duration) *Registry {
 	if plansTTL <= 0 {
 		plansTTL = 5 * time.Minute
 	}
-	return &Registry{
+	r := &Registry{
 		pool:     pool,
 		plans:    make(map[string]*planRecord),
-		users:    make(map[string]*userEntry),
 		userTTL:  userTTL,
 		plansTTL: plansTTL,
 	}
+	for i := range r.userShards {
+		r.userShards[i].users = make(map[string]*userEntry)
+	}
+	return r
 }
 
-// ensurePlansFresh loads the plans on the very first request only; after
-// that a stale catalogue is served while one background reload runs.
-func (r *Registry) ensurePlansFresh(ctx context.Context) error {
-	r.mu.RLock()
-	loaded := r.plansLoaded
-	r.mu.RUnlock()
-	if loaded.IsZero() {
-		return r.ReloadPlans(ctx)
+func (r *Registry) userShard(userID string) *registryUserShard {
+	return &r.userShards[maphash.String(registryShardSeed, userID)&(registryUserShardCount-1)]
+}
+
+func (r *Registry) hasCachedUser(userID string) bool {
+	sh := r.userShard(userID)
+	sh.mu.RLock()
+	_, ok := sh.users[userID]
+	sh.mu.RUnlock()
+	return ok
+}
+
+func (r *Registry) currentPlans() *planSnapshot {
+	if snap := r.planSnap.Load(); snap != nil {
+		return snap
 	}
-	if time.Since(loaded) >= r.plansTTL && r.reloading.CompareAndSwap(false, true) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if snap := r.planSnap.Load(); snap != nil {
+		return snap
+	}
+	if r.plansLoaded.IsZero() {
+		return nil
+	}
+	def := r.defaultID
+	if def == "" {
+		for id, p := range r.plans {
+			if p != nil && p.IsDefault {
+				def = id
+				break
+			}
+		}
+		r.defaultID = def
+	}
+	cp := make(map[string]*planRecord, len(r.plans))
+	for k, v := range r.plans {
+		cp[k] = v
+	}
+	snap := &planSnapshot{
+		plans:     cp,
+		defaultID: def,
+		loaded:    r.plansLoaded,
+		gen:       r.gen,
+	}
+	r.planSnap.Store(snap)
+	return snap
+}
+
+func (r *Registry) ensurePlansFresh(ctx context.Context) (*planSnapshot, error) {
+	snap := r.currentPlans()
+	if snap == nil {
+		if err := r.ReloadPlans(ctx); err != nil {
+			return nil, err
+		}
+		return r.currentPlans(), nil
+	}
+	if time.Since(snap.loaded) >= r.plansTTL && r.reloading.CompareAndSwap(false, true) {
 		go func() {
 			defer r.reloading.Store(false)
 			bctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -98,7 +170,7 @@ func (r *Registry) ensurePlansFresh(ctx context.Context) error {
 			_ = r.ReloadPlans(bctx)
 		}()
 	}
-	return nil
+	return snap, nil
 }
 
 func (r *Registry) ReloadPlans(ctx context.Context) error {
@@ -134,62 +206,60 @@ func (r *Registry) ReloadPlans(ctx context.Context) error {
 		return err
 	}
 
+	now := time.Now()
 	r.mu.Lock()
 	r.plans = plans
 	r.defaultID = def
-	r.plansLoaded = time.Now()
+	r.plansLoaded = now
 	r.gen++
+	snap := &planSnapshot{
+		plans:     plans,
+		defaultID: def,
+		loaded:    now,
+		gen:       r.gen,
+	}
+	r.planSnap.Store(snap)
 	r.mu.Unlock()
 	return nil
 }
 
-// InvalidateUser drops a single user's cached plan resolution so the
-// next ResolveForUser hits the DB. Called by the cluster_sync listener
-// on user_plan:USER_ID NOTIFY events + by the admin write handlers
-// synchronously after a PUT/DELETE on the user's row (so the local
-// instance doesn't have to wait for the NOTIFY round-trip).
-//
-// Without this, ResolveForUser keeps returning the old cached plan
-// for up to userTTL (60 s by default), which means admin updates
-// silently no-op for a full minute on the instance that served them
-// — the user-visible symptom of "quota update doesn't take effect".
 func (r *Registry) InvalidateUser(userID string) {
 	if userID == "" {
 		return
 	}
-	r.mu.Lock()
-	delete(r.users, userID)
-	r.mu.Unlock()
+	sh := r.userShard(userID)
+	sh.mu.Lock()
+	delete(sh.users, userID)
+	sh.mu.Unlock()
 }
 
-// InvalidateAllUsers drops EVERY cached user-plan resolution. Used
-// when a plan definition changes (PUT /admin/quota/plans/{id}) — we
-// don't know which users are assigned to it without a DB query, so
-// wiping the cache is cheaper than discriminating.
 func (r *Registry) InvalidateAllUsers() {
-	r.mu.Lock()
-	r.users = make(map[string]*userEntry)
-	r.mu.Unlock()
+	for i := range r.userShards {
+		sh := &r.userShards[i]
+		sh.mu.Lock()
+		sh.users = make(map[string]*userEntry)
+		sh.mu.Unlock()
+	}
 }
 
-// Sweep forgets the users not seen for maxIdle and returns how many.
 func (r *Registry) Sweep(maxIdle time.Duration) int {
 	cutoff := time.Now().Add(-maxIdle).UnixNano()
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	n := 0
-	for id, e := range r.users {
-		if e.lastUsed.Load() < cutoff {
-			delete(r.users, id)
-			n++
+	for i := range r.userShards {
+		sh := &r.userShards[i]
+		sh.mu.Lock()
+		for id, e := range sh.users {
+			if e.lastUsed.Load() < cutoff {
+				delete(sh.users, id)
+				n++
+			}
 		}
+		sh.mu.Unlock()
 	}
 	return n
 }
 
 func (r *Registry) ResolveForUser(ctx context.Context, userID string) (*Definition, string, error) {
-	// A live project has no plan, not even the default one: it pays every call
-	// on its own balance. A project in test mode runs on its creator's plan.
 	if IsProjectIdentity(userID) {
 		owner, ok := "", false
 		if r.testProjectOwner != nil {
@@ -200,53 +270,63 @@ func (r *Registry) ResolveForUser(ctx context.Context, userID string) (*Definiti
 		}
 		userID = owner
 	}
-	if err := r.ensurePlansFresh(ctx); err != nil {
+	snap, err := r.ensurePlansFresh(ctx)
+	if err != nil {
 		return nil, "", err
 	}
 
 	now := time.Now()
-	r.mu.RLock()
-	e := r.users[userID]
-	gen := r.gen
-	r.mu.RUnlock()
+	sh := r.userShard(userID)
+	sh.mu.RLock()
+	e := sh.users[userID]
+	sh.mu.RUnlock()
+
 	if e == nil {
-		fresh, err := r.fetchUser(ctx, userID)
-		if err != nil {
-			// The database failed: answer as for a user without a row (the
-			// default plan) and keep nothing, so the next request reads again.
-			r.mu.Lock()
-			rec := r.effectiveLocked(userID, &userEntry{fetched: now})
-			r.mu.Unlock()
+		val, ferr, _ := sh.sf.Do(userID, func() (any, error) {
+			sh.mu.RLock()
+			existing := sh.users[userID]
+			sh.mu.RUnlock()
+			if existing != nil {
+				return existing, nil
+			}
+			fresh, qerr := r.fetchUser(ctx, userID, snap)
+			if qerr != nil {
+				return nil, qerr
+			}
+			sh.mu.Lock()
+			if cur := sh.users[userID]; cur != nil && !cur.fetched.Before(fresh.fetched) {
+				existing = cur
+			} else {
+				sh.users[userID] = fresh
+				existing = fresh
+			}
+			sh.mu.Unlock()
+			return existing, nil
+		})
+		if ferr != nil {
+			rec := effectiveFromSnap(snap, userID, &userEntry{fetched: now})
 			return rec.Effective, rec.PlanID, nil
 		}
-		r.mu.Lock()
-		if cur := r.users[userID]; cur != nil && !cur.fetched.Before(fresh.fetched) {
-			e = cur
-		} else {
-			r.users[userID] = fresh
-			e = fresh
-		}
-		r.mu.Unlock()
+		e = val.(*userEntry)
 	} else if now.Sub(e.fetched) >= r.userTTL && e.refreshing.CompareAndSwap(false, true) {
 		go r.refreshUser(userID, e)
 	}
+
 	e.lastUsed.Store(now.UnixNano())
-	if e.gen != gen {
-		r.mu.Lock()
-		if e.gen != r.gen {
-			e.rec = r.effectiveLocked(userID, e)
-			e.gen = r.gen
+	res := e.resolved.Load()
+	if res == nil || (snap != nil && res.gen != snap.gen) {
+		rec := effectiveFromSnap(snap, userID, e)
+		var gen uint64
+		if snap != nil {
+			gen = snap.gen
 		}
-		r.mu.Unlock()
+		res = &resolvedUserPlan{gen: gen, rec: rec}
+		e.resolved.Store(res)
 	}
-	r.mu.RLock()
-	rec := e.rec
-	r.mu.RUnlock()
-	return rec.Effective, rec.PlanID, nil
+	return res.rec.Effective, res.rec.PlanID, nil
 }
 
-// fetchUser reads the user's plan row; no row is a valid answer, kept too.
-func (r *Registry) fetchUser(ctx context.Context, userID string) (*userEntry, error) {
+func (r *Registry) fetchUser(ctx context.Context, userID string, snap *planSnapshot) (*userEntry, error) {
 	row := r.pool.QueryRow(ctx, `
 		SELECT plan_id, COALESCE(override_quota_def, '{}'::jsonb),
 		       COALESCE(extra_usage_def, '{}'::jsonb)
@@ -274,10 +354,17 @@ func (r *Registry) fetchUser(ctx context.Context, userID string) (*userEntry, er
 			}
 		}
 	}
-	r.mu.Lock()
-	e.rec = r.effectiveLocked(userID, e)
-	e.gen = r.gen
-	r.mu.Unlock()
+	if snap == nil {
+		snap = r.currentPlans()
+	}
+	var gen uint64
+	if snap != nil {
+		gen = snap.gen
+	}
+	e.resolved.Store(&resolvedUserPlan{
+		gen: gen,
+		rec: effectiveFromSnap(snap, userID, e),
+	})
 	return e, nil
 }
 
@@ -285,27 +372,30 @@ func (r *Registry) refreshUser(userID string, old *userEntry) {
 	defer old.refreshing.Store(false)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	fresh, err := r.fetchUser(ctx, userID)
+	fresh, err := r.fetchUser(ctx, userID, r.currentPlans())
 	if err != nil {
 		return
 	}
 	fresh.lastUsed.Store(old.lastUsed.Load())
-	r.mu.Lock()
-	if r.users[userID] == old {
-		r.users[userID] = fresh
+	sh := r.userShard(userID)
+	sh.mu.Lock()
+	if sh.users[userID] == old {
+		sh.users[userID] = fresh
 	}
-	r.mu.Unlock()
+	sh.mu.Unlock()
 }
 
-// effectiveLocked computes the user's limits from the current plans.
-func (r *Registry) effectiveLocked(userID string, e *userEntry) userPlanRecord {
+func effectiveFromSnap(snap *planSnapshot, userID string, e *userEntry) userPlanRecord {
+	if snap == nil {
+		return userPlanRecord{UserID: userID, CachedAt: e.fetched}
+	}
 	planID := e.planID
 	if !e.hasRow {
-		planID = r.defaultID
+		planID = snap.defaultID
 	}
-	plan, ok := r.plans[planID]
-	if !ok && r.defaultID != "" {
-		plan, planID = r.plans[r.defaultID], r.defaultID
+	plan, ok := snap.plans[planID]
+	if !ok && snap.defaultID != "" {
+		plan, planID = snap.plans[snap.defaultID], snap.defaultID
 	}
 	if plan == nil {
 		return userPlanRecord{UserID: userID, CachedAt: e.fetched}
@@ -328,16 +418,17 @@ func (r *Registry) effectiveLocked(userID string, e *userEntry) userPlanRecord {
 	}
 }
 
-// UserPlanSnapshot returns the cached user_plan info for /v1/quota/me +
-// /admin/quota/users/{id} without hitting the DB. Falls through to a fresh
-// resolve when the cache is cold or expired.
 func (r *Registry) UserPlanSnapshot(ctx context.Context, userID string) (effective *Definition, planID string, hasOverride bool, overrideRaw, extraUsageRaw []byte) {
 	_, _, _ = r.ResolveForUser(ctx, userID)
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if e, ok := r.users[userID]; ok && e.rec.Effective != nil {
-		u := e.rec
-		return u.Effective, u.PlanID, u.HasOverride, u.OverrideRaw, u.ExtraUsage
+	sh := r.userShard(userID)
+	sh.mu.RLock()
+	e := sh.users[userID]
+	sh.mu.RUnlock()
+	if e != nil {
+		if res := e.resolved.Load(); res != nil && res.rec.Effective != nil {
+			u := res.rec
+			return u.Effective, u.PlanID, u.HasOverride, u.OverrideRaw, u.ExtraUsage
+		}
 	}
 	return nil, "", false, nil, nil
 }
@@ -373,6 +464,9 @@ func mergeDefs(base, override *Definition) *Definition {
 	}
 	if override.Transcriptions != nil {
 		out.Transcriptions = mergeMetric(out.Transcriptions, override.Transcriptions)
+	}
+	if override.PrepaidOnly != nil {
+		out.PrepaidOnly = override.PrepaidOnly
 	}
 	return &out
 }

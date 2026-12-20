@@ -71,3 +71,19 @@ func sqrt32(x float32) float32 {
 	}
 	return z
 }
+
+// Roles of the text given to a ModelEmbedder: some models embed a question and the passage that answers it with a
+// different prefix.
+const (
+	RoleQuery    = "query"
+	RoleDocument = "document"
+)
+
+// ToolSearchModel is the model tool search embeds with; it names the same entry as models.ToolSearch.
+const ToolSearchModel = "multilingual-e5-base"
+
+// ModelEmbedder is an embedding client that embeds with a named model and role. Tool search uses it when the client
+// offers it, and falls back to keyword ranking when it does not.
+type ModelEmbedder interface {
+	EmbedModel(ctx context.Context, model, role string, texts []string) ([]Vector, int, error)
+}

@@ -35,6 +35,9 @@ func (v *JWTAuthValidator) Validate(ctx context.Context, token string, metadata 
 	if token != "" && v.Verifier != nil {
 		claims, err := v.Verifier.Verify(ctx, token)
 		if err == nil {
+			if _, delegated := delegatedAgents(claims); delegated {
+				return nil, errors.New("auth: delegated tokens cannot open realtime sockets")
+			}
 			if e := embedUserFromClaims(claims); e != nil {
 				if !e.valid() {
 					return nil, errors.New("auth: incomplete embed visitor token")

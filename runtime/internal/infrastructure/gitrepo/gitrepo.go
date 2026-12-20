@@ -1,6 +1,7 @@
 package gitrepo
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -97,7 +98,7 @@ func Open(workdir string) (*Repo, error) {
 	if HasGitRepo(workdir) {
 		gd = filepath.Join(workdir, ".git")
 	}
-	storer := noGitlinkStorer{filesystem.NewStorage(osfs.New(gd), cache.NewObjectLRU(8*1024*1024))}
+	storer := noGitlinkStorer{filesystem.NewStorage(osfs.New(gd), cache.NewObjectLRU(512*1024))}
 	wtfs := newPruningFS(osfs.New(workdir), workdir)
 
 	var (
@@ -123,14 +124,16 @@ func Open(workdir string) (*Repo, error) {
 		gitignore.ParsePattern(metaDir+"/", nil),
 		gitignore.ParsePattern(".git/", nil),
 		gitignore.ParsePattern(WorkDir+"/", nil),
+		gitignore.ParsePattern(".tide-bin/", nil),
+		gitignore.ParsePattern(".tide-data/", nil),
 	)
 	for _, d := range []string{
 		"node_modules/", ".pnpm-store/", ".yarn/", "bower_components/",
 		".next/", ".nuxt/", ".svelte-kit/", ".angular/", ".astro/",
-		".turbo/", ".parcel-cache/", ".cache/", ".vite/",
+		".turbo/", ".parcel-cache/", ".vite/",
 		"__pycache__/", ".venv/", "venv/", ".pytest_cache/", ".mypy_cache/",
 		".ruff_cache/", ".tox/", ".ipynb_checkpoints/",
-		"target/", ".gradle/",
+		".gradle/",
 		"vendor/", ".bundle/",
 		".dart_tool/",
 		"_build/", ".elixir_ls/",
@@ -195,6 +198,89 @@ func (r *Repo) writeBlobLocked(content string) (plumbing.Hash, error) {
 	return r.repo.Storer.SetEncodedObject(obj)
 }
 
+const maxInlineDiffBytes = 2 * 1024 * 1024
+
+func isMinifiedGiantLine(s string) bool {
+	return len(s) > 256*1024 && strings.Count(s, "\n") < 25
+}
+
+func readBoundedWorktreeFile(abs string) (content string, isBin bool, tooLarge bool, err error) {
+	fi, err := os.Lstat(abs)
+	if err != nil {
+		return "", false, false, err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", false, false, nil
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		return "", false, false, err
+	}
+	defer f.Close()
+
+	var sniff [8000]byte
+	n, rerr := io.ReadFull(f, sniff[:])
+	if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+		return "", false, false, rerr
+	}
+	if bytes.IndexByte(sniff[:n], 0) >= 0 {
+		return "", true, false, nil
+	}
+	if fi.Size() > maxInlineDiffBytes {
+		return "", false, true, nil
+	}
+	if int64(n) == fi.Size() {
+		s := string(sniff[:n])
+		if isMinifiedGiantLine(s) {
+			return "", false, true, nil
+		}
+		return s, false, false, nil
+	}
+	rest, err := io.ReadAll(io.LimitReader(f, maxInlineDiffBytes+1))
+	if err != nil {
+		return "", false, false, err
+	}
+	var buf strings.Builder
+	buf.Grow(n + len(rest))
+	buf.Write(sniff[:n])
+	buf.Write(rest)
+	s := buf.String()
+	if isMinifiedGiantLine(s) {
+		return "", false, true, nil
+	}
+	return s, false, false, nil
+}
+
+func readBoundedReader(rd io.Reader, size int64) (content string, isBin bool, tooLarge bool, err error) {
+	var sniff [8000]byte
+	n, rerr := io.ReadFull(rd, sniff[:])
+	if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+		return "", false, false, rerr
+	}
+	if bytes.IndexByte(sniff[:n], 0) >= 0 {
+		return "", true, false, nil
+	}
+	if size > maxInlineDiffBytes {
+		return "", false, true, nil
+	}
+	rest, err := io.ReadAll(io.LimitReader(rd, maxInlineDiffBytes+1))
+	if err != nil {
+		return "", false, false, err
+	}
+	if int64(n+len(rest)) > maxInlineDiffBytes {
+		return "", false, true, nil
+	}
+	var buf strings.Builder
+	buf.Grow(n + len(rest))
+	buf.Write(sniff[:n])
+	buf.Write(rest)
+	s := buf.String()
+	if isMinifiedGiantLine(s) {
+		return "", false, true, nil
+	}
+	return s, false, false, nil
+}
+
 func (r *Repo) blobContentLocked(h plumbing.Hash) (string, error) {
 	blob, err := r.repo.BlobObject(h)
 	if err != nil {
@@ -205,27 +291,36 @@ func (r *Repo) blobContentLocked(h plumbing.Hash) (string, error) {
 		return "", err
 	}
 	defer rd.Close()
-	b, err := io.ReadAll(rd)
-	return string(b), err
+	s, isBin, tooLarge, err := readBoundedReader(rd, blob.Size)
+	if err != nil || isBin || tooLarge {
+		return "", err
+	}
+	return s, nil
 }
 
-func (r *Repo) captureOriginLocked(rel string) {
+func (r *Repo) captureOriginIfNotAtHeadLocked(rel string, knownNotAtHead bool) {
 	if _, ok := r.origin[rel]; ok {
 		return
 	}
-	if _, atHead, err := r.headBlobExists(rel); err != nil || atHead {
+	if !knownNotAtHead {
+		if atHead, err := r.headPathExists(rel); err != nil || atHead {
+			return
+		}
+	}
+	content, isBin, tooLarge, err := readBoundedWorktreeFile(filepath.Join(r.workdir, filepath.FromSlash(rel)))
+	if err != nil || isBin || tooLarge {
 		return
 	}
-	content, err := os.ReadFile(filepath.Join(r.workdir, filepath.FromSlash(rel)))
-	if err != nil {
-		return
-	}
-	h, err := r.writeBlobLocked(string(content))
+	h, err := r.writeBlobLocked(content)
 	if err != nil {
 		return
 	}
 	r.origin[rel] = h
 	r.saveOriginLocked()
+}
+
+func (r *Repo) captureOriginLocked(rel string) {
+	r.captureOriginIfNotAtHeadLocked(rel, false)
 }
 
 func (r *Repo) diffBaselineLocked(rel, newContent string) (string, error) {
@@ -251,7 +346,7 @@ func (r *Repo) diffBaselineLocked(rel, newContent string) (string, error) {
 func (r *Repo) pruneCommittedOriginLocked() {
 	changed := false
 	for rel := range r.origin {
-		if _, atHead, err := r.headBlobExists(rel); err == nil && atHead {
+		if atHead, err := r.headPathExists(rel); err == nil && atHead {
 			delete(r.origin, rel)
 			changed = true
 		}
@@ -407,9 +502,21 @@ type Change struct {
 	Staged bool   `json:"staged"`
 }
 
+// OwnRepo reports whether the workspace is the user's own Git repository, where
+// pending changes may include edits the agent never made.
+func (r *Repo) OwnRepo() bool { return r.realGit }
+
 func (r *Repo) Changes() ([]Change, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if fast, ok := fastGitChanges(r.gitDir, r.workdir); ok {
+		for _, c := range fast {
+			if c.Status == "added" {
+				r.captureOriginLocked(c.Path)
+			}
+		}
+		return fast, nil
+	}
 	st, err := r.wt.Status()
 	if err != nil {
 		return nil, err
@@ -427,9 +534,12 @@ func (r *Repo) Changes() ([]Change, error) {
 			continue
 		}
 		rel := filepath.ToSlash(p)
-		r.captureOriginLocked(rel)
+		status := statusName(code)
+		if status == "added" {
+			r.captureOriginLocked(rel)
+		}
 		staged := s.Staging != git.Unmodified && s.Worktree == git.Unmodified
-		out = append(out, Change{Path: rel, Status: statusName(code), Staged: staged})
+		out = append(out, Change{Path: rel, Status: status, Staged: staged})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
@@ -452,13 +562,76 @@ func (r *Repo) StageAll() error {
 	return r.stageAllOnePassLocked()
 }
 
+func (r *Repo) confineRelPath(raw string) (rel, abs string, err error) {
+	clean := filepath.ToSlash(filepath.Clean(strings.TrimSpace(raw)))
+	if clean == "" || clean == "." || filepath.IsAbs(raw) || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", "", fmt.Errorf("path %q escapes workdir", raw)
+	}
+	if skipPath(clean) || clean == ".appdb" || strings.HasPrefix(clean, ".appdb/") {
+		return "", "", fmt.Errorf("path %q is internal", raw)
+	}
+	wdAbs, err := filepath.Abs(r.workdir)
+	if err != nil {
+		return "", "", err
+	}
+	wdReal := wdAbs
+	if real, rerr := filepath.EvalSymlinks(wdAbs); rerr == nil {
+		wdReal = real
+	}
+	target := filepath.Join(wdReal, filepath.FromSlash(clean))
+	sep := string(filepath.Separator)
+	if target != wdReal && !strings.HasPrefix(target, wdReal+sep) {
+		return "", "", fmt.Errorf("path %q escapes workdir", raw)
+	}
+	cur := wdReal
+	for _, seg := range strings.Split(clean, "/") {
+		cur = filepath.Join(cur, seg)
+		if fi, lerr := os.Lstat(cur); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return "", "", fmt.Errorf("symlink %q not allowed in workspace path", raw)
+		}
+	}
+	return clean, target, nil
+}
+
+func atomicWriteRegular(abs string, data []byte, perm os.FileMode) error {
+	if fi, err := os.Lstat(abs); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to overwrite symlink %q", abs)
+	}
+	dir := filepath.Dir(abs)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".restore-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return os.Rename(tmpName, abs)
+}
+
 func (r *Repo) Restore(paths []string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	originDirty := false
 	for _, p := range paths {
-		rel := filepath.ToSlash(p)
-		abs := filepath.Join(r.workdir, filepath.FromSlash(rel))
+		rel, abs, cerr := r.confineRelPath(p)
+		if cerr != nil {
+			return cerr
+		}
 		if _, ok := r.origin[rel]; ok {
 			delete(r.origin, rel)
 			originDirty = true
@@ -468,10 +641,7 @@ func (r *Repo) Restore(paths []string) error {
 			return err
 		}
 		if atHead {
-			if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+			if err := atomicWriteRegular(abs, []byte(content), 0o644); err != nil {
 				return err
 			}
 			if err := r.wt.AddWithOptions(&git.AddOptions{Path: rel}); err != nil {
@@ -506,6 +676,62 @@ func (r *Repo) removeFromIndex(rel string) error {
 	return r.repo.Storer.SetIndex(idx)
 }
 
+func (r *Repo) headPathExists(path string) (bool, error) {
+	if exists, ok := fastGitHeadPathExists(r.gitDir, path); ok {
+		return exists, nil
+	}
+	ref, err := r.repo.Head()
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	commit, err := r.repo.CommitObject(ref.Hash())
+	if err != nil {
+		return false, err
+	}
+	_, err = commit.File(filepath.ToSlash(path))
+	if errors.Is(err, object.ErrFileNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (r *Repo) headBlobBoundedLocked(path string) (content string, exists bool, isBin bool, tooLarge bool, err error) {
+	if c, ex, binFlag, largeFlag, ok := fastGitHeadBlob(r.gitDir, path); ok {
+		return c, ex, binFlag, largeFlag, nil
+	}
+	ref, err := r.repo.Head()
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return "", false, false, false, nil
+	}
+	if err != nil {
+		return "", false, false, false, err
+	}
+	commit, err := r.repo.CommitObject(ref.Hash())
+	if err != nil {
+		return "", false, false, false, err
+	}
+	f, err := commit.File(filepath.ToSlash(path))
+	if errors.Is(err, object.ErrFileNotFound) {
+		return "", false, false, false, nil
+	}
+	if err != nil {
+		return "", false, false, false, err
+	}
+	rd, err := f.Blob.Reader()
+	if err != nil {
+		return "", false, false, false, err
+	}
+	defer rd.Close()
+	c, binFlag, largeFlag, rerr := readBoundedReader(rd, f.Blob.Size)
+	if rerr != nil {
+		return "", false, false, false, rerr
+	}
+	return c, true, binFlag, largeFlag, nil
+}
+
 func (r *Repo) headBlobExists(path string) (content string, exists bool, err error) {
 	ref, err := r.repo.Head()
 	if errors.Is(err, plumbing.ErrReferenceNotFound) {
@@ -532,7 +758,10 @@ func (r *Repo) headBlobExists(path string) (content string, exists bool, err err
 func skipPath(p string) bool {
 	p = filepath.ToSlash(p)
 	return p == metaDir || strings.HasPrefix(p, metaDir+"/") ||
-		p == ".git" || strings.HasPrefix(p, ".git/")
+		p == ".git" || strings.HasPrefix(p, ".git/") ||
+		p == WorkDir || strings.HasPrefix(p, WorkDir+"/") ||
+		p == ".tide-bin" || strings.HasPrefix(p, ".tide-bin/") ||
+		p == ".tide-data" || strings.HasPrefix(p, ".tide-data/")
 }
 
 func statusName(c git.StatusCode) string {
@@ -560,19 +789,48 @@ func (r *Repo) FileDiff(path string) (unified string, insertions, deletions int,
 }
 
 func (r *Repo) fileDiffLocked(path string) (unified, oldContent, newContent string, insertions, deletions int, err error) {
-	if b, rerr := os.ReadFile(filepath.Join(r.workdir, filepath.FromSlash(path))); rerr == nil {
-		newContent = string(b)
+	rel, abs, cerr := r.confineRelPath(path)
+	if cerr != nil {
+		return "", "", "", 0, 0, cerr
 	}
-	oldContent, err = r.diffBaselineLocked(filepath.ToSlash(path), newContent)
-	if err != nil {
-		return "", "", "", 0, 0, err
+	var newBin, newLarge bool
+	if content, isBin, tooLarge, rerr := readBoundedWorktreeFile(abs); rerr == nil {
+		newContent = content
+		newBin = isBin
+		newLarge = tooLarge
+	}
+	if newBin {
+		return "Binary files differ\n", "", "", 0, 0, nil
+	}
+	if newLarge {
+		return "Large or minified file omitted from inline diff\n", "", "", 0, 0, nil
+	}
+	headContent, atHead, oldBin, oldLarge, herr := r.headBlobBoundedLocked(rel)
+	if herr != nil {
+		return "", "", "", 0, 0, herr
+	}
+	if oldBin {
+		return "Binary files differ\n", "", "", 0, 0, nil
+	}
+	if oldLarge {
+		return "Large or minified file omitted from inline diff\n", "", "", 0, 0, nil
+	}
+	if atHead {
+		oldContent = headContent
+	} else {
+		r.captureOriginIfNotAtHeadLocked(rel, true)
+		if h, ok := r.origin[rel]; ok {
+			if origin, oerr := r.blobContentLocked(h); oerr == nil && newContent != origin {
+				oldContent = origin
+			}
+		}
 	}
 	if isBinary(oldContent) || isBinary(newContent) {
 		return "Binary files differ\n", oldContent, newContent, 0, 0, nil
 	}
-	diffs := udiff.Do(oldContent, newContent)
+	diffs := computeLineDiffs(oldContent, newContent)
 	insertions, deletions = countLines(diffs)
-	unified, err = encodeUnified(filepath.ToSlash(path), oldContent, newContent, diffs)
+	unified, err = encodeUnified(rel, oldContent, newContent, diffs)
 	return unified, oldContent, newContent, insertions, deletions, err
 }
 
@@ -633,7 +891,10 @@ func (r *Repo) RestoreRevision(path string, revision int) error {
 	if revision < 1 {
 		return fmt.Errorf("invalid revision %d", revision)
 	}
-	rel := filepath.ToSlash(path)
+	rel, abs, cerr := r.confineRelPath(path)
+	if cerr != nil {
+		return cerr
+	}
 	ref, err := r.repo.Head()
 	if errors.Is(err, plumbing.ErrReferenceNotFound) {
 		return fmt.Errorf("no history for %s", rel)
@@ -653,11 +914,7 @@ func (r *Repo) RestoreRevision(path string, revision int) error {
 		return fmt.Errorf("revision %d out of range (have %d)", revision, len(commits))
 	}
 	content := fileAtCommit(commits[len(commits)-revision], rel)
-	abs := filepath.Join(r.workdir, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(abs, []byte(content), 0o644)
+	return atomicWriteRegular(abs, []byte(content), 0o644)
 }
 
 type Commit struct {
@@ -705,6 +962,12 @@ func (r *Repo) Log() ([]Commit, error) {
 func (r *Repo) HeadSHA() (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if sha, unborn, ok := fastGitHeadSHA(r.gitDir); ok {
+		if unborn {
+			return "", nil
+		}
+		return sha, nil
+	}
 	ref, err := r.repo.Head()
 	if errors.Is(err, plumbing.ErrReferenceNotFound) {
 		return "", nil

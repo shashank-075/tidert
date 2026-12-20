@@ -150,11 +150,11 @@ func init() {
 	}
 }
 
-// buildRuleFromTemplate constructs a Rule from a (template, params)
-// pair. Returns an error if the template is unknown OR the params
-// don't validate for that template. Errors prevent installation of
-// the rule — better to skip a malformed quirk than to crash the
-// chat path.
+func ValidateQuirkRow(q QuirkRow) error {
+	_, err := buildRuleFromTemplate(q)
+	return err
+}
+
 func buildRuleFromTemplate(q QuirkRow) (Rule, error) {
 	switch q.Template {
 	case "strip_param":

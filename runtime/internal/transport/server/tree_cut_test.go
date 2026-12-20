@@ -101,7 +101,7 @@ func TestTreeCut_ACutNeverStopsBeforeAnEarlierCompaction(t *testing.T) {
 	b.Touch(sid, "")
 	waitTree(t, bus, sid, 5)
 	snap := mustSnap(t, bus, sid)
-	if _, ok := b.cut(&snap, prev, 1<<20); ok {
+	if _, ok := b.cut(&snap, prev, 1<<20, "gpt-4o"); ok {
 		t.Fatal("a cut ending before the previous cutoff would leave the messages between them represented nowhere")
 	}
 }

@@ -49,3 +49,37 @@ func TestCORSGuard_UnknownOriginRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestDriveByGuard_BlocksCrossOriginPostAndPNAFromUntrustedOrigin(t *testing.T) {
+	s := New(Options{}, nil)
+	reached := false
+	s.Router().Post("/api/mcp/probe", func(w nethttp.ResponseWriter, _ *nethttp.Request) {
+		reached = true
+		w.WriteHeader(nethttp.StatusOK)
+	})
+
+	req := httptest.NewRequest(nethttp.MethodPost, "/api/mcp/probe", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	rec := httptest.NewRecorder()
+	s.Router().ServeHTTP(rec, req)
+	if rec.Code != nethttp.StatusForbidden || reached {
+		t.Fatalf("cross-origin POST reached local daemon: code=%d reached=%v", rec.Code, reached)
+	}
+
+	pna := httptest.NewRequest(nethttp.MethodOptions, "/api/mcp/probe", nil)
+	pna.Header.Set("Origin", "https://evil.example")
+	pna.Header.Set("Access-Control-Request-Method", "POST")
+	pna.Header.Set("Access-Control-Request-Private-Network", "true")
+	pnaRec := httptest.NewRecorder()
+	s.Router().ServeHTTP(pnaRec, pna)
+	if got := pnaRec.Header().Get("Access-Control-Allow-Private-Network"); got != "" {
+		t.Fatalf("untrusted origin received Private-Network opt-in: %q", got)
+	}
+
+	cliReq := httptest.NewRequest(nethttp.MethodPost, "/api/mcp/probe", nil)
+	cliRec := httptest.NewRecorder()
+	s.Router().ServeHTTP(cliRec, cliReq)
+	if cliRec.Code != nethttp.StatusOK || !reached {
+		t.Fatalf("non-browser CLI request without Origin must pass: code=%d", cliRec.Code)
+	}
+}

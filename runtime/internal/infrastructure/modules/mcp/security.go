@@ -24,6 +24,30 @@ var safeEnvKeys = map[string]bool{
 var blockedEnvKeys = map[string]bool{
 	"TIDE_DB_URL": true, "TIDE_SECRET_KEY": true, "DATABASE_URL": true,
 	"DB_PASSWORD": true, "AWS_SECRET_ACCESS_KEY": true, "PRIVATE_KEY": true, "SSL_KEY": true,
+	"PATH": true, "HOME": true, "USER": true, "SHELL": true,
+	"BASH_ENV": true, "ENV": true, "CDPATH": true, "IFS": true, "GLOBIGNORE": true,
+	"NODE_OPTIONS": true, "NODE_PATH": true,
+	"PYTHONPATH": true, "PYTHONSTARTUP": true, "PYTHONHOME": true,
+	"RUBYOPT": true, "RUBYLIB": true,
+	"PERL5OPT": true, "PERL5LIB": true,
+	"JAVA_TOOL_OPTIONS": true, "_JAVA_OPTIONS": true, "JDK_JAVA_OPTIONS": true,
+	"DOTNET_STARTUP_HOOKS": true,
+	"GIT_SSH_COMMAND":      true, "GIT_SSH": true, "GIT_EXEC_PATH": true, "GIT_TEMPLATE_DIR": true,
+	"GIT_CONFIG_GLOBAL": true, "GIT_CONFIG_SYSTEM": true, "GIT_CONFIG_COUNT": true,
+	"OPENSSL_CONF": true, "GCONV_PATH": true, "HOSTALIASES": true, "LOCALDOMAIN": true, "RES_OPTIONS": true,
+}
+
+func isBlockedDeclaredEnv(key string) bool {
+	u := strings.ToUpper(strings.TrimSpace(key))
+	if u == "" || blockedEnvKeys[u] {
+		return true
+	}
+	for _, p := range []string{"LD_", "DYLD_", "TIDE_", "BASH_FUNC_"} {
+		if strings.HasPrefix(u, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func buildSafeEnv(declared map[string]string) []string {
@@ -38,7 +62,7 @@ func buildSafeEnv(declared map[string]string) []string {
 		}
 	}
 	for k, v := range declared {
-		if blockedEnvKeys[strings.ToUpper(k)] {
+		if isBlockedDeclaredEnv(k) {
 			continue
 		}
 		env[k] = v

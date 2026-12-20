@@ -17,16 +17,17 @@ import (
 
 	"github.com/tidert/tidert/gateway/internal/auth"
 	"github.com/tidert/tidert/gateway/internal/db"
+	"github.com/tidert/tidert/gateway/internal/db/dbtest"
 )
 
 func newProjectsServer(t *testing.T) (*db.Pool, context.Context, *auth.APIKeyVerifier, func(p *auth.Principal, method, path, body string) (int, map[string]any)) {
 	t.Helper()
-	pool, ctx := newDunningPool(t)
+	pool, ctx := dbtest.Open(t)
 	verifier, err := auth.NewAPIKeyVerifier(ctx, pool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &ProjectsHandler{DB: pool, Billing: &BillingHandler{DB: pool}, APIKeyVerifier: verifier, KeysEnabled: true}
+	h := &ProjectsHandler{DB: pool, APIKeyVerifier: verifier, KeysEnabled: true}
 	r := chi.NewRouter()
 	r.Put("/v1/projects/{project_id}/mode", h.SetMode)
 	r.Put("/v1/projects/{project_id}/account", h.EnsureAccount)
@@ -46,35 +47,6 @@ func newProjectsServer(t *testing.T) (*db.Pool, context.Context, *auth.APIKeyVer
 		return rec.Code, out
 	}
 	return pool, ctx, verifier, do
-}
-
-func TestIntegration_ProjectsTopupKeepsCreatorBilling(t *testing.T) {
-	pool, ctx, _, do := newProjectsServer(t)
-	if _, err := pool.Exec(ctx, `INSERT INTO gateway_stripe_customers (user_id, stripe_customer_id) VALUES ('alice','cus_alice')`); err != nil {
-		t.Fatal(err)
-	}
-	if code, _ := do(&auth.Principal{UserID: "alice", TokenType: "access"}, "PUT", "/v1/projects/p-9/account", `{}`); code != 200 {
-		t.Fatal("open")
-	}
-	b := &BillingHandler{DB: pool}
-	s := webhookSession{ID: "cs_p9", Customer: "cus_alice", AmountTotal: 2000, PaymentStatus: "paid",
-		Metadata: map[string]string{"purpose": "overage_topup", "user_id": "proj_p-9"}}
-	for i := 0; i < 2; i++ {
-		if err := b.creditTopup(ctx, s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if bal, _, err := pool.GetOverage(ctx, "proj_p-9"); err != nil || bal != 20 {
-		t.Fatalf("project credited once with 20: bal=%v err=%v", bal, err)
-	}
-	if uid, err := pool.UserIDForStripeCustomer(ctx, "cus_alice"); err != nil || uid != "alice" {
-		t.Fatalf("creator's Stripe customer must still map to the creator: %q err=%v", uid, err)
-	}
-	var n int
-	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM gateway_stripe_customers WHERE user_id LIKE 'proj_%'`).Scan(&n)
-	if n != 0 {
-		t.Fatal("a project must never be linked to a Stripe customer")
-	}
 }
 
 func TestIntegration_ProjectsAccountKeyUsage(t *testing.T) {

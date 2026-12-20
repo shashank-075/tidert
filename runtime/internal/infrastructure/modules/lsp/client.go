@@ -14,8 +14,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	bashmod "github.com/tidert/tidert/runtime/internal/infrastructure/modules/bash"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 )
+
+const maxLSPFrameBytes = 32 << 20
 
 type client struct {
 	cmd    *exec.Cmd
@@ -56,22 +59,31 @@ func startClient(ctx context.Context, argv []string, cwd string, onNotify func(m
 	if err != nil {
 		return nil, fmt.Errorf("lsp: server %q not found on PATH: %w", argv[0], err)
 	}
-	cmd := exec.CommandContext(ctx, exe, argv[1:]...)
-	cmd.Dir = cwd
+	cmd, release, err := bashmod.SandboxedCommand(ctx, cwd, nil, false, exe, argv[1:], bashmod.FilteredEnv())
+	if err != nil {
+		return nil, err
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		release()
 		return nil, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		release()
 		return nil, err
 	}
 	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
+		release()
 		return nil, fmt.Errorf("lsp: start %q: %w", exe, err)
 	}
 	c := newClientConn(stdin, stdout, onNotify)
 	c.cmd = cmd
+	safego.Go("lsp.release", func() {
+		<-c.done
+		release()
+	})
 	return c, nil
 }
 
@@ -287,6 +299,9 @@ func readFrame(r *bufio.Reader) ([]byte, error) {
 	}
 	if n < 0 {
 		return nil, errors.New("lsp: frame missing Content-Length")
+	}
+	if n > maxLSPFrameBytes {
+		return nil, fmt.Errorf("lsp: frame Content-Length %d exceeds limit %d", n, maxLSPFrameBytes)
 	}
 	buf := make([]byte, n)
 	if _, err := io.ReadFull(r, buf); err != nil {

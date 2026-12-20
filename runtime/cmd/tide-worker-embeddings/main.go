@@ -25,12 +25,18 @@ func main() {
 	mgr := embeddings.NewManager(modelsBaseDir(), embedMode(), quantized(), log)
 	defer mgr.Close()
 
-	model, dim, err := mgr.DefaultModel(context.Background())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "worker-embeddings: default model init: %v\n", err)
-		os.Exit(3)
+	// The worker serves at once and loads models on first use, so a model that downloads for minutes never holds
+	// its start (and never trips the start timeout). The models named in TIDE_EMBED_PRELOAD are loaded right away
+	// in the background, so they are ready by the first request.
+	for _, model := range preload() {
+		go func(model string) {
+			if _, _, _, err := mgr.Embed(context.Background(), model, "", []string{"warm up"}, true); err != nil {
+				fmt.Fprintf(os.Stderr, "worker-embeddings: preload %s: %v\n", model, err)
+				return
+			}
+			fmt.Fprintf(os.Stderr, "worker-embeddings: mode=%s model %s ready\n", embedMode(), model)
+		}(model)
 	}
-	fmt.Fprintf(os.Stderr, "worker-embeddings: mode=%s default-model=%s dim=%d\n", embedMode(), model, dim)
 
 	svc := embeddings.NewServer(mgr)
 
@@ -78,4 +84,14 @@ func quantized() bool {
 		return true
 	}
 	return false
+}
+
+func preload() []string {
+	var out []string
+	for _, m := range strings.Split(os.Getenv("TIDE_EMBED_PRELOAD"), ",") {
+		if m = strings.TrimSpace(m); m != "" {
+			out = append(out, m)
+		}
+	}
+	return out
 }

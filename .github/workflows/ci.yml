@@ -119,6 +119,49 @@ jobs:
       - run: npx vitest run
       - run: npm run build
 
+  open-source-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remove every enterprise file
+        run: |
+          removed=$(find . -path ./.git -prune -o \( -type d -name ee -o -name '*.ee.*' -o -name '*.ee_test.go' \) -print)
+          if [ -z "$removed" ]; then echo "no enterprise file found: the pattern is wrong"; exit 1; fi
+          echo "$removed"
+          echo "$removed" | xargs rm -rf
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gateway/go.mod
+          cache-dependency-path: |
+            gateway/go.sum
+            runtime/go.sum
+            harness/go.sum
+            runtime/cmd/tided/go.sum
+      - name: Gateway without enterprise files
+        working-directory: gateway
+        run: |
+          go build ./...
+          go vet ./...
+          GATEWAY_TEST_DIALECT=sqlite go test -p 2 -count=1 -tags integration ./...
+      - name: Daemon without enterprise files
+        working-directory: runtime/cmd/tided
+        run: |
+          go build ./...
+          go vet ./...
+          go test -count=1 ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Dashboard without enterprise files
+        working-directory: dashboard
+        run: |
+          npm ci --no-audit --no-fund
+          npx vitest run
+          npm run build
+
   secrets:
     runs-on: ubuntu-latest
     steps:

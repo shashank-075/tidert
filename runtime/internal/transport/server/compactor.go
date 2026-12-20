@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/contextsvc"
 	"github.com/tidert/tidert/runtime/internal/application/credentials"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/llm"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 )
@@ -37,7 +39,9 @@ type contextCompactor struct {
 	modelWindow  func(model string) int
 	recount      func(sessionID string)
 
-	nonBlocking     bool
+	nonBlocking bool
+	// summaryFailed is when the model last failed to summarize each session.
+	summaryFailed   sync.Map
 	hotPathTruncate bool
 	slide           bool
 	slideKeep       float64
@@ -53,8 +57,9 @@ type contextCompactor struct {
 	// inFlight serializes compaction per session. Any caller (the turn's
 	// synchronous guard, the proactive background path, emergency) that tries to
 	// compact a session already being compacted skips immediately, so the
-	// "3 compactions in parallel" concurrency can't happen — one at a time.
-	inFlight  sync.Map // sessionID -> struct{}
+	// "3 compactions in parallel" concurrency can't happen — one at a time. A request that does not fit waits for the
+	// running one instead: without it, messages would leave the request with no summary.
+	inFlight  sync.Map // sessionID -> chan struct{}, closed when the compaction ends
 	tree      *treeBuilder
 	recalled  bool
 	treeShare float64
@@ -67,13 +72,13 @@ func newContextCompactor(store *sessionstore.Bus, apps appmgr.Manager, client ch
 // lastUserMessageIndex returns the index of the most recent user message, or -1
 // if there is none. That message is the current turn's instruction; compaction
 // never cuts past it.
-func truncateKeepingInstruction(snap sessionstore.SessionSnapshot, keepRecent, budget int, pin bool) contextcompact.Result {
-	res := contextcompact.TruncateBudget(snap.Messages, keepRecent, budget, snap.Goal)
+func truncateKeepingInstruction(snap sessionstore.SessionSnapshot, keepRecent, budget int, pin bool, model string) contextcompact.Result {
+	res := contextcompact.TruncateBudget(snap.Messages, keepRecent, budget, snap.Goal, model)
 	if pin {
 		return res
 	}
 	if lastUser := lastUserMessageIndex(snap.Messages); lastUser >= 0 && res.CutoffSeq >= snap.Messages[lastUser].Seq {
-		res = contextcompact.TruncateBudget(snap.Messages, keepRecent, 0, snap.Goal)
+		res = contextcompact.TruncateBudget(snap.Messages, keepRecent, 0, snap.Goal, model)
 	}
 	return res
 }
@@ -93,11 +98,30 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	}
 	// Serialize per session: if a compaction is already running for this session,
 	// skip this one instead of running a concurrent one. LoadOrStore is atomic,
-	// so exactly one caller wins the lock; the rest return immediately.
-	if _, busy := c.inFlight.LoadOrStore(sessionID, struct{}{}); busy {
-		return nil
+	// so exactly one caller wins the lock.
+	done := make(chan struct{})
+	for {
+		running, busy := c.inFlight.LoadOrStore(sessionID, done)
+		if !busy {
+			break
+		}
+		if !contextcompact.CauseOf(ctx).OverLimit() {
+			return nil
+		}
+		before := c.cutoffOf(sessionID)
+		select {
+		case <-running.(chan struct{}):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if c.cutoffOf(sessionID) > before {
+			return nil
+		}
 	}
-	defer c.inFlight.Delete(sessionID)
+	defer func() {
+		c.inFlight.Delete(sessionID)
+		close(done)
+	}()
 	state, err := c.store.State(sessionID)
 	if err != nil || state == nil {
 		return err
@@ -112,6 +136,8 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	}
 
 	cfg, brain, agentID, byok := c.resolveContextConfig(ctx, snap.AppID, sessionID)
+
+	snap.Messages = contextcompact.Sized(snap.Messages, snap.Recalls, contextcompact.ObsParamsOf(cfg), brain.Model)
 
 	keepRecent := keepLast
 	if keepRecent <= 0 && cfg != nil {
@@ -137,7 +163,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 		treeRecap = int(float64(total) * c.treeShare)
 		msgBudget = max(total-treeRecap, minMessageBudget)
 	}
-	cut := contextcompact.SafeSplitIndexBudget(snap.Messages, keepRecent, msgBudget)
+	cut := contextcompact.SafeSplitIndexBudget(snap.Messages, keepRecent, msgBudget, brain.Model)
 
 	// Never cut past the last user message: that message is the instruction the
 	// current turn is executing, so it must stay in the view. Capping the cut
@@ -156,6 +182,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			keepRecent = tail
 		}
 	}
+	cause := c.causeOf(ctx, snap, cfg, brain)
 	if cut == 0 {
 		// Nothing safe to drop (e.g. a single giant turn with no orphan-free
 		// split point). Not an error, but log it once so a context stuck above
@@ -163,8 +190,9 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 		// path's cooldown is what actually stops the retry loop.
 		if c.logger != nil {
 			c.logger.Info("compactor: no compactable split (cut=0), leaving context as-is",
-				slog.String("session_id", sessionID), slog.Int("messages", len(snap.Messages)),
-				slog.Int("msg_budget", msgBudget))
+				slog.String("session_id", sessionID), slog.String("reason", cause.Reason),
+				slog.Int("measured", cause.Measured), slog.Int("trigger", cause.Trigger), slog.Int("limit", cause.Limit),
+				slog.Int("messages", len(snap.Messages)), slog.Int("msg_budget", msgBudget))
 		}
 		return nil
 	}
@@ -172,20 +200,47 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	if strategy == contextcompact.StrategySummarize {
 		effectiveStrategy = contextcompact.StrategySummarize
 	}
-	tokensBefore := exactMessageTokens(snap.Messages)
+	need := leastGain(cause)
+	tokensBefore := viewTokens(snap, brain.Model)
+	sliding := c.nonBlocking && c.slide && contextcompact.IsHotPath(ctx)
+	var ready *contextcompact.Result
+	readyMethod := ""
+	if strategy == contextcompact.StrategySummarize && !sliding {
+		ready, readyMethod = c.readyCut(snap, cut, treeRecap, need, brain.Model)
+	}
+	if ready != nil && tokensBefore-c.tokensAfter(snap, *ready, brain.Model) < need {
+		ready = nil
+		// What is ready frees too little. While the next request still fits, a turn does not wait for a better summary:
+		// the background makes one, and the compaction that uses it frees what it must.
+		if contextcompact.IsHotPath(ctx) && cause.Limit > 0 && cause.Measured < cause.Limit {
+			c.notWorthIt(sessionID, cause, need, "the prepared summary covers too little")
+			if c.prepare != nil {
+				c.prepare(sessionID, llm.UserJWTFromContext(ctx))
+			}
+			return nil
+		}
+	}
+	if failed, ok := c.summaryFailed.Load(sessionID); ok && ready == nil && automatic(cause) && cause.Measured < cause.Limit && time.Since(failed.(time.Time)) < summaryRetryAfter {
+		c.notWorthIt(sessionID, cause, need, "the model failed to summarize a moment ago and the request still fits")
+		return nil
+	}
+	if ready == nil && messageTokens(snap.Messages[:cut], brain.Model) < need {
+		c.notWorthIt(sessionID, cause, need, "the messages that can leave the context hold too little")
+		return nil
+	}
 
 	if _, err = c.store.AppendDurable(ctx, sessionstore.Event{
 		Type:      sessionstore.EventContextCompacting,
 		SessionID: sessionID,
 		AppID:     snap.AppID,
 		UserID:    snap.UserID,
-		CtxCompact: &sessionstore.ContextCompactPayload{
+		CtxCompact: withCause(cause, sessionstore.ContextCompactPayload{
 			CutoffSeq:       snap.Messages[cut-1].Seq,
 			KeepRecent:      keepRecent,
 			Strategy:        effectiveStrategy,
 			MessagesDropped: cut,
 			TokensBefore:    tokensBefore,
-		},
+		}),
 	}); err != nil {
 		return fmt.Errorf("compactor: persist context_compacting: %w", err)
 	}
@@ -196,34 +251,19 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	var summarizedSeq uint64
 	switch strategy {
 	case contextcompact.StrategySummarize:
-		applied := false
-		if c.tree != nil {
-			if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, treeRecap); ok {
-				res, applied, method = r, true, "tree"
-			}
-		}
-		sliding := c.nonBlocking && c.slide && contextcompact.IsHotPath(ctx)
-		if !applied && c.nonBlocking && !sliding {
-			if r, ok := c.tryApplyPrepared(snap); ok {
-				res, applied, method = r, true, "prepared"
-			}
+		applied := ready != nil
+		if applied {
+			res, method = *ready, readyMethod
 		}
 		if !applied && (sliding || (c.nonBlocking && c.hotPathTruncate && contextcompact.IsHotPath(ctx))) {
 			budget := msgBudget
 			if sliding {
 				budget = contextMessageBudgetAt(cfg, brain, snap, c.modelWindow, c.slideKeep)
 			}
-			res, applied = truncateKeepingInstruction(snap, keepRecent, budget, c.pin), true
-			recover = true
-			method = "truncate"
+			res, applied = truncateKeepingInstruction(snap, keepRecent, budget, c.pin, brain.Model), true
+			recover, summarizedSeq = true, c.recapWithoutSummary(ctx, &res, snap, summaryMax, brain.Model)
 			if sliding {
 				method = "slide"
-			}
-			if prev := snap.ContextCompaction; prev != nil {
-				summarizedSeq = prev.SummarizedUpTo()
-				if summarizedSeq > 0 && strings.TrimSpace(prev.Summary) != "" {
-					res.Summary = prev.Summary
-				}
 			}
 		}
 		if !applied {
@@ -231,30 +271,36 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 				customer: c.customerOf != nil && c.customerOf(ctx, sessionID) != "", window: c.windowOf(brain, cfg, snap)}
 			prior := ""
 			if snap.ContextCompaction != nil {
-				prior = snap.ContextCompaction.Summary
+				prior = contextcompact.WithoutNotes(snap.ContextCompaction.Summary)
 			}
-			res = contextcompact.SummarizeAt(ctx, snap.Messages, cut, s, summaryMax, snap.Goal, prior, c.summaryOptions())
+			msgs := snap.Messages
+			owed := c.owedMessages(ctx, sessionID, snap)
+			if len(owed) > 0 {
+				msgs = append(owed, msgs...)
+			}
+			res = contextcompact.SummarizeAt(ctx, msgs, len(owed)+cut, s, summaryMax, snap.Goal, prior, c.summaryOptions(brain.Model))
 			method = "model"
+			if res.SummaryFailed && ctx.Err() == nil {
+				c.summaryFailed.Store(sessionID, time.Now())
+				if automatic(cause) && cause.Measured < cause.Limit {
+					if err := c.closeUnapplied(ctx, snap, cause, contextcompact.OutcomeUnapplied, tokensBefore); err != nil {
+						return fmt.Errorf("compactor: persist context_compacted: %w", err)
+					}
+					c.notWorthIt(sessionID, cause, need, "the model gave no summary and the request still fits: no message leaves the context")
+					return nil
+				}
+				summarizedSeq = c.recapWithoutSummary(ctx, &res, snap, summaryMax, brain.Model)
+				recover = c.nonBlocking
+			}
 		}
 	default:
-		res = truncateKeepingInstruction(snap, keepRecent, msgBudget, c.pin)
+		res = truncateKeepingInstruction(snap, keepRecent, msgBudget, c.pin, brain.Model)
 	}
 
 	if ctx.Err() != nil && res.Dropped == 0 {
 		dctx, dcancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer dcancel()
-		_, _ = c.store.AppendDurable(dctx, sessionstore.Event{
-			Type:      sessionstore.EventContextCompacted,
-			SessionID: sessionID,
-			AppID:     snap.AppID,
-			UserID:    snap.UserID,
-			CtxCompact: &sessionstore.ContextCompactPayload{
-				CutoffSeq:       0,
-				Strategy:        "aborted",
-				MessagesDropped: 0,
-				TokensBefore:    tokensBefore,
-			},
-		})
+		_ = c.closeUnapplied(dctx, snap, cause, contextcompact.OutcomeAborted, tokensBefore)
 		if c.logger != nil {
 			c.logger.Info("context compaction aborted (turn cancelled) — no cutoff applied",
 				slog.String("session_id", sessionID))
@@ -262,25 +308,15 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 		return ctx.Err()
 	}
 
-	postMessages := exactMessageTokens(res.Messages)
-	var pins []uint64
-	if c.pin && res.CutoffSeq > 0 {
-		cutIdx := 0
-		for cutIdx < len(snap.Messages) && snap.Messages[cutIdx].Seq <= res.CutoffSeq {
-			cutIdx++
-		}
-		pins = contextcompact.SelectPins(snap.Messages, cutIdx, c.userReserve)
-		for _, m := range snap.Messages[:cutIdx] {
-			for _, p := range pins {
-				if p == m.Seq {
-					postMessages += m.Tokens
-				}
-			}
-		}
-	}
+	pins := c.pinsOf(snap, res)
+	postMessages := c.tokensAfter(snap, res, brain.Model)
 	tokensFreed := tokensBefore - postMessages
-	if tokensFreed < 0 {
-		tokensFreed = 0
+	if tokensFreed <= 0 {
+		if err := c.closeUnapplied(ctx, snap, cause, contextcompact.OutcomeUnapplied, tokensBefore); err != nil {
+			return fmt.Errorf("compactor: persist context_compacted: %w", err)
+		}
+		c.notWorthIt(sessionID, cause, need, "the recap is as large as the messages it replaces")
+		return nil
 	}
 	newContextTokens := snap.ContextSystemTokens + snap.ContextToolsTokens + postMessages
 	_, err = c.store.AppendDurable(ctx, sessionstore.Event{
@@ -288,7 +324,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 		SessionID: sessionID,
 		AppID:     snap.AppID,
 		UserID:    snap.UserID,
-		CtxCompact: &sessionstore.ContextCompactPayload{
+		CtxCompact: withCause(cause, sessionstore.ContextCompactPayload{
 			CutoffSeq:        res.CutoffSeq,
 			Summary:          res.Summary,
 			KeepRecent:       keepRecent,
@@ -303,16 +339,25 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			PinnedSeqs:       pins,
 			PinnedSet:        c.pin,
 			Method:           method,
-			ProviderTokens:   snap.ContextProviderTokens,
 			SummaryBytes:     len(res.Summary),
-		},
+		}),
 	})
 	if err != nil {
 		return fmt.Errorf("compactor: persist context_compacted: %w", err)
 	}
+	if !res.SummaryFailed {
+		c.summaryFailed.Delete(sessionID)
+	}
 	if c.logger != nil {
 		c.logger.Info("context compacted",
 			slog.String("session_id", sessionID),
+			slog.String("reason", cause.Reason),
+			slog.Int("measured", cause.Measured),
+			slog.Int("trigger", cause.Trigger),
+			slog.Int("limit", cause.Limit),
+			slog.Int("provider_counted", cause.Provider),
+			slog.Int("freed", tokensFreed),
+			slog.Int("tokens_after", newContextTokens),
 			slog.String("strategy", res.Strategy),
 			slog.Int("dropped", res.Dropped),
 			slog.Uint64("cutoff_seq", res.CutoffSeq))
@@ -391,8 +436,8 @@ func (c *contextCompactor) windowOf(brain schema.Brain, cfg *schema.ContextConfi
 	return contextsvc.PickWindow(brain.Model, snap.EntryModelWindow, gw, brainMax, 0)
 }
 
-func (c *contextCompactor) summaryOptions() contextcompact.SummaryOptions {
-	return contextcompact.SummaryOptions{FactsRecalled: c != nil && c.recalled}
+func (c *contextCompactor) summaryOptions(model string) contextcompact.SummaryOptions {
+	return contextcompact.SummaryOptions{FactsRecalled: c != nil && c.recalled, Model: model}
 }
 
 func contextMessageBudget(cfg *schema.ContextConfig, brain schema.Brain, snap sessionstore.SessionSnapshot, modelWindow func(string) int) int {
@@ -683,11 +728,27 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 		return "", err
 	}
 	limit := s.transcriptLimit(maxTokens)
-	if limit <= 0 || len(transcript) <= limit {
+	if size := tokencount.NearestCount(transcript, s.brain.Model); limit <= 0 || limit > size {
+		limit = size
+	}
+	for halved := 0; ; halved++ {
+		out, err := s.summarizeWithin(ctx, dropped, transcript, limit, maxTokens)
+		if err == nil || halved == maxSummaryHalvings || !contextcompact.IsContextOverflow(err) {
+			return out, err
+		}
+		limit = max(limit/2, 1)
+	}
+}
+
+const maxSummaryHalvings = 3
+
+// summarizeWithin summarizes the transcript in pieces of at most limit tokens, each with the recap of those before.
+func (s *llmSummarizer) summarizeWithin(ctx context.Context, dropped []sessionstore.Message, transcript string, limit, maxTokens int) (string, error) {
+	if tokencount.NearestCount(transcript, s.brain.Model) <= limit {
 		return s.complete(ctx, s.prompt(maxTokens), summarizeInstruction+transcript, maxTokens)
 	}
 	recap := ""
-	for _, piece := range transcriptPieces(dropped, limit) {
+	for _, piece := range transcriptPieces(dropped, limit, s.brain.Model) {
 		text := piece
 		if recap != "" {
 			text = "Prior recap:\n" + recap + "\n\n" + piece
@@ -701,7 +762,7 @@ func (s *llmSummarizer) Summarize(ctx context.Context, dropped []sessionstore.Me
 	return recap, nil
 }
 
-// transcriptLimit is how many characters of transcript one summary call may
+// transcriptLimit is how many tokens of transcript one summary call may
 // carry so the call fits the model's window: room is kept for its answer, for
 // the recap of the previous piece and for its instructions. 0 when the window
 // is unknown.
@@ -709,11 +770,18 @@ func (s *llmSummarizer) transcriptLimit(maxTokens int) int {
 	if s.window <= 0 {
 		return 0
 	}
-	room := s.window - 2*summaryBudget(maxTokens) - summaryOverheadTokens
-	if room <= 0 {
-		return 0
+	recap := min(2*maxTokens, s.window/8)
+	return max(s.window-s.answerBudget(maxTokens)-recap-summaryOverheadTokens, s.window/4)
+}
+
+// answerBudget is the output of a summary call: at most a quarter of a small window, or the fixed headroom leaves so little
+// room to read that one summary takes ten calls.
+func (s *llmSummarizer) answerBudget(maxTokens int) int {
+	budget := summaryBudget(maxTokens)
+	if s.window > 0 {
+		budget = min(budget, s.window/4)
 	}
-	return room * charsPerTokenFloor
+	return budget
 }
 
 // summaryBudget is the output allowed to a summary call: the summary's own
@@ -726,36 +794,80 @@ func summaryBudget(maxTokens int) int {
 	return budget
 }
 
-const (
-	summaryOverheadTokens = 2000
-	charsPerTokenFloor    = 3
-)
+const summaryOverheadTokens = 2000
 
-// transcriptPieces cuts the messages into transcripts of at most limit
-// characters each, keeping messages whole unless one alone is longer.
-func transcriptPieces(msgs []sessionstore.Message, limit int) []string {
+// transcriptPieces cuts the messages into transcripts of at most limit tokens each, keeping messages whole unless one
+// alone is longer.
+func transcriptPieces(msgs []sessionstore.Message, limit int, model string) []string {
 	var pieces []string
 	var cur strings.Builder
-	for i := range msgs {
-		one := renderTranscript(msgs[i : i+1])
-		for len(one) > limit {
-			if cur.Len() > 0 {
-				pieces = append(pieces, cur.String())
-				cur.Reset()
-			}
-			pieces = append(pieces, one[:limit])
-			one = one[limit:]
-		}
-		if cur.Len()+len(one) > limit && cur.Len() > 0 {
+	size := 0
+	flush := func() {
+		if cur.Len() > 0 {
 			pieces = append(pieces, cur.String())
 			cur.Reset()
+			size = 0
+		}
+	}
+	for i := range msgs {
+		one := renderTranscript(msgs[i : i+1])
+		n := tokencount.NearestCount(one, model)
+		for n > limit {
+			flush()
+			head := tokencount.Prefix(one, model, limit)
+			if head == "" {
+				break
+			}
+			pieces = append(pieces, head)
+			one = one[len(head):]
+			n = tokencount.NearestCount(one, model)
+		}
+		if size+n > limit {
+			flush()
 		}
 		cur.WriteString(one)
+		size += n
 	}
-	if cur.Len() > 0 {
-		pieces = append(pieces, cur.String())
-	}
+	flush()
 	return pieces
+}
+
+// completeFitting is complete for a text that may be longer than the model's window: it is then read in pieces, each with
+// the summary of those before.
+func (s *llmSummarizer) completeFitting(ctx context.Context, system, user string, maxTokens int) (string, error) {
+	size := tokencount.NearestCount(user, s.brain.Model)
+	limit := s.transcriptLimit(maxTokens)
+	if limit <= 0 || limit > size {
+		limit = size
+	}
+	for halved := 0; ; halved++ {
+		out, err := s.completeInPieces(ctx, system, user, limit, maxTokens)
+		if err == nil || halved == maxSummaryHalvings || !contextcompact.IsContextOverflow(err) {
+			return out, err
+		}
+		limit = max(limit/2, 1)
+	}
+}
+
+func (s *llmSummarizer) completeInPieces(ctx context.Context, system, user string, limit, maxTokens int) (string, error) {
+	recap := ""
+	for {
+		piece := user
+		if tokencount.NearestCount(user, s.brain.Model) > limit {
+			if head := tokencount.Prefix(user, s.brain.Model, limit); head != "" {
+				piece = head
+			}
+		}
+		user = user[len(piece):]
+		if recap != "" {
+			piece = "Summary of what comes before, to merge into yours:\n" + recap + "\n\n" + piece
+		}
+		out, err := s.complete(ctx, system, piece, maxTokens)
+		if err != nil || user == "" {
+			return out, err
+		}
+		recap = out
+	}
 }
 
 func (s *llmSummarizer) complete(ctx context.Context, system, user string, maxTokens int) (string, error) {
@@ -776,7 +888,7 @@ func (s *llmSummarizer) complete(ctx context.Context, system, user string, maxTo
 			}
 		}
 	}
-	budget := summaryBudget(maxTokens)
+	budget := s.answerBudget(maxTokens)
 	req := &llm.ChatRequest{
 		BYOK:      s.byok,
 		Provider:  s.brain.Provider,
@@ -801,13 +913,21 @@ func (s *llmSummarizer) complete(ctx context.Context, system, user string, maxTo
 	if err == nil && resp != nil {
 		resp.Content = stripInlineReasoning(resp.Content)
 	}
-	if err == nil && resp != nil && strings.TrimSpace(resp.Content) == "" && resp.FinishReason == "length" {
-		retry := budget * 2
-		req.MaxTokens = &retry
+	// The limit cut the answer: what comes last in a handoff, the key facts and the open items, is missing. It is asked again
+	// with more room, then shorter.
+	for try := 1; try <= 2 && err == nil && resp != nil && resp.FinishReason == "length"; try++ {
+		more := budget * 2
+		req.MaxTokens = &more
+		if try == 2 {
+			req.Messages[1].Content = user + "\n\nYour last answer was cut at the length limit. Write the handoff again in at most half as many words, KEY FACTS complete."
+		}
 		resp, err = s.client.Chat(ctx, req)
 		if err == nil && resp != nil {
 			resp.Content = stripInlineReasoning(resp.Content)
 		}
+	}
+	if err == nil && resp != nil && resp.FinishReason == "length" {
+		err = fmt.Errorf("summarizer: the answer is cut at the length limit every time")
 	}
 	if err != nil {
 		s.summarizeFailed(err)
@@ -819,7 +939,9 @@ func (s *llmSummarizer) complete(ctx context.Context, system, user string, maxTo
 		return "", err
 	}
 	if strings.TrimSpace(resp.Content) == "" {
-		s.summarizeFailed(fmt.Errorf("summarizer: empty content (finish=%q)", resp.FinishReason))
+		err := fmt.Errorf("summarizer: empty content (finish=%q)", resp.FinishReason)
+		s.summarizeFailed(err)
+		return "", err
 	}
 	return resp.Content, nil
 }
@@ -969,7 +1091,9 @@ func plainText(m sessionstore.Message) string {
 			if p.ToolCall != nil {
 				parts = append(parts, p.ToolCall.Name)
 				if len(p.ToolCall.Args) > 0 {
-					parts = append(parts, fmt.Sprintf("%v", p.ToolCall.Args))
+					if raw, err := json.Marshal(p.ToolCall.Args); err == nil {
+						parts = append(parts, string(raw))
+					}
 				}
 				sawPart = true
 			}
@@ -981,10 +1105,189 @@ func plainText(m sessionstore.Message) string {
 	return strings.Join(parts, " ")
 }
 
-func exactMessageTokens(msgs []sessionstore.Message) int {
+// readyCut is the compaction that needs no model call: a cut of the summary tree, or the summary prepared in the
+// background.
+func (c *contextCompactor) readyCut(snap sessionstore.SessionSnapshot, cut, treeRecap, need int, model string) (*contextcompact.Result, string) {
+	var fromTree *contextcompact.Result
+	if c.tree != nil {
+		if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, treeRecap, model); ok {
+			fromTree = &r
+		}
+	}
+	if fromTree != nil && viewTokens(snap, model)-c.tokensAfter(snap, *fromTree, model) >= need {
+		return fromTree, "tree"
+	}
+	if c.nonBlocking {
+		// The tree can be behind the conversation: the prepared summary may reach further.
+		if r, ok := c.tryApplyPrepared(snap); ok && (fromTree == nil || r.CutoffSeq > fromTree.CutoffSeq) {
+			return &r, "prepared"
+		}
+	}
+	if fromTree == nil {
+		return nil, ""
+	}
+	return fromTree, "tree"
+}
+
+// autoGainShare is the least share of the limit an automatic compaction must free. Under it, the context is back at its
+// compaction point at once, and the conversation is summarized again and again for nothing.
+const autoGainShare = 0.10
+
+// leastGain is how many tokens a compaction must free to be made. One that a person or an app asks for, or that a refusal
+// makes necessary, only has to free something.
+func leastGain(cause contextcompact.Cause) int {
+	if automatic(cause) {
+		return max(int(float64(cause.Limit)*autoGainShare), 1)
+	}
+	return 1
+}
+
+func automatic(cause contextcompact.Cause) bool {
+	switch cause.Reason {
+	case contextcompact.CauseThreshold, contextcompact.CauseThresholdAtRest, contextcompact.CauseModelChange:
+		return true
+	}
+	return false
+}
+
+// summaryRetryAfter is how long a session whose summary failed waits before the model is asked again while its next
+// request still fits: a turn must not pay for the same outage at each step.
+const summaryRetryAfter = time.Minute
+
+// owedMessages are those an earlier compaction cut without a summary and that still wait for one. They are read from the
+// session's log: the next recap speaks of them, or they are out of the conversation for good.
+func (c *contextCompactor) owedMessages(ctx context.Context, sessionID string, snap sessionstore.SessionSnapshot) []sessionstore.Message {
+	cc := snap.ContextCompaction
+	if cc == nil || !cc.Recover {
+		return nil
+	}
+	_ = c.store.FlushSession(ctx, sessionID)
+	full, err := c.store.Transcript(sessionID)
+	if err != nil && len(full) == 0 {
+		return nil
+	}
+	var owed []sessionstore.Message
+	for i := range full {
+		if full[i].Seq > cc.SummarizedSeq && full[i].Seq <= cc.CutoffSeq {
+			owed = append(owed, full[i])
+		}
+	}
+	return owed
+}
+
+// recapWithoutSummary is what the model goes on with when messages are cut without a summary of their own: the recap of the
+// compactions before, and the beginning of what the user said since. It returns up to which message that recap goes; the
+// others are summarized later, from the session's log.
+func (c *contextCompactor) recapWithoutSummary(ctx context.Context, res *contextcompact.Result, snap sessionstore.SessionSnapshot, maxTokens int, model string) uint64 {
+	upTo, earlier := uint64(0), ""
+	if prev := snap.ContextCompaction; prev != nil {
+		if upTo = prev.SummarizedUpTo(); upTo > 0 {
+			earlier = prev.Summary
+		}
+	}
+	owed := c.owedMessages(ctx, snap.SessionID, snap)
+	for i := range snap.Messages {
+		if snap.Messages[i].Seq <= res.CutoffSeq {
+			owed = append(owed, snap.Messages[i])
+		}
+	}
+	res.Summary = contextcompact.RecapWithNotes(earlier, owed, maxTokens, model)
+	return upTo
+}
+
+func (c *contextCompactor) notWorthIt(sessionID string, cause contextcompact.Cause, need int, why string) {
+	if c.logger == nil {
+		return
+	}
+	c.logger.Info("compactor: nothing compacted, it would free too little",
+		slog.String("session_id", sessionID), slog.String("why", why), slog.String("reason", cause.Reason),
+		slog.Int("measured", cause.Measured), slog.Int("trigger", cause.Trigger), slog.Int("limit", cause.Limit),
+		slog.Int("must_free", need))
+}
+
+// closeUnapplied ends a compaction that was announced and changed nothing.
+func (c *contextCompactor) closeUnapplied(ctx context.Context, snap sessionstore.SessionSnapshot, cause contextcompact.Cause, outcome string, before int) error {
+	_, err := c.store.AppendDurable(ctx, sessionstore.Event{
+		Type:      sessionstore.EventContextCompacted,
+		SessionID: snap.SessionID,
+		AppID:     snap.AppID,
+		UserID:    snap.UserID,
+		CtxCompact: withCause(cause, sessionstore.ContextCompactPayload{
+			Strategy:     outcome,
+			TokensBefore: before,
+		}),
+	})
+	return err
+}
+
+func (c *contextCompactor) pinsOf(snap sessionstore.SessionSnapshot, res contextcompact.Result) []uint64 {
+	if !c.pin || res.CutoffSeq == 0 {
+		return nil
+	}
+	cut := 0
+	for cut < len(snap.Messages) && snap.Messages[cut].Seq <= res.CutoffSeq {
+		cut++
+	}
+	return contextcompact.SelectPins(snap.Messages, cut, c.userReserve)
+}
+
+// viewTokens is the size of the session's messages in the model's view, the recap of the last compaction included.
+func viewTokens(snap sessionstore.SessionSnapshot, model string) int {
+	cc := snap.ContextCompaction
+	if cc == nil || cc.CutoffSeq == 0 {
+		return messageTokens(snap.Messages, model)
+	}
+	recap, _ := contextcompact.EffectiveSummary(snap)
+	return messageTokens(contextcompact.ApplyViewPinned(snap.Messages, cc.CutoffSeq, recap, cc.PinnedSeqs), model)
+}
+
+// tokensAfter is that size once res is applied.
+func (c *contextCompactor) tokensAfter(snap sessionstore.SessionSnapshot, res contextcompact.Result, model string) int {
+	if res.CutoffSeq == 0 {
+		return viewTokens(snap, model)
+	}
+	return messageTokens(contextcompact.ApplyViewPinned(snap.Messages, res.CutoffSeq, res.Summary, c.pinsOf(snap, res)), model)
+}
+
+func (c *contextCompactor) cutoffOf(sessionID string) uint64 {
+	st, err := c.store.State(sessionID)
+	if err != nil || st == nil {
+		return 0
+	}
+	if cc := st.Snapshot().ContextCompaction; cc != nil {
+		return cc.CutoffSeq
+	}
+	return 0
+}
+
+// causeOf is why this compaction fires. The sizes its caller did not give are the session's own.
+func (c *contextCompactor) causeOf(ctx context.Context, snap sessionstore.SessionSnapshot, cfg *schema.ContextConfig, brain schema.Brain) contextcompact.Cause {
+	cause := contextcompact.CauseOf(ctx)
+	if cause.Measured == 0 {
+		cause.Measured = snap.ContextTokens
+	}
+	if window := c.windowOf(brain, cfg, snap); window > 0 {
+		if cause.Trigger == 0 {
+			cause.Trigger = contextBudgetPoint(cfg, brain, window)
+		}
+		if cause.Limit == 0 {
+			cause.Limit = contextLimit(cfg, window)
+		}
+	}
+	return cause
+}
+
+func withCause(c contextcompact.Cause, p sessionstore.ContextCompactPayload) *sessionstore.ContextCompactPayload {
+	p.Reason, p.MeasuredTokens, p.TriggerTokens, p.LimitTokens, p.ProviderTokens = c.Reason, c.Measured, c.Trigger, c.Limit, c.Provider
+	return &p
+}
+
+// messageTokens is the size of messages for model: their stored count when it was made for it, and otherwise their text
+// counted now. A message nobody had counted yet, the recap first, weighed 0.
+func messageTokens(msgs []sessionstore.Message, model string) int {
 	total := 0
 	for i := range msgs {
-		total += msgs[i].Tokens
+		total += contextcompact.MessageTokens(&msgs[i], model)
 	}
 	return total
 }

@@ -18,6 +18,7 @@ const maxModelBytes = 4 << 30
 
 var httpClient = &http.Client{
 	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           (&net.Dialer{Timeout: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,
@@ -66,7 +67,7 @@ func Ensure(ctx context.Context, modelDir string, files []File, log Logger) erro
 			}
 			continue
 		}
-		if err := download(ctx, target, f, log); err != nil {
+		if err := downloadWithRetry(ctx, target, f, log); err != nil {
 			return fmt.Errorf("loader: %s: %w", f.Name, err)
 		}
 	}
@@ -93,6 +94,40 @@ func verify(path, sha string) (bool, error) {
 	return got == sha, nil
 }
 
+// downloadAttempts and retryDelay bound how often a failed download is tried again: a network cut or a 5xx is often
+// gone a few seconds later, a checksum mismatch or a 4xx is not and fails at once.
+const downloadAttempts = 3
+
+var retryDelay = 2 * time.Second
+
+func downloadWithRetry(ctx context.Context, target string, f File, log Logger) error {
+	var err error
+	for attempt := 1; attempt <= downloadAttempts; attempt++ {
+		if err = download(ctx, target, f, log); err == nil || !retryable(err) {
+			return err
+		}
+		if attempt == downloadAttempts {
+			break
+		}
+		if log != nil {
+			log.Warn("loader: download failed, retrying", "file", f.Name, "attempt", attempt, "err", err.Error())
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(retryDelay * time.Duration(attempt)):
+		}
+	}
+	return err
+}
+
+type permanentError struct{ error }
+
+func retryable(err error) bool {
+	var p permanentError
+	return !errors.As(err, &p)
+}
+
 func download(ctx context.Context, target string, f File, log Logger) error {
 	if log != nil {
 		log.Info("loader: downloading", "url", f.URL, "to", target)
@@ -109,11 +144,15 @@ func download(ctx context.Context, target string, f File, log Logger) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+		err := fmt.Errorf("HTTP %d from %s", resp.StatusCode, f.URL)
+		if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != 408 && resp.StatusCode != 429 {
+			return permanentError{err}
+		}
+		return err
 	}
 
 	if resp.ContentLength > maxModelBytes {
-		return fmt.Errorf("refusing download : Content-Length %d exceeds max %d", resp.ContentLength, maxModelBytes)
+		return permanentError{fmt.Errorf("refusing download : Content-Length %d exceeds max %d", resp.ContentLength, maxModelBytes)}
 	}
 
 	tmp, err := os.CreateTemp(filepath.Dir(target), "."+f.Name+".tmp.*")
@@ -142,7 +181,7 @@ func download(ctx context.Context, target string, f File, log Logger) error {
 			return err
 		}
 		if got != f.SHA {
-			return fmt.Errorf("sha mismatch : got %s, want %s", got, f.SHA)
+			return permanentError{fmt.Errorf("sha256 mismatch for %s: got %s, want %s", f.URL, got, f.SHA)}
 		}
 	}
 

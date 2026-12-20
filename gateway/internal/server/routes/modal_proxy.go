@@ -55,9 +55,10 @@ func NewModalProxyHandler(targetURL string) (*ModalProxyHandler, error) {
 	}
 	rp := httputil.NewSingleHostReverseProxy(u)
 	rp.Transport = &http.Transport{
-		MaxIdleConns:        128,
-		MaxIdleConnsPerHost: 64,
+		MaxIdleConns:        1024,
+		MaxIdleConnsPerHost: 512,
 		IdleConnTimeout:     120 * time.Second,
+		ForceAttemptHTTP2:   true,
 	}
 	// FlushInterval -1 = flush as soon as bytes arrive. Critical for
 	// TTS streams (audio chunks) and SSE (image-gen progress events).

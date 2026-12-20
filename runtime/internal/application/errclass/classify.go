@@ -1,6 +1,10 @@
 package errclass
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
+)
 
 type Info struct {
 	Error    string
@@ -43,15 +47,44 @@ func anyOf(s string, kws ...string) bool {
 	return false
 }
 
+func stripInternalFraming(s string) string {
+	cur := strings.TrimSpace(s)
+	for {
+		prev := cur
+		if strings.HasPrefix(strings.ToLower(cur), "stream: provider error:") {
+			cur = strings.TrimSpace(cur[len("stream: provider error:"):])
+		}
+		if idx := strings.Index(strings.ToLower(cur), "rpc error:"); idx == 0 {
+			if descIdx := strings.Index(cur, "desc ="); descIdx >= 0 {
+				cur = strings.TrimSpace(cur[descIdx+len("desc ="):])
+			}
+		}
+		if strings.HasPrefix(strings.ToLower(cur), "bifrost:") {
+			cur = strings.TrimSpace(cur[len("bifrost:"):])
+		}
+		if cur == prev {
+			break
+		}
+	}
+	if cur == "" {
+		return s
+	}
+	return cur
+}
+
 func Classify(err error) Info {
 	if err == nil {
 		return Info{Error: "An unexpected error occurred.", Code: "internal_error", Category: "internal", Retry: true}
 	}
 	msg := err.Error()
 	detail := clip(msg, 500)
+	cleaned := clip(stripInternalFraming(msg), 500)
 	low := strings.ToLower(msg)
 
 	switch {
+	// First, because such a refusal states token counts, and 140200 reads as a 402 to the cases below.
+	case contextcompact.IsContextOverflow(err):
+		return Info{Error: "Message too long for the model's context window.", Code: "context_overflow", Category: "provider", Retry: false, Detail: detail}
 	case strings.Contains(low, "model_not_provided_by_tide") || strings.Contains(low, "is not provided by tide"):
 		return Info{
 			Error: "This model is not provided by the gateway. Configure your own credentials for this provider, or use a supported model.",
@@ -79,8 +112,18 @@ func Classify(err error) Info {
 	// gRPC InvalidArgument/NotFound are client/request-shape errors by
 	// definition (see the gRPC status code spec) - never transient, so never
 	// worth the retry budget even when we don't have a friendlier message.
+	case strings.Contains(low, "status 410") || strings.Contains(low, "410 gone"):
+		return Info{
+			Error: "The requested model is no longer available from the provider. Select another model.",
+			Code:  "model_unavailable", Category: "provider", Retry: false, Detail: detail,
+		}
+	case strings.Contains(low, "provider api error") && strings.Contains(low, "status 404"):
+		return Info{
+			Error: "The requested model or endpoint was not found at the provider.",
+			Code:  "model_not_found_at_provider", Category: "configuration", Retry: false, Detail: detail,
+		}
 	case strings.Contains(low, "invalidargument") || strings.Contains(low, "code = notfound"):
-		return Info{Error: clip(msg, 500), Code: "invalid_argument", Category: "configuration", Retry: false, Detail: detail}
+		return Info{Error: cleaned, Code: "invalid_argument", Category: "configuration", Retry: false, Detail: detail}
 	// The gateway refuses a published project with an empty balance: final until
 	// its creator tops it up, and its end users never see an upgrade pitch.
 	case strings.Contains(low, "resourceexhausted") && strings.Contains(low, "this service is temporarily unavailable"):
@@ -104,6 +147,13 @@ func Classify(err error) Info {
 		return Info{Error: "Rate limited by the provider. Please wait a moment.", Code: "rate_limited", Category: "rate_limit", Retry: true, Detail: detail}
 	case anyOf(low, "context length", "context window", "maximum context", "token limit", "too long"):
 		return Info{Error: "Message too long for the model's context window.", Code: "context_overflow", Category: "provider", Retry: false, Detail: detail}
+	// After billing, auth, rate limits and context overflow: providers answer
+	// those with a 400 too, and each tells the user something more useful.
+	case strings.Contains(low, "provider api error") && (strings.Contains(low, "status 400") || strings.Contains(low, "status 422")):
+		return Info{
+			Error: "The AI provider rejected the request parameters.",
+			Code:  "invalid_argument", Category: "provider", Retry: false, Detail: detail,
+		}
 	case strings.Contains(low, "lock timeout") || strings.Contains(low, "session lock"):
 		return Info{Error: "Another turn is still running on this session. Wait for it to finish.", Code: "session_busy", Category: "internal", Retry: true, Detail: detail}
 	case strings.Contains(low, "loop_guard_hard_kill") || strings.Contains(low, "turn aborted to prevent runaway"):
@@ -115,9 +165,9 @@ func Classify(err error) Info {
 	case anyOf(low, "500", "502", "503", "504", "server error", "internal server"):
 		return Info{Error: "The AI provider returned a server error. Try again.", Code: "provider_error", Category: "provider", Retry: true, Detail: detail}
 	case strings.Contains(low, "permission denied") || strings.Contains(low, "permission"):
-		return Info{Error: "Permission denied: " + clip(msg, 200), Code: "permission_denied", Category: "security", Retry: false, Detail: detail}
+		return Info{Error: "Permission denied: " + clip(cleaned, 200), Code: "permission_denied", Category: "security", Retry: false, Detail: detail}
 	default:
-		return Info{Error: clip(msg, 500), Code: "internal_error", Category: "internal", Retry: true, Detail: detail}
+		return Info{Error: cleaned, Code: "internal_error", Category: "internal", Retry: true, Detail: detail}
 	}
 }
 
@@ -125,8 +175,10 @@ var permanent = map[string]bool{
 	"model_not_provided_by_tide":   true,
 	"model_not_in_gateway_catalog": true,
 	"model_not_found_at_provider":  true,
+	"model_unavailable":            true,
 	"invalid_argument":             true,
 	"insufficient_balance":         true,
+	"subscription_required":        true,
 	"service_unavailable":          true,
 	"auth_error":                   true,
 	"context_overflow":             true,

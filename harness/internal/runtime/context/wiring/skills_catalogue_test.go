@@ -11,6 +11,7 @@ import (
 	"github.com/tidert/tidert/harness/internal/runtime"
 	"github.com/tidert/tidert/harness/internal/runtime/context/injection"
 	"github.com/tidert/tidert/harness/internal/runtime/context/wiring"
+	"github.com/tidert/tidert/runtime/pkg/harness"
 	"github.com/tidert/tidert/runtime/pkg/harness/appmgr"
 	"github.com/tidert/tidert/runtime/pkg/harness/schema"
 	"github.com/tidert/tidert/runtime/pkg/harness/tool"
@@ -136,5 +137,54 @@ func TestBuildFor_FocusSkillsBringTheirBodyForThatTurnOnly(t *testing.T) {
 	}
 	if without := build(injection.FocusRequest{}); strings.Contains(without.SystemPrompt, "PDF_RULES_BODY") {
 		t.Error("a skill named by an earlier turn leaked into a turn that does not name it")
+	}
+}
+
+type ownSkills map[string][]harness.SkillEntry
+
+func (o ownSkills) UserSkills(appID, userID string) []harness.SkillEntry {
+	return o[appID+"/"+userID]
+}
+
+func TestBuildFor_TheAgentKnowsItsUsersSkills(t *testing.T) {
+	own := ownSkills{"skilled/ada": {
+		{Command: "/docx", Description: "How Ada wants her documents.", Updated: "2026-01-02T03:04:05Z"},
+		{Command: "/titles", Description: "When naming an event.", Updated: "2026-01-02T03:04:05Z"},
+	}}
+	b := wiring.New(&staticActions{}).WithUserSkills(own)
+	app := skillsApp()
+	promptOf := func(user string, useSkill bool) string {
+		t.Helper()
+		res, err := b.BuildFor(context.Background(), runtime.ContextRequest{App: app, Agent: &app.Definition.Agents[0], AppName: "Skilled", AppVersion: "1.0", UserID: user, UseSkillEnabled: useSkill})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.SystemPrompt
+	}
+
+	ada := promptOf("ada", true)
+	for _, want := range []string{"/titles: When naming an event. (updated 2026-01-02T03:04:05Z)", "How Ada wants her documents.", "Read and produce PDF files."} {
+		if !strings.Contains(ada, want) {
+			t.Errorf("ada's agent does not know %q", want)
+		}
+	}
+	if strings.Contains(ada, "Create and edit Word documents.") {
+		t.Error("the app's /docx is still offered beside the user's own /docx")
+	}
+
+	bob := promptOf("bob", true)
+	if strings.Contains(bob, "THE USER'S OWN SKILLS") || strings.Contains(bob, "/titles") {
+		t.Error("bob's agent knows ada's skills")
+	}
+	if strings.Contains(promptOf("ada", false), "/titles") {
+		t.Error("skills are announced to an agent that cannot load them")
+	}
+
+	own["skilled/ada"] = []harness.SkillEntry{{Command: "/titles", Description: "Changed."}}
+	if after := promptOf("ada", true); !strings.Contains(after, "/titles: Changed.") || !strings.Contains(after, "Create and edit Word documents.") {
+		t.Error("a change of the user's skills is not seen on the next turn")
+	}
+	if before, _, ok := strings.Cut(promptOf("ada", true), "# THE USER'S OWN SKILLS"); !ok || !strings.HasPrefix(bob, strings.TrimSpace(before)) {
+		t.Error("the part shared by every user must come first, so the provider's cache serves them all")
 	}
 }

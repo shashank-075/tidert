@@ -497,8 +497,8 @@ func TestAPI_SecretsCRUD(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("get: %d", code)
 	}
-	if !strings.Contains(string(body), `"value":"sk-test"`) {
-		t.Fatalf("get body: %s", body)
+	if strings.Contains(string(body), "sk-test") || !strings.Contains(string(body), `"value":"********"`) {
+		t.Fatalf("get body leaked plaintext secret: %s", body)
 	}
 
 	code, body = h.do(t, "GET", "/api/apps/app-1/secrets", "user-A", "")

@@ -82,7 +82,7 @@ func TestWorkspaceDownload_OnlyTheOwnerGetsALink(t *testing.T) {
 	h.mux.With(authMiddleware).Get("/api/apps/{app_id}/sessions/{session_id}/workspace/files/*", h.daemon.getWorkspaceFile)
 	h.mux.Get("/api/apps/{app_id}/sessions/{session_id}/workspace/download/*", h.daemon.serveWorkspaceDownload)
 
-	code, body := h.do(t, "POST", "/api/apps/app-1/sessions", "user-A", `{"title":"t","workdir":`+jsonQuote(t.TempDir())+`}`)
+	code, body := h.do(t, "POST", "/api/apps/app-1/sessions", "user-A", `{"title":"t","workdir":`+jsonQuote(ownWorkdir(t, "app-1", "user-A"))+`}`)
 	if code != http.StatusCreated {
 		t.Fatalf("create: %d %s", code, string(body))
 	}

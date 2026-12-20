@@ -10,6 +10,7 @@ import (
 	"net/http/pprof"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"runtime/metrics"
 	rpprof "runtime/pprof"
 	"strconv"
@@ -25,6 +26,64 @@ const (
 	minInterval  = time.Minute
 	pollEvery    = 5 * time.Second
 )
+
+func TuneTargets(hostMemBytes uint64, local bool) (memLimitBytes int64, gcPercent int) {
+	if !local {
+		return 0, 0
+	}
+	const giB = uint64(1) << 30
+	const miB = int64(1) << 20
+	switch {
+	case hostMemBytes > 0 && hostMemBytes <= 5*giB:
+		return 192 * miB, 70
+	case hostMemBytes > 0 && hostMemBytes <= 9*giB:
+		return 288 * miB, 80
+	default:
+		return 448 * miB, 85
+	}
+}
+
+func hostTotalMemoryBytes() uint64 {
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if !strings.HasPrefix(line, "MemTotal:") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 2 {
+			if kb, err := strconv.ParseUint(fields[1], 10, 64); err == nil {
+				return kb * 1024
+			}
+		}
+		break
+	}
+	return 0
+}
+
+func TuneRuntime(local bool, log *slog.Logger) {
+	memLimit, gcPct := TuneTargets(hostTotalMemoryBytes(), local)
+	if memLimit <= 0 && gcPct <= 0 {
+		return
+	}
+	appliedLimit := int64(0)
+	if memLimit > 0 && strings.TrimSpace(os.Getenv("GOMEMLIMIT")) == "" {
+		debug.SetMemoryLimit(memLimit)
+		appliedLimit = memLimit
+	}
+	appliedGC := 0
+	if gcPct > 0 && strings.TrimSpace(os.Getenv("GOGC")) == "" {
+		debug.SetGCPercent(gcPct)
+		appliedGC = gcPct
+	}
+	if log != nil && (appliedLimit > 0 || appliedGC > 0) {
+		log.Info("memwatch: tuned runtime GC for local host",
+			"memlimit_mb", appliedLimit>>20,
+			"gogc", appliedGC)
+	}
+}
 
 type Config struct {
 	PprofAddr   string

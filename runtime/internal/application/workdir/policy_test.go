@@ -112,7 +112,46 @@ func TestEnforce_SymlinkEscapeRejected(t *testing.T) {
 	if _, err := p.Enforce("evil/passwd"); err == nil {
 		t.Errorf("write through a symlink that exits the workdir must be rejected")
 	}
+	dangling := filepath.Join(root, "dangling_out")
+	if err := os.Symlink(filepath.Join(outside, "not_created_yet.txt"), dangling); err == nil {
+		if _, err := p.Enforce("dangling_out"); err == nil {
+			t.Errorf("dangling symlink targeting outside path must be rejected")
+		}
+	}
 	_ = runtime.GOOS
+}
+
+func TestEnforce_TideStateAndSSHAlwaysProtected(t *testing.T) {
+	wd := t.TempDir()
+	home := t.TempDir()
+	for _, rel := range []string{
+		filepath.Join(".tide", "bg-ops.token"),
+		filepath.Join(".tide", "config.yaml"),
+		filepath.Join(".tide", "apps", "other-app", "app.yaml"),
+		filepath.Join(".tide", "workdirs", "other-app", "victim", "s1", "secret.txt"),
+		filepath.Join(".ssh", "id_ed25519"),
+		filepath.Join(".aws", "credentials"),
+	} {
+		full := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p := NewPolicy(Options{Root: wd, Unrestricted: true, Home: home})
+		if _, err := p.Enforce(full); err == nil {
+			t.Errorf("protected path %q must be denied even when unrestricted", rel)
+		}
+	}
+	ownSessionDir := filepath.Join(home, ".tide", "workdirs", "my-app", "user-1", "s1")
+	if err := os.MkdirAll(ownSessionDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ownPolicy := NewPolicy(Options{Root: ownSessionDir, Home: home})
+	if _, err := ownPolicy.Enforce("notes.md"); err != nil {
+		t.Fatalf("session must still access its own workdir under ~/.tide/workdirs: %v", err)
+	}
 }
 
 func TestIsAllowed(t *testing.T) {

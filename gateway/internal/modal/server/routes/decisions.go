@@ -65,7 +65,7 @@ func (h *DecisionsHandler) Decide(w http.ResponseWriter, r *http.Request) {
 	if timeout <= 0 {
 		timeout = 30
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeout)*time.Second)
+	ctx, cancel := context.WithTimeout(quota.BilledToTheEnd(r.Context()), time.Duration(timeout)*time.Second)
 	defer cancel()
 	resolved, err := h.Registry.ResolveDecision(ctx, req.Model)
 	if err != nil {
@@ -74,6 +74,15 @@ func (h *DecisionsHandler) Decide(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusBadRequest, errPayload("model_resolve_failed", err.Error()))
+		return
+	}
+	if !reserveMedia(w, r, modelsOf(h.Models), req.Model, func(models.Model) models.Usage {
+		images := 0
+		if len(req.Images) > 0 {
+			images = modal.MaxDecisionImages
+		}
+		return models.Usage{PromptTokens: (len(req.State)+len(req.Questions))/2 + images*4000, CompletionTokens: 4096}
+	}) {
 		return
 	}
 	started := time.Now()
@@ -119,6 +128,6 @@ func (h *DecisionsHandler) recordUsage(r *http.Request, alias string, out *modal
 		h.GlobalCost.Record(c.charge.Upstream)
 	}
 	if h.Quota != nil && userID != "" {
-		h.Quota.Record(userID, []quota.Increment{{Metric: "requests", Delta: 1}, {Metric: "cost_usd", Delta: cost}})
+		quota.Settle(r.Context(), h.Quota, userID, []quota.Increment{{Metric: "requests", Delta: 1}, {Metric: "cost_usd", Delta: cost}})
 	}
 }

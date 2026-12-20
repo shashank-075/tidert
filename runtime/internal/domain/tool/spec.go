@@ -54,6 +54,10 @@ type Spec struct {
 	// author hasn't typed its result yet. Never invented: absent means
 	// genuinely undeclared, not "no output".
 	Output map[string]any `json:"output,omitempty"`
+
+	// Digest identifies the whole definition, parameters included, when whoever listed the tool computed it. Two tools
+	// with the same digest are the same; empty means nobody computed one.
+	Digest string `json:"-"`
 }
 
 func (s Spec) ToJSONSchema() map[string]any {

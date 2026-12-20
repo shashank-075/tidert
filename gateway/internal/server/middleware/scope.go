@@ -3,6 +3,7 @@ package middleware
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/tidert/tidert/gateway/internal/auth"
 )
@@ -42,7 +43,7 @@ func RequireScope(required string) func(http.Handler) http.Handler {
 				//     RequireAuth. That's the wiring bug we want to catch.
 				// We disambiguate by checking the request had any token
 				// at all: if Authorization is empty, treat as auth-off.
-				if r.Header.Get("Authorization") == "" {
+				if r.Header.Get("Authorization") == "" && strings.TrimSpace(r.Header.Get("X-Api-Key")) == "" {
 					next.ServeHTTP(w, r)
 					return
 				}
@@ -87,7 +88,7 @@ func RequireAnyScope(required ...string) func(http.Handler) http.Handler {
 			p, ok := auth.FromContext(r.Context())
 			if !ok || p == nil {
 				// Same auth-off escape hatch as RequireScope.
-				if r.Header.Get("Authorization") == "" {
+				if r.Header.Get("Authorization") == "" && strings.TrimSpace(r.Header.Get("X-Api-Key")) == "" {
 					next.ServeHTTP(w, r)
 					return
 				}
@@ -113,6 +114,12 @@ func rejectScope(w http.ResponseWriter, detail string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusForbidden)
 	_ = json.NewEncoder(w).Encode(map[string]any{
+		"type": "error",
+		"error": map[string]any{
+			"type":    "permission_error",
+			"code":    "forbidden_scope",
+			"message": detail,
+		},
 		"detail": map[string]any{
 			"code":   "forbidden_scope",
 			"reason": detail,

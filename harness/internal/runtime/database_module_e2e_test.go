@@ -75,7 +75,7 @@ func buildDatabaseE2EDispatch(t *testing.T, cfg map[string]any) *meta.MetaDispat
 
 	cb := wiring.New(staticActionsSource{all: databaseE2EActions()})
 	return &meta.MetaDispatcher{
-		IndexLookup: func(appID, agentID string) *index.ToolIndex { return cb.IndexFor(appID, agentID) },
+		IndexLookup: func(appID, agentID, userID string) *index.ToolIndex { return cb.IndexFor(appID, agentID, userID) },
 		Inner:       adapter,
 	}
 }

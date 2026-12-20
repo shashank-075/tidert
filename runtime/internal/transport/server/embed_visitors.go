@@ -197,8 +197,6 @@ var manifestHiddenSections = map[string][]string{
 	"runtime": {"context", "hooks", "pipeline", "middleware", "watchers", "triggers", "flow", "workbench", "workbench_reflection", "workbench_error_memory"},
 	"agents":  {"prompt", "context", "hooks", "skills", "specialty"},
 	"members": {"rules"},
-	// behavior carries the reminders the runtime writes to the agent (counters, rule messages).
-	"security": {"behavior"},
 }
 
 func withoutInstructions(v any) any {

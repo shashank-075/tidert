@@ -227,8 +227,8 @@ is not in its world.
   modules, abort cleanup, granular filtering for nested spawns,
   and the seven modes of the `Agent` tool.
 - For tools the coordinator wants to **gate per request** rather
-  than per agent, use the
-  [behaviour engine](../language/43-behavior.md). Behaviour rules
-  are evaluated at runtime, not at agent construction.
+  than per agent, use a `gate` in a
+  [tool hook](../language/31-tool-hooks.md): it is evaluated at
+  each call, not at agent construction.
 - For the daemon-level gate (deny by default for the whole app)
   see [tutorial 7](07-deploying.md) on capabilities.

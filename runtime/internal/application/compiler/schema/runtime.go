@@ -57,6 +57,32 @@ type SubAgentsConfig struct {
 type ToolFocus struct {
 	Core   []string `yaml:"core,omitempty" json:"core,omitempty"`
 	Budget int      `yaml:"budget,omitempty" json:"budget,omitempty"`
+	// AddUsed says when a tool the agent found or ran joins the model's tool list: immediately (the default: at the
+	// next step), or at_compaction. Each change of the list makes the provider read the whole prompt again, uncached;
+	// until then the agent calls the tool through execute_tool.
+	AddUsed ToolFocusAddUsed `yaml:"add_used,omitempty" json:"add_used,omitempty"`
+}
+
+// ToolFocusAddUsed is when a tool the conversation ran joins the model's tool list.
+type ToolFocusAddUsed string
+
+const (
+	AddUsedImmediately  ToolFocusAddUsed = "immediately"
+	AddUsedAtCompaction ToolFocusAddUsed = "at_compaction"
+)
+
+// AllToolFocusAddUsed lists the values of tool_focus.add_used.
+var AllToolFocusAddUsed = []ToolFocusAddUsed{AddUsedImmediately, AddUsedAtCompaction}
+
+// AddUsedOf is the agent's setting, else the app's, else immediately.
+func AddUsedOf(rt *RuntimeBlock, agent *Agent) ToolFocusAddUsed {
+	if agent != nil && agent.ToolFocus != nil && agent.ToolFocus.AddUsed != "" {
+		return agent.ToolFocus.AddUsed
+	}
+	if rt != nil && rt.ToolFocus != nil && rt.ToolFocus.AddUsed != "" {
+		return rt.ToolFocus.AddUsed
+	}
+	return AddUsedImmediately
 }
 
 type LockedConfig struct {
@@ -65,16 +91,15 @@ type LockedConfig struct {
 }
 
 type ModeDef struct {
-	Label           string              `yaml:"label,omitempty" json:"label,omitempty"`
-	Description     string              `yaml:"description,omitempty" json:"description,omitempty"`
-	Icon            string              `yaml:"icon,omitempty" json:"icon,omitempty"`
-	Accent          string              `yaml:"accent,omitempty" json:"accent,omitempty"`
-	MaxTurns        *int                `yaml:"max_turns,omitempty" json:"max_turns,omitempty"`
-	Timeout         *float64            `yaml:"timeout,omitempty" json:"timeout,omitempty"`
-	SystemPrompt    string              `yaml:"system_prompt,omitempty" json:"system_prompt,omitempty"`
-	ToolGrants      []CapabilityGrant   `yaml:"tool_grants,omitempty" json:"tool_grants,omitempty"`
-	BehaviorProfile string              `yaml:"behavior_profile,omitempty" json:"behavior_profile,omitempty"`
-	I18n            map[string]ModeI18n `yaml:"i18n,omitempty" json:"i18n,omitempty"`
+	Label        string              `yaml:"label,omitempty" json:"label,omitempty"`
+	Description  string              `yaml:"description,omitempty" json:"description,omitempty"`
+	Icon         string              `yaml:"icon,omitempty" json:"icon,omitempty"`
+	Accent       string              `yaml:"accent,omitempty" json:"accent,omitempty"`
+	MaxTurns     *int                `yaml:"max_turns,omitempty" json:"max_turns,omitempty"`
+	Timeout      *float64            `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	SystemPrompt string              `yaml:"system_prompt,omitempty" json:"system_prompt,omitempty"`
+	ToolGrants   []CapabilityGrant   `yaml:"tool_grants,omitempty" json:"tool_grants,omitempty"`
+	I18n         map[string]ModeI18n `yaml:"i18n,omitempty" json:"i18n,omitempty"`
 }
 
 type ModeI18n struct {
@@ -158,6 +183,10 @@ type ContextConfig struct {
 	ObsHeadChars  int `yaml:"obs_head_chars,omitempty" json:"obs_head_chars,omitempty"`
 	ObsTailChars  int `yaml:"obs_tail_chars,omitempty" json:"obs_tail_chars,omitempty"`
 	ObsClearBatch int `yaml:"obs_clear_batch,omitempty" json:"obs_clear_batch,omitempty"`
+	// ObsOldResults says what stays of a condensed result: its start and end
+	// (excerpt, the default), or one line that tells the agent to call the tool
+	// again (note).
+	ObsOldResults ObsOldResults `yaml:"obs_old_results,omitempty" json:"obs_old_results,omitempty"`
 
 	// CompactionTarget is the fraction of the window compaction aims to shrink
 	// the total context down to (default 0.30). On a small window where the
@@ -168,6 +197,17 @@ type ContextConfig struct {
 
 	Memory ContextMemory `yaml:"memory,omitempty" json:"memory,omitempty"`
 }
+
+// ObsOldResults is what stays of an old tool result in the model's view.
+type ObsOldResults string
+
+const (
+	ObsOldResultsExcerpt ObsOldResults = "excerpt"
+	ObsOldResultsNote    ObsOldResults = "note"
+)
+
+// AllObsOldResults lists the values of context.obs_old_results.
+var AllObsOldResults = []ObsOldResults{ObsOldResultsExcerpt, ObsOldResultsNote}
 
 type ContextMemory string
 

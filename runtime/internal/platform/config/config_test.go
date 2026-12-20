@@ -41,6 +41,11 @@ func TestConfig_DefaultsAreApplied(t *testing.T) {
 	if cfg.Auth.UserIDClaim != "sub" {
 		t.Errorf("Auth.UserIDClaim = %q, want sub", cfg.Auth.UserIDClaim)
 	}
+	for _, o := range cfg.Server.CORSOrigins {
+		if strings.Contains(o, "tauri") {
+			t.Errorf("the Tauri origins are shared by every Tauri app on the machine and must not be allowed by default: %q", o)
+		}
+	}
 	if len(cfg.Server.CORSOrigins) == 0 {
 		t.Error("Server.CORSOrigins default must include localhost dev origins")
 	}
@@ -409,5 +414,131 @@ func TestLoad_TheProductScopesSettingDoesNotCollideWithAConfigKey(t *testing.T) 
 	t.Setenv("TIDE_MODULES", scopes)
 	if _, err := config.Load(""); err == nil {
 		t.Fatal("TIDE_MODULES lands on the modules config key and stops the daemon (outage of 14/10): it must never be used for this")
+	}
+}
+
+func TestConfig_LocalVsSelfHostedServerProfileDefaults(t *testing.T) {
+	tests := []struct {
+		name            string
+		yaml            string
+		wantLocal       bool
+		wantConcurrency int
+		wantBuffer      int
+		wantMaxStates   int
+		wantEvictAfter  time.Duration
+		wantQueueCap    int
+	}{
+		{
+			name:            "single_user_local_daemon",
+			yaml:            "server:\n  host: 127.0.0.1\nauth:\n  enabled: false\n",
+			wantLocal:       true,
+			wantConcurrency: 32,
+			wantBuffer:      256,
+			wantMaxStates:   256,
+			wantEvictAfter:  3 * time.Minute,
+			wantQueueCap:    1024,
+		},
+		{
+			name: "self_hosted_team_server_is_not_throttled",
+			yaml: `
+server:
+  host: 0.0.0.0
+  cloud: false
+auth:
+  enabled: true
+  jwks_url: https://auth.company.example/.well-known/jwks.json
+`,
+			wantLocal:       false,
+			wantConcurrency: 4096,
+			wantBuffer:      16384,
+			wantMaxStates:   100_000,
+			wantEvictAfter:  30 * time.Minute,
+			wantQueueCap:    16384,
+		},
+		{
+			name: "cloud_server_keeps_server_defaults",
+			yaml: `
+server:
+  host: 0.0.0.0
+  cloud: true
+auth:
+  enabled: true
+  jwks_url: https://auth.tidert.example/.well-known/jwks.json
+`,
+			wantLocal:       false,
+			wantConcurrency: 4096,
+			wantBuffer:      16384,
+			wantMaxStates:   100_000,
+			wantEvictAfter:  30 * time.Minute,
+			wantQueueCap:    16384,
+		},
+		{
+			name: "explicit_server_profile_on_loopback_without_auth",
+			yaml: `
+server:
+  host: 127.0.0.1
+  profile: server
+auth:
+  enabled: false
+`,
+			wantLocal:       false,
+			wantConcurrency: 4096,
+			wantBuffer:      16384,
+			wantMaxStates:   100_000,
+			wantEvictAfter:  30 * time.Minute,
+			wantQueueCap:    16384,
+		},
+		{
+			name: "local_daemon_preserves_explicit_server_sized_values",
+			yaml: `
+server:
+  host: 127.0.0.1
+auth:
+  enabled: false
+workers:
+  llm:
+    concurrency: 4096
+    buffer_size: 16384
+sessions:
+  max_states_in_memory: 100000
+  state_idle_evict_after: 30m
+  queue_cap_per_shard: 16384
+`,
+			wantLocal:       true,
+			wantConcurrency: 4096,
+			wantBuffer:      16384,
+			wantMaxStates:   100_000,
+			wantEvictAfter:  30 * time.Minute,
+			wantQueueCap:    16384,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			clearTideRTEnv(t)
+			path := writeTempYAML(t, tc.yaml)
+			cfg, err := config.Load(path)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.IsLocal() != tc.wantLocal {
+				t.Fatalf("IsLocal() = %v, want %v", cfg.IsLocal(), tc.wantLocal)
+			}
+			if cfg.Workers.LLM.Concurrency != tc.wantConcurrency {
+				t.Errorf("Workers.LLM.Concurrency = %d, want %d", cfg.Workers.LLM.Concurrency, tc.wantConcurrency)
+			}
+			if cfg.Workers.LLM.BufferSize != tc.wantBuffer {
+				t.Errorf("Workers.LLM.BufferSize = %d, want %d", cfg.Workers.LLM.BufferSize, tc.wantBuffer)
+			}
+			if cfg.Sessions.MaxStatesInMemory != tc.wantMaxStates {
+				t.Errorf("Sessions.MaxStatesInMemory = %d, want %d", cfg.Sessions.MaxStatesInMemory, tc.wantMaxStates)
+			}
+			if cfg.Sessions.StateIdleEvictAfter != tc.wantEvictAfter {
+				t.Errorf("Sessions.StateIdleEvictAfter = %v, want %v", cfg.Sessions.StateIdleEvictAfter, tc.wantEvictAfter)
+			}
+			if cfg.Sessions.QueueCapPerShard != tc.wantQueueCap {
+				t.Errorf("Sessions.QueueCapPerShard = %d, want %d", cfg.Sessions.QueueCapPerShard, tc.wantQueueCap)
+			}
+		})
 	}
 }

@@ -10,6 +10,8 @@ type AllowedToolPayload = sessionstore.AllowedToolPayload
 
 var Apply = sessionstore.Apply
 
+const ApprovalAnswered = sessionstore.ApprovalAnswered
+
 type ApprovalPayload = sessionstore.ApprovalPayload
 type ApprovalState = sessionstore.ApprovalState
 type BackgroundTaskPayload = sessionstore.BackgroundTaskPayload
@@ -17,6 +19,7 @@ type BlobRef = sessionstore.BlobRef
 type Bus = sessionstore.Bus
 type BusConfig = sessionstore.BusConfig
 type ContextCompactPayload = sessionstore.ContextCompactPayload
+type ContextCompactionState = sessionstore.ContextCompactionState
 type ContextSummaryPayload = sessionstore.ContextSummaryPayload
 type CostPayload = sessionstore.CostPayload
 type DiskFlusherConfig = sessionstore.DiskFlusherConfig
@@ -65,6 +68,7 @@ const EventTurnStarted = sessionstore.EventTurnStarted
 type EventType = sessionstore.EventType
 
 const EventUserMessage = sessionstore.EventUserMessage
+const ExtraSpeaker = sessionstore.ExtraSpeaker
 
 type FlowPayload = sessionstore.FlowPayload
 type HookPayload = sessionstore.HookPayload
@@ -96,9 +100,19 @@ type RetryPayload = sessionstore.RetryPayload
 type SecurityDecisionPayload = sessionstore.SecurityDecisionPayload
 type SessionSnapshot = sessionstore.SessionSnapshot
 type SessionState = sessionstore.SessionState
+
+const SpeakerAgent = sessionstore.SpeakerAgent
+const SpeakerContact = sessionstore.SpeakerContact
+const SpeakerRuntime = sessionstore.SpeakerRuntime
+const SpeakerTrigger = sessionstore.SpeakerTrigger
+const SpeakerUser = sessionstore.SpeakerUser
+
+var SubAgentSession = sessionstore.SubAgentSession
+
 type Todo = sessionstore.Todo
 type TodoPayload = sessionstore.TodoPayload
 type ToolCallSpec = sessionstore.ToolCallSpec
+type ToolCallState = sessionstore.ToolCallState
 type ToolPayload = sessionstore.ToolPayload
 type ToolResultSpec = sessionstore.ToolResultSpec
 

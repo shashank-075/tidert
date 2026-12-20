@@ -18,6 +18,9 @@ const (
 	ResultCancelled
 
 	ResultApprovedAlways
+
+	// ResultAnswered is a person who wrote a message instead of deciding: the action is not run, and was not refused.
+	ResultAnswered
 )
 
 func (r Result) String() string {
@@ -32,6 +35,8 @@ func (r Result) String() string {
 		return "timeout"
 	case ResultCancelled:
 		return "cancelled"
+	case ResultAnswered:
+		return "answered"
 	default:
 		return "unknown"
 	}

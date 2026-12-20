@@ -39,9 +39,24 @@ func sqlDriverDSN(kind, dsn string) (driver, out string, err error) {
 	return "", "", fmt.Errorf("dbaccess/sql: unsupported sql kind %q", kind)
 }
 
+func sanitizeMySQLParams(rawQuery string) string {
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return "allowAllFiles=false&allowOldPasswords=false"
+	}
+	q.Del("allowAllFiles")
+	q.Del("allowCleartextPasswords")
+	q.Del("allowOldPasswords")
+	q.Set("allowAllFiles", "false")
+	return q.Encode()
+}
+
 func mysqlNativeDSN(dsn string) string {
 	if !strings.HasPrefix(dsn, "mysql://") {
-		return dsn
+		if idx := strings.IndexByte(dsn, '?'); idx >= 0 {
+			return dsn[:idx+1] + sanitizeMySQLParams(dsn[idx+1:])
+		}
+		return dsn + "?allowAllFiles=false"
 	}
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -51,10 +66,7 @@ func mysqlNativeDSN(dsn string) string {
 	if p, ok := u.User.Password(); ok {
 		auth += ":" + p
 	}
-	out := auth + "@tcp(" + u.Host + ")" + u.Path
-	if u.RawQuery != "" {
-		out += "?" + u.RawQuery
-	}
+	out := auth + "@tcp(" + u.Host + ")" + u.Path + "?" + sanitizeMySQLParams(u.RawQuery)
 	return out
 }
 

@@ -16,7 +16,7 @@ import (
 )
 
 type indexProvider interface {
-	IndexFor(appID, agentID string) *index.ToolIndex
+	IndexFor(appID, agentID, userID string) *index.ToolIndex
 }
 
 type modeGuard struct {
@@ -60,7 +60,7 @@ func (e *Engine) applyTurnMode(
 	agentID string,
 	snap *sessionstore.SessionSnapshot,
 	tools *[]llm.ToolSpec,
-) (guard *modeGuard, maxTurns int, timeout float64, behaviorProfile, modePrompt string) {
+) (guard *modeGuard, maxTurns int, timeout float64, modePrompt string) {
 	var (
 		modes           map[string]schema.ModeDef
 		order           []string
@@ -79,7 +79,7 @@ func (e *Engine) applyTurnMode(
 		canSwitch = rt.AgentCanSwitchMode
 	}
 	if len(modes) == 0 {
-		return nil, 0, 0, "", ""
+		return nil, 0, 0, ""
 	}
 
 	requested := in.Mode
@@ -92,7 +92,7 @@ func (e *Engine) applyTurnMode(
 		Timeout:     defTimeout,
 	})
 	if eff.ActiveModeID == "" {
-		return nil, 0, 0, "", ""
+		return nil, 0, 0, ""
 	}
 
 	offered := make([]string, 0, len(*tools))
@@ -100,7 +100,7 @@ func (e *Engine) applyTurnMode(
 		offered = append(offered, t.Name)
 	}
 	if ip, ok := e.Context.(indexProvider); ok {
-		if idx := ip.IndexFor(in.AppID, agentID); idx != nil {
+		if idx := ip.IndexFor(in.AppID, agentID, in.UserID); idx != nil {
 			offered = append(offered, idx.FQNList()...)
 		}
 	}
@@ -130,9 +130,8 @@ func (e *Engine) applyTurnMode(
 	if eff.ActiveModeID != snap.ActiveMode {
 		msg := mode.BuildModeSwitchMessageFor(eff, allowed, blocked, canSwitch)
 		e.injectSystemDirective(ctx, in, tr.ID, msg, DirectiveModeSwitch, map[string]any{
-			"mode_id":          eff.ActiveModeID,
-			"mode_label":       eff.ModeLabel,
-			"behavior_profile": eff.BehaviorProfile,
+			"mode_id":    eff.ActiveModeID,
+			"mode_label": eff.ModeLabel,
 		}, nil)
 		if st, err := e.Sessions.State(in.SessionID); err == nil && st != nil {
 			*snap = st.Snapshot()
@@ -154,7 +153,7 @@ func (e *Engine) applyTurnMode(
 		}
 	}
 
-	return guard, eff.MaxTurns, eff.Timeout, eff.BehaviorProfile, promptSuffix
+	return guard, eff.MaxTurns, eff.Timeout, promptSuffix
 }
 
 // buildModeSwitchGuide renders the live list of modes an agent can switch to,
@@ -233,7 +232,7 @@ func (e *Engine) modePartition(app *appmgr.RuntimeApp, in TurnInput, agentID, ta
 		offered = append(offered, t.Name)
 	}
 	if ip, okp := e.Context.(indexProvider); okp {
-		if idx := ip.IndexFor(in.AppID, agentID); idx != nil {
+		if idx := ip.IndexFor(in.AppID, agentID, in.UserID); idx != nil {
 			offered = append(offered, idx.FQNList()...)
 		}
 	}

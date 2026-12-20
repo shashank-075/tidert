@@ -24,7 +24,41 @@ func (d *Daemon) v1UploadFile(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "files_unavailable", Message: "file storage is not available"})
 		return
 	}
-	mime := strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0])
+	rawCT := strings.TrimSpace(r.Header.Get("Content-Type"))
+	mime := strings.TrimSpace(strings.Split(rawCT, ";")[0])
+	name := r.URL.Query().Get("name")
+	if strings.HasPrefix(strings.ToLower(mime), "multipart/form-data") {
+		r.Body = http.MaxBytesReader(w, r.Body, int64(v1FileMaxBytes)+(1<<20))
+		if err := r.ParseMultipartForm(v1FileMaxBytes); err != nil {
+			v1Fail(w, r, v1Problem{Status: http.StatusRequestEntityTooLarge, Code: "file_refused", Message: "the file is empty or larger than 32 MB"})
+			return
+		}
+		file, hdr, err := r.FormFile("file")
+		if err != nil {
+			v1Invalid(w, r, "file", "multipart form field file is required")
+			return
+		}
+		defer file.Close()
+		partMime := strings.TrimSpace(strings.Split(hdr.Header.Get("Content-Type"), ";")[0])
+		if partMime == "" {
+			partMime = "application/octet-stream"
+		}
+		if name == "" {
+			name = hdr.Filename
+		}
+		ref, err := d.blobStore.Put(r.Context(), partMime, http.MaxBytesReader(w, file, v1FileMaxBytes))
+		if err != nil {
+			v1Fail(w, r, v1Problem{Status: http.StatusRequestEntityTooLarge, Code: "file_refused", Message: "the file is empty or larger than 32 MB"})
+			return
+		}
+		if ref.Size == 0 {
+			v1Invalid(w, r, "file", "the file is empty")
+			return
+		}
+		d.v1Uploads.grant(ref.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...)
+		v1OK(w, http.StatusCreated, v1Attachment{Hash: ref.Hash, Mime: ref.Mime, Size: ref.Size, Name: v1FileName(name)})
+		return
+	}
 	if mime == "" {
 		mime = "application/octet-stream"
 	}
@@ -37,7 +71,8 @@ func (d *Daemon) v1UploadFile(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "body", "the file is empty")
 		return
 	}
-	v1OK(w, http.StatusCreated, v1Attachment{Hash: ref.Hash, Mime: ref.Mime, Size: ref.Size, Name: v1FileName(r.URL.Query().Get("name"))})
+	d.v1Uploads.grant(ref.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...)
+	v1OK(w, http.StatusCreated, v1Attachment{Hash: ref.Hash, Mime: ref.Mime, Size: ref.Size, Name: v1FileName(name)})
 }
 
 func v1FileName(name string) string {
@@ -72,7 +107,7 @@ func (d *Daemon) v1Attachments(w http.ResponseWriter, r *http.Request, in []v1At
 			return nil, false
 		}
 		size, err := d.blobStore.Size(r.Context(), a.Hash)
-		if err != nil {
+		if err != nil || !d.v1Uploads.allowed(a.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...) {
 			v1Invalid(w, r, "attachments", "no file with hash "+a.Hash+": upload it with POST /v1/files first")
 			return nil, false
 		}

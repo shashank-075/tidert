@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tidert/tidert/harness/internal/runtime"
+	"github.com/tidert/tidert/runtime/pkg/harness/contextcompact"
 	"github.com/tidert/tidert/runtime/pkg/harness/llm"
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 )
@@ -42,11 +43,13 @@ type recordingCompactor struct {
 	sess   *projectingSessions
 	mu     sync.Mutex
 	called int
+	causes []contextcompact.Cause
 }
 
 func (c *recordingCompactor) CompactSession(ctx context.Context, sessionID, strategy string, keepLast int) error {
 	c.mu.Lock()
 	c.called++
+	c.causes = append(c.causes, contextcompact.CauseOf(ctx))
 	c.mu.Unlock()
 	_, err := c.sess.AppendDurable(ctx, sessionstore.Event{
 		Type:      sessionstore.EventContextCompacted,

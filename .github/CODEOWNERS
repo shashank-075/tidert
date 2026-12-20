@@ -9,7 +9,7 @@
 /harness/                                       @tidert/agent-engine @armelCPU
 /runtime/internal/infrastructure/llm/                          @tidert/models-gateway
 /gateway/                                       @tidert/models-gateway
-/runtime/internal/modules/                      @tidert/tools-integrations
+/runtime/internal/infrastructure/modules/       @tidert/tools-integrations
 /runtime/internal/transport/server/channel_*              @tidert/tools-integrations
 /runtime/internal/transport/server/whatsapp*              @tidert/tools-integrations
 /runtime/internal/transport/server/telegram*              @tidert/tools-integrations
@@ -34,7 +34,6 @@
 # Releases and infrastructure.
 /.github/                                       @tidert/releases
 /deploy/                                        @tidert/releases
-/.goreleaser.yaml                               @tidert/releases
 /runtime/Makefile                               @tidert/releases
 /runtime/Dockerfile                             @tidert/releases
 
@@ -42,5 +41,12 @@
 /GOVERNANCE.md                                  @mbathe
 /MAINTAINERS.md                                 @mbathe
 /LICENSE                                        @mbathe
+/CLA.md                                         @mbathe
 /LICENSING.md                                   @mbathe
+/LICENSE_EE.md                                  @mbathe
+/NOTICE                                         @mbathe
+/TRADEMARKS.md                                  @mbathe
 /**/LICENSE                                     @mbathe
+/**/ee/                                         @mbathe
+*.ee.*                                          @mbathe
+*.ee_test.go                                    @mbathe

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tidert/tidert/gateway/internal/safeurl"
 )
 
 const (
@@ -87,7 +89,7 @@ type Store struct {
 func NewStore() *Store {
 	return &Store{
 		flows:  make(map[string]*Flow),
-		client: &http.Client{Timeout: 20 * time.Second},
+		client: safeurl.NewClient(20*time.Second, true),
 	}
 }
 
@@ -117,7 +119,7 @@ func (s *Store) StartCopilot(ctx context.Context, providerSlug, label string) (*
 		return nil, fmt.Errorf("could not reach %s: %w", CopilotDeviceCodeURL, err)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("github device-flow refused (HTTP %d): %s", resp.StatusCode, truncStr(string(raw), 200))
 	}
@@ -165,6 +167,12 @@ type OAuth2StartParams struct {
 }
 
 func (s *Store) StartOAuth2(ctx context.Context, p OAuth2StartParams) (*Flow, error) {
+	if err := safeurl.ValidateEndpoint(p.DeviceCodeURL, true); err != nil {
+		return nil, fmt.Errorf("invalid device_code_url: %w", err)
+	}
+	if err := safeurl.ValidateEndpoint(p.TokenEndpoint, true); err != nil {
+		return nil, fmt.Errorf("invalid token_endpoint: %w", err)
+	}
 	form := url.Values{}
 	form.Set("client_id", p.ClientID)
 	form.Set("scope", p.Scope)
@@ -176,7 +184,7 @@ func (s *Store) StartOAuth2(ctx context.Context, p OAuth2StartParams) (*Flow, er
 		return nil, fmt.Errorf("could not reach %s: %w", p.DeviceCodeURL, err)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("device-code endpoint refused (HTTP %d): %s", resp.StatusCode, truncStr(string(raw), 200))
 	}
@@ -254,7 +262,7 @@ func (s *Store) Poll(ctx context.Context, state string, onSuccess PersistCallbac
 		return flow, nil
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var data map[string]any
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return flow, nil

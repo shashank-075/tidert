@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -295,7 +296,7 @@ func (m *Module) callConfig(ctx context.Context) Config {
 	if err := m.BindConfig(raw, &app); err != nil {
 		return eff
 	}
-	eff.AllowPrivateHosts = eff.AllowPrivateHosts || app.AllowPrivateHosts
+	eff.AllowPrivateHosts = (eff.AllowPrivateHosts || app.AllowPrivateHosts) && !safehttp.EgressGuarded()
 	if app.TimeoutSecs > 0 {
 		eff.TimeoutSecs = app.TimeoutSecs
 	}
@@ -740,7 +741,17 @@ func (m *Module) upload(ctx context.Context, raw json.RawMessage) (tool.Result, 
 	if p.Field == "" {
 		p.Field = "file"
 	}
-	f, err := os.Open(p.Path)
+	resolvedPath := p.Path
+	if pp, ok := workdir.PathPolicyFromContext(ctx); ok {
+		var perr error
+		resolvedPath, perr = pp.Enforce(p.Path)
+		if perr != nil {
+			return errResult(perr), nil
+		}
+	} else if safehttp.EgressGuarded() {
+		return errResult(errors.New("upload requires a session workdir policy")), nil
+	}
+	f, err := os.Open(resolvedPath)
 	if err != nil {
 		return errResult(err), err
 	}

@@ -49,9 +49,10 @@ func Run(cfg ServerConfig) error {
 	if p, ok := strings.CutPrefix(addr, "unix:"); ok {
 		network, listenAddr = "unix", p
 		if strings.HasSuffix(p, "/") || strings.HasSuffix(p, string(os.PathSeparator)) {
-			if err := os.MkdirAll(p, 0o755); err != nil {
+			if err := os.MkdirAll(p, 0o700); err != nil {
 				return fmt.Errorf("worker: mkdir socket dir %s: %w", p, err)
 			}
+			_ = os.Chmod(p, 0o700)
 			listenAddr = filepath.Join(p, fmt.Sprintf("w-%d.sock", os.Getpid()))
 		}
 	}
@@ -62,6 +63,9 @@ func Run(cfg ServerConfig) error {
 	ln, err := net.Listen(network, listenAddr)
 	if err != nil {
 		return fmt.Errorf("worker: listen %s %s: %w", network, listenAddr, err)
+	}
+	if network == "unix" {
+		_ = os.Chmod(listenAddr, 0o600)
 	}
 
 	srv := grpc.NewServer(

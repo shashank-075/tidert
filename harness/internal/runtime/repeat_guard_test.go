@@ -36,7 +36,7 @@ func repeatTurn(t *testing.T, d ToolDispatcher) (*Engine, *turn.Turn) {
 
 func callOnce(e *Engine, tr *turn.Turn, tc llm.ChatToolCall) ToolOutcome {
 	in := TurnInput{AppID: "a1", SessionID: "s1", UserID: "u1"}
-	return e.dispatchToolsParallel(context.Background(), tr, in, nil, &schema.Agent{ID: "main"}, []llm.ChatToolCall{tc}, hooks.Payload{}, nil, nil)[0]
+	return e.dispatchToolsParallel(context.Background(), tr, in, nil, &schema.Agent{ID: "main"}, []llm.ChatToolCall{tc}, hooks.Payload{}, nil)[0]
 }
 
 func TestRepeatGuard_TheSameQueryWithTheSameAnswerStopsAfterThreeTimes(t *testing.T) {

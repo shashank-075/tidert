@@ -196,7 +196,15 @@ func (h *Handler) handleAudio(w http.ResponseWriter, r *http.Request, m mode) {
 		filename = header.Filename
 	}
 
-	respBody, latencyMS, status, ferr := h.forward(r.Context(), resolved, audioBytes, filename, model, language, prompt, "verbose_json", temperature, m.upstreamPath)
+	if hold := quota.WalletHoldFrom(r.Context()); hold != nil && modelEntry != nil {
+		longest := float64(size) / 1000
+		if _, outcome := hold.Reserve(r.Context(), longest/60*modelEntry.CostPerMinuteAudio, 0, 0, true); outcome != quota.Reserved {
+			quota.WriteWalletRefusal(w, r.Context(), outcome)
+			return
+		}
+	}
+
+	respBody, latencyMS, status, ferr := h.forward(quota.BilledToTheEnd(r.Context()), resolved, audioBytes, filename, model, language, prompt, "verbose_json", temperature, m.upstreamPath)
 	if ferr != nil {
 		h.record(p.UserID, modelEntry, 0, 0, latencyMS, "upstream_error", attribution(r), m.kind)
 		// Forward 4xx verbatim (client bug — bad model, wrong audio
@@ -247,7 +255,7 @@ func (h *Handler) handleAudio(w http.ResponseWriter, r *http.Request, m mode) {
 		if cost > 0 {
 			incs = append(incs, quota.Increment{Metric: "cost_usd", Delta: cost})
 		}
-		h.Quota.Record(p.UserID, incs)
+		quota.Settle(r.Context(), h.Quota, p.UserID, incs)
 	}
 
 	switch responseFormat {

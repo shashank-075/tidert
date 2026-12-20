@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -128,5 +129,59 @@ func TestModule_ValidatesParams(t *testing.T) {
 	}
 	if res, _ := m.baseline(ctx, mj(map[string]any{})); res.Success || res.Error == "" {
 		t.Fatal("baseline without workdir must error")
+	}
+}
+
+func TestModule_RejectWithoutPathsChangesNothingUnlessAllIsAsked(t *testing.T) {
+	ctx := context.Background()
+	managed := t.TempDir()
+	m := New()
+	if err := os.WriteFile(filepath.Join(managed, "a.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := m.baseline(ctx, mj(map[string]any{"workdir": managed})); err != nil || !res.Success {
+		t.Fatalf("baseline: %v %+v", err, res)
+	}
+	if err := os.WriteFile(filepath.Join(managed, "a.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := m.reject(ctx, mj(map[string]any{"workdir": managed})); err != nil || !res.Success {
+		t.Fatalf("reject: %v %+v", err, res)
+	}
+	if b, _ := os.ReadFile(filepath.Join(managed, "a.txt")); string(b) != "two\n" {
+		t.Fatalf("a reject with no paths and no all changed the file: %q", b)
+	}
+	if res, err := m.reject(ctx, mj(map[string]any{"workdir": managed, "all": true})); err != nil || !res.Success {
+		t.Fatalf("reject all: %v %+v", err, res)
+	}
+	if b, _ := os.ReadFile(filepath.Join(managed, "a.txt")); string(b) != "one\n" {
+		t.Fatalf("reject all did not restore the baseline: %q", b)
+	}
+
+	own := t.TempDir()
+	if out, err := exec.Command("git", "-C", own, "init", "-q").CombinedOutput(); err != nil {
+		t.Skipf("git not available: %v %s", err, out)
+	}
+	for _, args := range [][]string{{"config", "user.email", "t@example.com"}, {"config", "user.name", "t"}} {
+		_ = exec.Command("git", append([]string{"-C", own}, args...)...).Run()
+	}
+	if err := os.WriteFile(filepath.Join(own, "mine.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", own, "add", ".").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", own, "commit", "-q", "-m", "base").CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v %s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(own, "mine.txt"), []byte("the user's own edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.reject(ctx, mj(map[string]any{"workdir": own, "all": true}))
+	if err != nil || res.Success || !strings.Contains(res.Error, "own repository") {
+		t.Fatalf("reject all in the user's own repository must be refused: %v %+v", err, res)
+	}
+	if b, _ := os.ReadFile(filepath.Join(own, "mine.txt")); string(b) != "the user's own edit\n" {
+		t.Fatalf("the user's own edit was lost: %q", b)
 	}
 }

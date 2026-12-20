@@ -3,6 +3,8 @@ name: tide
 x-local: &local
   network_mode: host
   restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
 
 services:
   runtime:

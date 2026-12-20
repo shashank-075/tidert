@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,9 +20,47 @@ import (
 const managedMCPAppID = "@mcp-managed"
 
 func (d *Daemon) managedReady(w http.ResponseWriter) bool {
+	if !d.mcpModuleAllowed(w) {
+		return false
+	}
 	if d.managedMCP == nil {
 		writeError(w, http.StatusServiceUnavailable, "mcp_servers_unavailable", "managed MCP servers are not configured on this daemon")
 		return false
+	}
+	return true
+}
+
+func (d *Daemon) mcpModuleAllowed(w http.ResponseWriter) bool {
+	if d.cfg != nil {
+		if slices.Contains(d.cfg.Modules.Disabled, "mcp") || (len(d.cfg.Modules.Enabled) > 0 && !slices.Contains(d.cfg.Modules.Enabled, "mcp")) {
+			writeError(w, http.StatusForbidden, "module_disabled", "mcp module is disabled on this daemon")
+			return false
+		}
+	}
+	return true
+}
+
+func isStdioMCP(transport, command, rawURL string) bool {
+	if strings.TrimSpace(command) != "" {
+		return true
+	}
+	t := strings.ToLower(strings.TrimSpace(transport))
+	if t == "stdio" {
+		return true
+	}
+	return t == "" && strings.TrimSpace(rawURL) == ""
+}
+
+func (d *Daemon) mcpStdioAllowed(w http.ResponseWriter, r *http.Request) bool {
+	if !d.mayActOnHost(r.Context()) {
+		writeError(w, http.StatusForbidden, "forbidden", "stdio MCP servers require host administrator access")
+		return false
+	}
+	if d.cfg != nil {
+		if slices.Contains(d.cfg.Modules.Disabled, "bash") || (len(d.cfg.Modules.Enabled) > 0 && !slices.Contains(d.cfg.Modules.Enabled, "bash")) {
+			writeError(w, http.StatusForbidden, "module_disabled", "host command execution is disabled on this daemon")
+			return false
+		}
 	}
 	return true
 }
@@ -56,6 +95,9 @@ func (d *Daemon) mcpInstallServer(w http.ResponseWriter, r *http.Request) {
 
 	if req.Command == "" && req.URL == "" {
 		writeError(w, http.StatusBadRequest, "bad_request", "command or url is required")
+		return
+	}
+	if isStdioMCP(req.Transport, req.Command, req.URL) && !d.mcpStdioAllowed(w, r) {
 		return
 	}
 	spec := mcpservers.Spec{
@@ -124,6 +166,19 @@ func (d *Daemon) mcpUpdateServer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	var nextTransport, nextCmd, nextURL string
+	if req.Transport != nil {
+		nextTransport = *req.Transport
+	}
+	if req.Command != nil {
+		nextCmd = *req.Command
+	}
+	if req.URL != nil {
+		nextURL = *req.URL
+	}
+	if (req.Command != nil || req.Transport != nil) && isStdioMCP(nextTransport, nextCmd, nextURL) && !d.mcpStdioAllowed(w, r) {
+		return
+	}
 	patch := mcpservers.Patch{
 		DisplayName: req.DisplayName, Transport: req.Transport, Command: req.Command,
 		Args: req.Args, URL: req.URL, Env: req.Env, Secrets: req.Secrets, AuthType: req.AuthType,
@@ -167,7 +222,10 @@ func (d *Daemon) mcpTestServer(w http.ResponseWriter, r *http.Request) {
 		URL:       view.URL,
 		Env:       view.Env,
 	}
-	if view.Transport == "stdio" || view.Transport == "" {
+	if view.Transport == "stdio" || view.Transport == "" || strings.TrimSpace(view.Command) != "" {
+		if !d.mcpStdioAllowed(w, r) {
+			return
+		}
 		probe.Env = mergeStrMaps(view.Env, secrets)
 	} else {
 		probe.Headers = secrets
@@ -234,6 +292,9 @@ func resolveProbeInput(w http.ResponseWriter, req mcpProbeDraft) (mcp.ProbeInput
 // mcpProbe dials an ephemeral MCP config (builder probe-before-add).
 // Does not touch the managed user store — body is the full transport draft.
 func (d *Daemon) mcpProbe(w http.ResponseWriter, r *http.Request) {
+	if !d.mcpModuleAllowed(w) {
+		return
+	}
 	var req mcpProbeDraft
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -241,6 +302,9 @@ func (d *Daemon) mcpProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	probe, ok := resolveProbeInput(w, req)
 	if !ok {
+		return
+	}
+	if probe.Transport == "stdio" && !d.mcpStdioAllowed(w, r) {
 		return
 	}
 	result := mcp.ProbeConfig(r.Context(), probe)
@@ -254,6 +318,9 @@ func (d *Daemon) mcpProbe(w http.ResponseWriter, r *http.Request) {
 // mcpProbeCall dials the same unsaved draft and calls one real tool on it -
 // lets a client try a tool before the server is ever saved to the app.
 func (d *Daemon) mcpProbeCall(w http.ResponseWriter, r *http.Request) {
+	if !d.mcpModuleAllowed(w) {
+		return
+	}
 	var req struct {
 		mcpProbeDraft
 		Tool     string         `json:"tool"`
@@ -269,6 +336,9 @@ func (d *Daemon) mcpProbeCall(w http.ResponseWriter, r *http.Request) {
 	}
 	probe, ok := resolveProbeInput(w, req.mcpProbeDraft)
 	if !ok {
+		return
+	}
+	if probe.Transport == "stdio" && !d.mcpStdioAllowed(w, r) {
 		return
 	}
 	result := mcp.ProbeCallTool(r.Context(), mcp.ProbeCallInput{
@@ -313,6 +383,7 @@ func (d *Daemon) mcpConnectServer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "authorize_failed", err.Error())
 		return
 	}
+	d.setMCPOAuthCookie(w, r, state)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"auth_url": authURL, "state": state, "server_id": id,
 		"provider": d.mcpOAuth.ProviderKeyResolved(ctx, cfg, managedMCPAppID, id),

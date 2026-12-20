@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -27,7 +26,8 @@ var (
 )
 
 type ONNXBackend struct {
-	pool     chan *ort.DynamicAdvancedSession
+	pool     *slots[*ort.DynamicAdvancedSession]
+	runs     int
 	sessions []*ort.DynamicAdvancedSession
 	tok      tokenizer.Tokenizer
 	inNames  []string
@@ -132,13 +132,13 @@ func NewONNXFromSpec(modelDir, modelFile string, spec models.Spec) (Backend, err
 	}
 	fmt.Fprintf(os.Stderr, "worker-embeddings: execution provider = %s\n", ep)
 
-	sessions, err := buildSessionPool(modelPath, inNames, outName, ep, session)
+	sessions, err := buildSessionPool(modelPath, inNames, outName, ep, session, spec)
 	if err != nil {
 		return nil, err
 	}
-	pool := make(chan *ort.DynamicAdvancedSession, len(sessions))
-	for _, s := range sessions {
-		pool <- s
+	var pool []*ort.DynamicAdvancedSession
+	for range runsPerSession {
+		pool = append(pool, sessions...)
 	}
 	fmt.Fprintf(os.Stderr, "worker-embeddings: %d session(s) in pool\n", len(sessions))
 
@@ -151,7 +151,8 @@ func NewONNXFromSpec(modelDir, modelFile string, spec models.Spec) (Backend, err
 		name = models.Default
 	}
 	return &ONNXBackend{
-		pool:     pool,
+		pool:     newSlots(pool),
+		runs:     len(pool),
 		sessions: sessions,
 		tok:      tok,
 		inNames:  inNames,
@@ -164,16 +165,12 @@ func NewONNXFromSpec(modelDir, modelFile string, spec models.Spec) (Backend, err
 	}, nil
 }
 
-func buildSessionPool(modelPath string, inNames []string, outName, ep string, probe *ort.DynamicAdvancedSession) ([]*ort.DynamicAdvancedSession, error) {
-	n := embedSessions()
-	if ep != "cpu" || n <= 1 {
+func buildSessionPool(modelPath string, inNames []string, outName, ep string, probe *ort.DynamicAdvancedSession, spec models.Spec) ([]*ort.DynamicAdvancedSession, error) {
+	n, threads := poolSize(spec, runtime.NumCPU(), os.Getenv("TIDE_EMBED_SESSIONS"))
+	if ep != "cpu" || (n <= 1 && threads >= runtime.NumCPU()) {
 		return []*ort.DynamicAdvancedSession{probe}, nil
 	}
 	_ = probe.Destroy()
-	threads := runtime.NumCPU() / n
-	if threads < 1 {
-		threads = 1
-	}
 	sessions := make([]*ort.DynamicAdvancedSession, 0, n)
 	for i := 0; i < n; i++ {
 		so, err := ort.NewSessionOptions()
@@ -193,22 +190,6 @@ func buildSessionPool(modelPath string, inNames []string, outName, ep string, pr
 		sessions = append(sessions, s)
 	}
 	return sessions, nil
-}
-
-func embedSessions() int {
-	if v := os.Getenv("TIDE_EMBED_SESSIONS"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
-		}
-	}
-	n := runtime.NumCPU() / 4
-	if n < 1 {
-		n = 1
-	}
-	if n > 4 {
-		n = 4
-	}
-	return n
 }
 
 func deviceFromEnv() string {
@@ -297,7 +278,7 @@ func (b *ONNXBackend) Close() error {
 func (b *ONNXBackend) Embed(ctx context.Context, inputs []string, l2norm bool) ([][]float32, error) {
 	out := make([][]float32, len(inputs))
 	const sub = 32
-	workers := cap(b.pool)
+	workers := min(b.runs, (len(inputs)+sub-1)/sub)
 	if workers < 1 {
 		workers = 1
 	}
@@ -324,7 +305,7 @@ func (b *ONNXBackend) Embed(ctx context.Context, inputs []string, l2norm bool) (
 					setErr(ctx.Err())
 					continue
 				}
-				vecs, err := b.embedBatch(inputs[j.start:j.end])
+				vecs, err := b.embedBatch(ctx, inputs[j.start:j.end])
 				if err != nil {
 					setErr(fmt.Errorf("onnx: batch[%d:%d]: %w", j.start, j.end, err))
 					continue
@@ -350,7 +331,7 @@ func (b *ONNXBackend) Embed(ctx context.Context, inputs []string, l2norm bool) (
 	return out, firstErr
 }
 
-func (b *ONNXBackend) embedBatch(texts []string) ([][]float32, error) {
+func (b *ONNXBackend) embedBatch(ctx context.Context, texts []string) ([][]float32, error) {
 	n := len(texts)
 	if n == 0 {
 		return nil, nil
@@ -407,9 +388,12 @@ func (b *ONNXBackend) embedBatch(texts []string) ([][]float32, error) {
 	}
 	defer outT.Destroy()
 
-	s := <-b.pool
+	s, err := b.pool.acquire(ctx, isQuery(ctx))
+	if err != nil {
+		return nil, err
+	}
 	runErr := s.Run(in, []ort.Value{outT})
-	b.pool <- s
+	b.pool.release(s)
 	if runErr != nil {
 		return nil, runErr
 	}

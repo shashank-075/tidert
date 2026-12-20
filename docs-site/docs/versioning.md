@@ -68,8 +68,7 @@ releases.
 Two flat root keys are still accepted directly - `modules:` and
 `capabilities:`, folded into `tools.modules` / `tools.capabilities`
 at compile time. Nothing else at the root is aliased: any other
-flat top-level key (an old `execution:`, `channels:`, `behavior:`,
-...) is an unknown-key compile error, not a silent reshape. See
+flat top-level key (an old `execution:`, `channels:`, ...) is an unknown-key compile error, not a silent reshape. See
 [App Configuration → Top-level blocks](language/02-app-config.md#top-level-blocks-appdefinition)
 for the two real aliases in full.
 

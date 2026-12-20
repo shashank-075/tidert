@@ -121,23 +121,6 @@ func TestExtractNewKeyFacts(t *testing.T) {
 	}
 }
 
-func TestStripKeyFactsSection(t *testing.T) {
-	recap := "Context checkpoint — resume.\n\n<recap>\nKEY FACTS:\n- Codename: ORCHID-9\n- Rate limit: 47 rpm\n\nMISSION: build ORCHID-9 component by component.\nOPEN ITEMS: exporter next.\n</recap>\n\nResume the mission."
-	got := StripKeyFactsSection(recap)
-	if strings.Contains(got, "ORCHID-9\n- Rate") || strings.Contains(got, "47 rpm") {
-		t.Errorf("KEY FACTS not stripped:\n%s", got)
-	}
-	for _, want := range []string{"MISSION", "exporter next", "Resume the mission", "<recap>"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("narrative %q lost when stripping facts:\n%s", want, got)
-		}
-	}
-	plain := "Context checkpoint.\n\n<recap>\nMISSION: do the thing.\n</recap>"
-	if out := StripKeyFactsSection(plain); out != plain {
-		t.Errorf("recap without KEY FACTS must be unchanged, got:\n%s", out)
-	}
-}
-
 func TestIsStructuredToken(t *testing.T) {
 	yes := []string{"47", "ORCHID-9", "EventLoop", "SQLite", "orchid.db", "rate_limiter.py", "2048", "HTTP"}
 	no := []string{"the", "storage", "rejected", "component", "a", "OK", "and"}

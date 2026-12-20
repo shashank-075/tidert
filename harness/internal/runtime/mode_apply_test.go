@@ -22,7 +22,7 @@ func (f *fakeIndexContextBuilder) BuildFor(ctx context.Context, in ContextReques
 	return ContextResult{}, nil
 }
 
-func (f *fakeIndexContextBuilder) IndexFor(appID, agentID string) *index.ToolIndex {
+func (f *fakeIndexContextBuilder) IndexFor(appID, agentID, _ string) *index.ToolIndex {
 	return f.idx
 }
 
@@ -58,7 +58,7 @@ func TestApplyTurnMode_DiscoveryModeActionAllowedViaIndex(t *testing.T) {
 		{Name: "search_tools"}, {Name: "get_tool"}, {Name: "execute_tool"}, {Name: "ask_user"},
 	}
 
-	guard, _, _, _, _ := e.applyTurnMode(context.Background(), &turn.Turn{}, app, in, "agent1", snap, &tools)
+	guard, _, _, _ := e.applyTurnMode(context.Background(), &turn.Turn{}, app, in, "agent1", snap, &tools)
 
 	if guard == nil {
 		t.Fatal("expected a guard since plan declares tool_grants")

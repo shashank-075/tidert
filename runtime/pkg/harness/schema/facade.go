@@ -9,13 +9,18 @@ const ActionCompactContext = schema.ActionCompactContext
 const ActionGate = schema.ActionGate
 const ActionLog = schema.ActionLog
 const ActionNotify = schema.ActionNotify
+const AddUsedAtCompaction = schema.AddUsedAtCompaction
+const AddUsedImmediately = schema.AddUsedImmediately
+
+var AddUsedOf = schema.AddUsedOf
 
 type Agent = schema.Agent
 type AgentModules = schema.AgentModules
+
+var AllToolFocusAddUsed = schema.AllToolFocusAddUsed
+
 type AppDefinition = schema.AppDefinition
 type AppMeta = schema.AppMeta
-type BehaviorConfig = schema.BehaviorConfig
-type BehaviorRuleDefinition = schema.BehaviorRuleDefinition
 type Brain = schema.Brain
 
 const CapAuto = schema.CapAuto
@@ -23,7 +28,6 @@ const CapBlock = schema.CapBlock
 
 type CapabilitiesConfig = schema.CapabilitiesConfig
 type CapabilityGrant = schema.CapabilityGrant
-type ClassifierConfig = schema.ClassifierConfig
 type ClientTool = schema.ClientTool
 
 const CondAllOf = schema.CondAllOf
@@ -33,6 +37,11 @@ const CondToolName = schema.CondToolName
 type ContextBlock = schema.ContextBlock
 type ContextConfig = schema.ContextConfig
 type ContextSection = schema.ContextSection
+
+const DefaultGuardHistory = schema.DefaultGuardHistory
+const DefaultGuardMaxArgumentChars = schema.DefaultGuardMaxArgumentChars
+const DefaultGuardThreshold = schema.DefaultGuardThreshold
+
 type DevBlock = schema.DevBlock
 type FlowBranch = schema.FlowBranch
 type FlowConfig = schema.FlowConfig
@@ -41,6 +50,36 @@ type FlowJoinConfig = schema.FlowJoinConfig
 type FlowNode = schema.FlowNode
 type FlowRetry = schema.FlowRetry
 type FlowRoute = schema.FlowRoute
+
+const GuardAllow = schema.GuardAllow
+const GuardAsk = schema.GuardAsk
+const GuardBlock = schema.GuardBlock
+
+type GuardConfig = schema.GuardConfig
+type GuardEffect = schema.GuardEffect
+
+const GuardEnforce = schema.GuardEnforce
+
+type GuardMode = schema.GuardMode
+
+const GuardObserve = schema.GuardObserve
+const GuardOff = schema.GuardOff
+
+var GuardPatternMatches = schema.GuardPatternMatches
+
+type GuardRule = schema.GuardRule
+type GuardSpeaker = schema.GuardSpeaker
+
+const GuardSpeakerAgent = schema.GuardSpeakerAgent
+const GuardSpeakerContact = schema.GuardSpeakerContact
+const GuardSpeakerTrigger = schema.GuardSpeakerTrigger
+const GuardSpeakerUser = schema.GuardSpeakerUser
+
+type GuardText = schema.GuardText
+
+const GuardUnlessNever = schema.GuardUnlessNever
+const GuardUnlessUserAsked = schema.GuardUnlessUserAsked
+
 type Hook = schema.Hook
 type HookAction = schema.HookAction
 type HookCondition = schema.HookCondition
@@ -81,21 +120,20 @@ var NormalizeServers = schema.NormalizeServers
 type OutputConfig = schema.OutputConfig
 
 const OutputJSON = schema.OutputJSON
+const RiskHigh = schema.RiskHigh
 
 type RiskLevel = schema.RiskLevel
 
-const RuleActionBlock = schema.RuleActionBlock
-const RuleActionWarn = schema.RuleActionWarn
-const RuleWhenPreTool = schema.RuleWhenPreTool
+const RiskLow = schema.RiskLow
+const RiskMedium = schema.RiskMedium
 
 type RuntimeBlock = schema.RuntimeBlock
 type SecurityBlock = schema.SecurityBlock
 type SkillEntry = schema.SkillEntry
 type SubAgentsConfig = schema.SubAgentsConfig
-type StateTrackingConfig = schema.StateTrackingConfig
-type StateTrackingCounterConfig = schema.StateTrackingCounterConfig
 type TemplateBlock = schema.TemplateBlock
 type ToolFocus = schema.ToolFocus
+type ToolFocusAddUsed = schema.ToolFocusAddUsed
 type ToolInjection = schema.ToolInjection
 
 const ToolInjectionCompactDirect = schema.ToolInjectionCompactDirect

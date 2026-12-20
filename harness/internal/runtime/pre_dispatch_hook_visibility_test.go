@@ -36,7 +36,7 @@ func (s staticHookSource) ForApp(string) *hooks.Engine           { return s.eng 
 func (s staticHookSource) ForAgent(string, string) []schema.Hook { return nil }
 
 // Reproduces the h01 hook-stress finding: a tool call rejected by a
-// pre-dispatch guard (here: a behavior-engine block, standing in for any of
+// pre-dispatch guard (here: the active mode, standing in for any of
 // beBlocks/gate.allowed/enforceGate - they all used to outcomes[i]+return
 // before ever reaching a hook) must still be visible to a tool_end hook
 // conditioned on tool_failed. Before the finishToolCall extraction, this
@@ -83,9 +83,9 @@ func TestDispatchToolsParallel_PreDispatchRejection_StillFiresToolEndHook(t *tes
 	tc := llm.ChatToolCall{ID: "call-1", Name: "filesystem.write", Arguments: map[string]any{"path": "../outside.txt"}}
 	agent := &schema.Agent{ID: "main"}
 
-	beBlocks := map[int]string{0: "denied by workdir policy: path \"../outside.txt\" escapes the workdir"}
+	gate := &modeGuard{label: "Ask", allowed: map[string]struct{}{}} // refused before it reaches the dispatcher
 	outcomes := e.dispatchToolsParallel(context.Background(), tr, in, nil, agent,
-		[]llm.ChatToolCall{tc}, hooks.Payload{}, nil, beBlocks)
+		[]llm.ChatToolCall{tc}, hooks.Payload{}, gate)
 
 	if len(outcomes) != 1 || outcomes[0].Status != "errored" {
 		t.Fatalf("outcomes = %+v, want one errored outcome", outcomes)

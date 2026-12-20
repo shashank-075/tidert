@@ -149,9 +149,60 @@ func (s *Store) worker() {
 	}
 }
 
+func (s *Store) filterOwnedSpans(ctx context.Context, batch []Span) []Span {
+	if len(batch) == 0 || s.pool == nil {
+		return batch
+	}
+	seenIDs := make(map[string]string, len(batch))
+	traceIDs := make([]string, 0, len(batch))
+	for _, sp := range batch {
+		if _, ok := seenIDs[sp.TraceID]; !ok {
+			seenIDs[sp.TraceID] = sp.OwnerID
+			traceIDs = append(traceIDs, sp.TraceID)
+		}
+	}
+	existing := make(map[string]string, len(traceIDs))
+	placeholders := make([]string, len(traceIDs))
+	qArgs := make([]any, len(traceIDs))
+	for i, tid := range traceIDs {
+		placeholders[i] = "$" + strconv.Itoa(i+1)
+		qArgs[i] = tid
+	}
+	rows, err := s.pool.Query(ctx, `SELECT trace_id, MIN(owner_id) FROM gateway_trace_spans WHERE trace_id IN (`+strings.Join(placeholders, ",")+`) GROUP BY trace_id`, qArgs...)
+	if err == nil {
+		for rows.Next() {
+			var tid, owner string
+			if rows.Scan(&tid, &owner) == nil && owner != "" {
+				existing[tid] = owner
+			}
+		}
+		rows.Close()
+	}
+	kept := make([]Span, 0, len(batch))
+	for _, sp := range batch {
+		owner, ok := existing[sp.TraceID]
+		if !ok {
+			owner = seenIDs[sp.TraceID]
+		}
+		if owner != "" && owner != sp.OwnerID {
+			s.dropped.Add(1)
+			continue
+		}
+		kept = append(kept, sp)
+	}
+	return kept
+}
+
 func (s *Store) write(batch []Span) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	batch = s.filterOwnedSpans(ctx, batch)
+	if len(batch) == 0 {
+		return
+	}
+	for i := range batch {
+		batch[i].finish()
+	}
 	err := s.insert(ctx, batch)
 	if err != nil && s.pool.Dialect() == db.Postgres {
 		days := map[string]bool{}
@@ -216,6 +267,7 @@ func nullable(v string) *string {
 }
 
 type Filter struct {
+	OwnerID    string
 	AppID      string
 	SessionID  string
 	UserID     string
@@ -260,6 +312,9 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Summary, bool, error) {
 	}
 	if f.UntilNs > 0 {
 		add("r.start_ns < ?", f.UntilNs)
+	}
+	if f.OwnerID != "" {
+		add("r.owner_id = ?", f.OwnerID)
 	}
 	if f.AppID != "" {
 		add("r.app_id = ?", f.AppID)
@@ -335,8 +390,15 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Summary, bool, error) {
 		ids[i] = sm.TraceID
 		idx[sm.TraceID] = i
 	}
-	agg, err := s.pool.Query(ctx, `SELECT trace_id, COUNT(*), SUM(CASE WHEN is_error THEN 1 ELSE 0 END), SUM(cost_usd), MIN(start_ns), MAX(end_ns)
-		FROM gateway_trace_spans WHERE trace_id = ANY($1) AND start_ns >= $2 GROUP BY trace_id`, ids, f.SinceNs)
+	aggSQL := `SELECT trace_id, COUNT(*), SUM(CASE WHEN is_error THEN 1 ELSE 0 END), SUM(cost_usd), MIN(start_ns), MAX(end_ns)
+		FROM gateway_trace_spans WHERE trace_id = ANY($1) AND start_ns >= $2`
+	aggArgs := []any{ids, f.SinceNs}
+	if f.OwnerID != "" {
+		aggSQL += " AND owner_id = $3"
+		aggArgs = append(aggArgs, f.OwnerID)
+	}
+	aggSQL += " GROUP BY trace_id"
+	agg, err := s.pool.Query(ctx, aggSQL, aggArgs...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -359,12 +421,26 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Summary, bool, error) {
 }
 
 func (s *Store) Get(ctx context.Context, traceID string) ([]Span, bool, error) {
+	return s.GetForOwner(ctx, traceID, "")
+}
+
+func (s *Store) GetForOwner(ctx context.Context, traceID, ownerID string) ([]Span, bool, error) {
 	limit := s.opt.MaxSpansPerTrace
 	if limit <= 0 {
 		limit = 10000
 	}
-	rows, err := s.pool.Query(ctx, `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), service, name, start_ns, end_ns, status_code, COALESCE(status_message, ''), is_error, cost_usd, COALESCE(app_id, ''), COALESCE(session_id, ''), COALESCE(user_id, ''), attributes, events
-		FROM gateway_trace_spans WHERE trace_id = $1 ORDER BY start_ns, span_id LIMIT $2`, traceID, limit+1)
+	var q string
+	var args []any
+	if ownerID != "" {
+		q = `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), service, name, start_ns, end_ns, status_code, COALESCE(status_message, ''), is_error, cost_usd, COALESCE(app_id, ''), COALESCE(session_id, ''), COALESCE(user_id, ''), attributes, events
+			FROM gateway_trace_spans WHERE trace_id = $1 AND owner_id = $3 ORDER BY start_ns, span_id LIMIT $2`
+		args = []any{traceID, limit + 1, ownerID}
+	} else {
+		q = `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), service, name, start_ns, end_ns, status_code, COALESCE(status_message, ''), is_error, cost_usd, COALESCE(app_id, ''), COALESCE(session_id, ''), COALESCE(user_id, ''), attributes, events
+			FROM gateway_trace_spans WHERE trace_id = $1 ORDER BY start_ns, span_id LIMIT $2`
+		args = []any{traceID, limit + 1}
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -416,10 +492,26 @@ type StepStats struct {
 // Stats sums up the tool and model calls started in [sinceNs, untilNs), reading at
 // most limit spans, the most recent first.
 func (s *Store) Stats(ctx context.Context, sinceNs, untilNs int64, limit int) (tools, models []StepStats, sampled int, err error) {
-	rows, err := s.pool.Query(ctx, `SELECT trace_id, name, start_ns, end_ns, is_error, COALESCE(status_message, ''), cost_usd
-		FROM gateway_trace_spans
-		WHERE start_ns >= $1 AND start_ns < $3 AND (name LIKE 'tool %' OR name LIKE 'chat %')
-		ORDER BY start_ns DESC LIMIT $2`, sinceNs, limit, untilNs)
+	return s.StatsFiltered(ctx, sinceNs, untilNs, "", limit)
+}
+
+func (s *Store) StatsFiltered(ctx context.Context, sinceNs, untilNs int64, ownerID string, limit int) (tools, models []StepStats, sampled int, err error) {
+	var q string
+	var args []any
+	if ownerID != "" {
+		q = `SELECT trace_id, name, start_ns, end_ns, is_error, COALESCE(status_message, ''), cost_usd
+			FROM gateway_trace_spans
+			WHERE owner_id = $4 AND start_ns >= $1 AND start_ns < $3 AND (name LIKE 'tool %' OR name LIKE 'chat %')
+			ORDER BY start_ns DESC LIMIT $2`
+		args = []any{sinceNs, limit, untilNs, ownerID}
+	} else {
+		q = `SELECT trace_id, name, start_ns, end_ns, is_error, COALESCE(status_message, ''), cost_usd
+			FROM gateway_trace_spans
+			WHERE start_ns >= $1 AND start_ns < $3 AND (name LIKE 'tool %' OR name LIKE 'chat %')
+			ORDER BY start_ns DESC LIMIT $2`
+		args = []any{sinceNs, limit, untilNs}
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, nil, 0, err
 	}

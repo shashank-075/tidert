@@ -1,6 +1,11 @@
 *
 !runtime/
 !harness/
+!LICENSE
+!LICENSE_EE.md
+!LICENSING.md
+!NOTICE
+!gateway/scripts/third-party-licenses.sh
 **/.git
 runtime/bin
 runtime/dist

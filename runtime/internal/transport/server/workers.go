@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -32,7 +33,6 @@ import (
 	"github.com/tidert/tidert/runtime/internal/infrastructure/module/gateway"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/module/proxy"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/ocr"
-	"github.com/tidert/tidert/runtime/internal/infrastructure/tokenizer"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/worker"
 	"github.com/tidert/tidert/runtime/internal/platform/config"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
@@ -40,8 +40,15 @@ import (
 )
 
 func (d *Daemon) startWorkers(ctx context.Context) {
-	if knowledgeBackend(d.cfg) != nil && d.cfg.Workers.Embeddings.Count == 0 {
-		d.cfg.Workers.Embeddings.Count = 1
+	emb := &d.cfg.Workers.Embeddings
+	switch {
+	case emb.Disabled:
+		emb.Count = 0
+		if knowledgeBackend(d.cfg) != nil {
+			d.logger.Warn("daemon: workers.embeddings.disabled is set while a knowledge base is configured; documents cannot be embedded")
+		}
+	case emb.Count == 0:
+		emb.Count = 1
 	}
 	if d.cfg.Workers.LLM.Count > 0 {
 		if err := d.startLLMWorker(ctx); err != nil {
@@ -51,16 +58,11 @@ func (d *Daemon) startWorkers(ctx context.Context) {
 	}
 	if d.cfg.Workers.Embeddings.Count > 0 {
 		if err := d.startEmbeddingsWorker(ctx); err != nil {
-			d.logger.Error("daemon: embeddings worker setup failed; semantic search disabled",
+			d.logger.Warn("daemon: embeddings worker unavailable; tool search ranks by keywords and knowledge bases cannot embed. Set workers.embeddings.disabled: true to silence this",
 				slog.String("err", err.Error()))
 		}
 	}
-	if d.cfg.Workers.Tokenizer.Count > 0 {
-		if err := d.startTokenizerWorker(ctx); err != nil {
-			d.logger.Error("daemon: tokenizer worker setup failed; context occupancy keeps the provider anchor",
-				slog.String("err", err.Error()))
-		}
-	}
+	d.startTokenCounting()
 	d.startOCR()
 	d.startServiceGateway()
 }
@@ -167,12 +169,19 @@ func (d *Daemon) startEmbeddingsWorker(ctx context.Context) error {
 		return fmt.Errorf("locate binary: %w", err)
 	}
 
-	env := map[string]string{}
+	toolModel := cfg.ToolSearchModel
+	if toolModel == "" {
+		toolModel = embeddings.ToolSearchModel
+	}
+	env := map[string]string{"TIDE_EMBED_PRELOAD": toolModel}
 	if cfg.Backend != "" {
 		env["TIDE_EMBED_BACKEND"] = cfg.Backend
 	}
 	if cfg.ModelDir != "" {
 		env["TIDE_EMBED_MODEL_DIR"] = cfg.ModelDir
+	}
+	if cfg.ModelsDir != "" {
+		env["TIDE_EMBED_MODELS_DIR"] = cfg.ModelsDir
 	}
 	if cfg.Quantized {
 		env["TIDE_EMBED_QUANTIZED"] = "1"
@@ -207,52 +216,26 @@ func (d *Daemon) startEmbeddingsWorker(ctx context.Context) error {
 	return nil
 }
 
-func (d *Daemon) startTokenizerWorker(ctx context.Context) error {
-	cfg := d.cfg.Workers.Tokenizer
-	binary, err := resolveWorkerBinary(cfg.BinaryPath, "tide-worker-tokenizer")
-	if err != nil {
-		return fmt.Errorf("locate binary: %w", err)
-	}
-
-	client := tokenizer.NewClient(d.workerMgr)
-	if cfg.ClientTimeout > 0 {
-		client = client.WithTimeout(cfg.ClientTimeout)
-	}
-	d.tokenizerClient = client
-
-	tokenizerHTTP := &http.Client{Timeout: 10 * time.Second}
+// startTokenCounting starts the background count of the sessions' messages. The process counts by itself; only a model
+// without a public tokenizer asks its provider.
+func (d *Daemon) startTokenCounting() {
+	client := &http.Client{Timeout: 10 * time.Second}
 	counter := &hybridCounter{
-		worker:           client,
-		anthropic:        tokencount.NewAnthropicCounter(tokenizerHTTP),
-		gemini:           tokencount.NewGeminiCounter(tokenizerHTTP),
-		gateway:          tokencount.NewGatewayCounter(tokenizerHTTP),
-		ollama:           tokencount.NewOllamaResolver(tokenizerHTTP),
+		anthropic:        tokencount.NewAnthropicCounter(client),
+		gemini:           tokencount.NewGeminiCounter(client),
+		gateway:          tokencount.NewGatewayCounter(client),
+		ollama:           tokencount.NewOllamaResolver(client),
 		gatewayURL:       d.cfg.Workers.LLM.GatewayURL,
 		gatewayRealModel: d.gatewayRealModelID,
 		logger:           d.logger,
 	}
-	bg := contextsvc.NewBackground(counter, &contextViewSource{d: d}, d.onContextRecomputed).
-		WithLogger(d.logger).
-		WithConversationCounter(counter)
-	bg.Start(4)
+	bg := contextsvc.NewBackground(counter, &contextViewSource{d: d}, d.onContextRecomputed).WithLogger(d.logger)
+	countWorkers := d.cfg.Runtime.TokenCountWorkers
+	if countWorkers <= 0 {
+		countWorkers = 4
+	}
+	bg.Start(countWorkers)
 	d.contextBG.Store(bg)
-
-	d.spawnPoolAsync(ctx, worker.Spec{
-		Kind:         tokenizer.Kind,
-		Binary:       binary,
-		Count:        cfg.Count,
-		StartTimeout: cfg.StartTimeout,
-		StopTimeout:  cfg.StopTimeout,
-		BackoffMin:   cfg.BackoffMin,
-		BackoffMax:   cfg.BackoffMax,
-		MaxFailures:  cfg.MaxFailures,
-		HealthEvery:  cfg.HealthEvery,
-	}, func() {
-		d.logger.Info("daemon: tokenizer worker pool ready",
-			slog.Int("count", cfg.Count),
-			slog.String("binary", binary))
-	})
-	return nil
 }
 
 func (d *Daemon) touchContext(sessionID string) {
@@ -261,10 +244,106 @@ func (d *Daemon) touchContext(sessionID string) {
 	}
 }
 
+func (d *Daemon) settleContext(sessionID string) {
+	d.emitMeasuredContext(sessionID)
+	if bg := d.contextBG.Load(); bg != nil {
+		bg.Touch(sessionID)
+	}
+}
+
 func (d *Daemon) touchContextSync(sessionID string) {
+	d.emitMeasuredContext(sessionID)
 	if bg := d.contextBG.Load(); bg != nil {
 		bg.Recompute(sessionID)
 	}
+}
+
+func sameContextBreakdown(a, b *sessionstore.ContextBreakdown) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func (d *Daemon) emitMeasuredContext(sessionID string) bool {
+	if d == nil || d.sessionStore == nil || sessionID == "" {
+		return false
+	}
+	em, ok := d.engine.(harness.ContextMeasurer)
+	if !ok {
+		return false
+	}
+	st, err := d.sessionStore.State(sessionID)
+	if err != nil || st == nil {
+		return false
+	}
+	snap := st.Snapshot()
+	resBrain := d.sessionWindowBrain(snap)
+	m, ok := em.MeasureContext(sessionID, resBrain.Model)
+	if !ok || m.Total <= 0 {
+		return false
+	}
+	breakdown := breakdownOf(m.Parts)
+	persisted := persistedBreakdown(breakdown)
+	gw := d.gatewayModelWindow(resBrain.Model)
+	res := contextsvc.ResolveWithRuntimeAndGateway(snap, resBrain, 0, gw)
+	if !res.WindowKnown && resBrain.Model != "" {
+		d.warmModelWindowOnce(snap.UserID, resBrain.Model)
+	}
+	resThr := d.sessionCompactionThreshold(snap)
+	pressure := res.Pressure
+	available := res.Remaining
+	if res.MaxTokens > 0 {
+		pressure = float64(m.Total) / float64(res.MaxTokens)
+		available = res.MaxTokens - m.Total
+		if available < 0 {
+			available = 0
+		}
+	}
+	same := snap.ContextMeasured &&
+		snap.ContextTokens == m.Total &&
+		snap.ContextSystemTokens == m.System &&
+		snap.ContextToolsTokens == m.Tools &&
+		snap.ContextMessageTokens == m.Messages &&
+		sameContextBreakdown(snap.ContextBreakdown, persisted)
+	if same && d.contextTracker != nil {
+		if prev, hasPrev := d.contextTracker.Get(sessionID); hasPrev {
+			same = prev.Window == res.Window && prev.Limit == res.MaxTokens && prev.WindowKnown == res.WindowKnown
+		}
+	}
+	if !same {
+		_, _ = d.sessionStore.Append(context.Background(), sessionstore.Event{
+			Type:      sessionstore.EventContextTokens,
+			SessionID: sessionID,
+			AppID:     snap.AppID,
+			UserID:    snap.UserID,
+			CtxTokens: &sessionstore.ContextTokensPayload{
+				Measured:    true,
+				Total:       m.Total,
+				System:      m.System,
+				Tools:       m.Tools,
+				Messages:    m.Messages,
+				Window:      res.Window,
+				Limit:       res.MaxTokens,
+				WindowKnown: res.WindowKnown,
+				Source:      sessionstore.TokenSourceExact,
+				Threshold:   resThr,
+				CompactAt:   contextsvc.CompactionTriggerPoint(res.MaxTokens, resThr),
+				Pressure:    pressure,
+				Available:   available,
+				Breakdown:   persisted,
+			},
+		})
+		snap = st.Snapshot()
+	}
+	if d.contextTracker != nil {
+		view := contextsvc.ViewFromSnapshotWithRuntimeAndGateway(snap, resBrain, 0, gw).
+			WithExactTotal(m.Total, m.System, m.Tools, m.Messages).
+			WithBreakdown(breakdown)
+		d.contextTracker.Put(sessionID, view)
+	}
+	d.maybeTriggerCompaction(sessionID, snap.CompactionInflight, m.Total, res.WindowKnown, res.MaxTokens, resThr)
+	return true
 }
 
 func (d *Daemon) preWarmContext(sessionID, appID string) {
@@ -272,6 +351,19 @@ func (d *Daemon) preWarmContext(sessionID, appID string) {
 		eng.PreWarmSession(sessionID, appID)
 	}
 	d.touchContext(sessionID)
+}
+
+const warmWindowRetryAfter = time.Minute
+
+// warmModelWindowOnce looks for a model's window in the background. The window is the model's, not the user's, and asking
+// reads the user's credentials from the database: one try a minute for a model is enough, whoever its users are.
+func (d *Daemon) warmModelWindowOnce(userID, model string) {
+	now := time.Now()
+	if last, tried := d.windowTried.Load(model); tried && now.Sub(last.(time.Time)) < warmWindowRetryAfter {
+		return
+	}
+	d.windowTried.Store(model, now)
+	safego.Go("server.warmModelWindowFor", func() { d.warmModelWindowFor(userID, model) })
 }
 
 func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
@@ -285,7 +377,15 @@ func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
 	snap := st.Snapshot()
 
 	total, system, tools, messages := r.Total, r.System, r.Tools, r.Messages
-	if snap.ContextProviderTokens > total {
+	measured := false
+	var breakdown *contextsvc.Breakdown
+	if em, ok := d.engine.(harness.ContextMeasurer); ok {
+		if m, ok := em.MeasureContext(r.SessionID, d.sessionWindowBrain(snap).Model); ok && m.Total > 0 {
+			total, system, tools, messages, measured = m.Total, m.System, m.Tools, m.Messages, true
+			breakdown = breakdownOf(m.Parts)
+		}
+	}
+	if !measured && snap.ContextProviderTokens > total {
 		total = snap.ContextProviderTokens
 	}
 
@@ -305,22 +405,11 @@ func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
 		})
 	}
 
-	if d.contextTracker != nil {
-		view := contextsvc.ViewFromSnapshot(snap, d.sessionWindowBrain(snap)).
-			WithExactTotal(total, system, tools, messages)
-		d.contextTracker.Put(r.SessionID, view)
-	}
 	resBrain := d.sessionWindowBrain(snap)
-	// Use the gateway's real window when the model is gateway-served (the POST
-	// path already warmed the catalogue with the user's bearer, so this cached
-	// read needs none). gatewayModelWindow returns 0 for a BYOK model absent
-	// from the catalogue, so PickWindow falls back to the app's yaml window -
-	// exactly the "gateway window for gateway models, yaml window for BYOK"
-	// rule. Without this the background recount resolved a stale/fallback
-	// window and the ring's pressure diverged (doubled) from the POST/poll.
-	res := contextsvc.ResolveWithRuntimeAndGateway(snap, resBrain, 0, d.gatewayModelWindow(resBrain.Model))
+	gw := d.gatewayModelWindow(resBrain.Model)
+	res := contextsvc.ResolveWithRuntimeAndGateway(snap, resBrain, 0, gw)
 	if !res.WindowKnown && resBrain.Model != "" {
-		safego.Go("server.warmModelWindowFor", func() { d.warmModelWindowFor(snap.UserID, resBrain.Model) })
+		d.warmModelWindowOnce(snap.UserID, resBrain.Model)
 	}
 	resThr := d.sessionCompactionThreshold(snap)
 	pressure := res.Pressure
@@ -332,25 +421,50 @@ func (d *Daemon) onContextRecomputed(r contextsvc.Result) {
 			available = 0
 		}
 	}
-	_, _ = d.sessionStore.Append(context.Background(), sessionstore.Event{
-		Type:      sessionstore.EventContextTokens,
-		SessionID: r.SessionID,
-		CtxTokens: &sessionstore.ContextTokensPayload{
-			Total:       total,
-			System:      system,
-			Tools:       tools,
-			Messages:    messages,
-			Window:      res.Window,
-			Limit:       res.MaxTokens,
-			WindowKnown: res.WindowKnown,
-			Source:      sessionstore.TokenSourceExact,
-			Threshold:   resThr,
-			CompactAt:   contextsvc.CompactionTriggerPoint(res.MaxTokens, resThr),
-			Pressure:    pressure,
-			Available:   available,
-			Generation:  r.Generation,
-		},
-	})
+	persisted := persistedBreakdown(breakdown)
+	same := snap.ContextMeasured == measured &&
+		snap.ContextTokens == total &&
+		snap.ContextSystemTokens == system &&
+		snap.ContextToolsTokens == tools &&
+		snap.ContextMessageTokens == messages &&
+		sameContextBreakdown(snap.ContextBreakdown, persisted)
+	if same && d.contextTracker != nil {
+		if prev, hasPrev := d.contextTracker.Get(r.SessionID); hasPrev {
+			same = prev.Window == res.Window && prev.Limit == res.MaxTokens && prev.WindowKnown == res.WindowKnown
+		}
+	}
+	if !same {
+		_, _ = d.sessionStore.Append(context.Background(), sessionstore.Event{
+			Type:      sessionstore.EventContextTokens,
+			SessionID: r.SessionID,
+			AppID:     snap.AppID,
+			UserID:    snap.UserID,
+			CtxTokens: &sessionstore.ContextTokensPayload{
+				Measured:    measured,
+				Total:       total,
+				System:      system,
+				Tools:       tools,
+				Messages:    messages,
+				Window:      res.Window,
+				Limit:       res.MaxTokens,
+				WindowKnown: res.WindowKnown,
+				Source:      sessionstore.TokenSourceExact,
+				Threshold:   resThr,
+				CompactAt:   contextsvc.CompactionTriggerPoint(res.MaxTokens, resThr),
+				Pressure:    pressure,
+				Available:   available,
+				Generation:  r.Generation,
+				Breakdown:   persisted,
+			},
+		})
+		snap = st.Snapshot()
+	}
+	if d.contextTracker != nil {
+		view := contextsvc.ViewFromSnapshotWithRuntimeAndGateway(snap, resBrain, 0, gw).
+			WithExactTotal(total, system, tools, messages).
+			WithBreakdown(breakdown)
+		d.contextTracker.Put(r.SessionID, view)
+	}
 	d.maybeTriggerCompaction(r.SessionID, snap.CompactionInflight, total, res.WindowKnown, res.MaxTokens, resThr)
 }
 
@@ -377,7 +491,8 @@ func (d *Daemon) maybeTriggerCompaction(sessionID string, inflight bool, total i
 	if d.sessionRunner != nil && d.sessionRunner.IsRunning(sessionID) {
 		return
 	}
-	if total < contextsvc.CompactionTriggerPoint(maxTokens, threshold) {
+	trigger := contextsvc.CompactionTriggerPoint(maxTokens, threshold)
+	if total < trigger {
 		return
 	}
 	// Cooldown: skip if we attempted a proactive compaction for this session
@@ -394,7 +509,8 @@ func (d *Daemon) maybeTriggerCompaction(sessionID string, inflight bool, total i
 	if d.sessionRunner != nil {
 		jwt = d.sessionRunner.LastJWT(sessionID)
 	}
-	ctx := llm.WithUserJWT(context.Background(), jwt)
+	ctx := contextcompact.WithCause(llm.WithUserJWT(context.Background(), jwt),
+		contextcompact.Cause{Reason: contextcompact.CauseThresholdAtRest, Measured: total, Trigger: trigger, Limit: maxTokens})
 	safego.Go("daemon.proactiveCompaction", func() {
 		if err := d.compactor.CompactSession(ctx, sessionID, "", 0); err != nil {
 			d.logger.Warn("context: proactive compaction failed",
@@ -552,7 +668,6 @@ func (d *Daemon) recordContextParts(sessionID string, system []string, tools []l
 const ollamaDefaultBaseURL = "http://localhost:11434"
 
 type hybridCounter struct {
-	worker           *tokenizer.Client
 	anthropic        *tokencount.AnthropicCounter
 	gemini           *tokencount.GeminiCounter
 	gateway          *tokencount.GatewayCounter
@@ -590,27 +705,30 @@ func (h *hybridCounter) log() *slog.Logger {
 }
 
 func (h *hybridCounter) CountEach(ctx context.Context, texts []string, provider, model string, auth contextsvc.Auth) ([]int, error) {
-	// Local-first. The worker holds exact OFFLINE tokenizers for most families
-	// (openai/kimi/deepseek/glm/qwen/mimo); try it before ANY network call so
-	// those models never pay a round-trip — and we stop hammering the gateway's
-	// count_tokens with requests it rejects 501 for openai-compat models. Only
-	// when there's no local tokenizer (Anthropic/Gemini) do we fall through to
-	// the provider's count_tokens API below.
-	if counts, err := h.worker.CountEach(ctx, texts, provider, model); err == nil {
+	// The process counts every model with a public tokenizer. Only the others ask their provider, below.
+	if counts, ok := countEachHere(texts, model); ok {
 		return counts, nil
+	}
+	// The gateway names the model behind an alias the engine does not know.
+	alias := model
+	model = h.realModel(ctx, model, auth)
+	if model != alias {
+		if counts, ok := countEachHere(texts, model); ok {
+			return counts, nil
+		}
 	}
 
 	if auth.APIKey != "" {
 		switch strings.ToLower(provider) {
 		case "anthropic":
-			counts, err := h.anthropic.CountEach(ctx, texts, model, auth.APIKey, auth.BaseURL)
+			counts, err := h.anthropic.CountEach(ctx, texts, alias, auth.APIKey, auth.BaseURL)
 			if err == nil {
 				h.log().Info("tokencount: counted via anthropic direct", slog.String("model", model))
 				return counts, nil
 			}
 			h.log().Warn("tokencount: anthropic direct failed", slog.String("model", model), slog.String("err", err.Error()))
 		case "google":
-			counts, err := h.gemini.CountEach(ctx, texts, model, auth.APIKey, auth.BaseURL)
+			counts, err := h.gemini.CountEach(ctx, texts, alias, auth.APIKey, auth.BaseURL)
 			if err == nil {
 				h.log().Info("tokencount: counted via gemini direct", slog.String("model", model))
 				return counts, nil
@@ -619,66 +737,54 @@ func (h *hybridCounter) CountEach(ctx context.Context, texts []string, provider,
 		}
 	}
 	if auth.UserJWT != "" && h.gatewayURL != "" {
-		if !h.gatewayCannotCount(provider, model) {
-			counts, err := h.gateway.CountEach(ctx, texts, provider, model, h.gatewayURL, auth.UserJWT)
+		if !h.gatewayCannotCount(provider, alias) {
+			counts, err := h.gateway.CountEach(ctx, texts, provider, alias, h.gatewayURL, auth.UserJWT)
 			if err == nil {
 				h.log().Info("tokencount: counted via gateway", slog.String("provider", provider), slog.String("model", model))
 				return counts, nil
 			}
 			if strings.Contains(err.Error(), "HTTP 501") {
-				h.unsupported.Store(provider+"|"+model, time.Now())
+				h.unsupported.Store(provider+"|"+alias, time.Now())
 			} else {
 				h.log().Warn("tokencount: gateway count_tokens failed", slog.String("provider", provider), slog.String("model", model), slog.String("err", err.Error()))
 			}
 		}
-		if h.gatewayRealModel != nil {
-			if real, ok := h.gatewayRealModel(ctx, auth.UserJWT, model); ok && strings.Contains(real, "/") {
-				h.log().Info("tokencount: resolved gateway alias to hf repo", slog.String("alias", model), slog.String("repo", real))
-				model = real
+	}
+	if strings.EqualFold(provider, "ollama") && h.ollama != nil {
+		baseURL := auth.BaseURL
+		if baseURL == "" {
+			baseURL = ollamaDefaultBaseURL
+		}
+		if repo, ok := h.ollama.ResolveHFRepo(ctx, baseURL, model); ok && repo != model {
+			if counts, ok := countEachHere(texts, repo); ok {
+				return counts, nil
 			}
 		}
 	}
-	if strings.EqualFold(provider, "ollama") && h.ollama != nil {
-		baseURL := auth.BaseURL
-		if baseURL == "" {
-			baseURL = ollamaDefaultBaseURL
-		}
-		if repo, ok := h.ollama.ResolveHFRepo(ctx, baseURL, model); ok {
-			h.log().Info("tokencount: resolved ollama model to hf repo", slog.String("model", model), slog.String("repo", repo))
-			model = repo
-		}
-	}
-	return h.worker.CountEach(ctx, texts, provider, model)
+	return nil, fmt.Errorf("tokencount: nobody can count tokens for model %q", alias)
 }
 
-func (h *hybridCounter) CountConversation(ctx context.Context, provider, model string, auth contextsvc.Auth, system, tools []string, messages []contextsvc.Msg) (int, bool) {
-	if auth.UserJWT != "" && h.gatewayRealModel != nil {
-		if real, ok := h.gatewayRealModel(ctx, auth.UserJWT, model); ok && strings.Contains(real, "/") {
-			model = real
+func countEachHere(texts []string, model string) ([]int, bool) {
+	out := make([]int, len(texts))
+	for i, t := range texts {
+		n, ok := tokencount.OfflineExactCount(t, model)
+		if !ok {
+			return nil, false
 		}
+		out[i] = n
 	}
-	if strings.EqualFold(provider, "ollama") && h.ollama != nil {
-		baseURL := auth.BaseURL
-		if baseURL == "" {
-			baseURL = ollamaDefaultBaseURL
-		}
-		if repo, ok := h.ollama.ResolveHFRepo(ctx, baseURL, model); ok {
-			model = repo
-		}
+	return out, true
+}
+
+// realModel is the tokenizer repository the gateway names for an alias, or the alias itself.
+func (h *hybridCounter) realModel(ctx context.Context, alias string, auth contextsvc.Auth) string {
+	if auth.UserJWT == "" || h.gatewayRealModel == nil {
+		return alias
 	}
-	msgs := make([]tokenizer.ChatMessage, 0, len(messages))
-	for _, m := range messages {
-		msgs = append(msgs, tokenizer.ChatMessage{Role: m.Role, Content: m.Text})
+	if real, ok := h.gatewayRealModel(ctx, auth.UserJWT, alias); ok && strings.Contains(real, "/") {
+		return real
 	}
-	total, ok, err := h.worker.CountConversation(ctx, model, system, tools, msgs)
-	if err != nil {
-		h.log().Warn("tokencount: count conversation failed", slog.String("model", model), slog.String("err", err.Error()))
-		return 0, false
-	}
-	if ok {
-		h.log().Info("tokencount: counted via real chat template", slog.String("model", model))
-	}
-	return total, ok
+	return alias
 }
 
 type contextViewSource struct{ d *Daemon }
@@ -726,6 +832,17 @@ func (v *contextViewSource) ContextView(sessionID string) (contextsvc.View, bool
 	}
 	var byok bool
 	view.Provider, view.Model, byok = v.brain(snap.AppID, snap.EntryAgent)
+	sb := v.d.sessionWindowBrain(snap)
+	if sb.Provider != "" {
+		view.Provider = sb.Provider
+	}
+	if sb.Model != "" {
+		view.Model = sb.Model
+	}
+	// Credentials are read from the database, and only a model its provider must count needs them.
+	if _, here := tokencount.OfflineExactCount("", view.Model); here {
+		return view, true
+	}
 	if byok && v.d.credResolver != nil && snap.UserID != "" {
 		if apiKey, baseURL, ok := v.d.credResolver.Lookup(context.Background(), snap.UserID, view.Provider); ok {
 			view.Auth.APIKey, view.Auth.BaseURL = apiKey, baseURL
@@ -741,16 +858,14 @@ func (v *contextViewSource) ContextView(sessionID string) (contextsvc.View, bool
 // agent from its YAML context config (daemon defaults for zeros). Used by the
 // background recompute so its masked view matches what buildLLMMessages sends.
 func (d *Daemon) obsParams(appID, entryAgent string) contextcompact.ObsParams {
-	var p contextcompact.ObsParams
 	if d.appMgr != nil && appID != "" {
 		if app, err := d.appMgr.Get(context.Background(), appID); err == nil && app != nil && app.Definition != nil {
-			if _, b := resolveEntryAgent(app.Definition, entryAgent); b != nil && b.Context != nil {
-				c := b.Context
-				p = contextcompact.ObsParams{KeepRecent: c.ObsKeepRecent, MinChars: c.ObsMinChars, HeadChars: c.ObsHeadChars, TailChars: c.ObsTailChars, ClearBatch: c.ObsClearBatch}
+			if _, b := resolveEntryAgent(app.Definition, entryAgent); b != nil {
+				return contextcompact.ObsParamsOf(b.Context)
 			}
 		}
 	}
-	return contextcompact.ResolveObsParams(p)
+	return contextcompact.ObsParamsOf(nil)
 }
 
 func (v *contextViewSource) brain(appID, entryAgent string) (provider, model string, byok bool) {
@@ -1038,4 +1153,26 @@ func cacheLastMessage() bool {
 		return envOn("TIDE_LLM_CACHE_LAST_MESSAGE")
 	}
 	return envOn("TIDE_CONTEXT_RECALL")
+}
+
+func breakdownOf(p harness.ContextParts) *contextsvc.Breakdown {
+	b := &contextsvc.Breakdown{ContextBreakdown: sessionstore.ContextBreakdown{
+		Total: p.Total, Instructions: p.Instructions, Tools: p.Tools, Summary: p.Summary, Recalls: p.Recalls,
+		User: p.User, LastUser: p.LastUser, Assistant: p.Assistant, ToolCalls: p.ToolCalls, ToolResults: p.ToolResults,
+		Media: p.Media, Framing: p.Framing, FramingMeasured: p.FramingMeasured, Exact: p.Exact,
+	}}
+	for _, t := range p.ToolList {
+		b.ToolList = append(b.ToolList, contextsvc.ToolTokens{Name: t.Name, Tokens: t.Tokens})
+	}
+	sort.SliceStable(b.ToolList, func(i, j int) bool { return b.ToolList[i].Tokens > b.ToolList[j].Tokens })
+	return b
+}
+
+// persistedBreakdown is the part of a breakdown the session's journal keeps: the tool list is read from the view.
+func persistedBreakdown(b *contextsvc.Breakdown) *sessionstore.ContextBreakdown {
+	if b == nil {
+		return nil
+	}
+	out := b.ContextBreakdown
+	return &out
 }

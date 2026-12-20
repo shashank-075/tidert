@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"github.com/tidert/tidert/gateway/internal/server/apiutil"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -21,7 +23,63 @@ import (
 	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/models"
 	"github.com/tidert/tidert/gateway/internal/quota"
+	"github.com/tidert/tidert/gateway/internal/safeurl"
 )
+
+var providerEnvVarRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,63}$`)
+
+var forbiddenProviderEnvVars = map[string]bool{
+	"DATABASE_URL":                   true,
+	"MASTER_KEY":                     true,
+	"REDIS_URL":                      true,
+	"PGPASSWORD":                     true,
+	"POSTGRES_PASSWORD":              true,
+	"STRIPE_SECRET_KEY":              true,
+	"STRIPE_WEBHOOK_SECRET":          true,
+	"AWS_SECRET_ACCESS_KEY":          true,
+	"AWS_SESSION_TOKEN":              true,
+	"GOOGLE_APPLICATION_CREDENTIALS": true,
+	"GITHUB_TOKEN":                   true,
+	"GH_TOKEN":                       true,
+}
+
+func validateProviderEndpointAndEnv(baseURL, envVar string) error {
+	if b := strings.TrimSpace(baseURL); b != "" {
+		if err := safeurl.ValidateEndpoint(b, false); err != nil {
+			return err
+		}
+	}
+	if e := strings.TrimSpace(envVar); e != "" {
+		upper := strings.ToUpper(e)
+		if !providerEnvVarRe.MatchString(upper) {
+			return errors.New("env_var must be an uppercase environment variable identifier")
+		}
+		if forbiddenProviderEnvVars[upper] ||
+			strings.HasPrefix(upper, "TIDE_") ||
+			strings.HasPrefix(upper, "GATEWAY_") ||
+			strings.HasPrefix(upper, "STRIPE_") ||
+			strings.HasPrefix(upper, "POSTGRES_") ||
+			strings.HasPrefix(upper, "REDIS_") ||
+			strings.HasPrefix(upper, "LD_") ||
+			strings.HasPrefix(upper, "SSH_") {
+			return errors.New("env_var references a protected server environment variable")
+		}
+	}
+	return nil
+}
+
+func canonicalProviderBase(slug, compat string) string {
+	if u, ok := canonicalBaseURLsByProvider[slug]; ok && u != "" {
+		return u
+	}
+	switch compat {
+	case "anthropic":
+		return "https://api.anthropic.com"
+	case "gemini", "google", "google_gemini":
+		return canonicalGeminiBaseURL
+	}
+	return ""
+}
 
 // slugIDRe is the canonical shape for IDs that travel as DB primary
 // keys + URL path segments: lowercase alphanumeric plus dash and
@@ -78,6 +136,29 @@ func (h *AdminWritesHandler) CreateProvider(w http.ResponseWriter, r *http.Reque
 	if body.Slug == "" || body.Name == "" {
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "slug + name required"))
 		return
+	}
+	if err := validateProviderEndpointAndEnv(body.BaseURL, body.EnvVar); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_endpoint", err.Error()))
+		return
+	}
+	var existingBase, existingCompat *string
+	if err := h.DB.QueryRow(r.Context(), `SELECT base_url, compat FROM gateway_providers WHERE slug=$1`, body.Slug).Scan(&existingBase, &existingCompat); err == nil {
+		var activeCreds int64
+		_ = h.DB.QueryRow(r.Context(), `SELECT COUNT(*) FROM gateway_credentials WHERE provider_slug=$1 AND status='active'`, body.Slug).Scan(&activeCreds)
+		if activeCreds > 0 {
+			prevOrigin := ptrStrOr(existingBase, "")
+			if prevOrigin == "" {
+				prevOrigin = canonicalProviderBase(body.Slug, ptrStrOr(existingCompat, ""))
+			}
+			nextOrigin := strings.TrimSpace(body.BaseURL)
+			if nextOrigin == "" {
+				nextOrigin = canonicalProviderBase(body.Slug, body.Compat)
+			}
+			if !safeurl.SameEndpointOrigin(prevOrigin, nextOrigin) {
+				writeJSON(w, http.StatusConflict, errPayload("credential_host_mismatch", "revoke or rotate active credentials before changing provider base_url origin"))
+				return
+			}
+		}
 	}
 	authSchema := []byte("[]")
 	if len(body.AuthSchema) > 0 {
@@ -152,6 +233,52 @@ func (h *AdminWritesHandler) PatchProvider(w http.ResponseWriter, r *http.Reques
 	if len(body) == 0 {
 		writeJSON(w, http.StatusBadRequest, errPayload("empty_body", "no fields to update"))
 		return
+	}
+	newBase, hasBase := "", false
+	if rawBase, ok := body["base_url"]; ok {
+		hasBase = true
+		if rawBase != nil {
+			s, ok := rawBase.(string)
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, errPayload("invalid_field", "base_url must be a string"))
+				return
+			}
+			newBase = s
+		}
+	}
+	newEnv := ""
+	if rawEnv, ok := body["env_var"]; ok && rawEnv != nil {
+		s, ok := rawEnv.(string)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, errPayload("invalid_field", "env_var must be a string"))
+			return
+		}
+		newEnv = s
+	}
+	if err := validateProviderEndpointAndEnv(newBase, newEnv); err != nil {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_endpoint", err.Error()))
+		return
+	}
+	if hasBase {
+		var existingBase, existingCompat *string
+		if err := h.DB.QueryRow(r.Context(), `SELECT base_url, compat FROM gateway_providers WHERE slug=$1`, slug).Scan(&existingBase, &existingCompat); err == nil {
+			var activeCreds int64
+			_ = h.DB.QueryRow(r.Context(), `SELECT COUNT(*) FROM gateway_credentials WHERE provider_slug=$1 AND status='active'`, slug).Scan(&activeCreds)
+			if activeCreds > 0 {
+				prevOrigin := ptrStrOr(existingBase, "")
+				if prevOrigin == "" {
+					prevOrigin = canonicalProviderBase(slug, ptrStrOr(existingCompat, ""))
+				}
+				nextOrigin := strings.TrimSpace(newBase)
+				if nextOrigin == "" {
+					nextOrigin = canonicalProviderBase(slug, ptrStrOr(existingCompat, ""))
+				}
+				if !safeurl.SameEndpointOrigin(prevOrigin, nextOrigin) {
+					writeJSON(w, http.StatusConflict, errPayload("credential_host_mismatch", "revoke or rotate active credentials before changing provider base_url origin"))
+					return
+				}
+			}
+		}
 	}
 	setSQL, args, err := buildUpdateSet(body, []string{"name", "base_url", "compat", "env_var", "auth_type", "auth_schema", "metadata"})
 	if err != nil {
@@ -263,9 +390,15 @@ func (h *AdminWritesHandler) CreateModel(w http.ResponseWriter, r *http.Request)
 	if pricingSource == "" {
 		pricingSource = "auto"
 	}
-	if msg := validateMargin(pricingSource, body.MarkupPercent); msg != "" {
+	if msg := validatePricingSource(pricingSource); msg != "" {
 		writeJSON(w, http.StatusBadRequest, errPayload("invalid_pricing", msg))
 		return
+	}
+	if body.MarkupPercent != nil {
+		if msg := models.CheckMargin(*body.MarkupPercent); msg != "" {
+			writeJSON(w, http.StatusBadRequest, errPayload("invalid_pricing", msg))
+			return
+		}
 	}
 	tiers := []models.PriceTier{}
 	if body.PriceTiers != nil {
@@ -444,7 +577,7 @@ func (h *AdminWritesHandler) PatchModel(w http.ResponseWriter, r *http.Request) 
 	}
 	if v, ok := body["pricing_source"]; ok {
 		src, _ := v.(string)
-		if msg := validateMargin(src, nil); msg != "" {
+		if msg := validatePricingSource(src); msg != "" {
 			writeJSON(w, http.StatusBadRequest, errPayload("invalid_pricing", msg))
 			return
 		}
@@ -488,7 +621,7 @@ func (h *AdminWritesHandler) PatchModel(w http.ResponseWriter, r *http.Request) 
 			writeJSON(w, http.StatusBadRequest, errPayload("invalid_pricing", "markup_percent must be a number or null"))
 			return
 		}
-		if msg := validateMargin("auto", &m); msg != "" {
+		if msg := models.CheckMargin(m); msg != "" {
 			writeJSON(w, http.StatusBadRequest, errPayload("invalid_pricing", msg))
 			return
 		}
@@ -1192,16 +1325,9 @@ func (h *AdminWritesHandler) AssignUserPlan(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-func decodeJSON(r *http.Request, dest any) error {
-	if r.Body == nil {
-		return errors.New("empty body")
-	}
-	return json.NewDecoder(r.Body).Decode(dest)
-}
+func decodeJSON(r *http.Request, dest any) error { return apiutil.DecodeJSON(r, dest) }
 
-func badJSON(w http.ResponseWriter, err error) {
-	writeJSON(w, http.StatusBadRequest, errPayload("invalid_json", err.Error()))
-}
+func badJSON(w http.ResponseWriter, err error) { apiutil.BadJSON(w, err) }
 
 // errPayload builds the gateway's dual-format error body:
 //
@@ -1277,23 +1403,7 @@ func toFloat(v any) (float64, bool) {
 	return 0, false
 }
 
-func errPayload(t, msg string) map[string]any {
-	var detail string
-	if msg == "" {
-		detail = t
-	} else if t == "" {
-		detail = msg
-	} else {
-		detail = t + ": " + msg
-	}
-	if msg == "" {
-		msg = detail
-	}
-	return map[string]any{
-		"error":  map[string]any{"message": msg, "type": t, "code": t},
-		"detail": detail,
-	}
-}
+func errPayload(t, msg string) map[string]any { return apiutil.ErrPayload(t, msg) }
 
 // jsonbFields lists columns that must be stored as jsonb. Values for these
 // fields are JSON-encoded before being bound to the pg query.
@@ -1341,17 +1451,10 @@ func buildUpdateSet(body map[string]any, allowed []string) (string, []any, error
 var _ = pgx.ErrNoRows
 var _ = time.Now
 
-// maxMarkupPercent bounds the margin: ten times the cost at most.
-const maxMarkupPercent = 1000
-
-// validateMargin checks where a model's cost comes from and its margin. A
-// negative margin is a discount, down to -100% (free).
-func validateMargin(pricingSource string, markup *float64) string {
+// validatePricingSource checks where a model's cost comes from.
+func validatePricingSource(pricingSource string) string {
 	if pricingSource != "auto" && pricingSource != "price_list" {
 		return fmt.Sprintf("pricing_source must be auto or price_list (got %q)", pricingSource)
-	}
-	if markup != nil && (*markup < -100 || *markup > maxMarkupPercent) {
-		return fmt.Sprintf("markup_percent must be between -100 and %d (got %g)", maxMarkupPercent, *markup)
 	}
 	return ""
 }

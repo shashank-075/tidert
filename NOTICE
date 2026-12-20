@@ -1,13 +1,11 @@
 TideRT
 Copyright 2026 Paul Mbathé
 
-The runtime and the gateway are licensed under the Functional Source License,
-Version 1.1, ALv2 Future License (FSL-1.1-ALv2; see LICENSE and gateway/LICENSE).
-The module SDK (runtime/pkg/), the clients (clients/), the dashboard (dashboard/)
-and the examples (runtime/examples/) are licensed under the Apache License, Version 2.0 (see the
-LICENSE file in each). LICENSING.md says which licence covers which directory.
-Enterprise features (ee/ directories) are under the TideRT Enterprise License
-(LICENSE_EE.md). "TideRT" and its logo are trademarks of Paul Mbathé (see
+TideRT is licensed under the Apache License, Version 2.0 (see LICENSE), except
+its enterprise features: every directory named ee/, every file whose name
+contains ".ee." and every test file whose name ends in ".ee_test.go" are under
+the TideRT Enterprise License (LICENSE_EE.md). LICENSING.md says which licence
+covers which part. "TideRT" and its logo are trademarks of Paul Mbathé (see
 TRADEMARKS.md).
 
 This distribution bundles the following separately-licensed component. It is an
@@ -15,11 +13,17 @@ independent work, merely aggregated with TideRT, and is NOT covered by the
 licences above:
 
   * busybox-w32 1.38.0  (runtime/internal/infrastructure/modules/bash/goshell/busybox.exe)
-    GNU General Public License, version 2 (GPL-2.0).
-    Source: https://frippery.org/busybox/ and https://busybox.net/
+    GNU General Public License, version 2 (GPL-2.0), in the Windows build only.
+    Source of this exact build: https://github.com/rmyorston/busybox-w32 at
+    commit 169694ebd, also attached to each release of TideRT.
 
-It also bundles:
+It also includes:
 
-  * Tokenizer vocabularies of DeepSeek, GLM, Qwen, MiMo and Kimi models
-    (runtime/internal/application/tokencount/assets/), as published by each model's
-    publisher; each keeps its publisher's licence.
+  * Code search derived from Google Code Search
+    (runtime/internal/infrastructure/csearch), BSD-3-Clause, see its LICENSE.
+
+  * ONNX Runtime, MIT, https://github.com/microsoft/onnxruntime: the shared
+    library placed beside the embeddings worker in the Linux archives and image.
+
+The licences of the Go modules and npm packages linked into a release are in the
+THIRD_PARTY_LICENSES.txt file it ships.

@@ -1,7 +1,8 @@
 package routes
 
 import (
-	"encoding/json"
+	"github.com/tidert/tidert/gateway/internal/server/apiutil"
+
 	"errors"
 	"net/http"
 	"strconv"
@@ -41,23 +42,10 @@ func alertError(w http.ResponseWriter, err error, what string) {
 	}
 }
 
-func idParam(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(pathParam(r, "id"), 10, 64)
-	if err != nil || id < 1 {
-		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "the id is a positive number"))
-		return 0, false
-	}
-	return id, true
-}
+func idParam(w http.ResponseWriter, r *http.Request) (int64, bool) { return apiutil.IDParam(w, r) }
 
 func decodeStrict(w http.ResponseWriter, r *http.Request, into any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(into); err != nil {
-		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "the body is not valid: "+err.Error()))
-		return false
-	}
-	return true
+	return apiutil.DecodeStrict(w, r, into)
 }
 
 // Overview returns every rule with its state, the channels and whether the

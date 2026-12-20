@@ -188,9 +188,8 @@ exercised in this tutorial:
 - **`pipe`** routes the current tool's output into another
   tool. Example pattern: pipe everyresult into
   `memory.remember` for an auto-trace.
-- **`gate`** blocks the tool call with a reason. The behavior
-  engine's `action: block` is a higher-level version of the
-  same idea; see [Advanced 17](advanced-17-gate-destructive.md).
+- **`gate`** blocks the tool call with a reason; see
+  [Advanced 13](advanced-13-locking-down-tools.md).
 - **`lsp_diagnose`** runs the LSP module's `notify_change` on
   any write-like tool and injects the diagnostics into the
   result. See [Advanced 16](advanced-16-selfcorrect-builtin.md)

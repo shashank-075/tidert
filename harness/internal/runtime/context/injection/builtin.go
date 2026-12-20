@@ -605,11 +605,11 @@ func UseSkillSpec() []llm.ToolSpec {
 	specs := []llm.ToolSpec{
 		{
 			Name:        "context_builder.use_skill",
-			Description: "Invoke a /command skill declared in dev.skills. Returns the skill markdown to follow as instructions.",
+			Description: "Load a skill: the instructions for one kind of work, written by this app or by the user. Call it with a name from the skills listed in your prompt before doing that work, then follow what it returns.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"command": map[string]any{"type": "string", "description": "Slash command id (e.g. /commit). The leading / is optional."},
+					"command": map[string]any{"type": "string", "description": "Name of the skill as listed, e.g. /commit. The leading / is optional."},
 				},
 				"required": []string{"command"},
 			},
@@ -723,6 +723,7 @@ func HistoryToolSpecs() []llm.ToolSpec {
 					"seq":      map[string]any{"type": "integer", "description": "One message to read."},
 					"from_seq": map[string]any{"type": "integer", "description": "First message of a range."},
 					"to_seq":   map[string]any{"type": "integer", "description": "Last message of a range."},
+					"offset":   map[string]any{"type": "integer", "description": "Characters of the first message to skip, to read the rest of a long one."},
 				},
 			},
 		},

@@ -21,21 +21,25 @@ type preparedPrompt struct {
 	window  int
 }
 
+// toolsPiece measures the tools a request offers, one piece each: a tool found by a search adds its own size, and the
+// tools already sent keep their known cost.
 type toolsPiece struct {
-	first *llm.ToolSpec
-	n     int
-	piece promptPiece
+	first  *llm.ToolSpec
+	n      int
+	pieces []promptPiece
 }
 
-func (t *toolsPiece) of(tools []llm.ToolSpec) (promptPiece, bool) {
+func (t *toolsPiece) of(tools []llm.ToolSpec) []promptPiece {
 	if len(tools) == 0 {
-		return promptPiece{}, false
+		return nil
 	}
 	if t.first == &tools[0] && t.n == len(tools) {
-		return t.piece, true
+		return t.pieces
 	}
+	pieces := make([]promptPiece, 0, len(tools))
 	var b strings.Builder
 	for i := range tools {
+		b.Reset()
 		b.WriteString(tools[i].Name)
 		b.WriteByte('\n')
 		b.WriteString(tools[i].Description)
@@ -44,9 +48,10 @@ func (t *toolsPiece) of(tools []llm.ToolSpec) (promptPiece, bool) {
 			b.Write(raw)
 		}
 		b.WriteByte('\n')
+		pieces = append(pieces, textPiece(b.String()))
 	}
-	t.first, t.n, t.piece = &tools[0], len(tools), textPiece(b.String())
-	return t.piece, true
+	t.first, t.n, t.pieces = &tools[0], len(tools), pieces
+	return pieces
 }
 
 type promptInput struct {
@@ -67,39 +72,34 @@ func (e *Engine) preparePrompt(ctx context.Context, in TurnInput, agent *schema.
 	if pi.systemPrompt != "" {
 		fixed = append(fixed, textPiece(pi.systemPrompt))
 	}
+	system := len(fixed)
 	if pi.toolsMemo != nil {
-		if p, ok := pi.toolsMemo.of(pi.tools); ok {
-			fixed = append(fixed, p)
-		}
+		fixed = append(fixed, pi.toolsMemo.of(pi.tools)...)
 	}
+	l.remember(fixed, system, brain)
 
 	view := e.storedRecalls(snap, e.viewMessages(*snap, brain, *pi.pressure))
+	l.seed(*snap, view)
 	m := l.measure(fixed, view)
-	if pi.guard && e.guardContextPressure(ctx, in, agent, snap, pi.pol, pi.keep, pi.pressure, m.total()) {
+	if pi.guard && e.guardContextPressure(ctx, in, agent, snap, pi.pol, pi.keep, pi.pressure, m.total(), l.window(0)) {
 		view = e.storedRecalls(snap, e.viewMessages(*snap, brain, *pi.pressure))
 		m = l.measure(fixed, view)
 	}
 
-	window := e.resolvedModelWindow(*snap, brain)
-	ceiling := promptCeiling(window, brain)
-	if ceiling > 0 && m.total() > ceiling && !m.exact() && e.PromptCounter != nil {
-		if err := e.countPieces(ctx, in.SessionID, brain.Provider, brain.Model, l, m.missing); err != nil {
-			e.Logger.Warn("runtime: exact count before a near-ceiling call failed; the proven bound is kept",
-				slog.String("session_id", in.SessionID), slog.String("err", err.Error()))
+	window := l.window(e.resolvedModelWindow(*snap, brain))
+	ceiling := l.ceiling(promptCeiling(window, brain))
+	if ceiling > 0 && m.total() > ceiling {
+		fitCeiling := ceiling
+		if e.Recall != nil {
+			fitCeiling = ceiling - e.recallRoom(ceiling, 0)
 		}
-		m = l.measure(fixed, view)
-	}
-	fitCeiling := ceiling
-	if e.Recall != nil && ceiling > 0 {
-		fitCeiling = ceiling - e.recallRoom(ceiling, 0)
-	}
-	if ceiling > 0 && m.total() > fitCeiling {
+		e.countLater(in.SessionID, brain.Provider, brain.Model, l, m.missing)
 		before := m.total()
 		fixedCost := 0
 		for _, p := range fixed {
 			fixedCost += l.costOf(p)
 		}
-		fr := fitView(view, l.costs(view), m.total()-fitCeiling, m.frame)
+		fr := fitView(view, l.costs(view), max(m.pieces(), before)-fitCeiling, m.frame)
 		view = fr.msgs
 		m = l.measure(fixed, view)
 		e.Logger.Warn("runtime: the request was above the model's context limit and was fitted",
@@ -107,8 +107,8 @@ func (e *Engine) preparePrompt(ctx context.Context, in TurnInput, agent *schema.
 			slog.Int("tokens_after", m.total()), slog.Int("limit", ceiling),
 			slog.Int("out_of_view", fr.dropped), slog.Int("shortened", fr.snipped),
 			slog.Int("system_and_tools", fixedCost))
-		if m.total() > ceiling {
-			return preparedPrompt{}, fmt.Errorf("runtime: the request needs %d tokens and the model accepts %d; the system prompt and tools alone take %d", m.total(), ceiling, fixedCost)
+		if limit := promptCeiling(window, brain); limit > 0 && m.exact() && m.total() > limit {
+			return preparedPrompt{}, fmt.Errorf("runtime: the request is too long for the model's context window: it needs %d tokens and the model accepts %d; the system prompt and tools alone take %d", m.total(), ceiling, fixedCost)
 		}
 	}
 	if e.Recall != nil {
@@ -158,10 +158,10 @@ func promptCeiling(window int, brain schema.Brain) int {
 func (l *promptLedger) costOf(p promptPiece) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if n, ok := l.lookup(p.key); ok {
-		return n
+	if n, ok := l.count(p); ok {
+		return l.weigh(n)
 	}
-	return len(p.text())
+	return l.uncounted(l.nearest(p.key, p.text()), p.key.size)
 }
 
 func (pp preparedPrompt) clampOutput(req *llm.ChatRequest) {

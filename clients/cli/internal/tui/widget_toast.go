@@ -149,9 +149,6 @@ func (s *ChatScreen) renderShimmer() string {
 	}
 
 	tok := s.turnTokens
-	if tok == 0 && s.turnChars > 0 {
-		tok = s.turnChars / 4
-	}
 	if tok > 0 {
 
 		prefix := "~"

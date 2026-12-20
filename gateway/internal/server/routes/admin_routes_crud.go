@@ -8,7 +8,37 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/tidert/tidert/gateway/internal/safeurl"
 )
+
+func (h *AdminWritesHandler) checkCredentialEndpointOrigin(r *http.Request, credID uuid.UUID, routeBaseURL string) error {
+	trimmed := strings.TrimSpace(routeBaseURL)
+	if trimmed == "" {
+		return nil
+	}
+	if err := safeurl.ValidateEndpoint(trimmed, false); err != nil {
+		return err
+	}
+	var credProvider string
+	var provBase, provCompat *string
+	if err := h.DB.QueryRow(r.Context(), `
+		SELECT c.provider_slug, p.base_url, p.compat
+		FROM gateway_credentials c
+		JOIN gateway_providers p ON p.slug = c.provider_slug
+		WHERE c.id = $1
+	`, credID).Scan(&credProvider, &provBase, &provCompat); err != nil {
+		return nil
+	}
+	expected := ptrStrOr(provBase, "")
+	if expected == "" {
+		expected = canonicalProviderBase(credProvider, ptrStrOr(provCompat, ""))
+	}
+	if expected != "" && !safeurl.SameEndpointOrigin(expected, trimmed) {
+		return fmt.Errorf("route base_url origin does not match credential provider %q origin", credProvider)
+	}
+	return nil
+}
 
 type routeCreate struct {
 	ModelAlias      string            `json:"model_alias"`
@@ -136,6 +166,16 @@ func (h *AdminWritesHandler) CreateRoute(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, errPayload("invalid_id", "credential_id must be UUID"))
 		return
 	}
+	if err := h.checkCredentialEndpointOrigin(r, credID, body.BaseURL); err != nil {
+		status := http.StatusBadRequest
+		code := "invalid_endpoint"
+		if strings.Contains(err.Error(), "does not match") {
+			status = http.StatusConflict
+			code = "credential_host_mismatch"
+		}
+		writeJSON(w, status, errPayload(code, err.Error()))
+		return
+	}
 	dispatchJSON := []byte("{}")
 	if len(body.DispatchHeaders) > 0 {
 		if b, err := json.Marshal(body.DispatchHeaders); err == nil {
@@ -256,6 +296,47 @@ func (h *AdminWritesHandler) PatchRoute(w http.ResponseWriter, r *http.Request) 
 		delete(body, "dispatch_headers")
 	}
 	if len(body) > 0 {
+		var curCredID uuid.UUID
+		var curBase *string
+		if err := h.DB.QueryRow(r.Context(), `SELECT credential_id, base_url FROM gateway_routes WHERE id=$1`, id).Scan(&curCredID, &curBase); err != nil {
+			writeJSON(w, http.StatusNotFound, errPayload("not_found", "route_not_found"))
+			return
+		}
+		targetCredID := curCredID
+		if rawCred, hasCred := body["credential_id"]; hasCred {
+			s, ok := rawCred.(string)
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, errPayload("invalid_id", "credential_id must be UUID"))
+				return
+			}
+			u, perr := uuid.Parse(s)
+			if perr != nil {
+				writeJSON(w, http.StatusBadRequest, errPayload("invalid_id", "credential_id must be UUID"))
+				return
+			}
+			targetCredID = u
+		}
+		targetBase := ptrStrOr(curBase, "")
+		if rawBase, hasBase := body["base_url"]; hasBase {
+			if rawBase == nil {
+				targetBase = ""
+			} else if s, ok := rawBase.(string); ok {
+				targetBase = s
+			} else {
+				writeJSON(w, http.StatusBadRequest, errPayload("invalid_field", "base_url must be a string"))
+				return
+			}
+		}
+		if err := h.checkCredentialEndpointOrigin(r, targetCredID, targetBase); err != nil {
+			status := http.StatusBadRequest
+			code := "invalid_endpoint"
+			if strings.Contains(err.Error(), "does not match") {
+				status = http.StatusConflict
+				code = "credential_host_mismatch"
+			}
+			writeJSON(w, status, errPayload(code, err.Error()))
+			return
+		}
 		parts := []string{}
 		args := []any{}
 		i := 1
@@ -361,6 +442,16 @@ func (h *AdminWritesHandler) PutRouteByAlias(w http.ResponseWriter, r *http.Requ
 	credID, err := uuid.Parse(body.CredentialID)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errPayload("invalid_id", "credential_id must be UUID"))
+		return
+	}
+	if err := h.checkCredentialEndpointOrigin(r, credID, body.BaseURL); err != nil {
+		status := http.StatusBadRequest
+		code := "invalid_endpoint"
+		if strings.Contains(err.Error(), "does not match") {
+			status = http.StatusConflict
+			code = "credential_host_mismatch"
+		}
+		writeJSON(w, status, errPayload(code, err.Error()))
 		return
 	}
 	dispatchJSON := []byte("{}")

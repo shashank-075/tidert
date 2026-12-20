@@ -39,7 +39,7 @@ implemented runtime, schema validation, and reachability checks.
 ### Reusable prompt fragments → **Bundle namespaces**
 
 For sharing prompt content across agents, use the
-filesystem-backed namespaces (`{{prompt.X}}`, `{{skill.X}}`, `{{behavior.X}}`, `{{include:path}}`) - verified in
+filesystem-backed namespaces (`{{prompt.X}}`, `{{skill.X}}`, `{{include:path}}`) - verified in
 [Expressions → Namespaces](10-expressions.md#namespaces) and
 documented further in [Bundle namespaces](38-bundle-namespaces.md).
 

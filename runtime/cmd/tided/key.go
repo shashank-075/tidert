@@ -27,19 +27,17 @@ func (a *agentList) Set(v string) error {
 	return nil
 }
 
-// runKey is `tided -config runtime.yaml key create --agent <app_id>`: an
-// API key for the named agents, made where the runtime runs, so a developer
-// starts with a key and one header. The key is printed once; only its hash is
-// stored. It returns the process exit code.
 func runKey(cfgPath string, args []string, out, errOut io.Writer) int {
 	if len(args) == 0 || args[0] != "create" {
-		fmt.Fprintln(errOut, "usage: tided -config <file> key create --agent <app_id> [--agent <app_id>] [--name <name>]")
+		fmt.Fprintln(errOut, "usage: tided -config <file> key create --agent <app_id> [--agent <app_id>] [--origin <origin>] [--name <name>]")
 		return 2
 	}
 	fs := flag.NewFlagSet("key create", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	var agents agentList
+	var origins agentList
 	fs.Var(&agents, "agent", "an agent (app id) the key may talk to; repeat it, or separate with commas")
+	fs.Var(&origins, "origin", "an allowed browser or desktop origin, repeatable; none by default")
 	name := fs.String("name", "", "a name for the key's project (default: its agents)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -67,7 +65,7 @@ func runKey(cfgPath string, args []string, out, errOut io.Writer) int {
 		fmt.Fprintf(errOut, "key create: prepare the database: %v\n", err)
 		return 1
 	}
-	raw, err := publicapi.New(gdb).CreateOperatorKey(context.Background(), agents, *name)
+	raw, err := publicapi.New(gdb).CreateOperatorKeyWithOrigins(context.Background(), agents, *name, origins)
 	if err != nil {
 		fmt.Fprintf(errOut, "key create: %v\n", err)
 		return 1

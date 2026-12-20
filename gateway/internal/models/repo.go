@@ -2,13 +2,20 @@ package models
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/singleflight"
+
 	"github.com/tidert/tidert/gateway/internal/db"
+	"github.com/tidert/tidert/gateway/internal/runtimesettings"
+	"github.com/tidert/tidert/gateway/internal/safego"
 )
 
 type Model struct {
@@ -71,9 +78,11 @@ type Model struct {
 type Repo struct {
 	pool *db.Pool
 
-	cache              sync.Map // alias(string) -> cachedModel
+	cache              sync.Map
 	listCache          atomic.Pointer[cachedList]
 	listAvailableCache atomic.Pointer[cachedList]
+	availableGen       atomic.Uint64
+	sf                 singleflight.Group
 	ttl                time.Duration
 }
 
@@ -85,6 +94,7 @@ type cachedModel struct {
 type cachedList struct {
 	value    []Model
 	expireAt time.Time
+	gen      uint64
 }
 
 func NewRepo(pool *db.Pool, ttl time.Duration) *Repo {
@@ -107,21 +117,54 @@ func (r *Repo) InvalidateAll() {
 	})
 	r.listCache.Store(nil)
 	r.listAvailableCache.Store(nil)
+	r.availableGen.Add(1)
 }
 
 func (r *Repo) Get(ctx context.Context, alias string) (Model, error) {
+	now := time.Now()
 	if v, ok := r.cache.Load(alias); ok {
 		c := v.(cachedModel)
-		if time.Now().Before(c.expireAt) {
+		if now.Before(c.expireAt) {
+			return c.value, nil
+		}
+		if now.Before(c.expireAt.Add(r.ttl)) {
+			safego.Go("models.refreshAlias", func() {
+				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _, _ = r.sf.Do("get:"+alias, func() (any, error) {
+					m, err := r.load(bg, alias)
+					if err == nil {
+						r.cache.Store(alias, cachedModel{value: m, expireAt: time.Now().Add(r.ttl)})
+					} else if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+						r.cache.Delete(alias)
+					}
+					return m, err
+				})
+			})
 			return c.value, nil
 		}
 	}
-	m, err := r.load(ctx, alias)
+	val, err, _ := r.sf.Do("get:"+alias, func() (any, error) {
+		if v, ok := r.cache.Load(alias); ok {
+			c := v.(cachedModel)
+			if time.Now().Before(c.expireAt) {
+				return c.value, nil
+			}
+		}
+		m, lerr := r.load(ctx, alias)
+		if lerr != nil {
+			if errors.Is(lerr, pgx.ErrNoRows) || errors.Is(lerr, sql.ErrNoRows) {
+				r.cache.Delete(alias)
+			}
+			return Model{}, lerr
+		}
+		r.cache.Store(alias, cachedModel{value: m, expireAt: time.Now().Add(r.ttl)})
+		return m, nil
+	})
 	if err != nil {
 		return Model{}, err
 	}
-	r.cache.Store(alias, cachedModel{value: m, expireAt: time.Now().Add(r.ttl)})
-	return m, nil
+	return val.(Model), nil
 }
 
 func (r *Repo) load(ctx context.Context, alias string) (Model, error) {
@@ -171,10 +214,35 @@ func (r *Repo) load(ctx context.Context, alias string) (Model, error) {
 }
 
 func (r *Repo) List(ctx context.Context) ([]Model, error) {
-	if c := r.listCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {
-		return c.value, nil
+	now := time.Now()
+	if c := r.listCache.Load(); c != nil && c.value != nil {
+		if now.Before(c.expireAt) {
+			return c.value, nil
+		}
+		if now.Before(c.expireAt.Add(r.ttl)) {
+			safego.Go("models.refreshList", func() {
+				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _, _ = r.sf.Do("list", func() (any, error) {
+					return r.queryList(bg)
+				})
+			})
+			return c.value, nil
+		}
 	}
+	val, err, _ := r.sf.Do("list", func() (any, error) {
+		if c := r.listCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {
+			return c.value, nil
+		}
+		return r.queryList(ctx)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return val.([]Model), nil
+}
 
+func (r *Repo) queryList(ctx context.Context) ([]Model, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT alias, provider_slug, real_model_id,
 		       COALESCE(cost_per_1k_input_tokens, 0)::float8,
@@ -249,15 +317,41 @@ func (r *Repo) List(ctx context.Context) ([]Model, error) {
 // Same allocation pattern + 30s cache as List(); the filter adds a single
 // JOIN + EXISTS subquery, both keyed on indexed columns.
 func (r *Repo) ListAvailable(ctx context.Context) ([]Model, error) {
-	if c := r.listAvailableCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {
-		return c.value, nil
-	}
+	list, _, err := r.ListAvailableWithGen(ctx)
+	return list, err
+}
 
-	// `categories` is computed via a correlated subquery against
-	// gateway_credentials so a single round-trip returns model rows AND
-	// their tier coverage. DISTINCT + ORDER BY at the SQL layer mean the
-	// resulting array is already deduplicated and stable across calls
-	// (the cache hash is implicit).
+func (r *Repo) ListAvailableWithGen(ctx context.Context) ([]Model, uint64, error) {
+	now := time.Now()
+	if c := r.listAvailableCache.Load(); c != nil && c.value != nil {
+		if now.Before(c.expireAt) {
+			return c.value, c.gen, nil
+		}
+		if now.Before(c.expireAt.Add(r.ttl)) {
+			safego.Go("models.refreshListAvailable", func() {
+				bg, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, _, _ = r.sf.Do("list_available", func() (any, error) {
+					return r.queryListAvailable(bg)
+				})
+			})
+			return c.value, c.gen, nil
+		}
+	}
+	val, err, _ := r.sf.Do("list_available", func() (any, error) {
+		if c := r.listAvailableCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {
+			return c, nil
+		}
+		return r.queryListAvailable(ctx)
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	cl := val.(*cachedList)
+	return cl.value, cl.gen, nil
+}
+
+func (r *Repo) queryListAvailable(ctx context.Context) (*cachedList, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT m.alias, m.provider_slug, m.real_model_id,
 		       COALESCE(m.cost_per_1k_input_tokens, 0)::float8,
@@ -335,18 +429,24 @@ func (r *Repo) ListAvailable(ctx context.Context) ([]Model, error) {
 		return nil, err
 	}
 
-	r.listAvailableCache.Store(&cachedList{value: out, expireAt: time.Now().Add(r.ttl)})
+	cl := &cachedList{
+		value:    out,
+		expireAt: time.Now().Add(r.ttl),
+		gen:      r.availableGen.Add(1),
+	}
+	r.listAvailableCache.Store(cl)
 
-	return out, nil
+	return cl, nil
 }
 
 func (m Model) ComputeCost(promptTokens, completionTokens, cacheReadTokens, cacheWriteTokens int, audioSeconds float64) float64 {
 	return m.ListPrice(Usage{PromptTokens: promptTokens, CompletionTokens: completionTokens, CacheReadTokens: cacheReadTokens, CacheWriteTokens: cacheWriteTokens, AudioSeconds: audioSeconds})
 }
 
-// ReloadDefaultMarkup reads the gateway-wide margin from the database.
-func (r *Repo) ReloadDefaultMarkup(ctx context.Context) {
+// ReloadSettings applies the settings extensions store in the database, such
+// as a gateway-wide margin.
+func (r *Repo) ReloadSettings(ctx context.Context) {
 	if r != nil && r.pool != nil {
-		LoadDefaultMarkup(ctx, r.pool)
+		runtimesettings.Load(ctx, r.pool)
 	}
 }

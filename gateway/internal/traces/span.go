@@ -33,6 +33,21 @@ type Span struct {
 	UserID        string         `json:"user_id,omitempty"`
 	Attributes    map[string]any `json:"attributes"`
 	Events        []Event        `json:"events,omitempty"`
+	// later adds what takes time to compute, on the trace store's own workers, never on the request or on the usage
+	// recorder's.
+	later func(map[string]any)
+}
+
+// finish computes what the span left for later.
+func (s *Span) finish() {
+	if s.later == nil {
+		return
+	}
+	if s.Attributes == nil {
+		s.Attributes = map[string]any{}
+	}
+	s.later(s.Attributes)
+	s.later = nil
 }
 
 type Event struct {
@@ -113,8 +128,18 @@ func FromUsage(e db.UsageEvent) Span {
 	if e.UserID != "" {
 		s.Attributes["gateway.user_id"] = e.UserID
 	}
-	if e.UsageSource == db.UsageEstimated {
+	switch e.UsageSource {
+	case db.UsageEstimated:
 		s.Attributes["gateway.usage.estimated"] = true
+	case db.UsageCounted:
+		s.Attributes["gateway.usage.counted"] = true
+	}
+	if parts := e.ContextParts; parts != nil {
+		s.later = func(attrs map[string]any) {
+			if b := parts(); b != nil {
+				attrs["gateway.context"] = b
+			}
+		}
 	}
 	if e.FinishReason != "" {
 		s.Attributes["gen_ai.response.finish_reasons"] = e.FinishReason

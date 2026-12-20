@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -63,6 +64,32 @@ type realtimeUsage struct {
 	audioInputSec    atomic.Uint64 // milliseconds (Uint64 for atomic add)
 	audioOutputSec   atomic.Uint64
 	totalTokens      atomic.Uint64
+
+	chargedUSD float64
+}
+
+// biggestResponse is what a session keeps aside for the response to come.
+func biggestResponse(models.Model) models.Usage {
+	return models.Usage{PromptTokens: 8000, CompletionTokens: 4096}
+}
+
+// payResponse charges what the session has used since the last response on the
+// balance that pays for it, and reports whether it covers one more.
+func (h *RealtimeHandler) payResponse(ctx context.Context, model string, u *realtimeUsage) bool {
+	hold := quota.WalletHoldFrom(ctx)
+	if hold == nil {
+		return true
+	}
+	used := chargeMedia(ctx, modelsOf(h.Models), model, u.tokens).charge.Billed
+	hold.Charge(used - u.chargedUSD)
+	u.chargedUSD = max(u.chargedUSD, used)
+	next := chargeMedia(ctx, modelsOf(h.Models), model, biggestResponse).charge.Billed
+	_, outcome := hold.Reserve(ctx, next, 0, 0, true)
+	return outcome == quota.Reserved
+}
+
+func (u *realtimeUsage) tokens(models.Model) models.Usage {
+	return models.Usage{PromptTokens: int(u.promptTokens.Load()), CompletionTokens: int(u.completionTokens.Load())}
 }
 
 // Open handles GET /v1/realtime (Upgrade: websocket). The path is
@@ -131,15 +158,15 @@ func (h *RealtimeHandler) Open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Upgrade BEFORE dialing upstream — fail fast if the client isn't
-	// a WS at all, before paying the upstream TLS+WS handshake cost.
+	if !reserveMedia(w, r, modelsOf(h.Models), model, biggestResponse) {
+		return
+	}
+
+	patterns := realtimeOriginPatterns(h.AllowedOrigins)
 	clientConn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		// CompressionMode: deflated frames are nice in theory but the
-		// audio bytes are already compressed (opus / pcm has tiny
-		// gains). Skip to avoid CPU on the hot path.
 		CompressionMode:    websocket.CompressionDisabled,
-		OriginPatterns:     h.AllowedOrigins,
-		InsecureSkipVerify: len(h.AllowedOrigins) == 0,
+		OriginPatterns:     patterns,
+		InsecureSkipVerify: false,
 	})
 	if err != nil {
 		log.Debug().Err(err).Msg("realtime ws upgrade failed")
@@ -183,7 +210,7 @@ func (h *RealtimeHandler) Open(w http.ResponseWriter, r *http.Request) {
 	// upstream -> client
 	go func() {
 		defer func() { doneC <- struct{}{} }()
-		h.pumpUpstreamToClient(pumpCtx, upstream, clientConn, usage, &lastActivity)
+		h.pumpUpstreamToClient(pumpCtx, upstream, clientConn, usage, &lastActivity, model)
 	}()
 
 	uid, admin := "", false
@@ -302,8 +329,10 @@ func (h *RealtimeHandler) pumpUpstreamToClient(
 	client *websocket.Conn,
 	u *realtimeUsage,
 	lastActivity *atomic.Int64,
+	model string,
 ) {
 	for {
+		funded := true
 		frame, err := upstream.Read(ctx)
 		if err != nil {
 			return
@@ -317,6 +346,7 @@ func (h *RealtimeHandler) pumpUpstreamToClient(
 				u.audioOutputSec.Add(100)
 			case "response.done":
 				updateUsageFromDone(frame.Data, u)
+				funded = h.payResponse(ctx, model, u)
 			}
 		}
 		mt := websocket.MessageText
@@ -324,6 +354,10 @@ func (h *RealtimeHandler) pumpUpstreamToClient(
 			mt = websocket.MessageBinary
 		}
 		if err := client.Write(ctx, mt, frame.Data); err != nil {
+			return
+		}
+		if !funded {
+			writeWSClosing(client, "quota_exceeded", "the remaining credit does not cover another response")
 			return
 		}
 	}
@@ -409,7 +443,7 @@ func (h *RealtimeHandler) recordUsage(ctx context.Context, r *http.Request, mode
 	c := chargeMedia(ctx, modelsOf(h.Models), modelAlias, func(models.Model) models.Usage {
 		return models.Usage{PromptTokens: prompt, CompletionTokens: completion}
 	})
-	costUSD := c.charge.Billed
+	costUSD := c.charge.Billed - u.chargedUSD
 	e := db.UsageEvent{
 		UserID:               userID,
 		Kind:                 "realtime",
@@ -428,7 +462,7 @@ func (h *RealtimeHandler) recordUsage(ctx context.Context, r *http.Request, mode
 		h.GlobalCost.Record(c.charge.Upstream)
 	}
 	if h.Quota != nil && userID != "" {
-		h.Quota.Record(userID, []quota.Increment{
+		quota.Settle(r.Context(), h.Quota, userID, []quota.Increment{
 			{Metric: "requests", Delta: 1},
 			{Metric: "realtime_sessions", Delta: 1},
 			{Metric: "audio_seconds", Delta: audioInS + audioOutS},
@@ -455,8 +489,30 @@ func jsonString(s string) string {
 	return string(b)
 }
 
-// filteredHeaders forwards non-auth, non-cookie headers we recognise
-// as safe metadata. Empty result is fine — most clients send none.
+func realtimeOriginPatterns(configured []string) []string {
+	raw := configured
+	if len(raw) == 0 {
+		if env := strings.TrimSpace(os.Getenv("TIDE_GATEWAY_CORS_ALLOW_ORIGINS")); env != "" {
+			raw = strings.Split(env, ",")
+		}
+	}
+	out := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		e := strings.TrimSpace(entry)
+		if e == "" || e == "*" {
+			continue
+		}
+		if strings.Contains(e, "://") {
+			if u, err := url.Parse(e); err == nil && u.Host != "" {
+				out = append(out, u.Host)
+				continue
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 func filteredHeaders(h http.Header) map[string]string {
 	out := map[string]string{}
 	for _, k := range []string{"OpenAI-Project", "OpenAI-Org-Id", "X-Request-Id"} {

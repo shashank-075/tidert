@@ -17,6 +17,7 @@ import (
 
 	"github.com/tidert/tidert/gateway/internal/credentials"
 	"github.com/tidert/tidert/gateway/internal/db"
+	"github.com/tidert/tidert/gateway/internal/safeurl"
 )
 
 // Rule kinds: what a rule measures over its window.
@@ -141,6 +142,9 @@ func checkChannel(c Channel, secret string) error {
 	case Webhook, Slack:
 		if !strings.HasPrefix(secret, "https://") && !strings.HasPrefix(secret, "http://") {
 			return fmt.Errorf("%w: a %s channel needs its URL", ErrBadTarget, c.Kind)
+		}
+		if err := safeurl.ValidateEndpoint(secret, false); err != nil {
+			return fmt.Errorf("%w: %v", ErrBadTarget, err)
 		}
 	case Telegram:
 		if secret == "" || !strings.Contains(secret, ":") {

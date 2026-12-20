@@ -70,7 +70,7 @@ func TestClient_CountTokens_PointsToTheTokenizerWorker(t *testing.T) {
 		},
 	})
 	if err == nil || !strings.Contains(err.Error(), "tokenizer") {
-		t.Fatalf("the LLM worker never guesses a count; it points to the tokenizer worker, got %v", err)
+		t.Fatalf("the LLM worker never guesses a count; it says who counts, got %v", err)
 	}
 }
 

@@ -32,6 +32,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/tidert/tidert/gateway/internal/modal/providers/systemone"
 	"net/http"
 	"os"
 	"os/signal"
@@ -127,6 +128,8 @@ func main() {
 	workersAI := cloudflare.New()
 	registry.RegisterWorkersAI(workersAI, workersAI)
 	registry.RegisterWorkersAIDecision(workersAI)
+	// Any System One decision service (TypeSafe's Jev or compatible): a provider row with compat "systemone".
+	registry.RegisterDecision("systemone", systemone.New())
 	// Stability AI — SD3 / SDXL / Ultra. Provider_slug "stability_ai"
 	// matches the row in gateway_providers. real_model_id should be
 	// one of: "sd3-large", "sd3-medium", "sd3-large-turbo",

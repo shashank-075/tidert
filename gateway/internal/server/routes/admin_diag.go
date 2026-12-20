@@ -18,6 +18,7 @@ import (
 	"github.com/tidert/tidert/gateway/internal/account"
 	"github.com/tidert/tidert/gateway/internal/credentials"
 	"github.com/tidert/tidert/gateway/internal/models"
+	"github.com/tidert/tidert/gateway/internal/safeurl"
 )
 
 type DiagHandler struct {
@@ -110,11 +111,18 @@ func (h *DiagHandler) TestCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := safeurl.ValidateEndpoint(url, false); err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": false, "credential_id": id.String(), "provider": providerSlug,
+			"latency_ms": 0, "error": "blocked_endpoint: " + scrubSecret(err.Error(), apiKey),
+		})
+		return
+	}
 	req, rerr := http.NewRequestWithContext(r.Context(), http.MethodGet, url, nil)
 	if rerr != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok": false, "credential_id": id.String(), "provider": providerSlug,
-			"latency_ms": 0, "error": "request_build: " + rerr.Error(),
+			"latency_ms": 0, "error": "request_build: " + scrubSecret(rerr.Error(), apiKey),
 		})
 		return
 	}
@@ -123,14 +131,17 @@ func (h *DiagHandler) TestCredential(w http.ResponseWriter, r *http.Request) {
 			req.Header.Set(k, v)
 		}
 	}
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := h.HTTPClient
+	if client == nil {
+		client = safeurl.NewClient(15*time.Second, false)
+	}
 	started := time.Now()
 	resp, herr := client.Do(req)
 	latency := time.Since(started).Milliseconds()
 	if herr != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok": false, "credential_id": id.String(), "provider": providerSlug,
-			"latency_ms": latency, "error": "upstream_unreachable: " + herr.Error(),
+			"latency_ms": latency, "error": "upstream_unreachable: " + scrubSecret(herr.Error(), apiKey),
 		})
 		return
 	}
@@ -143,9 +154,9 @@ func (h *DiagHandler) TestCredential(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	bodyBytes, _ := io.ReadAll(resp.Body)
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 400 {
-		preview := string(bodyBytes)
+		preview := scrubSecret(string(bodyBytes), apiKey)
 		if len(preview) > 200 {
 			preview = preview[:200]
 		}
@@ -559,7 +570,6 @@ func (h *DiagHandler) PreviewProviderModel(w http.ResponseWriter, r *http.Reques
 	// provider's error text (e.g. a wrong status/message pairing) needs to
 	// be diagnosable without SSH-ing into the box to add temporary logging.
 	bfCtx.SetValue(schemas.BifrostContextKeyAllowPerRequestRawOverride, true)
-	bfCtx.SetValue(schemas.BifrostContextKeySendBackRawRequest, true)
 	bfCtx.SetValue(schemas.BifrostContextKeySendBackRawResponse, true)
 
 	maxTok := 30
@@ -591,7 +601,6 @@ func (h *DiagHandler) PreviewProviderModel(w http.ResponseWriter, r *http.Reques
 			"error_class":      errClass,
 			"error_hint":       errMessageBf(bfErr),
 			"upstream_status":  upstreamStatus,
-			"raw_request":      bfErr.ExtraFields.RawRequest,
 			"raw_response":     bfErr.ExtraFields.RawResponse,
 		})
 		return

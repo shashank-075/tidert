@@ -26,10 +26,70 @@ ON CONFLICT (user_id, metric, window_key) DO UPDATE
     SET value = EXCLUDED.value, reset_at = EXCLUDED.reset_at
 `
 
+const upsertQuotaBatchSQL = `
+INSERT INTO gateway_quota_counters (user_id, metric, window_key, value, reset_at)
+SELECT u, m, w, v, r
+FROM UNNEST($1::text[], $2::text[], $3::text[], $4::float8[], $5::timestamptz[]) AS x(u, m, w, v, r)
+ON CONFLICT (user_id, metric, window_key) DO UPDATE
+    SET value = EXCLUDED.value, reset_at = EXCLUDED.reset_at
+`
+
+const maxQuotaUpsertChunk = 4096
+
+type quotaCounterKey struct {
+	userID    string
+	metric    string
+	windowKey string
+}
+
+func dedupQuotaCounters(counters []QuotaCounter) []QuotaCounter {
+	if len(counters) <= 1 {
+		return counters
+	}
+	pos := make(map[quotaCounterKey]int, len(counters))
+	out := make([]QuotaCounter, 0, len(counters))
+	for _, c := range counters {
+		k := quotaCounterKey{userID: c.UserID, metric: c.Metric, windowKey: c.WindowKey}
+		if idx, ok := pos[k]; ok {
+			out[idx] = c
+			continue
+		}
+		pos[k] = len(out)
+		out = append(out, c)
+	}
+	return out
+}
+
 func (r *QuotaRepo) UpsertBatch(ctx context.Context, counters []QuotaCounter) error {
 	if len(counters) == 0 {
 		return nil
 	}
+	if r.pool.Dialect() == SQLite {
+		return r.upsertBatchInOneTx(ctx, counters)
+	}
+	deduped := dedupQuotaCounters(counters)
+	for start := 0; start < len(deduped); start += maxQuotaUpsertChunk {
+		chunk := deduped[start:min(start+maxQuotaUpsertChunk, len(deduped))]
+		users := make([]string, len(chunk))
+		metrics := make([]string, len(chunk))
+		windows := make([]string, len(chunk))
+		values := make([]float64, len(chunk))
+		resets := make([]time.Time, len(chunk))
+		for i, c := range chunk {
+			users[i] = c.UserID
+			metrics[i] = c.Metric
+			windows[i] = c.WindowKey
+			values[i] = c.Value
+			resets[i] = c.ResetAt
+		}
+		if _, err := r.pool.Exec(ctx, upsertQuotaBatchSQL, users, metrics, windows, values, resets); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *QuotaRepo) upsertBatchInOneTx(ctx context.Context, counters []QuotaCounter) error {
 	batch, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -70,4 +130,11 @@ func (r *QuotaRepo) ActiveForUser(ctx context.Context, userID string) ([]QuotaCo
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// DeleteUserQuotaCounters wipes a user's persisted usage counters (used when
+// a new billing period starts so the allowance restarts from zero).
+func (p *Pool) DeleteUserQuotaCounters(ctx context.Context, userID string) error {
+	_, err := p.Exec(ctx, `DELETE FROM gateway_quota_counters WHERE user_id=$1`, userID)
+	return err
 }

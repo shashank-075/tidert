@@ -109,7 +109,7 @@ jobs:
           out="$PWD/bin"
           mkdir -p "$out"
           ldflags="-s -w -X ${PKG}/internal/platform/version.Version=${VERSION} -X ${PKG}/internal/platform/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          for target in tided tide-background tide-worker tide-worker-llm tide-worker-tokenizer; do
+          for target in tided tide-background tide-worker tide-worker-llm; do
             echo "::group::${target}"
             if [[ -f "runtime/cmd/${target}/go.mod" ]]; then
               CGO_ENABLED=1 go build -C "runtime/cmd/${target}" -trimpath -tags treesitter -ldflags "${ldflags}" -o "${out}/${target}${EXT}" .
@@ -120,10 +120,16 @@ jobs:
           done
           if [[ "${GOOS}" == "linux" ]]; then
             CGO_ENABLED=1 go build -C runtime -trimpath -tags "treesitter onnx" -ldflags "${ldflags}" -o "${out}/tide-worker-embeddings" ./cmd/tide-worker-embeddings
+            # ONNX Runtime beside the worker, which loads it from its own folder.
+            runtime/scripts/fetch-onnxruntime.sh "${GOOS}" "${GOARCH}" "${out}"
           fi
-          CGO_ENABLED=0 go build -C gateway -trimpath -ldflags "-s -w" -o "${out}/tide-gateway${EXT}" ./cmd/gateway
+          CGO_ENABLED=1 go build -C gateway -trimpath -ldflags "-s -w" -o "${out}/tide-gateway${EXT}" ./cmd/gateway
           CGO_ENABLED=0 go build -C clients/cli -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "${out}/tide${EXT}" ./cmd/tide
-          cp runtime/config.example.yaml LICENSE LICENSING.md NOTICE "${out}/"
+          cp runtime/config.example.yaml LICENSE LICENSE_EE.md LICENSING.md NOTICE "${out}/"
+          targets=(runtime/cmd/tided:.:treesitter runtime:./cmd/tide-worker:treesitter runtime:./cmd/tide-worker-llm:treesitter
+            runtime:./cmd/tide-background:treesitter gateway:./cmd/gateway clients/cli:./cmd/tide)
+          if [[ "${GOOS}" == "linux" ]]; then targets+=(runtime:./cmd/tide-worker-embeddings:treesitter,onnx); fi
+          CGO_ENABLED=1 bash gateway/scripts/third-party-licenses.sh "${out}/THIRD_PARTY_LICENSES.txt" "${targets[@]}"
 
       - name: Smoke test
         if: matrix.os != 'windows' && !matrix.cross_cc
@@ -255,7 +261,7 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.version.outputs.tag }}
-            org.opencontainers.image.licenses=FSL-1.1-ALv2
+            org.opencontainers.image.licenses=Apache-2.0 AND LicenseRef-TideRT-Enterprise
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
@@ -275,6 +281,11 @@ jobs:
           pattern: archive-*
           path: dist
           merge-multiple: true
+      # The Windows archive embeds BusyBox, under GPL-2.0: its source is published beside it.
+      - name: BusyBox source
+        run: |
+          curl -fsSL --retry 3 -o dist/busybox-w32-169694ebd-source.tar.gz https://github.com/rmyorston/busybox-w32/archive/169694ebd.tar.gz
+          tar -tzf dist/busybox-w32-169694ebd-source.tar.gz >/dev/null
       - name: Checksums
         working-directory: dist
         run: sha256sum -- *.tar.gz > "checksums-${{ needs.version.outputs.dir }}.txt"

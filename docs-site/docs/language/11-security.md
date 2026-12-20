@@ -4,16 +4,14 @@ title: Security Architecture
 sidebar_position: 11
 ---
 
-TideRT's security model has two independent surfaces, each
-configured by its own block in the YAML and enforced at a different
-layer:
+TideRT decides what an agent may do in one block of the YAML, checked
+before every tool call:
 
 | Block | Source | Layer | What it controls |
 |-------|--------|-------|------------------|
 | `tools.capabilities` | `CapabilitiesConfig` | Application - runs in-process before every tool call | Which actions the agent can call, with grant / approve / deny / risk gates. |
-| `security.behavior` | `BehaviorConfig` | Behavioural - declarative rules + classifier injected into the agent loop | Pattern-based behaviour rules (read before edit, test after change, ...). |
 
-Every behaviour and field on this page maps to real code in the
+Every field on this page maps to real code in the
 daemon.
 
 ## `tools.capabilities` - application security
@@ -55,6 +53,7 @@ compile error.
 | `approve` | list[CapabilityGrant] | `[]` | Each call pauses for user approval. |
 | `deny` | list[CapabilityGrant] | `[]` | Hard block. |
 | `approval_timeout` | int [30, 3600] | `300` | Seconds before an unanswered approval auto-denies. |
+| `approval_on_message` | `wait` \| `answer` | `wait` | What a message the user writes does to a card that waits. `wait`: the message is held until they decide. `answer`: the card closes, the action is not run, and the agent reads the message at once. |
 | `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from setup steps / hooks / channels. |
 | `hidden_actions` | list[CapabilityGrant] | `[]` | Specific actions hidden but executable internally. |
 
@@ -151,6 +150,16 @@ custom choices); the runtime resumes the turn with the choice
 threaded back into the agent's context. If no answer comes within
 `approval_timeout` seconds, the call auto-denies.
 
+People often type instead of clicking ("yes, but only for this
+client"). With `approval_on_message: answer`, that message is the
+answer: every card waiting in the conversation closes, nothing is
+run, and the agent reads the message in the same turn. The agent is
+told that the action was not refused; if the user still wants it, it
+asks again on a new card, with what they changed. A message never
+approves an action, even "yes, go ahead": only a decision on the card
+does. The cards of a sub-agent belong to its own conversation and are
+not closed by a message to its parent.
+
 ### Risk levels
 
 Every action declares a `risk_level` (`low`, `medium`, `high`)
@@ -182,125 +191,6 @@ Use `hidden_*` to declutter the agent's toolset without breaking
 internal automation. Use `deny` when the action must NEVER fire,
 internal or not.
 
-## `security.behavior` - runtime behavioural rules
-
-`BehaviorConfig`. The behaviour
-engine watches every tool call and injects corrections into the
-loop. Optional - absence means no behavioural enforcement.
-
-```yaml
-security:
-  behavior:
-    profile: coding                    # preset
-    classify_turns: true               # semantic classifier on turn 0
-    classifier:
-      frequency: every_turn            # every_turn | first_turn | manual
-      timeout: 15
-      approaches: [direct, plan_and_confirm, delegate]
-    brain:                             # cheap LLM for classification
-      provider: deepseek
-      model: deepseek-chat
-      backend: openai_compat
-      config:
-        api_key: "{{secret.DEEPSEEK_API_KEY}}"
-    rules:
-      read_before_edit: true
-      test_after_changes: true
-      no_bash_for_files: true
-    custom:
-      - id: protect_migrations
-        rule: "Never modify migration files without asking"
-        trigger: edit
-        condition:
-          path_matches: "alembic/versions/*"
-        action: block
-        message: "Migrations are append-only. Ask before editing."
-    rule_definitions: []               # fully declarative rules
-    state_tracking: null               # uses defaults from profile when null
-```
-
-### Fields
-
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `profile` | string \| null | `null` | Preset profile: `dev`, `coding`, `research`, `data`, `creative`, `assistant`. Or `{{behavior.X}}` to load from `behavior/X.yaml`. |
-| `rules` | dict[str, Any] | `{}` | Override individual rule keys (`read_before_edit`, `test_after_changes`, ...) defined by the profile. |
-| `custom` | list[BehaviorCustomRule] | `[]` | Legacy custom rules. Prefer `rule_definitions`. |
-| `rule_definitions` | list[BehaviorRuleDefinition] | `[]` | Fully declarative rules - work for any module/action. |
-| `state_tracking` | StateTrackingConfig \| null | `null` | What the session state tracks (read_files, edited_files, ...). Profile defaults apply when null. |
-| `classify_turns` | bool | `false` | Enable semantic classification - a small LLM analyses each user message before the main agent acts. |
-| `classifier` | ClassifierConfig | default-instance | Configuration for the semantic classifier. |
-| `brain` | AgentBrain \| null | `null` | LLM dedicated to classification. Falls back to the coordinator's brain. |
-| `use_agent_brain` | bool | `true` | When `brain` isn't set, reuse the coordinator's brain for classification. |
-
-### Built-in profiles
-
-Each profile bundles a set of rules and sensible defaults:
-
-| Profile | Targets | Typical rules enabled |
-|---------|---------|------------------------|
-| `dev` | Permissive baseline for development | Most rules off, audit-only. |
-| `coding` | Code-editing apps | `read_before_edit`, `no_bash_for_files`, `test_after_changes`, `verify_after_edit`. |
-| `research` | Read-mostly research | `delegate_complex`, `cite_sources`. |
-| `data` | Data-pipeline apps | `confirm_destructive` (on writes), `read_before_edit` for SQL, no `kill` on shell. |
-| `creative` | Free-form creative | Minimal restrictions, `no_bash_for_files` to keep it sane. |
-| `assistant` | General-purpose chat | Balanced default - modest restrictions, encouragement to plan. |
-
-Custom profiles live in `behavior/X.yaml` in the bundle dir;
-reference them with `profile: "{{behavior.X}}"`. The compiler
-inlines the profile content at compile time.
-
-### Three enforcement levels
-
-Every rule declares `action: block | warn | remind`:
-
-| Level | Effect |
-|-------|--------|
-| `block` | The tool call is prevented. The runtime injects a system message back into the loop with the rule's `message`. |
-| `warn` | The tool call proceeds, but a warning is appended to the agent's next turn ("you violated rule X"). |
-| `remind` | A post-tool hint is added to the result (no tool blocking). |
-
-### Custom rules
-
-`BehaviorCustomRule`:
-
-```yaml
-security:
-  behavior:
-    custom:
-      - id: protect_migrations
-        rule: "Migrations are immutable - ask before editing."
-        enforce: pre_tool                    # pre_tool | post_tool
-        trigger: edit                        # tool name (or pattern)
-        condition:
-          path_matches: "alembic/versions/*"
-        action: block                        # block | warn | remind
-        message: "Cannot edit migrations without approval."
-```
-
-For more flexible matching (multiple triggers, complex conditions),
-use `rule_definitions: [BehaviorRuleDefinition]` instead - same
-shape but supports compositional conditions (`all_of`, `any_of`, `not`) and works against any action.
-
-Full rule reference: [Behavior Engine](43-behavior.md).
-
-### Semantic classifier
-
-When `classify_turns: true`, before the main agent acts on turn 0
-the daemon sends the user message to a small classifier brain that
-emits:
-
-- **complexity** (`trivial` / `simple` / `moderate` / `complex`)
-- **approach** (one of `classifier.approaches`)
-- **risk** (`low` / `medium` / `high`)
-
-These signals are injected into the main agent's prompt as
-behavioural directives ("This is a complex task - plan before
-acting. Risk: medium - confirm destructive operations.").
-
-The classifier brain accepts the full `AgentBrain` shape - use a
-cheap/fast model (`claude-haiku-4-5`, `deepseek-chat`, `gpt-4o-mini`) to keep latency under a couple of seconds.
-
 ## Audit trail
 
 Every gate decision on a tool call is appended as a
@@ -329,9 +219,10 @@ what that looks like from the app-author side.
 ## Cross-references
 
 - Block-level reference: [App Configuration](02-app-config.md)
-  - `tools.capabilities`, `security.behavior`.
-- Behavioural rules deep dive: [Behavior Engine](43-behavior.md)
-  - every built-in rule, classifier prompt, custom rule format.
+  - `tools.capabilities`.
+- Checking that the user asked for a call: [Guard](43-guard.md).
+- Refusing a shell command by its text: [Tool hooks](31-tool-hooks.md),
+  action `gate`.
 - Credentials vault (separate from the gate engine):
   [credentials.md](../reference/runtime/credentials.md).
 - Per-module security knobs (filesystem path sandboxing, web egress

@@ -77,9 +77,13 @@ func applyLocked(s *SessionState, ev *Event) {
 			TriggerEvent:       cloneAnyMap(ev.Message.TriggerEvent),
 			Internal:           ev.Message.Extra[ExtraInternalNote] == true,
 			Author:             AgentAuthorOf(ev.Message.Extra),
+			WrittenBy:          speakerOf(ev.Message.Extra),
 		})
 		if ev.Type == EventUserMessage {
 			s.TurnCount++
+			if ev.Message.Extra[ExtraInternalNote] != true {
+				s.CurrentTurnSeq = ev.Seq
+			}
 			if ev.Message.ClientMessageID != "" {
 				if s.SeenClientMsgIDs == nil {
 					s.SeenClientMsgIDs = make(map[string]uint64)
@@ -114,13 +118,20 @@ func applyLocked(s *SessionState, ev *Event) {
 		if ev.Tool == nil || ev.Tool.CallID == "" {
 			return
 		}
+		prev := s.ToolCalls[ev.Tool.CallID]
+		startedAt := ev.TsUnixNano
+		startedSeq := ev.Seq
+		if prev != nil && prev.Status != "streaming" && prev.StartedAt > 0 {
+			startedAt = prev.StartedAt
+			startedSeq = prev.StartedSeq
+		}
 		s.ToolCalls[ev.Tool.CallID] = &ToolCallState{
 			CallID:     ev.Tool.CallID,
 			Name:       ev.Tool.Name,
 			Arguments:  ev.Tool.Arguments,
 			Status:     orDefault(ev.Tool.Status, "pending"),
-			StartedAt:  ev.TsUnixNano,
-			StartedSeq: ev.Seq,
+			StartedAt:  startedAt,
+			StartedSeq: startedSeq,
 		}
 
 	case EventToolResult:
@@ -147,8 +158,22 @@ func applyLocked(s *SessionState, ev *Event) {
 		tc.UnifiedDiff = ev.Tool.UnifiedDiff
 		tc.PreviousContent = ev.Tool.PreviousContent
 		tc.NewContent = ev.Tool.NewContent
-		if tc.DurationMs == 0 && tc.StartedAt > 0 && tc.CompletedAt > 0 {
-			tc.DurationMs = (tc.CompletedAt - tc.StartedAt) / int64(time.Millisecond)
+		if tc.DurationMs == 0 && tc.StartedAt > 0 && tc.CompletedAt > tc.StartedAt {
+			elapsedNano := tc.CompletedAt - tc.StartedAt
+			for _, ap := range s.Approvals {
+				if ap == nil || ap.Payload == nil {
+					continue
+				}
+				if cid, _ := ap.Payload["call_id"].(string); cid == tc.CallID && ap.ResolvedAt > ap.CreatedAt && ap.CreatedAt >= tc.StartedAt {
+					waitNano := ap.ResolvedAt - ap.CreatedAt
+					if waitNano < elapsedNano {
+						elapsedNano -= waitNano
+					} else {
+						elapsedNano = 0
+					}
+				}
+			}
+			tc.DurationMs = elapsedNano / int64(time.Millisecond)
 		}
 		s.Messages = append(s.Messages, ToolResultMessage(ev))
 
@@ -157,16 +182,17 @@ func applyLocked(s *SessionState, ev *Event) {
 			return
 		}
 		s.Approvals[ev.Approval.ID] = &ApprovalState{
-			ID:         ev.Approval.ID,
-			Kind:       ev.Approval.Kind,
-			Payload:    ev.Approval.Payload,
-			Status:     orDefault(ev.Approval.Status, "pending"),
-			Reason:     ev.Approval.Reason,
-			CreatedAt:  ev.TsUnixNano,
-			AgentID:    ev.Approval.AgentID,
-			ToolName:   ev.Approval.ToolName,
-			ToolParams: ev.Approval.ToolParams,
-			RiskLevel:  ev.Approval.RiskLevel,
+			ID:            ev.Approval.ID,
+			Kind:          ev.Approval.Kind,
+			Payload:       ev.Approval.Payload,
+			Status:        orDefault(ev.Approval.Status, "pending"),
+			Reason:        ev.Approval.Reason,
+			RequestReason: ev.Approval.Reason,
+			CreatedAt:     ev.TsUnixNano,
+			AgentID:       ev.Approval.AgentID,
+			ToolName:      ev.Approval.ToolName,
+			ToolParams:    ev.Approval.ToolParams,
+			RiskLevel:     ev.Approval.RiskLevel,
 		}
 
 	case EventApprovalGranted, EventApprovalDenied:
@@ -182,7 +208,11 @@ func applyLocked(s *SessionState, ev *Event) {
 			ap.Status = "granted"
 		} else {
 			ap.Status = "denied"
+			if ev.Approval.Status == ApprovalAnswered {
+				ap.Status = ApprovalAnswered
+			}
 		}
+		ap.DecisionReason = ev.Approval.Reason
 		ap.Reason = ev.Approval.Reason
 		ap.ResolvedAt = ev.TsUnixNano
 
@@ -255,6 +285,7 @@ func applyLocked(s *SessionState, ev *Event) {
 			Inject:          ev.Queue.Inject,
 			Attachments:     ev.Queue.Attachments,
 			Author:          ev.Queue.Author,
+			Speaker:         ev.Queue.Speaker,
 		})
 		reindexQueue(s)
 
@@ -489,14 +520,54 @@ func applyLocked(s *SessionState, ev *Event) {
 		}
 		s.TokensIn += ev.Cost.TokensIn
 		s.TokensOut += ev.Cost.TokensOut
+		s.ReasoningTokens += ev.Cost.ReasoningTokens
+		s.CacheReadTokens += ev.Cost.CacheReadTokens
 		s.UsdTotal += ev.Cost.UsdTotal
+		if ev.Cost.TokensIn > 0 || ev.Cost.TokensOut > 0 || ev.Cost.ReasoningTokens > 0 || ev.Cost.CacheReadTokens > 0 {
+			s.LLMCalls++
+			userSeq := s.CurrentTurnSeq
+			if userSeq == 0 {
+				for i := len(s.Messages) - 1; i >= 0; i-- {
+					if s.Messages[i].Role == "user" && !s.Messages[i].Internal {
+						userSeq = s.Messages[i].Seq
+						break
+					}
+				}
+			}
+			if n := len(s.TurnUsage); n > 0 && s.TurnUsage[n-1].UserSeq == userSeq {
+				tu := &s.TurnUsage[n-1]
+				tu.LLMCalls++
+				tu.TokensIn += ev.Cost.TokensIn
+				tu.TokensOut += ev.Cost.TokensOut
+				tu.ReasoningTokens += ev.Cost.ReasoningTokens
+				tu.CacheReadTokens += ev.Cost.CacheReadTokens
+			} else {
+				if len(s.TurnUsage) >= MaxTurnUsageEntries {
+					copy(s.TurnUsage, s.TurnUsage[len(s.TurnUsage)-MaxTurnUsageEntries+1:])
+					s.TurnUsage = s.TurnUsage[:MaxTurnUsageEntries-1]
+				}
+				s.TurnUsage = append(s.TurnUsage, TurnUsage{
+					UserSeq:         userSeq,
+					LLMCalls:        1,
+					TokensIn:        ev.Cost.TokensIn,
+					TokensOut:       ev.Cost.TokensOut,
+					ReasoningTokens: ev.Cost.ReasoningTokens,
+					CacheReadTokens: ev.Cost.CacheReadTokens,
+				})
+			}
+		}
 		ctxTok := int(ev.Cost.ContextTokens)
 		if ctxTok == 0 {
 			ctxTok = int(ev.Cost.TokensIn + ev.Cost.TokensOut)
 		}
 		if ctxTok > 0 {
 			s.ContextTokens = ctxTok
+			s.ContextMeasured = false
 			s.ContextProviderTokens = ctxTok
+			s.ContextProviderSeq = 0
+			if ev.Cost.ContextTokens > 0 {
+				s.ContextProviderSeq = ev.Seq
+			}
 		}
 
 	case EventSessionRenamed:
@@ -601,12 +672,17 @@ func applyLocked(s *SessionState, ev *Event) {
 				return
 			}
 			s.ContextTokens = ev.CtxTokens.Total
-			if s.ContextProviderTokens > s.ContextTokens {
+			s.ContextMeasured = ev.CtxTokens.Measured
+			if !ev.CtxTokens.Measured && s.ContextProviderTokens > s.ContextTokens {
 				s.ContextTokens = s.ContextProviderTokens
 			}
 			s.ContextSystemTokens = ev.CtxTokens.System
 			s.ContextToolsTokens = ev.CtxTokens.Tools
 			s.ContextMessageTokens = ev.CtxTokens.Messages
+			if ev.CtxTokens.Breakdown != nil {
+				b := *ev.CtxTokens.Breakdown
+				s.ContextBreakdown = &b
+			}
 			if ev.CtxTokens.Generation != 0 {
 				s.ContextTokensGeneration = ev.CtxTokens.Generation
 			}
@@ -690,6 +766,7 @@ func applyLocked(s *SessionState, ev *Event) {
 			return
 		}
 		s.ContextProviderTokens = 0
+		s.ContextProviderSeq = 0
 		if s.ContextCompaction == nil || ev.CtxCompact.CutoffSeq >= s.ContextCompaction.CutoffSeq {
 			pins := ev.CtxCompact.PinnedSeqs
 			if !ev.CtxCompact.PinnedSet && s.ContextCompaction != nil {
@@ -728,6 +805,7 @@ func applyLocked(s *SessionState, ev *Event) {
 			// overwrites this with the provider's own count.
 			if ev.CtxCompact.NewContextTokens > 0 {
 				s.ContextTokens = ev.CtxCompact.NewContextTokens
+				s.ContextMeasured = false
 			}
 		}
 		if s.PreparedSummary != nil && ev.CtxCompact.CutoffSeq >= s.PreparedSummary.CoversSeq {
@@ -852,4 +930,9 @@ func ToolResultMessage(ev *Event) Message {
 		m.Content = resultParts[0].Text
 	}
 	return m
+}
+
+func speakerOf(extra map[string]any) string {
+	s, _ := extra[ExtraSpeaker].(string)
+	return s
 }

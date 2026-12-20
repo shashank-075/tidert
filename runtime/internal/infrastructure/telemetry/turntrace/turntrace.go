@@ -21,6 +21,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 	"github.com/tidert/tidert/runtime/pkg/harness/traceid"
 )
@@ -249,7 +250,10 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 				attribute.Int("tide.context.limit", c.Limit),
 				attribute.Float64("tide.context.pressure", c.Pressure),
 			)
+			t.span.SetAttributes(breakdownAttributes(c.Breakdown)...)
 		}
+	case sessionstore.EventSecurityDecision:
+		recordGuard(t, ev)
 	case sessionstore.EventApprovalRequest:
 		if p := ev.Approval; p != nil {
 			if t.approvals == nil {
@@ -273,6 +277,9 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 			name := "approval granted"
 			if ev.Type == sessionstore.EventApprovalDenied {
 				name = "approval denied"
+				if p.Status == sessionstore.ApprovalAnswered {
+					name = "approval answered by a message"
+				}
 			}
 			attrs := []attribute.KeyValue{attribute.String("tide.approval.tool", p.ToolName), attribute.String("tide.approval.reason", clip(p.Reason))}
 			t.stopWaiting(p.CallID, at)
@@ -386,23 +393,35 @@ func contextEvent(ev sessionstore.Event) (string, []attribute.KeyValue, bool) {
 		}
 	case sessionstore.EventContextTokens:
 		if c := ev.CtxTokens; c != nil {
-			return "context measured", []attribute.KeyValue{
+			return "context measured", append([]attribute.KeyValue{
 				attribute.Int("tide.context.tokens", c.Total),
 				attribute.Int("tide.context.limit", c.Limit),
 				attribute.Int("tide.context.window", c.Window),
 				attribute.Float64("tide.context.pressure", c.Pressure),
-			}, true
+			}, breakdownAttributes(c.Breakdown)...), true
 		}
 	case sessionstore.EventContextCompacting:
 		if c := ev.CtxCompact; c != nil {
 			return "context compacting", []attribute.KeyValue{
+				attribute.String("tide.compact.reason", c.Reason),
 				attribute.String("tide.compact.strategy", c.Strategy),
 				attribute.Int("tide.compact.messages_dropped", c.MessagesDropped),
 			}, true
 		}
 	case sessionstore.EventContextCompacted:
 		if c := ev.CtxCompact; c != nil {
-			return "context compacted", []attribute.KeyValue{
+			name := "context compacted"
+			if c.Reason == contextcompact.CauseRecapUpdate {
+				name = "recap updated"
+			} else if c.Strategy == contextcompact.OutcomeAborted || c.Strategy == contextcompact.OutcomeUnapplied {
+				name = "compaction not applied"
+			}
+			return name, []attribute.KeyValue{
+				attribute.String("tide.compact.reason", c.Reason),
+				attribute.Int("tide.compact.measured_tokens", c.MeasuredTokens),
+				attribute.Int("tide.compact.trigger_tokens", c.TriggerTokens),
+				attribute.Int("tide.compact.limit_tokens", c.LimitTokens),
+				attribute.Int("tide.compact.provider_tokens", c.ProviderTokens),
 				attribute.Int("tide.compact.tokens_before", c.TokensBefore),
 				attribute.Int("tide.compact.tokens_freed", c.TokensFreed),
 				attribute.Int("tide.compact.tokens_after", c.NewContextTokens),
@@ -411,7 +430,6 @@ func contextEvent(ev sessionstore.Event) (string, []attribute.KeyValue, bool) {
 				attribute.String("tide.compact.strategy", c.Strategy),
 				attribute.Bool("tide.compact.recover", c.Recover),
 				attribute.String("tide.compact.method", c.Method),
-				attribute.Int("tide.compact.provider_tokens", c.ProviderTokens),
 				attribute.Int("tide.compact.summary_bytes", c.SummaryBytes),
 				attribute.Int64("tide.compact.cutoff_seq", int64(c.CutoffSeq)),
 			}, true
@@ -472,6 +490,9 @@ func (r *Recorder) startTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 	}
 	if query := discoveryArg(ev.Tool, "search_tools", "query"); query != "" {
 		attrs = append(attrs, attribute.String("tide.tool.query", clip(query)))
+	}
+	if skill := discoveryArg(ev.Tool, "use_skill", "command"); skill != "" {
+		attrs = append(attrs, attribute.String("tide.skill.name", clip(strings.TrimPrefix(strings.TrimSpace(skill), "/"))))
 	}
 	_, span := r.tracer.Start(t.ctx, "tool "+ev.Tool.Name, trace.WithTimestamp(at), trace.WithAttributes(attrs...))
 	t.tools[ev.Tool.CallID] = span
@@ -540,11 +561,20 @@ func (r *Recorder) endTool(t *openTurn, ev sessionstore.Event, at time.Time) {
 	if ev.Tool.DurationMs > 0 {
 		span.SetAttributes(attribute.Int64("tide.tool.duration_ms", ev.Tool.DurationMs))
 	}
+	if ranking, ok := ev.Tool.Metadata["search_ranking"].(string); ok {
+		span.SetAttributes(attribute.String("tide.tool.search.ranking", ranking))
+		if decision, ok := ev.Tool.Metadata["search_decision"].(string); ok {
+			span.SetAttributes(attribute.String("tide.tool.search.decision", decision))
+		}
+		if ms, ok := toInt64(ev.Tool.Metadata["search_decision_ms"]); ok {
+			span.SetAttributes(attribute.Int64("tide.tool.search.decision_ms", ms))
+		}
+	}
 	if m, ok := ev.Tool.Metadata["replay"].(string); ok {
 		span.SetAttributes(attribute.String("tide.tool.replay", m))
 		t.span.SetAttributes(attribute.Bool("tide.turn.replay", true))
 	}
-	if decision, ok := ev.Tool.Metadata["approval"].(string); ok && (decision == "declined" || decision == "pending") {
+	if decision, ok := ev.Tool.Metadata["approval"].(string); ok && (decision == "declined" || decision == "pending" || decision == "answered") {
 		span.SetAttributes(attribute.String("tide.tool.approval", decision))
 	} else if ev.Tool.Error != "" || ev.Tool.Status == "error" {
 		message := clip(firstNonEmpty(ev.Tool.Error, ev.Tool.Detail, "the tool failed"))
@@ -753,4 +783,63 @@ func passages(block string) string {
 		}
 	}
 	return block
+}
+
+// toInt64 reads a number from event metadata, which arrives as an int64 in process and as a float64 once stored.
+func toInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	case float64:
+		return int64(n), true
+	}
+	return 0, false
+}
+
+// recordGuard writes the guard's decision on the span of the call it judged. Other gates are not traced here.
+func recordGuard(t *openTurn, ev sessionstore.Event) {
+	p := ev.Security
+	if p == nil || p.Gate != "guard" {
+		return
+	}
+	span := t.tools[p.CallID]
+	if span == nil {
+		return
+	}
+	span.SetAttributes(
+		attribute.String("tide.tool.guard.decision", p.Decision),
+		attribute.String("tide.tool.guard.reason", clip(p.Reason)),
+		attribute.Int64("tide.tool.guard.ms", p.DurationMs),
+	)
+	if p.Rule != "" {
+		span.SetAttributes(attribute.String("tide.tool.guard.rule", p.Rule))
+	}
+	if p.Observed {
+		span.SetAttributes(attribute.Bool("tide.tool.guard.observed", true))
+	}
+}
+
+// breakdownAttributes is what a measured context is made of, one attribute a part.
+func breakdownAttributes(b *sessionstore.ContextBreakdown) []attribute.KeyValue {
+	if b == nil {
+		return nil
+	}
+	return []attribute.KeyValue{
+		attribute.Int("tide.context.parts_total", b.Total),
+		attribute.Int("tide.context.instructions", b.Instructions),
+		attribute.Int("tide.context.tools", b.Tools),
+		attribute.Int("tide.context.summary", b.Summary),
+		attribute.Int("tide.context.recalls", b.Recalls),
+		attribute.Int("tide.context.user", b.User),
+		attribute.Int("tide.context.last_user", b.LastUser),
+		attribute.Int("tide.context.assistant", b.Assistant),
+		attribute.Int("tide.context.tool_calls", b.ToolCalls),
+		attribute.Int("tide.context.tool_results", b.ToolResults),
+		attribute.Int("tide.context.media", b.Media),
+		attribute.Int("tide.context.framing", b.Framing),
+		attribute.Bool("tide.context.framing_measured", b.FramingMeasured),
+		attribute.Bool("tide.context.exact", b.Exact),
+	}
 }

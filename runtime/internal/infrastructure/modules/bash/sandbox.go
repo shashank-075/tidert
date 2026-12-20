@@ -44,12 +44,30 @@ type jail struct {
 	company string
 }
 
+var errSandboxInvalidMode = errors.New("commands are disabled: unrecognized TIDE_SANDBOX mode")
+
 func sandboxMode() string {
 	return strings.ToLower(strings.TrimSpace(os.Getenv(SandboxEnv)))
 }
 
+func sandboxDisabledMode(m string) bool {
+	switch m {
+	case "", "none", "off", "0", "false", "no":
+		return true
+	}
+	return false
+}
+
+func sandboxBwrapMode(m string) bool {
+	switch m {
+	case "bwrap", "1", "true", "on", "yes":
+		return true
+	}
+	return false
+}
+
 func sandboxRequired() bool {
-	return sandboxMode() == "bwrap"
+	return !sandboxDisabledMode(sandboxMode())
 }
 
 func networkApps() map[string]bool {
@@ -119,7 +137,17 @@ func bwrapArgs(j *jail) []string {
 		args = append(args, "--ro-bind-try", p, p)
 	}
 	if j.dir != "" {
-		args = append(args, "--bind", j.dir, j.dir, "--chdir", j.dir)
+		tideMeta := filepath.Join(j.dir, ".tide")
+		_ = os.MkdirAll(tideMeta, 0o755)
+		args = append(args, "--bind", j.dir, j.dir)
+		if fi, err := os.Lstat(tideMeta); err == nil && fi.IsDir() {
+			args = append(args, "--ro-bind", tideMeta, tideMeta)
+		}
+		appDBDir := filepath.Join(j.dir, ".appdb")
+		if fi, err := os.Lstat(appDBDir); err == nil && fi.IsDir() {
+			args = append(args, "--ro-bind", appDBDir, appDBDir)
+		}
+		args = append(args, "--chdir", j.dir)
 	}
 	return append(args, "--remount-ro", "/")
 }
@@ -207,8 +235,12 @@ var (
 )
 
 func sandboxReady() error {
-	if !sandboxRequired() {
+	mode := sandboxMode()
+	if sandboxDisabledMode(mode) {
 		return nil
+	}
+	if !sandboxBwrapMode(mode) {
+		return fmt.Errorf("%w: %q", errSandboxInvalidMode, mode)
 	}
 	probeMu.Lock()
 	defer probeMu.Unlock()
@@ -274,6 +306,14 @@ func oomNote(cg *cgjail.Jail) string {
 }
 
 func SandboxHealth() error { return sandboxReady() }
+
+func ValidateSandboxEnv() error {
+	mode := sandboxMode()
+	if sandboxDisabledMode(mode) || sandboxBwrapMode(mode) {
+		return nil
+	}
+	return fmt.Errorf("%w: %q", errSandboxInvalidMode, mode)
+}
 
 var (
 	identityOnce   sync.Once

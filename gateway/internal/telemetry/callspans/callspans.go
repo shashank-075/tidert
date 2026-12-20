@@ -96,8 +96,11 @@ func (s *Spans) Observe(e db.UsageEvent) {
 	if e.ToolsOffered > 0 {
 		attrs = append(attrs, attribute.Int("gateway.tools_offered", e.ToolsOffered))
 	}
-	if e.UsageSource == db.UsageEstimated {
+	switch e.UsageSource {
+	case db.UsageEstimated:
 		attrs = append(attrs, attribute.Bool("gateway.usage.estimated", true))
+	case db.UsageCounted:
+		attrs = append(attrs, attribute.Bool("gateway.usage.counted", true))
 	}
 	attrs = appendText(attrs, "gateway.app_id", e.AppID)
 	attrs = appendText(attrs, "gateway.session_id", e.ExternalSID)

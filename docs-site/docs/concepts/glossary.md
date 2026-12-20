@@ -13,7 +13,7 @@ Terms used when writing TideRT app YAML.
 | **Agent** | An LLM-backed role with brain, system prompt, and tools. Declared under `agents:`. |
 | **App** | One deployable unit: an `app.yaml` plus optional bundle files (prompts, skills, …). Identified by `app.app_id`. |
 | **Brain** | Model config under `agents[].brain` (provider, model, backend, credentials, context). |
-| **Bundle** | App directory with `app.yaml` and optional `prompts/`, `skills/`, `behavior/`, `assets/`. |
+| **Bundle** | App directory with `app.yaml` and optional `prompts/`, `skills/`, `assets/`. |
 | **Capability** | Permission on tools: `grant`, `deny`, `approve` under `tools.capabilities`. |
 | **Channel** | Background I/O declared under `tools.modules.channels.config.providers` (webhook, cron, rss, telegram, discord, whatsapp, …). |
 | **Compaction** | Summarising or trimming old messages when context fills up (`brain.context` / `compact_context` hooks). |

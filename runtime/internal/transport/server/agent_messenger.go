@@ -198,6 +198,22 @@ func (d *Daemon) sessionOwnerApp(sid string) (owner, appID string, err error) {
 	if sid == "" {
 		return "", "", fmt.Errorf("session id required")
 	}
+	if st, ok := d.sessionStore.LoadedState(sid); ok && st != nil {
+		st.RLock()
+		owner = st.UserID
+		appID = st.AppID
+		first := st.FirstSeq
+		st.RUnlock()
+		if first == 0 {
+			return "", "", fmt.Errorf("session %q not found", sid)
+		}
+		return owner, appID, nil
+	}
+	if d.sessionPaths.Root != "" {
+		if meta, merr := sessionstore.ReadMetaCached(d.sessionPaths.MetaFile(sid)); merr == nil && meta != nil && meta.FirstSeq > 0 && meta.UserID != "" && meta.AppID != "" {
+			return meta.UserID, meta.AppID, nil
+		}
+	}
 	state, err := d.sessionStore.State(sid)
 	if err != nil {
 		return "", "", fmt.Errorf("load session: %w", err)

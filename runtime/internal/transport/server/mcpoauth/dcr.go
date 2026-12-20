@@ -28,6 +28,9 @@ func registerClient(ctx context.Context, client *http.Client, registrationEndpoi
 	if registrationEndpoint == "" {
 		return dcrResponse{}, fmt.Errorf("mcpoauth: authorization server offers no dynamic-registration endpoint")
 	}
+	if !oauthEndpointSecure(registrationEndpoint) {
+		return dcrResponse{}, fmt.Errorf("mcpoauth: insecure dynamic-registration endpoint %q", registrationEndpoint)
+	}
 	buf, err := json.Marshal(dcrRequest{
 		ClientName:              clientName,
 		RedirectURIs:            []string{redirectURI},

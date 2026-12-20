@@ -189,30 +189,6 @@ func TestContract(t *testing.T) {
 			},
 		},
 
-		// ── Anthropic: extract_system ───────────────────────────────
-		{
-			name:     "anthropic_extract_system_to_top_level",
-			provider: "anthropic",
-			model:    "claude-sonnet-4-7",
-			input: &Request{
-				Messages: []Message{
-					{Role: "system", Content: "You are helpful."},
-					{Role: "user", Content: "hi"},
-				},
-				Params: map[string]any{"max_tokens": 1024},
-			},
-			assert: func(t *testing.T, out *Request) {
-				if out.System != "You are helpful." {
-					t.Errorf("expected System=%q, got %q", "You are helpful.", out.System)
-				}
-				for _, m := range out.Messages {
-					if m.Role == "system" {
-						t.Errorf("system message should be removed from messages slice")
-					}
-				}
-			},
-		},
-
 		// ── Anthropic: default_max_tokens ───────────────────────────
 		{
 			name:     "anthropic_default_max_tokens_when_absent",

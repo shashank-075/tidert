@@ -42,7 +42,11 @@ func (d *Daemon) v1ListenFamily(owner, root string) (*v1Live, error) {
 }
 
 func v1FamilySender(w io.Writer, root string, folder func(string) string, since uint64, settled bool) func(sessionstore.Event) bool {
-	own := v1EventSender(w, root, folder(root), since, settled)
+	return v1FamilySenderOpts(w, root, folder, since, settled, false)
+}
+
+func v1FamilySenderOpts(w io.Writer, root string, folder func(string) string, since uint64, settled, showInternal bool) func(sessionstore.Event) bool {
+	own := v1EventSenderOpts(w, root, folder(root), since, settled, showInternal)
 	last := map[string]uint64{}
 	return func(ev sessionstore.Event) bool {
 		if ev.SessionID == root {
@@ -56,8 +60,8 @@ func v1FamilySender(w io.Writer, root string, folder func(string) string, since 
 		if !ok {
 			return false
 		}
-		if kind == "approval.requested" {
-			data["params"] = paramsInFolder(data["params"], folder(ev.SessionID))
+		if !v1DecorateEventData(kind, data, folder(ev.SessionID), showInternal) {
+			return false
 		}
 		data["seq"] = ev.Seq
 		data["conversation"] = v1PublicID(ev.SessionID)
@@ -92,7 +96,8 @@ func (d *Daemon) v1StreamFamily(w http.ResponseWriter, r *http.Request, root str
 	}
 	defer l.stop()
 	v1OpenStream(w)
-	send := v1FamilySender(w, root, d.sessionFolder, since, settled)
+	showInternal := r.URL.Query().Get("internal") == "true"
+	send := v1FamilySenderOpts(w, root, d.sessionFolder, since, settled, showInternal)
 	if stop := d.v1ReplayFamily(r, root, since, send); stop {
 		flusher.Flush()
 		return

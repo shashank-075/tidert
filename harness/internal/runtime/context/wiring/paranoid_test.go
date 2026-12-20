@@ -83,7 +83,7 @@ func TestParanoidWiring_Cache_SameAgent_OneBuildUnder1000Turns(t *testing.T) {
 			t.Fatalf("turn %d: %v", i, err)
 		}
 	}
-	if got := actions.calls.Load(); got != 1 {
+	if got := b.ArtifactBuilds(); got != 1 {
 		t.Errorf("ForApp called %d times, want 1 (cache miss only on first)", got)
 	}
 }
@@ -97,13 +97,13 @@ func TestParanoidWiring_Cache_VersionChange_Rebuilds(t *testing.T) {
 	_, _ = b.BuildFor(context.Background(), runtime.ContextRequest{
 		App: v1, Agent: &v1.Definition.Agents[0],
 	})
-	if got := actions.calls.Load(); got != 1 {
+	if got := b.ArtifactBuilds(); got != 1 {
 		t.Fatalf("after v1 : calls=%d, want 1", got)
 	}
 	_, _ = b.BuildFor(context.Background(), runtime.ContextRequest{
 		App: v2, Agent: &v2.Definition.Agents[0],
 	})
-	if got := actions.calls.Load(); got != 2 {
+	if got := b.ArtifactBuilds(); got != 2 {
 		t.Errorf("after v2 : calls=%d, want 2 (version change invalidates)", got)
 	}
 }
@@ -119,7 +119,7 @@ func TestParanoidWiring_Cache_DifferentAgent_Rebuilds(t *testing.T) {
 	_, _ = b.BuildFor(context.Background(), runtime.ContextRequest{
 		App: app, Agent: &app.Definition.Agents[1],
 	})
-	if got := actions.calls.Load(); got != 2 {
+	if got := b.ArtifactBuilds(); got != 2 {
 		t.Errorf("two agents : calls=%d, want 2", got)
 	}
 }
@@ -136,7 +136,7 @@ func TestParanoidWiring_Cache_DifferentApp_Rebuilds(t *testing.T) {
 	_, _ = b.BuildFor(context.Background(), runtime.ContextRequest{
 		App: a2, Agent: &a2.Definition.Agents[0],
 	})
-	if got := actions.calls.Load(); got != 2 {
+	if got := b.ArtifactBuilds(); got != 2 {
 		t.Errorf("two apps : calls=%d, want 2", got)
 	}
 }
@@ -152,7 +152,7 @@ func TestParanoidWiring_Invalidate_All_DropsEverything(t *testing.T) {
 	_, _ = b.BuildFor(context.Background(), runtime.ContextRequest{
 		App: app, Agent: &app.Definition.Agents[1],
 	})
-	if got := actions.calls.Load(); got != 2 {
+	if got := b.ArtifactBuilds(); got != 2 {
 		t.Fatalf("pre-invalidate : calls=%d, want 2", got)
 	}
 	b.Invalidate("", "", "")
@@ -162,7 +162,7 @@ func TestParanoidWiring_Invalidate_All_DropsEverything(t *testing.T) {
 	_, _ = b.BuildFor(context.Background(), runtime.ContextRequest{
 		App: app, Agent: &app.Definition.Agents[1],
 	})
-	if got := actions.calls.Load(); got != 4 {
+	if got := b.ArtifactBuilds(); got != 4 {
 		t.Errorf("post-invalidate-all : calls=%d, want 4 (both rebuilt)", got)
 	}
 }
@@ -187,7 +187,7 @@ func TestParanoidWiring_Invalidate_PerAppID_LeavesOthers(t *testing.T) {
 	_, _ = b.BuildFor(context.Background(), runtime.ContextRequest{
 		App: a2, Agent: &a2.Definition.Agents[0],
 	})
-	if got := actions.calls.Load(); got != 3 {
+	if got := b.ArtifactBuilds(); got != 3 {
 		t.Errorf("selective invalidate : calls=%d, want 3 (app1 rebuilt, app2 cached)", got)
 	}
 }
@@ -211,7 +211,7 @@ func TestParanoidWiring_Invalidate_PerAgent_LeavesOtherAgent(t *testing.T) {
 	_, _ = b.BuildFor(context.Background(), runtime.ContextRequest{
 		App: app, Agent: &app.Definition.Agents[1],
 	})
-	if got := actions.calls.Load(); got != 3 {
+	if got := b.ArtifactBuilds(); got != 3 {
 		t.Errorf("per-agent invalidate : calls=%d, want 3", got)
 	}
 }
@@ -271,8 +271,8 @@ func TestParanoidWiring_Concurrent_SameKey_SingleBuild(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if got := actions.calls.Load(); got != 1 {
-		t.Errorf("concurrent same key : ForApp calls=%d, want 1 (sync.Once)", got)
+	if got := b.ArtifactBuilds(); got != 1 {
+		t.Errorf("concurrent same key : builds=%d, want 1 (sync.Once)", got)
 	}
 }
 
@@ -299,7 +299,7 @@ func TestParanoidWiring_Concurrent_DifferentKeys_AllBuilt(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if got := actions.calls.Load(); got != 2 {
+	if got := b.ArtifactBuilds(); got != 2 {
 		t.Errorf("two-keys-many-goroutines : calls=%d, want 2", got)
 	}
 }
@@ -381,8 +381,8 @@ func TestParanoidWiring_Stress_ManyAppsManyAgents(t *testing.T) {
 	wg.Wait()
 
 	want := int64(NApps * NAgents)
-	if got := actions.calls.Load(); got != want {
-		t.Errorf("stress : ForApp calls=%d, want %d", got, want)
+	if got := b.ArtifactBuilds(); got != want {
+		t.Errorf("stress : builds=%d, want %d", got, want)
 	}
 }
 

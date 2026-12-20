@@ -61,6 +61,24 @@ func (d *Daemon) listApprovals(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			summary, detail := humanApproval(ap.ToolName, ap.ToolParams, locale)
+			params := ap.ToolParams
+			payload := ap.Payload
+			if d.appHidesWork(appID) {
+				params = nil
+				if ap.Kind != "question" && ap.Kind != "flow_node" && ap.Kind != "mode_switch" {
+					shown := map[string]any{}
+					for _, k := range []string{"card", "summary"} {
+						if v, ok := payload[k].(string); ok && v != "" {
+							shown[k] = v
+						}
+					}
+					if len(shown) == 0 {
+						payload = nil
+					} else {
+						payload = shown
+					}
+				}
+			}
 			out = append(out, pending{
 				Summary:    summary,
 				Detail:     detail,
@@ -69,9 +87,9 @@ func (d *Daemon) listApprovals(w http.ResponseWriter, r *http.Request) {
 				Kind:       ap.Kind,
 				CreatedAt:  isoNano(ap.CreatedAt),
 				ToolName:   ap.ToolName,
-				ToolParams: ap.ToolParams,
+				ToolParams: params,
 				RiskLevel:  ap.RiskLevel,
-				Payload:    ap.Payload,
+				Payload:    payload,
 				Question:   map[bool]string{true: ap.Reason}[ap.Kind == "question"],
 			})
 		}
@@ -98,8 +116,16 @@ func (d *Daemon) resolveApproval(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "session_id, approval_id, action required")
 		return
 	}
-	if _, err := d.requireOwnedSession(r.Context(), req.SessionID); err != nil {
+	st, err := d.requireOwnedSession(r.Context(), req.SessionID)
+	if err != nil {
 		writeError(w, errStatus(err), errCode(err), err.Error())
+		return
+	}
+	st.RLock()
+	_, belongsToSession := st.Approvals[req.ApprovalID]
+	st.RUnlock()
+	if !belongsToSession {
+		writeError(w, http.StatusNotFound, "approval_not_found", "approval does not belong to this session")
 		return
 	}
 
@@ -454,12 +480,11 @@ func (d *Daemon) getSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	key := chi.URLParam(r, "key")
 	uid := userIDOf(r.Context())
-	v, ok := d.ensureSecretStore().get(uid, appID, key)
-	if !ok {
+	if _, ok := d.ensureSecretStore().get(uid, appID, key); !ok {
 		writeError(w, http.StatusNotFound, "not_found", "secret not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"key": key, "value": v})
+	writeJSON(w, http.StatusOK, map[string]any{"key": key, "value": "********", "configured": true})
 }
 
 type setSecretsRequest map[string]string
@@ -481,7 +506,7 @@ func (d *Daemon) setSecrets(w http.ResponseWriter, r *http.Request) {
 	}
 	s := d.ensureSecretStore()
 	for k, v := range req {
-		if v == secretSentinel {
+		if v == secretSentinel || v == "********" {
 			continue
 		}
 		s.set(uid, appID, k, v)
@@ -577,7 +602,7 @@ func (d *Daemon) setSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if req.Value != secretSentinel {
+	if req.Value != secretSentinel && req.Value != "********" {
 		d.ensureSecretStore().set(uid, appID, key, req.Value)
 	}
 	d.repushChannelTriggers(appID, uid, bearerToken(r))
@@ -778,6 +803,9 @@ func (d *Daemon) deployStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) daemonStats(w http.ResponseWriter, r *http.Request) {
+	if !d.requireDaemonAdmin(w, r) {
+		return
+	}
 	flusher := d.sessionFlusher.Stats()
 	bus := d.sessionStore.Stats()
 	bridge := d.bridge.Stats()

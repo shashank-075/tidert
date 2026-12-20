@@ -46,5 +46,4 @@ func TestConvertMessages_KeepsImagesAudioAndFiles(t *testing.T) {
 		}
 	}
 	check(convertMessages(req.Messages), "as it came")
-	check(convertMessages(truncationMsgsToOpenAI(openAIToTruncationMsgs(req.Messages))), "after the context was trimmed")
 }

@@ -6,7 +6,9 @@ slug: /
 
 # TideRT
 
-The complete agent backend, ready to plug into your product. You describe
+Ship AI agents in your product without building the backend. Open source, self-hosted.
+
+The open-source backend for AI agents: everything you'd build around LangGraph, in one runtime. You describe
 your agents in a manifest; TideRT runs them behind an API, with durable
 sessions, your end users, MCP tools, human approvals, channels, and a
 model gateway that tracks costs per customer.
@@ -74,7 +76,7 @@ usual top-level blocks:
 | `runtime:` | Mode, turns, timeouts, hooks. | [App config](language/02-app-config.md) |
 | `agents:` | Brains, prompts, multi-agent roles. | [Agents](language/03-agents.md) |
 | `tools:` | Modules, capabilities, channels. | [Tools](language/04-tools.md) |
-| `security:` | Behavior profile, credential schema. | [Security](language/11-security.md) |
+| `security:` | Credential schema, guard. | [Security](language/11-security.md) |
 | `ui:` | Hints for the client that shows the conversation. | [Client UI](language/44-client-manifest.md) |
 | `dev:` | Variables, skills, local helpers. | [Bundle / skills](language/38-bundle-namespaces.md) |
 | `flow:` | Optional fixed pipelines. | [Flows](language/07-flows.md) |

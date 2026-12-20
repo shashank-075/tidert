@@ -25,17 +25,16 @@ import (
 	"github.com/tidert/tidert/gateway/internal/categories"
 	"github.com/tidert/tidert/gateway/internal/credentials"
 	"github.com/tidert/tidert/gateway/internal/db"
+	"github.com/tidert/tidert/gateway/internal/extension"
 	"github.com/tidert/tidert/gateway/internal/globalcost"
 	"github.com/tidert/tidert/gateway/internal/messagenorm"
 	"github.com/tidert/tidert/gateway/internal/metrics"
 	"github.com/tidert/tidert/gateway/internal/models"
-	"github.com/tidert/tidert/gateway/internal/products"
 	"github.com/tidert/tidert/gateway/internal/quota"
 	"github.com/tidert/tidert/gateway/internal/responsecache"
 	"github.com/tidert/tidert/gateway/internal/routehealth"
 	"github.com/tidert/tidert/gateway/internal/routing"
 	"github.com/tidert/tidert/gateway/internal/traces"
-	"github.com/tidert/tidert/gateway/internal/truncation"
 	"github.com/tidert/tidert/gateway/internal/usage"
 )
 
@@ -116,7 +115,7 @@ type ChatHandler struct {
 	ResponseCache *responsecache.Cache
 	Health        *routehealth.Store
 	GlobalCost    *globalcost.Tracker
-	Products      *products.Store
+	ProductCost   extension.CostSink
 }
 
 type usageAccumulator struct {
@@ -135,8 +134,10 @@ type usageAccumulator struct {
 	inlineCacheRead, inlineCacheWrite int
 	// webSearches counts the web searches the provider billed.
 	webSearches int
-	// estimated is true when the provider reported no usage and the gateway estimated the tokens.
-	estimated bool
+	// source says who counted the tokens when the provider reported none: db.UsageCounted or db.UsageEstimated.
+	source string
+	// ended is when the answer was done, for a call whose usage is counted after it.
+	ended time.Time
 }
 
 // Completions is the legacy OpenAI text-only completions endpoint. The
@@ -300,10 +301,41 @@ func (rw *legacyCompletionsResponseRecorder) flush(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
+func (h *ChatHandler) responseCacheScope(r *http.Request) string {
+	uid := userIDFromCtx(r)
+	p, hasP := auth.FromContext(r.Context())
+	if hasP && uid == "" {
+		return ""
+	}
+	planScope := ""
+	if uid != "" && h.Plans != nil {
+		if _, planID, perr := h.Plans.ResolveForUser(r.Context(), uid); perr == nil {
+			planScope = planID
+		}
+	}
+	if uid == "" {
+		uid = "__auth_off__"
+	}
+	tokType, jti, embedUser := "", "", ""
+	if hasP && p != nil {
+		tokType = p.TokenType
+		jti = p.JTI
+		embedUser = p.EmbedUser
+	}
+	endUser := wire.Header(r.Header, "End-User")
+	appID := wire.Header(r.Header, "App-Id")
+	return strings.Join([]string{uid, planScope, tokType, jti, embedUser, endUser, appID}, "\x1f")
+}
+
 func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "failed to read body: "+err.Error())
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body exceeds maximum allowed size")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid_request", "failed to read body")
 		return
 	}
 
@@ -337,37 +369,18 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// "requests" + "messages" metrics, which rate-limit the request
 	// itself, not the spend.
 	if h.ResponseCache != nil && !req.Stream {
-		uid := userIDFromCtx(r)
-		// Include the caller's CURRENT plan_id in the cache key so a plan
-		// change (e.g. PUT /admin/quota/plans/{id} with stricter
-		// allowed_categories) instantly invalidates cached responses for
-		// affected users — they hit a cache miss, run through resolveModel
-		// → FilterByCategory → the plan-gate sentinel returns 403. Without
-		// this, a user whose plan was just locked can keep accessing
-		// models the new plan forbids by re-sending the EXACT same prompt.
-		planScope := ""
-		if uid != "" && h.Plans != nil {
-			if _, planID, perr := h.Plans.ResolveForUser(r.Context(), uid); perr == nil {
-				planScope = planID
-			}
-		}
-		var bodyMap map[string]any
-		if jerr := json.Unmarshal(body, &bodyMap); jerr == nil {
-			scopedUID := uid
-			if planScope != "" {
-				scopedUID = uid + "#" + planScope
-			}
-			if key := responsecache.ComputeKey(scopedUID, bodyMap); key != "" {
-				if cached, servedBy, ok := h.ResponseCache.GetWithMeta(key); ok {
-					w.Header().Set("Content-Type", "application/json")
-					w.Header().Set("X-Runtime-Cache", "hit")
-					_ = json.NewEncoder(w).Encode(cached)
-					// Extract usage from the cached response so the cache-hit
-					// usage_event carries non-zero token counts (lets analytics
-					// answer "how much would have been paid without cache?").
-					promptTokens, completionTokens := extractUsageTokens(cached)
-					h.recordCacheHit(r, req.Model, servedBy, promptTokens, completionTokens)
-					return
+		if scopedUID := h.responseCacheScope(r); scopedUID != "" {
+			var bodyMap map[string]any
+			if jerr := json.Unmarshal(body, &bodyMap); jerr == nil {
+				if key := responsecache.ComputeKey(scopedUID, bodyMap); key != "" {
+					if cached, servedBy, ok := h.ResponseCache.GetWithMeta(key); ok {
+						w.Header().Set("Content-Type", "application/json")
+						w.Header().Set("X-Runtime-Cache", "hit")
+						_ = json.NewEncoder(w).Encode(cached)
+						promptTokens, completionTokens := extractUsageTokens(cached)
+						h.recordCacheHit(r, req.Model, servedBy, promptTokens, completionTokens)
+						return
+					}
 				}
 			}
 		}
@@ -412,6 +425,7 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
 		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": planRestrictionError(blocked.Alias),
 			"detail": map[string]any{
 				"code":     "plan_restriction_no_credential",
 				"category": "authorization",
@@ -431,10 +445,11 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// If we fell back to provider/model split (resolvedModel == nil) AND the
 	// provider isn't one Bifrost knows about, fail fast with a
 	// 404 shape instead of letting the dispatcher hang on an unknown upstream.
-	if resolvedModel == nil && !account.IsKnown(string(provider)) {
+	if resolvedModel == nil && (quota.WalletHoldFrom(r.Context()) != nil || !account.IsKnown(string(provider))) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
 		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error": modelNotFoundError(req.Model),
 			"detail": map[string]any{
 				"code":            "model_not_provided_by_tide",
 				"category":        "configuration",
@@ -460,27 +475,15 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		req.MaxTokens = &capped
 	}
 
-	if resolvedModel != nil && resolvedModel.MaxContextTokens > 0 && len(req.Messages) > 1 {
-		ttMsgs := openAIToTruncationMsgs(req.Messages)
-		if !truncation.CanSkipTokenization(ttMsgs, resolvedModel.MaxContextTokens) {
-			maxOut := 1024
-			if req.MaxTokens != nil {
-				maxOut = *req.MaxTokens
-			}
-			if tokenCount, ok := truncation.CountTokens(model, ttMsgs); ok {
-				if overflow, budget := truncation.CheckOverflow(tokenCount, resolvedModel.MaxContextTokens, maxOut); overflow {
-					kept, dropped := truncation.HeadDrop(ttMsgs, budget, model)
-					if dropped > 0 {
-						req.Messages = truncationMsgsToOpenAI(kept)
-						log.Info().
-							Int("original", len(ttMsgs)).
-							Int("kept", len(kept)).
-							Int("budget", budget).
-							Msg("chat: head-drop truncation")
-					}
-				}
-			}
+	if quota.WalletHoldFrom(r.Context()) != nil {
+		answers := takeOutputLimit(&req)
+		limit, outcome := reserveWallet(r.Context(), resolvedModel, body, req.MaxTokens, answers)
+		if outcome != quota.Reserved {
+			quota.WriteWalletRefusal(w, r.Context(), outcome)
+			return
 		}
+		req.MaxTokens = limit
+		ctxOut = billedToTheEnd(ctxOut, req.Stream)
 	}
 
 	// Wire-format normalisation. Runs BEFORE convertMessages so
@@ -540,86 +543,17 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	attr := chatAttribution(r)
-	attr.body = body
+	if h.Content != nil && h.Content.ContentEnabled() {
+		attr.body = body
+	}
 
 	started := time.Now()
 	if req.Stream {
+		body = nil
 		h.handleStream(w, r, bfCtx, bfReq, started, resolvedModel, attr)
 		return
 	}
 	h.handleUnary(w, r, bfCtx, bfReq, started, resolvedModel, attr, body, req.Models)
-}
-
-func openAIToTruncationMsgs(msgs []openAIChatMessage) []truncation.Message {
-	out := make([]truncation.Message, 0, len(msgs))
-	for _, m := range msgs {
-		tm := truncation.Message{Role: m.Role}
-		switch v := m.Content.(type) {
-		case string:
-			tm.Content = v
-		case []any:
-			for _, p := range v {
-				if obj, ok := p.(map[string]any); ok {
-					t, _ := obj["type"].(string)
-					txt, _ := obj["text"].(string)
-					part := truncation.ContentPart{Type: t, Text: txt}
-					if t != "text" {
-						part.Raw = obj
-					}
-					tm.Parts = append(tm.Parts, part)
-				}
-			}
-		}
-		// Stash tool-use plumbing on the side so head-drop can give it
-		// back unchanged. Truncation only operates on content tokens.
-		if len(m.ToolCalls) > 0 || m.ToolCallID != "" || m.Name != "" {
-			tm.Extra = map[string]any{}
-			if len(m.ToolCalls) > 0 {
-				tm.Extra["tool_calls"] = m.ToolCalls
-			}
-			if m.ToolCallID != "" {
-				tm.Extra["tool_call_id"] = m.ToolCallID
-			}
-			if m.Name != "" {
-				tm.Extra["name"] = m.Name
-			}
-		}
-		out = append(out, tm)
-	}
-	return out
-}
-
-func truncationMsgsToOpenAI(msgs []truncation.Message) []openAIChatMessage {
-	out := make([]openAIChatMessage, 0, len(msgs))
-	for _, m := range msgs {
-		om := openAIChatMessage{Role: m.Role}
-		if m.Content != "" {
-			om.Content = m.Content
-		} else if len(m.Parts) > 0 {
-			parts := []any{}
-			for _, p := range m.Parts {
-				if p.Raw != nil {
-					parts = append(parts, p.Raw)
-					continue
-				}
-				parts = append(parts, map[string]any{"type": p.Type, "text": p.Text})
-			}
-			om.Content = parts
-		}
-		if m.Extra != nil {
-			if tcs, ok := m.Extra["tool_calls"].([]map[string]any); ok {
-				om.ToolCalls = tcs
-			}
-			if tcid, ok := m.Extra["tool_call_id"].(string); ok {
-				om.ToolCallID = tcid
-			}
-			if name, ok := m.Extra["name"].(string); ok {
-				om.Name = name
-			}
-		}
-		out = append(out, om)
-	}
-	return out
 }
 
 type chatAttr struct {
@@ -630,12 +564,23 @@ type chatAttr struct {
 }
 
 func chatAttribution(r *http.Request) chatAttr {
+	appID := wire.Header(r.Header, "App-Id")
+	if appID == "" {
+		appID = strings.TrimSpace(r.Header.Get("X-App-Id"))
+	}
+	if appID == "" {
+		appID = strings.TrimSpace(r.Header.Get("X-Title"))
+	}
+	sessionID := wire.Header(r.Header, "Session-Id")
+	if sessionID == "" {
+		sessionID = strings.TrimSpace(r.Header.Get("X-Session-Id"))
+	}
 	attr := chatAttr{
 		RunID:         wire.Header(r.Header, "Run-Id"),
 		AgentID:       wire.Header(r.Header, "Agent-Id"),
 		AgentRole:     wire.Header(r.Header, "Agent-Role"),
-		AppID:         wire.Header(r.Header, "App-Id"),
-		SessionID:     wire.Header(r.Header, "Session-Id"),
+		AppID:         appID,
+		SessionID:     sessionID,
 		EndUser:       wire.Header(r.Header, "End-User"),
 		ClientVersion: wire.Header(r.Header, "Version"),
 		Experiment:    wire.Header(r.Header, "Experiment"),
@@ -873,31 +818,17 @@ func (h *ChatHandler) handleUnary(w http.ResponseWriter, r *http.Request, ctx *s
 	// the next cache hit. When caching, the GC reclaims via TTL eviction.
 	cached := false
 	if h.ResponseCache != nil {
-		uid := userIDFromCtx(r)
-		// Store with the same plan-scoped key shape as the lookup site
-		// so a plan change wipes effective access without rebuilding the
-		// cache.
-		planScope := ""
-		if uid != "" && h.Plans != nil {
-			if _, planID, perr := h.Plans.ResolveForUser(r.Context(), uid); perr == nil {
-				planScope = planID
-			}
-		}
-		var bodyMap map[string]any
-		if jerr := json.Unmarshal(rawBody, &bodyMap); jerr == nil {
-			scopedUID := uid
-			if planScope != "" {
-				scopedUID = uid + "#" + planScope
-			}
-			if key := responsecache.ComputeKey(scopedUID, bodyMap); key != "" {
-				// Preserve the original provider attribution so cache
-				// hits show up correctly in usage_events.served_by.
-				origServedBy := ""
-				if resp != nil && resp.ExtraFields.Provider != "" {
-					origServedBy = string(resp.ExtraFields.Provider)
+		if scopedUID := h.responseCacheScope(r); scopedUID != "" {
+			var bodyMap map[string]any
+			if jerr := json.Unmarshal(rawBody, &bodyMap); jerr == nil {
+				if key := responsecache.ComputeKey(scopedUID, bodyMap); key != "" {
+					origServedBy := ""
+					if resp != nil && resp.ExtraFields.Provider != "" {
+						origServedBy = string(resp.ExtraFields.Provider)
+					}
+					h.ResponseCache.SetWithMeta(key, out, origServedBy)
+					cached = true
 				}
-				h.ResponseCache.SetWithMeta(key, out, origServedBy)
-				cached = true
 			}
 		}
 	}
@@ -1114,6 +1045,9 @@ func (h *ChatHandler) markUpstreamFailure(credID, errClass, errMsg string, statu
 		cooldownS = 30
 	}
 	switch {
+	case status == 400 || status == 413 || status == 422:
+		// The request was refused, not the provider: a conversation too long
+		// for the model says nothing about the route.
 	case status == 401 || status == 403:
 		// Auth invalid — credential is broken until rotated. Block
 		// for 5 minutes so the dashboard can show the operator without
@@ -1290,7 +1224,7 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 	// OpenAI-shaped clients receive the right signal even though the
 	// raw text already streamed past. Index by choice index to support
 	// multi-choice streams.
-	xmlBuffer := map[int]*strings.Builder{}
+	var xmlBuffer map[int]*strings.Builder
 	streamID := ""
 	xmlLastModel := ""
 
@@ -1321,7 +1255,9 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 	// credential only; if you want full mid-stream failover, the unary
 	// path covers it.
 	if servingCredID != "" {
-		w.Header().Set("X-Runtime-Served-By", servingCredID)
+		if req.Provider != "" {
+			w.Header().Set("X-Runtime-Provider", string(req.Provider))
+		}
 		w.Header().Set("X-Runtime-Attempts", "1")
 	}
 	w.WriteHeader(http.StatusOK)
@@ -1332,8 +1268,7 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 		select {
 		case <-notify:
 			log.Debug().Msg("client disconnected mid-stream")
-			fillMissingUsage(&acc, req, &generated)
-			h.recordStream(r, req, started, acc, "client_disconnect", resolved, attr, nil)
+			h.recordStreamEnd(r, req, started, acc, &generated, "client_disconnect", resolved, attr, nil)
 			return
 		case chunk, ok := <-stream:
 			if !ok {
@@ -1365,8 +1300,7 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 					metrics.StreamTruncatedTotal.WithLabelValues(string(req.Provider), req.Model).Inc()
 					_ = writeSSELiteral(w, "[DONE]")
 					flusher.Flush()
-					fillMissingUsage(&acc, req, &generated)
-					h.recordStream(r, req, started, acc, "stream_truncated", resolved, attr, nil)
+					h.recordStreamEnd(r, req, started, acc, &generated, "stream_truncated", resolved, attr, nil)
 					return
 				}
 				// Before the [DONE] sentinel, check if the accumulated
@@ -1377,24 +1311,21 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 				emitXMLToolCallsCorrection(w, flusher, xmlBuffer, streamID, xmlLastModel)
 				_ = writeSSELiteral(w, "[DONE]")
 				flusher.Flush()
-				fillMissingUsage(&acc, req, &generated)
-				h.recordStream(r, req, started, acc, "", resolved, attr, nil)
+				h.recordStreamEnd(r, req, started, acc, &generated, "", resolved, attr, nil)
 				return
 			}
 			if chunk == nil {
 				continue
 			}
 			if chunk.BifrostError != nil {
-				_ = writeSSEEvent(w, map[string]any{
-					"error": map[string]any{
-						"message": errMessage(chunk.BifrostError),
-						"type":    "upstream_error",
-					},
-				})
+				streamErr := map[string]any{"message": errMessage(chunk.BifrostError), "type": "upstream_error"}
+				if msg := errMessage(chunk.BifrostError); isContextLengthRefusal(chunk.BifrostError, msg) {
+					streamErr = contextLengthError(msg)
+				}
+				_ = writeSSEEvent(w, map[string]any{"error": streamErr})
 				_ = writeSSELiteral(w, "[DONE]")
 				flusher.Flush()
-				fillMissingUsage(&acc, req, &generated)
-				h.recordStream(r, req, started, acc, "upstream_error", resolved, attr, chunk.BifrostError)
+				h.recordStreamEnd(r, req, started, acc, &generated, "upstream_error", resolved, attr, chunk.BifrostError)
 				return
 			}
 			// Track the terminal marker BEFORE forwarding so the early
@@ -1420,18 +1351,13 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 					if d.Content == nil || *d.Content == "" {
 						continue
 					}
-					buf, ok := xmlBuffer[ch.Index]
-					if !ok {
-						buf = &strings.Builder{}
-						xmlBuffer[ch.Index] = buf
-					}
-					buf.WriteString(*d.Content)
+					captureStreamXMLCandidate(&xmlBuffer, ch.Index, *d.Content)
 				}
 			}
 			if streamID == "" {
 				streamID = streamResponseID(chunk)
 			}
-			if err := writeSSEEvent(w, bifrostStreamChunkToLiteLLM(chunk, streamID)); err != nil {
+			if err := writeSSEStreamChunk(w, chunk, streamID); err != nil {
 				log.Warn().Err(err).Msg("failed to write stream chunk")
 				continue
 			}
@@ -1610,20 +1536,27 @@ func (h *ChatHandler) recordResponseWithTrail(
 	if len(failoverTrail) > 0 {
 		event.FailoverTrail = failoverTrail
 	}
+	reportedPrompt := event.PromptTokens
+	event.ContextParts = func() map[string]any { return promptBreakdown(req, reportedPrompt) }
+	finish := func(r *http.Request, event db.UsageEvent) {
+		event.EffectiveTokensTotal = event.PromptTokens + event.CompletionTokens
+		attachCost(&event, m, reportedCost(resp.Usage, resp.ExtraFields))
+		h.offerContent(&event, started, attr, resp.Choices)
+		h.Recorder.Record(event)
+		h.incrementQuota(r, event, m)
+		if h.GlobalCost != nil && event.UpstreamCostUSD > 0 {
+			h.GlobalCost.Record(event.UpstreamCostUSD)
+		}
+		emitChatMetrics(event, "ok")
+	}
 	if event.PromptTokens == 0 && event.CompletionTokens == 0 {
-		event.PromptTokens = promptTokens(req)
-		event.CompletionTokens = truncation.TextTokens(req.Model, choicesText(resp.Choices))
-		event.UsageSource = db.UsageEstimated
+		usageLater(r, func(r *http.Request) {
+			event.PromptTokens, event.CompletionTokens, event.UsageSource = countUsage(req, choicesText(resp.Choices))
+			finish(r, event)
+		})
+		return
 	}
-	event.EffectiveTokensTotal = event.PromptTokens + event.CompletionTokens
-	attachCost(&event, m, reportedCost(resp.Usage, resp.ExtraFields))
-	h.offerContent(&event, started, attr, resp.Choices)
-	h.Recorder.Record(event)
-	h.incrementQuota(r, event, m)
-	if h.GlobalCost != nil && event.UpstreamCostUSD > 0 {
-		h.GlobalCost.Record(event.UpstreamCostUSD)
-	}
-	emitChatMetrics(event, "ok")
+	finish(r, event)
 }
 
 func attachAttribution(e *db.UsageEvent, attr chatAttr) {
@@ -1694,9 +1627,15 @@ func (h *ChatHandler) recordStream(r *http.Request, req *schemas.BifrostChatRequ
 		event.CacheReadTokens = max(event.CacheReadTokens, acc.inlineCacheRead)
 	}
 	event.EffectiveTokensTotal = acc.prompt + acc.completion
-	if acc.estimated {
-		event.UsageSource = db.UsageEstimated
+	if !acc.ended.IsZero() {
+		event.LatencyMS = acc.ended.Sub(started).Milliseconds()
 	}
+	reportedPrompt := acc.prompt
+	if acc.source != "" {
+		event.UsageSource = acc.source
+		reportedPrompt = 0
+	}
+	event.ContextParts = func() map[string]any { return promptBreakdown(req, reportedPrompt) }
 	event.FinishReason = acc.finish
 	if !acc.firstAt.IsZero() {
 		event.FirstTokenMS = acc.firstAt.Sub(started).Milliseconds()
@@ -1791,6 +1730,15 @@ func (h *ChatHandler) tryAlternativeAlias(r *http.Request, alias string, rawBody
 	}
 	altReq.Model = alias
 	captureExtraParams(&altReq, rawBody)
+	if quota.WalletHoldFrom(r.Context()) != nil {
+		answers := takeOutputLimit(&altReq)
+		limit, outcome := reserveWallet(r.Context(), resolved, rawBody, altReq.MaxTokens, answers)
+		if outcome != quota.Reserved {
+			return nil, nil, "", 0, nil, nil, false
+		}
+		altReq.MaxTokens = limit
+		ctxOut = billedToTheEnd(ctxOut, false)
+	}
 	normalizeRequestForProvider(&altReq, string(provider), realModel)
 
 	messages := convertMessages(altReq.Messages)
@@ -1890,17 +1838,12 @@ func enrichResponseWithProviderAndCost(out map[string]any, resp *schemas.Bifrost
 // came from the primary route or a fallback, and which providers were
 // tried — all without rebuilding the data from the admin/usage event
 // store.
-func emitFailoverHeaders(w http.ResponseWriter, resp *schemas.BifrostChatResponse, attempts int, trail []string) {
+func emitFailoverHeaders(w http.ResponseWriter, resp *schemas.BifrostChatResponse, attempts int, _ []string) {
 	if resp != nil && resp.ExtraFields.Provider != "" {
 		w.Header().Set("X-Runtime-Provider", string(resp.ExtraFields.Provider))
 	}
 	if attempts > 0 {
 		w.Header().Set("X-Runtime-Attempts", fmt.Sprintf("%d", attempts))
-	}
-	if len(trail) > 0 {
-		// Comma-joined credential IDs (UUIDs). Caller can parse without
-		// JSON decoding.
-		w.Header().Set("X-Runtime-Failover-Trail", strings.Join(trail, ","))
 	}
 }
 
@@ -1984,10 +1927,7 @@ func extractUsageTokens(cached any) (int, int) {
 }
 
 func (h *ChatHandler) incrementQuota(r *http.Request, e db.UsageEvent, m *models.Model) {
-	if sub, ok := products.FromContext(r.Context()); ok {
-		if e.TotalCostUSD > 0 {
-			h.Products.Record(sub, e.TotalCostUSD)
-		}
+	if h.ProductCost != nil && h.ProductCost(r.Context(), e.TotalCostUSD) {
 		return
 	}
 	if h.Quota == nil || e.UserID == "" {
@@ -2734,6 +2674,10 @@ func writeError(w http.ResponseWriter, code int, errType, msg string) {
 }
 
 func writeBifrostError(w http.ResponseWriter, bfErr *schemas.BifrostError) {
+	if msg := errMessage(bfErr); isContextLengthRefusal(bfErr, msg) {
+		writeContextLengthExceeded(w, msg)
+		return
+	}
 	code := http.StatusInternalServerError
 	if bfErr.StatusCode != nil {
 		code = *bfErr.StatusCode

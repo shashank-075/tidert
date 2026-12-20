@@ -353,7 +353,10 @@ func TestTurnTrace_ContextCompactionAndSummariesAreMarkedOnTheTurn(t *testing.T)
 		{Type: sessionstore.EventTurnStarted, SessionID: "s1", TsUnixNano: at(0), Turn: turn},
 		{Type: sessionstore.EventContextTokens, SessionID: "s1", TsUnixNano: at(1), CtxTokens: &sessionstore.ContextTokensPayload{Total: 240000, Limit: 251904, Window: 256000, Pressure: 0.95}},
 		{Type: sessionstore.EventContextCompacting, SessionID: "s1", TsUnixNano: at(2), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize"}},
-		{Type: sessionstore.EventContextCompacted, SessionID: "s1", TsUnixNano: at(3), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize", TokensBefore: 240000, TokensFreed: 0, MessagesDropped: 0}},
+		{Type: sessionstore.EventContextCompacted, SessionID: "s1", TsUnixNano: at(3), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize", TokensBefore: 240000, TokensFreed: 0, MessagesDropped: 0,
+			Reason: "threshold", MeasuredTokens: 240000, TriggerTokens: 238904}},
+		{Type: sessionstore.EventContextCompacted, SessionID: "s1", TsUnixNano: at(3), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize", CutoffSeq: 4, Reason: "recap_update"}},
+		{Type: sessionstore.EventContextCompacted, SessionID: "s1", TsUnixNano: at(3), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "unapplied", Reason: "threshold"}},
 		{Type: sessionstore.EventContextSummaryPrepared, SessionID: "s1", TsUnixNano: at(4), CtxSummary: &sessionstore.ContextSummaryPayload{Summary: "recap", InputTokens: 180000, Model: "m"}},
 		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(5), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
 	} {
@@ -367,10 +370,17 @@ func TestTurnTrace_ContextCompactionAndSummariesAreMarkedOnTheTurn(t *testing.T)
 	for _, e := range ended[0].Events() {
 		got[e.Name] = e
 	}
-	for _, name := range []string{"context measured", "context compacting", "context compacted", "summary prepared"} {
+	for _, name := range []string{"context measured", "context compacting", "context compacted", "recap updated", "compaction not applied", "summary prepared"} {
 		if _, ok := got[name]; !ok {
 			t.Fatalf("the turn has no %q event: %v", name, got)
 		}
+	}
+	facts := map[string]string{}
+	for _, kv := range got["context compacted"].Attributes {
+		facts[string(kv.Key)] = kv.Value.Emit()
+	}
+	if facts["tide.compact.reason"] != "threshold" || facts["tide.compact.measured_tokens"] != "240000" || facts["tide.compact.trigger_tokens"] != "238904" {
+		t.Fatalf("a compaction says why it fired and on which sizes: %v", facts)
 	}
 	freed := int64(-1)
 	for _, kv := range got["context compacted"].Attributes {
@@ -690,6 +700,8 @@ func TestTurnTrace_DiscoveryCallsNameTheirTargetAndQuery(t *testing.T) {
 		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "context_builder.search_tools"}},
 		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(3), Tool: &sessionstore.ToolPayload{CallID: "c2", Name: "context_builder.execute_tool", Arguments: map[string]any{"name": "shop.refund_order", "args": map[string]any{}}}},
 		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(4), Tool: &sessionstore.ToolPayload{CallID: "c2", Name: "context_builder.execute_tool"}},
+		{Type: sessionstore.EventToolCall, SessionID: "s1", TsUnixNano: at(4), Tool: &sessionstore.ToolPayload{CallID: "c3", Name: "context_builder.use_skill", Arguments: map[string]any{"command": "/refund-tone"}}},
+		{Type: sessionstore.EventToolResult, SessionID: "s1", TsUnixNano: at(5), Tool: &sessionstore.ToolPayload{CallID: "c3", Name: "context_builder.use_skill"}},
 		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(5), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
 	} {
 		rec.Observe(ev)
@@ -703,6 +715,9 @@ func TestTurnTrace_DiscoveryCallsNameTheirTargetAndQuery(t *testing.T) {
 	}
 	if target := attr(got["tool context_builder.execute_tool"], "tide.tool.target").AsString(); target != "shop.refund_order" {
 		t.Fatalf("execute target = %q", target)
+	}
+	if skill := attr(got["tool context_builder.use_skill"], "tide.skill.name").AsString(); skill != "refund-tone" {
+		t.Fatalf("skill loaded = %q", skill)
 	}
 	if v := attr(got["tool context_builder.search_tools"], "tide.tool.target"); v.Type() != attribute.INVALID {
 		t.Fatalf("a search has no target: %v", v)
@@ -786,4 +801,55 @@ func TestTurnTrace_TheMemorysWorkIsInTheTrace(t *testing.T) {
 	if node := byName["memory tree node"]; node == nil || value(node.Attributes(), "tide.tree.level").AsInt64() != 2 {
 		t.Fatalf("the tree node is not in the trace: %+v", node)
 	}
+}
+
+func TestTurnTrace_ASearchSaysHowItWasRankedAndHowLongTheDecisionTook(t *testing.T) {
+	rec, spans := recorder(t)
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "q1", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t1", AgentID: "assistant"}},
+		{Type: sessionstore.EventToolCall, SessionID: "q1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "context_builder.search_tools"}},
+		{Type: sessionstore.EventToolResult, SessionID: "q1", TsUnixNano: at(2), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "context_builder.search_tools", Status: "completed",
+			Metadata: map[string]any{"search_ranking": "decision", "search_decision": "ok", "search_decision_ms": float64(307)}}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "q1", TsUnixNano: at(3), Turn: &sessionstore.TurnPayload{TurnID: "t1", Status: "done", Phase: "done"}},
+	} {
+		rec.Observe(ev)
+	}
+	found := false
+	for _, s := range spans.Ended() {
+		if s.Name() != "tool context_builder.search_tools" {
+			continue
+		}
+		found = true
+		if attr(s, "tide.tool.search.ranking").AsString() != "decision" || attr(s, "tide.tool.search.decision").AsString() != "ok" || attr(s, "tide.tool.search.decision_ms").AsInt64() != 307 {
+			t.Fatal("the search span must carry its ranking, the decision outcome and its duration")
+		}
+	}
+	if !found {
+		t.Fatal("no search span")
+	}
+}
+
+func TestTurnTrace_AGuardedCallSaysWhatTheGuardDecided(t *testing.T) {
+	rec, spans := recorder(t)
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "g1", TsUnixNano: at(0), Turn: &sessionstore.TurnPayload{TurnID: "t1", AgentID: "assistant"}},
+		{Type: sessionstore.EventToolCall, SessionID: "g1", TsUnixNano: at(1), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "crm.void_invoice"}},
+		{Type: sessionstore.EventSecurityDecision, SessionID: "g1", TsUnixNano: at(2), Security: &sessionstore.SecurityDecisionPayload{
+			Gate: "guard", CallID: "c1", Decision: "needs_approval", Rule: "invoices", Reason: "the user did not ask for it (0.11)", Observed: true, DurationMs: 307}},
+		{Type: sessionstore.EventToolResult, SessionID: "g1", TsUnixNano: at(3), Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "crm.void_invoice", Status: "completed"}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "g1", TsUnixNano: at(4), Turn: &sessionstore.TurnPayload{TurnID: "t1", Status: "done", Phase: "done"}},
+	} {
+		rec.Observe(ev)
+	}
+	for _, s := range spans.Ended() {
+		if s.Name() != "tool crm.void_invoice" {
+			continue
+		}
+		if attr(s, "tide.tool.guard.decision").AsString() != "needs_approval" || attr(s, "tide.tool.guard.rule").AsString() != "invoices" ||
+			attr(s, "tide.tool.guard.ms").AsInt64() != 307 || !attr(s, "tide.tool.guard.observed").AsBool() {
+			t.Fatal("the call's span must carry the guard's decision, its rule, its duration and that it was only observed")
+		}
+		return
+	}
+	t.Fatal("no tool span")
 }

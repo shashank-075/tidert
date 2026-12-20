@@ -316,6 +316,24 @@ func handleConfigChange(
 			}
 		}
 
+	case "wallet":
+		if plansReg != nil {
+			if key != "" {
+				plansReg.InvalidateUser(key)
+			} else {
+				plansReg.InvalidateAllUsers()
+			}
+		}
+		if engine != nil {
+			if key != "" {
+				engine.RefreshUserOverage(ctx, key)
+				engine.ClearBlock(key)
+			} else {
+				engine.RefreshOverage(ctx)
+				engine.ClearAllBlocks()
+			}
+		}
+
 	default:
 		// Unknown kind (e.g. older Python publisher with no kind):
 		// fall back to a broad invalidation, same behaviour as the

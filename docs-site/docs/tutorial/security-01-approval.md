@@ -189,6 +189,5 @@ feel paralysed - calibrate.
 - Programmatic approval workflows (channels module → approval
   queue, scheduled triggers + auto-approval logic):
   [Channels](../language/40-channels.md).
-- The behaviour engine adds a different kind of guardrail
-  (rule-based, not approval-based):
-  [Advanced 4 - Behavior engine](advanced-04-behavior.md).
+- To refuse a shell command by its text instead of asking, gate
+  it from a hook: [Tool hooks](../language/31-tool-hooks.md).

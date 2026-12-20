@@ -19,8 +19,9 @@ team does it go to, how complete is this form.
 - the runtime's `workers.llm.gateway_url` points at the gateway;
 - the gateway runs its media service (`gateway-modal`), reached through
   `TIDE_GATEWAY_MODAL_PROXY_URL`;
-- a decision model is registered on the gateway (the Cloudflare Workers AI
-  provider serves them).
+- a decision model is registered on the gateway: the Cloudflare Workers AI
+  provider serves them, and so does any System One service (TypeSafe's Jev or
+  compatible) declared as a provider with `compat: systemone`.
 
 Without them, the action fails with `decisions are not available on this
 server: no gateway configured`. The Docker quick start leaves the media

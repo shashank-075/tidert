@@ -222,7 +222,7 @@ func TestSG5_HTTPApprove_PayloadShape(t *testing.T) {
 	}
 }
 
-func TestSG5_HTTPApprove_UnknownID_NoOp(t *testing.T) {
+func TestSG5_HTTPApprove_UnknownID_IsRefused(t *testing.T) {
 	h := newAPIHarnessWithApprovalRegistry(t)
 	_, body := h.do(t, "POST", "/api/apps/app-1/sessions", "user-A", `{}`)
 	var created map[string]any
@@ -232,8 +232,8 @@ func TestSG5_HTTPApprove_UnknownID_NoOp(t *testing.T) {
 	reqBody := fmt.Sprintf(
 		`{"session_id":"%s","approval_id":"unknown","action":"grant"}`, sid)
 	code, _ := h.do(t, "POST", "/api/apps/app-1/approve", "user-A", reqBody)
-	if code != http.StatusOK {
-		t.Fatalf("HTTP code = %d, want 200 (no-op resolve is OK)", code)
+	if code != http.StatusNotFound {
+		t.Fatalf("HTTP code = %d, want 404: an approval that is not in the session is never resolved", code)
 	}
 }
 

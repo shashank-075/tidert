@@ -37,13 +37,14 @@ type JWKS struct {
 
 	current atomic.Pointer[jwksSet]
 
-	mu           sync.Mutex
-	resolvedURL  string
-	lastFailUnix atomic.Int64
-	ctx          context.Context
-	cancel       context.CancelFunc
-	wg           sync.WaitGroup
-	started      atomic.Bool
+	mu            sync.Mutex
+	resolvedURL   string
+	lastFailUnix  atomic.Int64
+	lastForceNano atomic.Int64
+	ctx           context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	started       atomic.Bool
 
 	refreshes atomic.Uint64
 	failures  atomic.Uint64
@@ -220,12 +221,27 @@ func (j *JWKS) refreshLoop() {
 	}
 }
 
+const (
+	jwksMaxResponseBytes = 2 << 20
+	jwksForceCooldownMax = 10 * time.Second
+)
+
 func (j *JWKS) allowForceRefresh() bool {
-	last := j.lastFailUnix.Load()
-	if last == 0 {
-		return true
+	if last := j.lastFailUnix.Load(); last != 0 {
+		if time.Since(time.Unix(last, 0)) < j.cfg.FailureBackoff {
+			return false
+		}
 	}
-	return time.Since(time.Unix(last, 0)) >= j.cfg.FailureBackoff
+	cooldown := jwksForceCooldownMax
+	if j.cfg.FailureBackoff > 0 && j.cfg.FailureBackoff < cooldown {
+		cooldown = j.cfg.FailureBackoff
+	}
+	now := time.Now().UnixNano()
+	prev := j.lastForceNano.Load()
+	if prev != 0 && time.Duration(now-prev) < cooldown {
+		return false
+	}
+	return j.lastForceNano.CompareAndSwap(prev, now)
 }
 
 func (j *JWKS) discoverAndFetch(ctx context.Context) error {
@@ -266,7 +282,7 @@ func (j *JWKS) fetchOIDCJWKSURI(ctx context.Context, url string) (string, error)
 		return "", fmt.Errorf("oidc discovery: status %d", resp.StatusCode)
 	}
 	var doc oidcDoc
-	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, jwksMaxResponseBytes)).Decode(&doc); err != nil {
 		return "", err
 	}
 	return doc.JWKSURI, nil
@@ -294,7 +310,7 @@ func (j *JWKS) refreshOnce(ctx context.Context) error {
 		j.recordFailure()
 		return fmt.Errorf("jwks: HTTP %d", resp.StatusCode)
 	}
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, jwksMaxResponseBytes))
 	if err != nil {
 		j.recordFailure()
 		return err

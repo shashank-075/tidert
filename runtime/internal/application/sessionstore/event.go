@@ -189,9 +189,15 @@ type SecurityDecisionPayload struct {
 	RiskLevel      string         `json:"risk_level,omitempty"`
 	ParamsRedacted map[string]any `json:"params,omitempty"`
 	Decision       string         `json:"decision"`
-	Gate           string         `json:"gate"`
-	Reason         string         `json:"reason,omitempty"`
-	Caller         string         `json:"caller"`
+	// CallID, Rule, Observed and DurationMs are set by the guard: the call it judged, the rule that stopped it, whether
+	// the decision was only recorded, and how long the decision model took.
+	CallID     string `json:"call_id,omitempty"`
+	Rule       string `json:"rule,omitempty"`
+	Observed   bool   `json:"observed,omitempty"`
+	DurationMs int64  `json:"duration_ms,omitempty"`
+	Gate       string `json:"gate"`
+	Reason     string `json:"reason,omitempty"`
+	Caller     string `json:"caller"`
 }
 
 type MessagePayload struct {
@@ -311,6 +317,10 @@ type ToolPayload struct {
 	Metadata        map[string]any `json:"metadata,omitempty"`
 }
 
+// ApprovalAnswered is the status of an approval_denied event whose card a message of the user closed: the action was
+// not run, and was not refused.
+const ApprovalAnswered = "answered"
+
 type ApprovalPayload struct {
 	ID      string         `json:"id"`
 	Kind    string         `json:"kind"`
@@ -400,6 +410,8 @@ type QueuePayload struct {
 	// Attachments ride with a queued inject (photos sent while the agent works)
 	// so they land in the conversation with its message.
 	Attachments []BlobRef `json:"attachments,omitempty"`
+	// Speaker is the waiting message's ExtraSpeaker; empty for the user's own words.
+	Speaker string `json:"speaker,omitempty"`
 	// Author, when set, marks this queued inject as an inter-agent message so the
 	// drained event carries the author identity. nil for ordinary user injects.
 	Author *AgentAuthor `json:"author,omitempty"`
@@ -431,6 +443,13 @@ type CompactPayload struct {
 }
 
 type ContextCompactPayload struct {
+	// Reason is why the compaction fired (contextcompact.Cause), and the sizes it was decided on, in tokens: the context,
+	// the compaction point, the most a request may hold, and what the provider counted when it refused a request.
+	Reason           string   `json:"reason,omitempty"`
+	MeasuredTokens   int      `json:"measured_tokens,omitempty"`
+	TriggerTokens    int      `json:"trigger_tokens,omitempty"`
+	LimitTokens      int      `json:"limit_tokens,omitempty"`
+	ProviderTokens   int      `json:"provider_tokens,omitempty"`
 	CutoffSeq        uint64   `json:"cutoff_seq"`
 	Summary          string   `json:"summary,omitempty"`
 	KeepRecent       int      `json:"keep_recent,omitempty"`
@@ -444,11 +463,10 @@ type ContextCompactPayload struct {
 	PinnedSeqs       []uint64 `json:"pinned_seqs,omitempty"`
 	PinnedSet        bool     `json:"pinned_set,omitempty"`
 	// Method is how the older messages were replaced: tree (a cut of the summary tree, no model call), prepared (a
-	// summary written ahead), model (a summary written now), truncate or slide (no summary). ProviderTokens is the
-	// provider's count of the last request when the compaction began; SummaryBytes the size of what replaced them.
-	Method         string `json:"method,omitempty"`
-	ProviderTokens int    `json:"provider_tokens,omitempty"`
-	SummaryBytes   int    `json:"summary_bytes,omitempty"`
+	// summary written ahead), model (a summary written now), truncate or slide (no summary). SummaryBytes is the size
+	// of what replaced them.
+	Method       string `json:"method,omitempty"`
+	SummaryBytes int    `json:"summary_bytes,omitempty"`
 	// Estimated at publish time: the cut lands with this event, so the exact
 	// recount follows as its own context_tokens.
 	Source TokenSource `json:"source,omitempty"`
@@ -473,12 +491,15 @@ type MessageTokensPayload struct {
 }
 
 type ContextTokensPayload struct {
-	Total    int `json:"total"`
-	System   int `json:"system,omitempty"`
-	Tools    int `json:"tools,omitempty"`
-	Messages int `json:"messages,omitempty"`
-	Window   int `json:"window,omitempty"`
-	Limit    int `json:"limit,omitempty"`
+	// Measured is true when Total is the engine's own measure of the next request: it is the context, and no other count
+	// replaces it.
+	Measured bool `json:"measured,omitempty"`
+	Total    int  `json:"total"`
+	System   int  `json:"system,omitempty"`
+	Tools    int  `json:"tools,omitempty"`
+	Messages int  `json:"messages,omitempty"`
+	Window   int  `json:"window,omitempty"`
+	Limit    int  `json:"limit,omitempty"`
 	// WindowKnown says whether Window/Limit are an answer or an absence.
 	// Without it a client cannot tell "this model's window is 0" from "we
 	// could not resolve it yet", and draws a full gauge at 0 % on a session
@@ -496,6 +517,30 @@ type ContextTokensPayload struct {
 	Pressure   float64 `json:"pressure,omitempty"`
 	Available  int     `json:"available,omitempty"`
 	Generation uint64  `json:"generation,omitempty"`
+	// Breakdown is what the context is made of. Absent from events written before it existed.
+	Breakdown *ContextBreakdown `json:"breakdown,omitempty"`
+}
+
+// ContextBreakdown splits a session's context into what it is made of, in tokens of the model's own tokenizer or as
+// its provider counts them. The parts add up to Total, the context's size, unless the provider counted fewer tokens than
+// the pieces hold: Framing is then 0 and not measured. Framing is what the provider adds around the messages:
+// FramingMeasured says it comes from the provider's count of the last request. LastUser is part of User. Exact is false
+// while a piece is still being counted.
+type ContextBreakdown struct {
+	Total           int  `json:"total"`
+	Instructions    int  `json:"instructions"`
+	Tools           int  `json:"tools"`
+	Summary         int  `json:"summary"`
+	Recalls         int  `json:"recalls"`
+	User            int  `json:"user"`
+	LastUser        int  `json:"last_user"`
+	Assistant       int  `json:"assistant"`
+	ToolCalls       int  `json:"tool_calls"`
+	ToolResults     int  `json:"tool_results"`
+	Media           int  `json:"media"`
+	Framing         int  `json:"framing"`
+	FramingMeasured bool `json:"framing_measured"`
+	Exact           bool `json:"exact"`
 }
 
 type ContextSummaryPayload struct {
@@ -604,6 +649,17 @@ func (e Event) HiddenFromClient() bool {
 
 const ExtraInternalNote = "internal_note"
 
+// ExtraSpeaker names who wrote a message that carries the user role but not the user's words: SpeakerRuntime for a text
+// the app's configuration injected, SpeakerContact for a person outside the account who writes on a channel.
+const (
+	ExtraSpeaker   = "speaker"
+	SpeakerUser    = "user"
+	SpeakerTrigger = "trigger"
+	SpeakerAgent   = "agent"
+	SpeakerContact = "contact"
+	SpeakerRuntime = "runtime"
+)
+
 var silentReply = regexp.MustCompile(`^[\s*_\x60"']*NO_REPLY[\s.!*_\x60"']*$`)
 
 func SilentReply(text string) bool {
@@ -629,7 +685,12 @@ func (e Event) ClientView() (Event, bool) {
 		e.Message = &msg
 	}
 	if WorkHidden != nil && e.AppID != "" && WorkHidden(e.AppID) {
-		if e.Type == EventAssistantReasoningDelta || e.Type == EventAssistantDelta {
+		switch e.Type {
+		case EventAssistantReasoningDelta, EventAssistantDelta,
+			EventMemoryRemember, EventMemoryFactAdded,
+			EventGoalSet, EventTodoAdded, EventTodoUpdated, EventToolAllowed,
+			EventCostUpdate, EventTokenUsage, EventContextTokens,
+			EventContextCompacted, EventContextSummaryPrepared:
 			return e, false
 		}
 		e = e.withoutWork()
@@ -678,6 +739,11 @@ func shownApproval(payload map[string]any) map[string]any {
 }
 
 func (e Event) withoutWork() Event {
+	if e.Meta != nil && e.Meta.ContextExtra != "" {
+		meta := *e.Meta
+		meta.ContextExtra = ""
+		e.Meta = &meta
+	}
 	if e.Tool != nil {
 		e.Tool = &ToolPayload{CallID: e.Tool.CallID, Name: e.Tool.Name, Status: e.Tool.Status, LiveTokens: e.Tool.LiveTokens, DurationMs: e.Tool.DurationMs, Parts: shownParts(e.Tool.Parts)}
 	}

@@ -1,14 +1,19 @@
 package server
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tidert/tidert/runtime/pkg/harness"
@@ -38,6 +43,7 @@ var (
 
 type v1Message struct {
 	ID        string  `json:"id"`
+	Seq       uint64  `json:"seq,omitempty"`
 	Role      string  `json:"role"`
 	Content   string  `json:"content"`
 	CreatedAt string  `json:"created_at,omitempty"`
@@ -64,12 +70,34 @@ func v1FromOf(a *sessionstore.AgentAuthor) *v1From {
 }
 
 type v1Approval struct {
-	ID        string         `json:"id"`
-	Kind      string         `json:"kind,omitempty"`
-	Action    string         `json:"action"`
-	Params    map[string]any `json:"params,omitempty"`
-	Risk      string         `json:"risk,omitempty"`
-	CreatedAt string         `json:"created_at,omitempty"`
+	ID            string         `json:"id"`
+	Kind          string         `json:"kind,omitempty"`
+	ResponseType  string         `json:"response_type,omitempty"`
+	Action        string         `json:"action"`
+	Tool          string         `json:"tool,omitempty"`
+	Server        string         `json:"server,omitempty"`
+	CallID        string         `json:"call_id,omitempty"`
+	Params        map[string]any `json:"params,omitempty"`
+	Risk          string         `json:"risk,omitempty"`
+	Card          string         `json:"card,omitempty"`
+	Reason        string         `json:"reason,omitempty"`
+	Guard         any            `json:"guard,omitempty"`
+	Question      string         `json:"question,omitempty"`
+	Content       string         `json:"content,omitempty"`
+	Steps         any            `json:"steps,omitempty"`
+	ApproveLabel  string         `json:"approve_label,omitempty"`
+	DenyLabel     string         `json:"deny_label,omitempty"`
+	Choices       any            `json:"choices,omitempty"`
+	Recommended   string         `json:"recommended,omitempty"`
+	AllowMultiple *bool          `json:"allow_multiple,omitempty"`
+	AllowCustom   *bool          `json:"allow_custom,omitempty"`
+	Form          any            `json:"form,omitempty"`
+	From          string         `json:"from,omitempty"`
+	To            string         `json:"to,omitempty"`
+	FromLabel     string         `json:"from_label,omitempty"`
+	ToLabel       string         `json:"to_label,omitempty"`
+	TimeoutMs     int64          `json:"timeout_ms,omitempty"`
+	CreatedAt     string         `json:"created_at,omitempty"`
 }
 
 // v1Caller is the internal user id conversations belong to; empty when a
@@ -163,44 +191,81 @@ func v1Context(w http.ResponseWriter, r *http.Request, c map[string]any) bool {
 func (d *Daemon) v1Progress(sid string, after uint64) (running bool, replies []v1Message, pending []v1Approval) {
 	running = d.sessionRunner != nil && d.sessionRunner.IsRunning(sid)
 	st, err := d.sessionStore.State(sid)
-	if err != nil {
+	if err != nil || st == nil {
 		return running, nil, nil
 	}
-	snap := st.Snapshot()
-	for _, m := range sessionstore.ClientMessages(snap.Messages) {
-		if m.Seq > after && m.Role == "assistant" && strings.TrimSpace(m.Content) != "" {
+	var rawPending []*sessionstore.ApprovalState
+	st.RLock()
+	for i := range st.Messages {
+		m := st.Messages[i]
+		if m.Seq <= after || m.Role != "assistant" || m.Internal || sessionstore.SilentReply(m.Content) {
+			continue
+		}
+		if strings.TrimSpace(m.Content) != "" {
 			replies = append(replies, v1MessageOf(m))
 		}
 	}
-	folder := d.sessionFolder(sid)
-	for _, a := range snap.Approvals {
+	for _, a := range st.Approvals {
 		if a.Status == "pending" || a.Status == "" {
-			params, _ := paramsInFolder(a.ToolParams, folder).(map[string]any)
-			pending = append(pending, v1Approval{ID: a.ID, Kind: a.Kind, Action: a.ToolName, Params: params, Risk: a.RiskLevel, CreatedAt: v1Nano(a.CreatedAt)})
+			cp := *a
+			if a.Payload != nil {
+				pm := make(map[string]any, len(a.Payload))
+				for k, v := range a.Payload {
+					pm[k] = v
+				}
+				cp.Payload = pm
+			}
+			rawPending = append(rawPending, &cp)
 		}
 	}
-	sort.Slice(pending, func(i, j int) bool { return pending[i].CreatedAt < pending[j].CreatedAt })
+	st.RUnlock()
+
+	if len(rawPending) > 0 {
+		folder := d.sessionFolder(sid)
+		pending = make([]v1Approval, 0, len(rawPending))
+		for _, a := range rawPending {
+			pending = append(pending, v1BuildApprovalView(a, folder))
+		}
+		sort.Slice(pending, func(i, j int) bool { return pending[i].CreatedAt < pending[j].CreatedAt })
+	}
 	return running, replies, pending
 }
 
 var v1RetryableErrors = map[string]bool{
 	"rate_limited": true, "service_unavailable": true, "network_error": true, "timeout": true,
-	"provider_error": true, "session_busy": true, "turn_stalled": true,
+	"provider_error": true, "session_busy": true, "turn_stalled": true, "daemon_restarted": true,
+}
+
+func v1PublicErrorMessage(code, raw string) string {
+	if code == "daemon_restarted" {
+		return "The runtime restarted before this turn finished."
+	}
+	msg := strings.TrimSpace(raw)
+	if msg == "" {
+		return "the agent stopped on an error"
+	}
+	if len([]rune(msg)) > 500 {
+		msg = string([]rune(msg)[:500])
+	}
+	return msg
 }
 
 func (d *Daemon) v1LastError(sid string, after uint64, replies []v1Message) map[string]any {
 	st, err := d.sessionStore.State(sid)
-	if err != nil {
+	if err != nil || st == nil {
 		return nil
 	}
-	snap := st.Snapshot()
-	var last *sessionstore.ErrorEntry
-	for i := range snap.Errors {
-		if snap.Errors[i].Seq > after {
-			last = &snap.Errors[i]
+	var last sessionstore.ErrorEntry
+	hasLast := false
+	st.RLock()
+	for i := range st.Errors {
+		if st.Errors[i].Seq > after {
+			last = st.Errors[i]
+			hasLast = true
 		}
 	}
-	if last == nil {
+	st.RUnlock()
+	if !hasLast {
 		return nil
 	}
 	if n := len(replies); n > 0 {
@@ -212,18 +277,12 @@ func (d *Daemon) v1LastError(sid string, after uint64, replies []v1Message) map[
 	if code == "" {
 		code = "agent_error"
 	}
-	msg := strings.TrimSpace(last.Message)
-	if msg == "" {
-		msg = "the agent stopped on an error"
-	}
-	if len([]rune(msg)) > 500 {
-		msg = string([]rune(msg)[:500])
-	}
+	msg := v1PublicErrorMessage(code, last.Message)
 	return map[string]any{"code": code, "message": msg, "retryable": v1RetryableErrors[code], "at": v1Nano(last.TsUnixNano)}
 }
 
 func v1MessageOf(m sessionstore.Message) v1Message {
-	return v1Message{ID: strconv.FormatUint(m.Seq, 10), Role: m.Role, Content: m.Content, CreatedAt: v1Nano(m.TsUnixNano), From: v1FromOf(m.Author)}
+	return v1Message{ID: strconv.FormatUint(m.Seq, 10), Seq: m.Seq, Role: m.Role, Content: m.Content, CreatedAt: v1Nano(m.TsUnixNano), From: v1FromOf(m.Author)}
 }
 
 func v1Nano(ns int64) string {
@@ -234,8 +293,15 @@ func v1Nano(ns int64) string {
 }
 
 func v1Status(running bool, pending []v1Approval) string {
+	blocking := false
+	for i := range pending {
+		if pending[i].Kind != "mode_switch" {
+			blocking = true
+			break
+		}
+	}
 	switch {
-	case len(pending) > 0:
+	case blocking:
 		return "waiting_approval"
 	case running:
 		return "running"
@@ -244,7 +310,15 @@ func v1Status(running bool, pending []v1Approval) string {
 }
 
 func (d *Daemon) v1ConversationView(sid, agent string) map[string]any {
-	running, _, pending := d.v1Progress(sid, 0)
+	return d.v1ConversationViewFor(nil, sid, agent)
+}
+
+func (d *Daemon) v1ConversationViewFor(r *http.Request, sid, agent string) map[string]any {
+	return d.v1ConversationViewWithSnap(r, sid, agent, nil)
+}
+
+func (d *Daemon) v1ConversationViewWithSnap(r *http.Request, sid, agent string, preSnap *sessionstore.SessionSnapshot) map[string]any {
+	running, replies, pending := d.v1Progress(sid, 0)
 	out := map[string]any{"id": v1PublicID(sid), "agent": agent, "status": v1Status(running, pending), "pending_approvals": nonNil(pending)}
 	if root, _, isRun := v1SplitRun(sid); isRun {
 		run := d.v1RunOf(sid)
@@ -254,18 +328,122 @@ func (d *Daemon) v1ConversationView(sid, agent string) map[string]any {
 		}
 	}
 	if !running && len(pending) == 0 {
-		_, replies, _ := d.v1Progress(sid, 0)
 		if failure := d.v1LastError(sid, 0, replies); failure != nil {
 			out["status"], out["last_error"] = "failed", failure
 		}
 	}
 	if st, err := d.sessionStore.State(sid); err == nil {
+		if running {
+			if retry := st.CurrentRetrySnapshot(); retry != nil {
+				rMap := map[string]any{
+					"attempt":     retry.Attempt,
+					"max":         retry.Max,
+					"message":     v1PublicRetryMessage(retry.Code, retry.Message),
+					"retry_in_ms": retry.RetryInMs,
+				}
+				if retry.Code != "" {
+					rMap["code"] = retry.Code
+				}
+				out["active_retry"] = rMap
+			}
+		}
+		var snap sessionstore.SessionSnapshot
+		if preSnap != nil {
+			snap = *preSnap
+		} else {
+			snap = st.Snapshot()
+		}
+		if !running && len(pending) == 0 && snap.Interrupted && out["status"] == "idle" {
+			out["turn_status"] = "interrupted"
+		}
+		out["title"] = snap.Title
+		out["created_at"] = v1Nano(snap.StartedAtNano)
+		out["last_seq"] = snap.LastSeq
+		if snap.ActiveMode != "" {
+			out["mode"] = snap.ActiveMode
+		} else if r != nil {
+			if dm := d.v1DefaultAgentMode(r.Context(), agent); dm != "" {
+				out["mode"] = dm
+			}
+		}
+		if snap.ReasoningEffort != "" {
+			out["reasoning_effort"] = snap.ReasoningEffort
+		}
+		if r != nil && snap.Workdir != "" {
+			if p := v1PrincipalOf(r.Context()); d.v1PrincipalAllowsWorkdir(r.Context(), p) {
+				out["workdir"] = snap.Workdir
+				if gitInfo := v1InspectGitRepo(snap.Workdir); gitInfo != nil {
+					out["git"] = gitInfo
+				}
+			}
+		}
+		if len(snap.ModelOverrides) > 0 {
+			if m := snap.ModelOverrides[snap.EntryAgent]; m != "" {
+				out["model"] = m
+			} else {
+				for _, v := range snap.ModelOverrides {
+					if v != "" {
+						out["model"] = v
+						break
+					}
+				}
+			}
+		}
+		if cw := d.v1ContextWindowFor(r, snap); cw != nil {
+			out["context_window"] = cw
+		}
+		if snap.TokensIn > 0 || snap.TokensOut > 0 || snap.ReasoningTokens > 0 || snap.CacheReadTokens > 0 || snap.LLMCalls > 0 {
+			usage := map[string]any{
+				"input_tokens":  snap.TokensIn,
+				"output_tokens": snap.TokensOut,
+			}
+			if snap.ReasoningTokens > 0 {
+				usage["reasoning_tokens"] = snap.ReasoningTokens
+			}
+			if snap.CacheReadTokens > 0 {
+				usage["cache_read_tokens"] = snap.CacheReadTokens
+			}
+			if snap.LLMCalls > 0 {
+				usage["llm_calls"] = snap.LLMCalls
+			}
+			out["usage"] = usage
+		}
 		st.RLock()
-		out["title"] = st.Title
-		out["created_at"] = v1Nano(st.StartedAtNano)
+		qRows := append([]sessionstore.QueueEntry(nil), st.Queue...)
 		st.RUnlock()
+		if q := v1QueueOf(qRows); len(q) > 0 {
+			out["queue"] = q
+		}
+		if !d.appHidesWork(agent) {
+			if snap.Goal != "" {
+				out["goal"] = snap.Goal
+			}
+			if todos := v1TodosOf(snap.Todos); len(todos) > 0 {
+				out["todos"] = todos
+			}
+			if len(snap.Widgets) > 0 {
+				out["widgets"] = snap.Widgets
+			}
+			if len(snap.Previews) > 0 {
+				out["previews"] = snap.Previews
+			}
+		}
 	}
 	return out
+}
+
+func (d *Daemon) v1LastSeq(sid string) uint64 {
+	if d.sessionStore == nil {
+		return 0
+	}
+	st, err := d.sessionStore.State(sid)
+	if err != nil || st == nil {
+		return 0
+	}
+	st.RLock()
+	seq := st.LastSeq
+	st.RUnlock()
+	return seq
 }
 
 func nonNil[T any](xs []T) []T {
@@ -363,16 +541,21 @@ func (d *Daemon) v1Watch(sid string) (<-chan struct{}, func()) {
 }
 
 type v1CreateConversationReq struct {
-	Agent   string                `json:"agent"`
-	Model   string                `json:"model"`
-	Title   string                `json:"title"`
-	Message string                `json:"message"`
-	Context map[string]any        `json:"context"`
-	Focus   *harness.FocusRequest `json:"focus"`
-	Wait    int                   `json:"wait"`
-	Stream  bool                  `json:"stream"`
-
-	Attachments []v1Attachment `json:"attachments"`
+	Agent           string                `json:"agent"`
+	Model           string                `json:"model"`
+	Title           string                `json:"title"`
+	Workdir         string                `json:"workdir"`
+	Mode            string                `json:"mode"`
+	Skill           string                `json:"skill"`
+	Message         string                `json:"message"`
+	ClientMessageID string                `json:"client_message_id"`
+	Context         map[string]any        `json:"context"`
+	Focus           *harness.FocusRequest `json:"focus"`
+	Client          *v1ClientInfo         `json:"client"`
+	Wait            int                   `json:"wait"`
+	Stream          bool                  `json:"stream"`
+	Agents          string                `json:"agents"`
+	Attachments     []v1Attachment        `json:"attachments"`
 }
 
 func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
@@ -390,15 +573,32 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 	case len(req.Title) > v1MaxTitle:
 		v1Invalid(w, r, "title", "at most 200 characters")
 		return
+	case len(req.Workdir) > 1024:
+		v1Invalid(w, r, "workdir", "at most 1024 characters")
+		return
+	case len(req.Mode) > 64:
+		v1Invalid(w, r, "mode", "at most 64 characters")
+		return
+	case len(req.Skill) > 128:
+		v1Invalid(w, r, "skill", "at most 128 characters")
+		return
+	case req.ClientMessageID != "" && !v1ClientIDRe.MatchString(req.ClientMessageID):
+		v1Invalid(w, r, "client_message_id", "1 to 128 visible ASCII characters")
+		return
 	case len(req.Message) > v1MaxContent:
 		v1Invalid(w, r, "message", "at most 100000 characters")
 		return
 	case req.Wait < 0 || req.Wait > v1MaxWait:
 		v1Invalid(w, r, "wait", "0 to 100 seconds")
 		return
-	case !v1Context(w, r, req.Context):
+	case !v1ValidateClient(w, r, req.Client):
+		return
+	case !v1Context(w, r, v1MergeClientContext(req.Context, req.Client)):
 		return
 	case !v1Focus(w, r, req.Focus):
+		return
+	case req.Agents != "" && req.Agents != "all":
+		v1Invalid(w, r, "agents", "omit or set to all")
 		return
 	case req.Stream && req.Message == "":
 		v1Invalid(w, r, "stream", "needs a message to answer")
@@ -407,6 +607,7 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "wait", "not with stream: the stream ends when the turn does")
 		return
 	}
+	mergedCtx := v1MergeClientContext(req.Context, req.Client)
 	if req.Message != "" && d.v1RefuseRestarting(w, r) {
 		return
 	}
@@ -422,19 +623,53 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "agent_not_found", Message: "no agent with this id for this key"})
 		return
 	}
+	if strings.TrimSpace(req.Workdir) != "" && !d.v1PrincipalAllowsWorkdir(r.Context(), p) {
+		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "workdir_forbidden", Message: "working directories are managed by the server for project users"})
+		return
+	}
+	if wd := strings.TrimSpace(req.Workdir); wd != "" && v1HiddenPath(filepath.Clean(wd)) {
+		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "workdir_forbidden", Message: "a hidden directory cannot be a working directory"})
+		return
+	}
+	if !d.v1ValidateAgentMode(w, r, req.Agent, strings.TrimSpace(req.Mode)) {
+		return
+	}
+	if req.Model != "" && p.ClientToken && !d.v1ClientModelAllowed(r.Context(), req.Agent, req.Model) {
+		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "model_not_allowed", Message: "this model is not offered by this agent"})
+		return
+	}
 	body := map[string]any{"title": req.Title}
 	if req.Model != "" {
 		body["model"] = req.Model
 	}
-	if req.Context != nil {
-		body["client_context"] = req.Context
+	if wdir := strings.TrimSpace(req.Workdir); wdir != "" {
+		body["workdir"] = wdir
+	}
+	if m := strings.TrimSpace(req.Mode); m != "" {
+		body["mode"] = m
+	}
+	if sk := strings.TrimSpace(req.Skill); sk != "" {
+		body["skill"] = sk
+	}
+	if mergedCtx != nil {
+		body["client_context"] = mergedCtx
 	}
 	creator := r
+	if strings.TrimSpace(req.Workdir) != "" && d.v1PrincipalAllowsWorkdir(r.Context(), p) {
+		creator = creator.WithContext(withTrustedWorkdir(creator.Context()))
+	}
 	if req.Message != "" {
-		creator = r.WithContext(withFirstMessageFollowing(r.Context()))
+		creator = creator.WithContext(withFirstMessageFollowing(creator.Context()))
+	}
+	if req.Model != "" {
+		creator = creator.WithContext(withCheckedModel(creator.Context()))
 	}
 	x := d.v1Call(creator, http.MethodPost, "/api/apps/"+url.PathEscape(req.Agent)+"/sessions", nil, body)
 	if x.Status != http.StatusCreated && x.Status != http.StatusOK {
+		if x.Status == http.StatusForbidden && strings.TrimSpace(req.Workdir) != "" {
+			v1Relay(w, r, x)
+			return
+		}
 		if x.Status == http.StatusForbidden || x.Status == http.StatusNotFound {
 			v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "agent_not_found", Message: "no agent with this id for this key"})
 			return
@@ -449,13 +684,19 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
 		return
 	}
-	out := d.v1ConversationView(made.SessionID, req.Agent)
+	out := d.v1ConversationViewFor(r, made.SessionID, req.Agent)
 	if p.User != nil {
 		out["user"] = v1UserOf(p.User, p.UserCreated)
 	}
+	postOpts := v1PostOpts{
+		ClientMessageID: req.ClientMessageID,
+		Mode:            strings.TrimSpace(req.Mode),
+		Skill:           strings.TrimSpace(req.Skill),
+	}
 	if req.Stream {
-		d.v1StreamFromStart(w, r, made.SessionID, out, func() map[string]any {
-			_, fail := d.v1Post(r, made.SessionID, req.Agent, req.Message, req.Context, req.Focus, 0, files)
+		family := req.Agents == "all" || r.URL.Query().Get("agents") == "all"
+		d.v1StreamFromStartOpts(w, r, made.SessionID, out, family, func() map[string]any {
+			_, fail := d.v1PostWithOpts(r, made.SessionID, req.Agent, req.Message, postOpts, mergedCtx, req.Focus, 0, files)
 			if fail != nil {
 				delete(fail, "status")
 			}
@@ -464,7 +705,7 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Message != "" {
-		res, fail := d.v1Post(r, made.SessionID, req.Agent, req.Message, req.Context, req.Focus, req.Wait, files)
+		res, fail := d.v1PostWithOpts(r, made.SessionID, req.Agent, req.Message, postOpts, mergedCtx, req.Focus, req.Wait, files)
 		if fail != nil {
 			delete(fail, "status")
 			out["message_error"] = fail
@@ -482,6 +723,11 @@ func (d *Daemon) v1ListConversations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	agent := r.URL.Query().Get("agent")
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len(query) > 200 {
+		v1Invalid(w, r, "q", "at most 200 characters")
+		return
+	}
 	limit := 20
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -525,11 +771,29 @@ func (d *Daemon) v1ListConversations(w http.ResponseWriter, r *http.Request) {
 		ID        string `json:"id"`
 		Agent     string `json:"agent"`
 		Title     string `json:"title"`
+		Status    string `json:"status"`
 		UpdatedAt string `json:"updated_at,omitempty"`
 		updated   string
 	}
+	lq := strings.ToLower(query)
 	var rows []row
 	for _, a := range agents {
+		matched := map[string]bool{}
+		if query != "" {
+			sx := d.v1Call(r, http.MethodGet, "/api/apps/"+url.PathEscape(a)+"/sessions/search", url.Values{"q": {query}, "limit": {"100"}}, nil)
+			if sx.Status == http.StatusOK {
+				var sbody struct {
+					Results  []map[string]any `json:"results"`
+					Sessions []map[string]any `json:"sessions"`
+				}
+				_ = sx.decode(&sbody)
+				for _, hit := range append(sbody.Results, sbody.Sessions...) {
+					if sid, _ := hit["session_id"].(string); sid != "" {
+						matched[sid] = true
+					}
+				}
+			}
+		}
 		x := d.v1Call(r, http.MethodGet, "/api/apps/"+url.PathEscape(a)+"/sessions", url.Values{"limit": {"200"}}, nil)
 		if x.Status != http.StatusOK {
 			if agent != "" {
@@ -549,7 +813,11 @@ func (d *Daemon) v1ListConversations(w http.ResponseWriter, r *http.Request) {
 			}
 			title, _ := s["title"].(string)
 			upd, _ := s["updated_at"].(string)
-			rows = append(rows, row{ID: id, Agent: a, Title: title, UpdatedAt: upd, updated: upd})
+			turnActive, _ := s["turn_active"].(bool)
+			if query != "" && !matched[id] && !strings.Contains(strings.ToLower(title), lq) && !d.v1SessionContainsQuery(id, lq) {
+				continue
+			}
+			rows = append(rows, row{ID: id, Agent: a, Title: title, Status: d.v1ListStatus(id, turnActive), UpdatedAt: upd, updated: upd})
 		}
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].updated > rows[j].updated })
@@ -561,7 +829,148 @@ func (d *Daemon) v1ListConversations(w http.ResponseWriter, r *http.Request) {
 	if end < len(rows) {
 		next = strconv.Itoa(end)
 	}
-	v1OK(w, http.StatusOK, map[string]any{"data": nonNil(rows[offset:end]), "next_cursor": next})
+	v1OKCompressed(w, r, http.StatusOK, map[string]any{"data": nonNil(rows[offset:end]), "next_cursor": next})
+}
+
+func (d *Daemon) v1ListStatus(sid string, turnActive bool) string {
+	running := turnActive || (d.sessionRunner != nil && d.sessionRunner.IsRunning(sid))
+	if !running {
+		return "idle"
+	}
+	if d.sessionStore != nil {
+		if st, ok := d.sessionStore.LoadedState(sid); ok && st != nil {
+			blocking := false
+			st.RLock()
+			for _, a := range st.Approvals {
+				if (a.Status == "pending" || a.Status == "") && a.Kind != "mode_switch" {
+					blocking = true
+					break
+				}
+			}
+			st.RUnlock()
+			if blocking {
+				return "waiting_approval"
+			}
+			return "running"
+		}
+		_, _, pending := d.v1Progress(sid, 0)
+		return v1Status(running, pending)
+	}
+	return "running"
+}
+
+var v1SearchScanPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 64*1024)
+		return &b
+	},
+}
+
+func v1MessagesMatchQuery(msgs []sessionstore.Message, lq string) bool {
+	for i := range msgs {
+		m := &msgs[i]
+		if m.Role == "system" || m.Internal || (m.Role == "assistant" && sessionstore.SilentReply(m.Content)) {
+			continue
+		}
+		if containsFold(m.Content, lq) {
+			return true
+		}
+	}
+	return false
+}
+
+// v1SessionContainsQuery reads the visible messages in place, without a
+// snapshot copy, and without keeping a conversation it had to read from disk.
+func (d *Daemon) v1SessionContainsQuery(sid, lq string) bool {
+	if lq == "" || d.sessionStore == nil {
+		return false
+	}
+	if st, ok := d.sessionStore.LoadedState(sid); ok && st != nil {
+		st.RLock()
+		matched := v1MessagesMatchQuery(st.Messages, lq)
+		st.RUnlock()
+		return matched
+	}
+	if d.sessionPaths.Root != "" {
+		eventsPath := d.sessionPaths.EventsFile(sid)
+		if matched, scanned := v1EventsFileContainsQuery(eventsPath, lq); matched {
+			return true
+		} else if scanned {
+			dir := d.sessionPaths.SessionDir(sid)
+			if _, errJ := os.Stat(dir + "/snapshot.json"); errJ != nil {
+				if _, errB := os.Stat(dir + "/snapshot.bin"); errB != nil {
+					return false
+				}
+			}
+		}
+	}
+	st, err := d.sessionStore.Peek(sid)
+	if err != nil || st == nil {
+		return false
+	}
+	st.RLock()
+	matched := v1MessagesMatchQuery(st.Messages, lq)
+	st.RUnlock()
+	d.noteMemoryActivity()
+	return matched
+}
+
+func v1EventsFileContainsQuery(eventsPath, lq string) (matched bool, scanned bool) {
+	f, err := os.Open(eventsPath)
+	if err != nil {
+		return false, false
+	}
+	defer f.Close()
+
+	bufPtr := v1SearchScanPool.Get().(*[]byte)
+	defer v1SearchScanPool.Put(bufPtr)
+
+	sc := bufio.NewScanner(f)
+	sc.Buffer(*bufPtr, 4*1024*1024)
+	userMarker := []byte(`"user_message"`)
+	asstMarker := []byte(`"assistant_message"`)
+	supersededMarker := []byte(`"message_superseded"`)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if bytes.Contains(line, supersededMarker) {
+			return false, false
+		}
+		if !bytes.Contains(line, userMarker) && !bytes.Contains(line, asstMarker) {
+			continue
+		}
+		var ev sessionstore.Event
+		if json.Unmarshal(line, &ev) != nil || ev.Message == nil {
+			continue
+		}
+		if ev.Message.Role == "system" || ev.Message.Extra[sessionstore.ExtraInternalNote] == true {
+			continue
+		}
+		txt := ev.Message.Content
+		if txt == "" {
+			var sb strings.Builder
+			for _, p := range ev.Message.Parts {
+				sb.WriteString(p.Text)
+			}
+			txt = sb.String()
+		}
+		if ev.Message.Role == "assistant" && sessionstore.SilentReply(txt) {
+			continue
+		}
+		if containsFold(txt, lq) {
+			return true, true
+		}
+	}
+	return false, sc.Err() == nil
+}
+
+func containsFold(s, lower string) bool {
+	if len(lower) > len(s) {
+		return false
+	}
+	if strings.Contains(s, lower) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(s), lower)
 }
 
 func (d *Daemon) v1GetConversation(w http.ResponseWriter, r *http.Request) {
@@ -569,7 +978,7 @@ func (d *Daemon) v1GetConversation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v1OK(w, http.StatusOK, d.v1ConversationView(sid, agent))
+	v1OKCompressed(w, r, http.StatusOK, d.v1ConversationViewFor(r, sid, agent))
 }
 
 func (d *Daemon) v1DeleteConversation(w http.ResponseWriter, r *http.Request) {
@@ -589,17 +998,48 @@ func (d *Daemon) v1DeleteConversation(w http.ResponseWriter, r *http.Request) {
 }
 
 type v1SendReq struct {
-	Content     string                `json:"content"`
-	Context     map[string]any        `json:"context"`
-	Focus       *harness.FocusRequest `json:"focus"`
-	Wait        int                   `json:"wait"`
-	Attachments []v1Attachment        `json:"attachments"`
+	Content            string                `json:"content"`
+	Message            string                `json:"message"`
+	Mode               string                `json:"mode"`
+	Skill              string                `json:"skill"`
+	MidTurnMode        string                `json:"mid_turn_mode"`
+	Context            map[string]any        `json:"context"`
+	Focus              *harness.FocusRequest `json:"focus"`
+	Client             *v1ClientInfo         `json:"client"`
+	ClientMessageID    string                `json:"client_message_id"`
+	SupersedeApprovals bool                  `json:"supersede_approvals"`
+	Wait               int                   `json:"wait"`
+	Stream             bool                  `json:"stream"`
+	Agents             string                `json:"agents"`
+	Attachments        []v1Attachment        `json:"attachments"`
 }
 
-// v1Post sends one user message through the app's own route (plans, quotas and
-// visitor limits apply), then waits for the answer if asked.
-func (d *Daemon) v1Post(r *http.Request, sid, agent, content string, ctx map[string]any, focus *harness.FocusRequest, wait int, files []sessionstore.BlobRef) (map[string]any, map[string]any) {
-	body := map[string]any{"content": content, "client_message_id": uuid.NewString()}
+type v1PostOpts struct {
+	ClientMessageID string
+	Mode            string
+	Skill           string
+	MidTurnMode     string
+}
+
+func (d *Daemon) v1Post(r *http.Request, sid, agent, content, clientMsgID string, ctx map[string]any, focus *harness.FocusRequest, wait int, files []sessionstore.BlobRef) (map[string]any, map[string]any) {
+	return d.v1PostWithOpts(r, sid, agent, content, v1PostOpts{ClientMessageID: clientMsgID}, ctx, focus, wait, files)
+}
+
+func (d *Daemon) v1PostWithOpts(r *http.Request, sid, agent, content string, opts v1PostOpts, ctx map[string]any, focus *harness.FocusRequest, wait int, files []sessionstore.BlobRef) (map[string]any, map[string]any) {
+	cid := opts.ClientMessageID
+	if cid == "" {
+		cid = uuid.NewString()
+	}
+	body := map[string]any{"content": content, "client_message_id": cid}
+	if opts.Mode != "" {
+		body["mode"] = opts.Mode
+	}
+	if opts.Skill != "" {
+		body["skill"] = opts.Skill
+	}
+	if opts.MidTurnMode != "" {
+		body["mid_turn_mode"] = opts.MidTurnMode
+	}
 	if len(files) > 0 {
 		body["attachments"] = files
 	}
@@ -625,10 +1065,14 @@ func (d *Daemon) v1Post(r *http.Request, sid, agent, content string, ctx map[str
 		Status string `json:"status"`
 	}
 	_ = x.decode(&sent)
-	out := map[string]any{"message": map[string]any{"id": strconv.FormatUint(sent.Seq, 10), "role": "user", "queued": sent.Status == "queued"}}
+	msgView := map[string]any{"id": strconv.FormatUint(sent.Seq, 10), "role": "user", "queued": sent.Status == "queued"}
+	if opts.ClientMessageID != "" {
+		msgView["client_message_id"] = opts.ClientMessageID
+	}
+	out := map[string]any{"message": msgView}
 	queuedID := ""
 	if sent.Seq == 0 {
-		queuedID, _ = body["client_message_id"].(string)
+		queuedID = cid
 	}
 	if wait > 0 {
 		for k, v := range d.v1Await(r, sid, sent.Seq, queuedID, wait) {
@@ -650,12 +1094,27 @@ func (x *v1Recorder) Header() http.Header         { return x.h }
 func (x *v1Recorder) WriteHeader(s int)           { x.status = s }
 func (x *v1Recorder) Write(b []byte) (int, error) { x.body = append(x.body, b...); return len(b), nil }
 
-// v1HoldOpen keeps the connection open while the answer is awaited: the
-// server's write timeout can be shorter than what the caller asked to wait.
 func v1HoldOpen(w http.ResponseWriter, wait int) {
 	if wait > 0 {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Duration(wait)*time.Second + v1AnswerMargin))
 	}
+}
+
+func v1WritePostFail(w http.ResponseWriter, fail map[string]any) {
+	status, _ := fail["status"].(int)
+	if status == 0 {
+		status = http.StatusBadGateway
+	}
+	cp := make(map[string]any, len(fail))
+	for k, v := range fail {
+		if k != "status" {
+			cp[k] = v
+		}
+	}
+	if ra, ok := cp["retry_after_seconds"].(float64); ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(ra)))
+	}
+	writeJSON(w, status, map[string]any{"error": cp})
 }
 
 func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
@@ -667,17 +1126,47 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 	if !v1Decode(w, r, &req) {
 		return
 	}
-	switch {
-	case strings.TrimSpace(req.Content) == "":
-		v1Invalid(w, r, "content", "required")
+	if req.Content != "" && req.Message != "" && req.Content != req.Message {
+		v1Invalid(w, r, "message", "provide message or content, not two different values")
 		return
-	case len(req.Content) > v1MaxContent:
-		v1Invalid(w, r, "content", "at most 100000 characters")
+	}
+	text := req.Content
+	field := "content"
+	if text == "" && req.Message != "" {
+		text = req.Message
+		field = "message"
+	}
+	switch {
+	case strings.TrimSpace(text) == "":
+		v1Invalid(w, r, field, "required")
+		return
+	case len(text) > v1MaxContent:
+		v1Invalid(w, r, field, "at most 100000 characters")
+		return
+	case req.ClientMessageID != "" && !v1ClientIDRe.MatchString(req.ClientMessageID):
+		v1Invalid(w, r, "client_message_id", "1 to 128 visible ASCII characters")
 		return
 	case req.Wait < 0 || req.Wait > v1MaxWait:
 		v1Invalid(w, r, "wait", "0 to 100 seconds")
 		return
-	case !v1Context(w, r, req.Context):
+	case req.Stream && req.Wait > 0:
+		v1Invalid(w, r, "wait", "not with stream: the stream ends when the turn does")
+		return
+	case req.Agents != "" && req.Agents != "all":
+		v1Invalid(w, r, "agents", "omit or set to all")
+		return
+	case len(req.Mode) > 64:
+		v1Invalid(w, r, "mode", "at most 64 characters")
+		return
+	case len(req.Skill) > 128:
+		v1Invalid(w, r, "skill", "at most 128 characters")
+		return
+	case req.MidTurnMode != "" && req.MidTurnMode != "queue" && req.MidTurnMode != "inject" && req.MidTurnMode != "answer":
+		v1Invalid(w, r, "mid_turn_mode", "queue, inject or answer")
+		return
+	case !v1ValidateClient(w, r, req.Client):
+		return
+	case !v1Context(w, r, v1MergeClientContext(req.Context, req.Client)):
 		return
 	case !v1Focus(w, r, req.Focus):
 		return
@@ -686,15 +1175,42 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v1HoldOpen(w, req.Wait)
-	res, fail := d.v1Post(r, sid, agent, req.Content, req.Context, req.Focus, req.Wait, files)
-	if fail != nil {
-		status, _ := fail["status"].(int)
-		delete(fail, "status")
-		if ra, ok := fail["retry_after_seconds"].(float64); ok {
-			w.Header().Set("Retry-After", strconv.Itoa(int(ra)))
+	if !d.v1ValidateAgentMode(w, r, agent, strings.TrimSpace(req.Mode)) {
+		return
+	}
+	mergedCtx := v1MergeClientContext(req.Context, req.Client)
+	if req.SupersedeApprovals {
+		d.v1SupersedePendingApprovals(r, sid, agent)
+	}
+	postOpts := v1PostOpts{
+		ClientMessageID: req.ClientMessageID,
+		Mode:            strings.TrimSpace(req.Mode),
+		Skill:           strings.TrimSpace(req.Skill),
+		MidTurnMode:     strings.TrimSpace(req.MidTurnMode),
+	}
+	if req.Stream {
+		family := req.Agents == "all" || r.URL.Query().Get("agents") == "all"
+		beforeSeq := d.v1LastSeq(sid)
+		l, stop, ok := d.v1PrepareStream(w, r, sid, family)
+		if !ok {
+			return
 		}
-		writeJSON(w, status, map[string]any{"error": fail})
+		defer stop()
+		res, fail := d.v1PostWithOpts(r, sid, agent, text, postOpts, mergedCtx, req.Focus, 0, files)
+		if fail != nil {
+			v1WritePostFail(w, fail)
+			return
+		}
+		header := d.v1ConversationViewFor(r, sid, agent)
+		header["status"] = "running"
+		header["message"] = res["message"]
+		d.v1RunPreparedStream(w, r, sid, beforeSeq, family, header, l)
+		return
+	}
+	v1HoldOpen(w, req.Wait)
+	res, fail := d.v1PostWithOpts(r, sid, agent, text, postOpts, mergedCtx, req.Focus, req.Wait, files)
+	if fail != nil {
+		v1WritePostFail(w, fail)
 		return
 	}
 	res["conversation"] = sid
@@ -702,8 +1218,13 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Daemon) v1ListMessages(w http.ResponseWriter, r *http.Request) {
-	sid, _, ok := d.v1Conversation(w, r)
+	sid, agent, ok := d.v1Conversation(w, r)
 	if !ok {
+		return
+	}
+	include := strings.TrimSpace(r.URL.Query().Get("include"))
+	if include != "" && include != "parts" && include != "all" {
+		v1Invalid(w, r, "include", "omit or set to parts")
 		return
 	}
 	var after uint64
@@ -730,6 +1251,15 @@ func (d *Daemon) v1ListMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := st.Snapshot()
+	d.noteMemoryActivity()
+	if include == "parts" || include == "all" {
+		data, next := d.v1BuildRichMessages(sid, agent, snap, after, limit)
+		out := d.v1ConversationViewWithSnap(r, sid, agent, &snap)
+		out["data"] = data
+		out["next_cursor"] = next
+		v1OKCompressed(w, r, http.StatusOK, out)
+		return
+	}
 	var out []v1Message
 	more := false
 	for _, m := range sessionstore.ClientMessages(snap.Messages) {
@@ -746,7 +1276,7 @@ func (d *Daemon) v1ListMessages(w http.ResponseWriter, r *http.Request) {
 	if more {
 		next = out[len(out)-1].ID
 	}
-	v1OK(w, http.StatusOK, map[string]any{"data": nonNil(out), "next_cursor": next})
+	v1OKCompressed(w, r, http.StatusOK, map[string]any{"data": nonNil(out), "next_cursor": next})
 }
 
 func (d *Daemon) v1Cancel(w http.ResponseWriter, r *http.Request) {
@@ -759,6 +1289,7 @@ func (d *Daemon) v1Cancel(w http.ResponseWriter, r *http.Request) {
 		v1OK(w, http.StatusOK, d.v1ConversationView(sid, agent))
 		return
 	}
+	d.v1SupersedePendingApprovals(r, sid, agent)
 	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/abort", nil, map[string]any{})
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
@@ -768,8 +1299,15 @@ func (d *Daemon) v1Cancel(w http.ResponseWriter, r *http.Request) {
 }
 
 type v1DecisionReq struct {
-	Decision string `json:"decision"`
-	Reason   string `json:"reason"`
+	Decision string  `json:"decision"`
+	Reason   string  `json:"reason"`
+	Answer   *string `json:"answer"`
+	Output   any     `json:"output"`
+	Error    string  `json:"error"`
+	Mode     string  `json:"mode"`
+	Wait     int     `json:"wait"`
+	Stream   bool    `json:"stream"`
+	Agents   string  `json:"agents"`
 }
 
 func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
@@ -778,11 +1316,59 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 	if !v1Decode(w, r, &req) {
 		return
 	}
-	if req.Decision != "approve" && req.Decision != "deny" {
-		v1Invalid(w, r, "decision", "approve or deny")
+	decision := req.Decision
+	reason := req.Reason
+	if decision == "" {
+		if req.Answer != nil {
+			decision = "approve"
+			reason = *req.Answer
+		} else if req.Output != nil {
+			decision = "approve"
+		} else if req.Error != "" {
+			decision = "deny"
+			reason = req.Error
+		}
+	}
+	if reason == "" && req.Answer != nil {
+		reason = *req.Answer
+	}
+	if req.Output != nil && reason == "" {
+		switch v := req.Output.(type) {
+		case string:
+			reason = v
+		default:
+			raw, err := json.Marshal(v)
+			if err != nil {
+				v1Invalid(w, r, "output", "valid JSON value")
+				return
+			}
+			reason = string(raw)
+		}
+	}
+	if decision == "approved_always" {
+		decision = "approve_always"
+	}
+	if decision != "approve" && decision != "approve_always" && decision != "deny" {
+		v1Invalid(w, r, "decision", "approve, approve_always or deny (or provide answer / output)")
 		return
 	}
-	if _, delegated := v1Scopes(v1PrincipalOf(r.Context())); delegated && req.Decision == "approve" {
+	if req.Wait < 0 || req.Wait > v1MaxWait {
+		v1Invalid(w, r, "wait", "0 to 100 seconds")
+		return
+	}
+	if req.Stream && req.Wait > 0 {
+		v1Invalid(w, r, "wait", "not with stream: the stream ends when the turn does")
+		return
+	}
+	if req.Agents != "" && req.Agents != "all" {
+		v1Invalid(w, r, "agents", "omit or set to all")
+		return
+	}
+	if len(req.Mode) > 64 {
+		v1Invalid(w, r, "mode", "at most 64 characters")
+		return
+	}
+	if _, delegated := v1Scopes(v1PrincipalOf(r.Context())); delegated && (decision == "approve" || decision == "approve_always") {
 		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "approve_in_app", Message: "a connected application may deny an action but never approve it; the person approves it in the app"})
 		return
 	}
@@ -790,24 +1376,117 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if len(req.Reason) > 1000 {
-		v1Invalid(w, r, "reason", "at most 1000 characters")
+	trimmedMode := strings.TrimSpace(req.Mode)
+	if !d.v1ValidateAgentMode(w, r, agent, trimmedMode) {
 		return
 	}
-	_, _, pending := d.v1Progress(sid, 0)
-	found := false
-	for _, a := range pending {
-		found = found || a.ID == id
+	maxReason := 1000
+	if req.Answer != nil || req.Output != nil {
+		maxReason = v1MaxContent
 	}
-	if !v1ApprovalRe.MatchString(id) || !found {
+	if len(reason) > maxReason {
+		v1Invalid(w, r, "reason", "at most "+strconv.Itoa(maxReason)+" characters")
+		return
+	}
+	if d.sessionStore != nil {
+		_ = d.sessionStore.FlushPending(r.Context())
+	}
+	_, _, pending := d.v1Progress(sid, 0)
+	var target *v1Approval
+	for i := range pending {
+		if pending[i].ID == id {
+			target = &pending[i]
+		}
+	}
+	if !v1ApprovalRe.MatchString(id) || target == nil {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "approval_not_found", Message: "no action waiting with this id in this conversation"})
 		return
 	}
-	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/approve", nil,
-		map[string]any{"session_id": sid, "approval_id": id, "action": req.Decision, "reason": req.Reason})
+	if trimmedMode != "" && target.ResponseType != "plan" && target.Kind != "mode_switch" {
+		v1Invalid(w, r, "mode", "only a plan approval switches modes")
+		return
+	}
+	internalAction := decision
+	if decision == "approve_always" {
+		internalAction = "approved_always"
+	}
+	beforeSeq := d.v1LastSeq(sid)
+	switches := trimmedMode != "" && (decision == "approve" || decision == "approve_always") && d.sessionStore != nil
+	previousMode := ""
+	if switches {
+		if st, err := d.sessionStore.State(sid); err == nil && st != nil {
+			st.RLock()
+			previousMode = st.ActiveMode
+			st.RUnlock()
+		}
+		if previousMode == "" && d.appMgr != nil {
+			if def, derr := d.appMgr.GetManifest(r.Context(), agent); derr == nil && def != nil && def.Runtime != nil {
+				previousMode = def.Runtime.DefaultMode
+			}
+		}
+	}
+	switchMode := func(to string) {
+		modeLabel := to
+		if d.appMgr != nil {
+			if def, derr := d.appMgr.GetManifest(r.Context(), agent); derr == nil && def != nil && def.Runtime != nil {
+				modeLabel = labelOf(def.Runtime.Modes, to)
+			}
+		}
+		_, _ = d.sessionStore.AppendDurable(r.Context(), sessionstore.Event{
+			Type:      sessionstore.EventSystemMessage,
+			SessionID: sid,
+			AppID:     agent,
+			UserID:    v1Caller(v1PrincipalOf(r.Context())),
+			Message: &sessionstore.MessagePayload{
+				Role:    "system",
+				Content: "Mode switched to: " + to,
+				Extra: map[string]any{
+					"source":     "mode_switch",
+					"mode_id":    to,
+					"mode_label": modeLabel,
+					"position":   "append",
+				},
+			},
+		})
+	}
+	approve := func() v1Reply {
+		if switches {
+			switchMode(trimmedMode)
+		}
+		x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/approve", nil,
+			map[string]any{"session_id": sid, "approval_id": id, "action": internalAction, "reason": reason})
+		if x.Status >= 300 && switches && previousMode != "" && previousMode != trimmedMode {
+			switchMode(previousMode)
+		}
+		return x
+	}
+	if req.Stream {
+		family := req.Agents == "all" || r.URL.Query().Get("agents") == "all"
+		l, stop, ok := d.v1PrepareStream(w, r, sid, family)
+		if !ok {
+			return
+		}
+		defer stop()
+		x := approve()
+		if x.Status >= 300 {
+			v1Relay(w, r, x)
+			return
+		}
+		header := d.v1ConversationViewFor(r, sid, agent)
+		d.v1RunPreparedStream(w, r, sid, beforeSeq, family, header, l)
+		return
+	}
+	v1HoldOpen(w, req.Wait)
+	x := approve()
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return
 	}
-	v1OK(w, http.StatusOK, d.v1ConversationView(sid, agent))
+	out := d.v1ConversationViewFor(r, sid, agent)
+	if req.Wait > 0 {
+		for k, v := range d.v1Await(r, sid, beforeSeq, "", req.Wait) {
+			out[k] = v
+		}
+	}
+	v1OK(w, http.StatusOK, out)
 }

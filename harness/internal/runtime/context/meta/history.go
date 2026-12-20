@@ -128,6 +128,7 @@ func (m *MetaDispatcher) handleReadHistory(_ context.Context, call runtime.ToolI
 	if to < from {
 		to = from
 	}
+	offset := max(intArg(call.Args, "offset", 0), 0)
 	msgs, err := m.History.Reader.Transcript(call.SessionID)
 	if err != nil && len(msgs) == 0 {
 		return errored("read_history: " + err.Error())
@@ -139,15 +140,26 @@ func (m *MetaDispatcher) handleReadHistory(_ context.Context, call runtime.ToolI
 	count := 0
 	for i := first; i < len(msgs) && msgs[i].Seq <= to; i++ {
 		text := strings.TrimSpace(historyText(&msgs[i]))
+		skip := 0
+		if count == 0 && offset > 0 {
+			r := []rune(text)
+			skip = min(offset, len(r))
+			text = string(r[skip:])
+		}
 		if text == "" {
 			continue
 		}
 		head := fmt.Sprintf("[seq %d · %s · %s]\n", msgs[i].Seq, msgs[i].Role, historyTime(&msgs[i]))
+		if skip > 0 {
+			head = fmt.Sprintf("[seq %d · %s · %s · from character %d]\n", msgs[i].Seq, msgs[i].Role, historyTime(&msgs[i]), skip)
+		}
 		if count > 0 && b.Len()+len(head)+len(text) > budget {
 			break
 		}
 		if room := budget - b.Len() - len(head); len(text) > room {
-			text = clipRunes(text, room) + " …"
+			text = clipRunes(text, room)
+			fmt.Fprintf(&b, "%s%s\n\n(seq %d goes on: call read_history with seq=%d and offset=%d for the rest)", head, text, msgs[i].Seq, msgs[i].Seq, skip+len([]rune(text)))
+			return textOutcome(b.String())
 		}
 		b.WriteString(head)
 		b.WriteString(text)

@@ -213,8 +213,31 @@ func (s *supervisor) pumpLines(r io.Reader, ring *ringBuffer, isStdout bool) {
 	}
 }
 
+var workerBlockedEnvPrefixes = []string{
+	"TIDE_SECRET_KEY", "TIDE_MASTER_KEY", "TIDE_SERVER_KEY",
+	"TIDE_BG_OPS_TOKEN", "TIDE_BG_SERVICE_JWT", "TIDE_CONNECTORS_SECRET",
+	"TIDE_GATEWAY_MASTER_KEY", "TIDE_GATEWAY_ADMIN_KEY",
+	"STRIPE_", "META_APP_SECRET", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_SECRET",
+}
+
+func workerEnvAllowed(key string) bool {
+	u := strings.ToUpper(strings.TrimSpace(key))
+	for _, p := range workerBlockedEnvPrefixes {
+		if u == p || strings.HasPrefix(u, p) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *supervisor) buildEnv() []string {
-	env := os.Environ()
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, ok := strings.Cut(kv, "=")
+		if ok && workerEnvAllowed(k) {
+			env = append(env, kv)
+		}
+	}
 	env = append(env,
 		EnvSecretKey+"="+s.envSec,
 		"TIDE_WORKER_KIND="+string(s.spec.Kind),

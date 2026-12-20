@@ -14,7 +14,6 @@ package messagenorm
 
 func init() {
 	registry.setProviderRules(ProviderAnthropic, []Rule{
-		ruleAnthropicExtractSystem,
 		ruleAnthropicDefaultMaxTokens,
 		ruleAnthropicStripUserName,
 		ruleAnthropicNormaliseToolResultContent,
@@ -69,44 +68,6 @@ var ruleAnthropicStripOpenAIOnlyParams = Rule{
 		}
 		for _, k := range anthropicOpenAIOnlyParams {
 			delete(req.Params, k)
-		}
-	},
-}
-
-// ruleAnthropicExtractSystem pulls every role=system message out of
-// the messages slice and concatenates their content into req.System.
-// Anthropic puts system as a top-level field; embedded messages are
-// silently dropped by their API which used to cause "Claude ignores
-// my instructions" bugs.
-var ruleAnthropicExtractSystem = Rule{
-	Name: "anthropic_extract_system",
-	Applies: func(req *Request) bool {
-		for i := range req.Messages {
-			if req.Messages[i].Role == "system" {
-				return true
-			}
-		}
-		return false
-	},
-	Apply: func(req *Request) {
-		var systemParts []string
-		out := req.Messages[:0]
-		for i := range req.Messages {
-			if req.Messages[i].Role == "system" {
-				if s, ok := req.Messages[i].Content.(string); ok && s != "" {
-					systemParts = append(systemParts, s)
-				}
-				continue
-			}
-			out = append(out, req.Messages[i])
-		}
-		req.Messages = out
-		if len(systemParts) > 0 {
-			if req.System == "" {
-				req.System = joinNonEmpty(systemParts, "\n\n")
-			} else {
-				req.System = req.System + "\n\n" + joinNonEmpty(systemParts, "\n\n")
-			}
 		}
 	},
 }
@@ -199,15 +160,25 @@ var ruleAnthropicNormaliseToolResultContent = Rule{
 var ruleAnthropicEnsureFirstMessageUser = Rule{
 	Name: "anthropic_ensure_first_message_user",
 	Applies: func(req *Request) bool {
-		if len(req.Messages) == 0 {
-			return false
-		}
-		return req.Messages[0].Role == "assistant"
+		i := afterSystem(req.Messages)
+		return i < len(req.Messages) && req.Messages[i].Role == "assistant"
 	},
 	Apply: func(req *Request) {
-		placeholder := Message{Role: "user", Content: "."}
-		req.Messages = append([]Message{placeholder}, req.Messages...)
+		i := afterSystem(req.Messages)
+		out := make([]Message, 0, len(req.Messages)+1)
+		out = append(out, req.Messages[:i]...)
+		out = append(out, Message{Role: "user", Content: "."})
+		req.Messages = append(out, req.Messages[i:]...)
 	},
+}
+
+// afterSystem is the index of the first message that is not a leading system message.
+func afterSystem(msgs []Message) int {
+	i := 0
+	for i < len(msgs) && msgs[i].Role == "system" {
+		i++
+	}
+	return i
 }
 
 // joinNonEmpty concatenates non-empty strings with sep. Avoids the

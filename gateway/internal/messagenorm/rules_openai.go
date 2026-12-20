@@ -140,7 +140,7 @@ var ruleOpenAIFoldSystemIntoUser = Rule{
 		out := req.Messages[:0]
 		for i := range req.Messages {
 			if req.Messages[i].Role == "system" {
-				if s, ok := req.Messages[i].Content.(string); ok && s != "" {
+				if s := contentText(req.Messages[i].Content); s != "" {
 					sysParts = append(sysParts, s)
 				}
 				continue
@@ -155,11 +155,7 @@ var ruleOpenAIFoldSystemIntoUser = Rule{
 		// Find the first user message; prepend the system prefix.
 		for i := range req.Messages {
 			if req.Messages[i].Role == "user" {
-				if s, ok := req.Messages[i].Content.(string); ok {
-					req.Messages[i].Content = prefix + s
-				} else {
-					req.Messages[i].Content = prefix
-				}
+				req.Messages[i].Content = prefixContent(prefix, req.Messages[i].Content)
 				return
 			}
 		}

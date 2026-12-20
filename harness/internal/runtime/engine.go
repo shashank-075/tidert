@@ -3,6 +3,8 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,9 +21,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/tidert/tidert/harness/internal/runtime/behavior"
 	"github.com/tidert/tidert/harness/internal/runtime/context/prompt"
 	"github.com/tidert/tidert/harness/internal/runtime/flow"
+	"github.com/tidert/tidert/harness/internal/runtime/guard"
 	"github.com/tidert/tidert/harness/internal/runtime/projectsettings"
 	"github.com/tidert/tidert/harness/internal/runtime/turn"
 	"github.com/tidert/tidert/runtime/pkg/harness/adapter"
@@ -76,8 +78,7 @@ type Engine struct {
 	Tools        ToolCatalog
 	Dispatcher   ToolDispatcher
 
-	allowedSigs       sync.Map
-	onceSigs          sync.Map
+	onceGrants        sync.Map
 	SkillLoader       SkillLoader
 	ModelWindowLookup func(model string) int
 	// ModelWindowWarm fetches a model's window into the cache ModelWindowLookup reads, in the background, with the turn's user
@@ -101,6 +102,7 @@ type Engine struct {
 	promptLedgers      sessionCache[*promptLedger]
 	SessionCacheSize   int
 	ContextTouch       func(sessionID string)
+	ContextSettle      func(sessionID string)
 	ContextRecordParts func(sessionID string, system []string, tools []llm.ToolSpec)
 	PrepareSummary     func(sessionID, jwt string)
 	MicroCompactView   bool
@@ -140,6 +142,8 @@ type Engine struct {
 	Logger *slog.Logger
 
 	PolicyEvaluator PolicyEvaluator
+	// Guard judges the calls of the tools an app lists in security.guard; nil when the server has no decision model.
+	Guard *guard.Guard
 
 	PathPolicies PathPolicySource
 
@@ -158,9 +162,6 @@ type Engine struct {
 	Streaming bool
 
 	ResponseNormalizer func(*llm.ChatResponse)
-
-	behaviorMu      sync.Mutex
-	behaviorEngines map[string]*behavior.Engine
 
 	MiddlewareCustomFactory func(name string, cfg map[string]any) (ports.AppMiddleware, error)
 
@@ -197,37 +198,6 @@ func (e *Engine) middlewareFor(app *appmgr.RuntimeApp) *coremw.Pipeline {
 	return p
 }
 
-func (e *Engine) behaviorFor(app *appmgr.RuntimeApp) *behavior.Engine {
-	if app == nil || app.Definition == nil || app.Definition.Security == nil ||
-		app.Definition.Security.Behavior == nil {
-		return nil
-	}
-	appID := ""
-	if app.Meta != nil {
-		appID = app.Meta.AppID
-	}
-	e.behaviorMu.Lock()
-	defer e.behaviorMu.Unlock()
-	if e.behaviorEngines == nil {
-		e.behaviorEngines = map[string]*behavior.Engine{}
-	}
-	if be, ok := e.behaviorEngines[appID]; ok {
-		return be
-	}
-	be := behavior.New(app.Definition.Security.Behavior)
-	e.behaviorEngines[appID] = be
-	return be
-}
-
-func (e *Engine) CleanupBehaviorSession(appID, sid string) {
-	e.behaviorMu.Lock()
-	be := e.behaviorEngines[appID]
-	e.behaviorMu.Unlock()
-	if be != nil {
-		be.CleanupSession(sid)
-	}
-}
-
 // Generous by design: a real build/agent turn can legitimately run hundreds of
 // tool steps, and hitting this wall mid-task ("Turn stopped after N tool steps")
 // is worse than the rare runaway it guards against. Apps needing a tighter or
@@ -248,74 +218,114 @@ func resolveMaxStopVetoes(rt *schema.RuntimeBlock) int {
 
 func toolSignature(module, action string, args map[string]any) string {
 	base := module + "." + action
+	matchedKeys := 0
 	if m, ok := args["method"]; ok {
 		if s, ok := m.(string); ok && s != "" {
 			base += ":" + strings.ToUpper(s)
+			matchedKeys++
 		}
 	}
 	primaryKeys := []string{"command", "path", "query", "url", "name"}
+	matchedPrimary := ""
 	for _, k := range primaryKeys {
 		if v, ok := args[k]; ok {
 			if s, ok := v.(string); ok && s != "" {
-				return base + ":" + s
+				base += ":" + s
+				matchedPrimary = k
+				matchedKeys++
+				break
+			}
+		}
+	}
+	if len(args) > matchedKeys {
+		extra := make(map[string]any, len(args)-matchedKeys)
+		for k, v := range args {
+			if k == "method" && matchedKeys > 0 && (matchedPrimary == "" || matchedKeys == 2) {
+				if s, ok := v.(string); ok && s != "" {
+					continue
+				}
+			}
+			if k == matchedPrimary {
+				continue
+			}
+			extra[k] = v
+		}
+		if len(extra) > 0 {
+			if raw, err := json.Marshal(extra); err == nil {
+				sum := sha256.Sum256(raw)
+				base += "#" + hex.EncodeToString(sum[:8])
 			}
 		}
 	}
 	return base
 }
 
-func (e *Engine) loadAllowedSigs(sessionID string, snap sessionstore.SessionSnapshot) {
-	if len(snap.AllowedSignatures) == 0 {
-		return
-	}
-	set := make(map[string]struct{}, len(snap.AllowedSignatures))
-	for _, sig := range snap.AllowedSignatures {
-		set[sig] = struct{}{}
-	}
-	e.allowedSigs.Store(sessionID, set)
-}
-
+// isToolAllowed reports whether the user allowed this call for good in this session. The list lives in the session's
+// state and nowhere else, so it is freed with it.
 func (e *Engine) isToolAllowed(sessionID, module, action string, args map[string]any) bool {
-	v, ok := e.allowedSigs.Load(sessionID)
-	if !ok {
+	if e.Sessions == nil || sessionID == "" {
 		return false
 	}
-	set := v.(map[string]struct{})
-	sig := toolSignature(module, action, args)
-	if _, ok := set[sig]; ok {
-		return true
+	st, err := e.Sessions.State(sessionID)
+	if err != nil || st == nil {
+		return false
 	}
-	base := module + "." + action
-	_, ok = set[base]
-	return ok
+	st.RLock()
+	defer st.RUnlock()
+	if len(st.AllowedSignatures) == 0 {
+		return false
+	}
+	return slices.Contains(st.AllowedSignatures, toolSignature(module, action, args)) ||
+		slices.Contains(st.AllowedSignatures, module+"."+action)
 }
 
+// onceGrantLife is how long an approval given after its turn ended waits for its call. The call normally follows at once;
+// one that never comes must not stay in memory, nor be usable the next day.
+const onceGrantLife = time.Hour
+
+// GrantOnce lets one exact call through: the same tool with the same arguments, once.
 func (e *Engine) GrantOnce(sessionID, toolName string, params map[string]any) {
 	module, action := splitToolName(toolName)
 	if module == "" || action == "" || sessionID == "" {
 		return
 	}
-	e.onceSigs.Store(sessionID+"\x00"+toolSignature(module, action, params), struct{}{})
+	now := time.Now()
+	e.onceGrants.Range(func(k, v any) bool {
+		if now.Sub(v.(time.Time)) > onceGrantLife {
+			e.onceGrants.Delete(k)
+		}
+		return true
+	})
+	if key, ok := onceKey(sessionID, module, action, params); ok {
+		e.onceGrants.Store(key, now)
+	}
 }
 
 func (e *Engine) consumeOnce(sessionID, module, action string, args map[string]any) bool {
-	_, ok := e.onceSigs.LoadAndDelete(sessionID + "\x00" + toolSignature(module, action, args))
-	return ok
-}
-
-func (e *Engine) addAllowedSig(sessionID, sig string) {
-	v, _ := e.allowedSigs.LoadOrStore(sessionID, map[string]struct{}{})
-	set := v.(map[string]struct{})
-	set[sig] = struct{}{}
-	e.allowedSigs.Store(sessionID, set)
-}
-
-func loadProjectCaps(workdir string) *schema.CapabilitiesConfig {
-	s, err := projectsettings.Load(workdir)
-	if err != nil || s == nil {
-		return nil
+	key, ok := onceKey(sessionID, module, action, args)
+	if !ok {
+		return false
 	}
-	return s.Capabilities()
+	granted, ok := e.onceGrants.LoadAndDelete(key)
+	return ok && time.Since(granted.(time.Time)) <= onceGrantLife
+}
+
+// onceKey names a call by everything it would do. A signature is not enough: for a tool without a command or a path it is
+// the tool's name alone, and the approval of one deletion would let another through.
+func onceKey(sessionID, module, action string, args map[string]any) (string, bool) {
+	if len(args) == 0 {
+		args = nil
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return "", false
+	}
+	sum := sha256.Sum256(raw)
+	return sessionID + "\x00" + module + "." + action + "\x00" + string(sum[:]), true
+}
+
+func loadProjectCaps(_ string) *schema.CapabilitiesConfig {
+	return nil
 }
 
 func (e *Engine) loadBlob(ctx context.Context, hash string) ([]byte, error) {
@@ -844,7 +854,6 @@ func (e *Engine) Run(ctx context.Context, in TurnInput) (*TurnResult, error) {
 	e.injectBackgroundNotifications(ctx, in, tr.ID)
 
 	snap := state.Snapshot()
-	e.loadAllowedSigs(in.SessionID, snap)
 
 	res, endMetrics, runErr := e.runPhases(ctx, tr, app, agent, snap, in)
 	if runErr != nil {
@@ -954,6 +963,7 @@ func (e *Engine) runPhases(
 			AppVersion:               appVersion,
 			UserID:                   in.UserID,
 			Focus:                    in.Focus,
+			UsedTools:                usedToolsInList(snap, appRuntime(app), agent),
 			MemoryEnabled:            memEnabled,
 			HistoryEnabled:           e.HistoryRecall,
 			AgentEnabled:             agentEnabled,
@@ -985,11 +995,6 @@ func (e *Engine) runPhases(
 	blocks := promptBlocks{}
 	blocks.add(systemPrompt)
 
-	be := e.behaviorFor(app)
-	if be != nil {
-		be.OnTurnStart(in.SessionID)
-	}
-
 	mwPipe := e.middlewareFor(app)
 
 	// Counted before the mode filter runs: applyTurnMode replaces the slice with
@@ -1005,7 +1010,7 @@ func (e *Engine) runPhases(
 	// place. Needed to re-derive tools when the agent switches to a
 	// less-restrictive mode mid-turn (a filter can't add back what it removed).
 	fullTools := append([]llm.ToolSpec(nil), tools...)
-	modeGate, modeMaxTurns, modeTimeout, behaviorProfile, modePrompt := e.applyTurnMode(ctx, tr, app, in, modeAgentID, &snap, &tools)
+	modeGate, modeMaxTurns, modeTimeout, modePrompt := e.applyTurnMode(ctx, tr, app, in, modeAgentID, &snap, &tools)
 	// The mode now in effect. After applyTurnMode, snap.ActiveMode equals the
 	// applied mode (it re-reads the snapshot after any switch it injects), so
 	// this is the baseline the loop compares against to detect a mid-turn switch.
@@ -1018,13 +1023,6 @@ func (e *Engine) runPhases(
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeoutCause(ctx, time.Duration(modeTimeout*float64(time.Second)), errModeTimeout)
 		defer cancel()
-	}
-
-	if be != nil {
-		be.SetActiveProfile(in.SessionID, behaviorProfile)
-		if bp := be.PromptText(in.SessionID); bp != "" {
-			blocks.add(bp)
-		}
 	}
 
 	if e.PathPolicies != nil {
@@ -1110,10 +1108,6 @@ func (e *Engine) runPhases(
 	}
 	maxStopHold := resolveMaxStopVetoes(app.Definition.Runtime)
 
-	if be != nil && be.ClassifyEnabled() {
-		e.runBehaviorClassifier(ctx, tr, app, agent, be, in, &snap, tools, apiKey, baseURL)
-	}
-
 	e.injectSkillDirective(ctx, in, tr.ID, &snap)
 	e.injectTemplateDirective(ctx, in, tr.ID, app, &snap)
 	systemPrompt = blocks.text()
@@ -1135,7 +1129,6 @@ func (e *Engine) runPhases(
 		stopVetoes    int
 		emptyNudged   bool
 	)
-	emergencyCompacted := false
 
 	conv := adapter.NewConverter(adapter.Options{
 		LoadBlob:   e.loadBlob,
@@ -1254,39 +1247,41 @@ func (e *Engine) runPhases(
 			isMediaAgent := agent.Brain.Kind == "image" || agent.Brain.Kind == "video"
 			baseStepID := tr.StepID
 			usingFallback := false
+			refusals := 0
 			for retries := 0; ; {
 				if isMediaAgent {
 					r, err = e.generateMedia(ctx, in, agent, req)
 				} else {
 					r, err = e.chatOrStream(ctx, tr, in, req)
 				}
-				if err != nil && e.Compactor != nil && !emergencyCompacted && contextcompact.IsContextOverflow(err) {
-					emergencyCompacted = true
-					if w := contextcompact.WindowFromOverflow(err); w > 0 && e.resolvedModelWindow(snap, agent.Brain) <= 0 {
-						e.learnModelWindow(ctx, in, agent, req.Model, w)
+				if err != nil && !isMediaAgent && refusals < maxRefusals && (r == nil || strings.TrimSpace(r.Content) == "") && contextcompact.IsContextOverflow(err) {
+					refusals++
+					e.refused(ctx, in, agent, &snap, pp, req, err, refusals, usingFallback, compactPol)
+					if pressure < maxContextPressure {
+						pressure++
 					}
-					keep := 0
-					if agent.Brain.Context != nil {
-						keep = agent.Brain.Context.KeepRecent
+					npp, nerr := e.preparePrompt(ctx, in, agent, &snap, promptInput{conv: conv, systemPrompt: systemPrompt, tools: req.Tools,
+						toolsMemo: &toolsMemo, keep: &guardKeep, pressure: &pressure})
+					if nerr != nil {
+						return nil, hooks.Payload{}, nerr
 					}
-					if cerr := e.Compactor.CompactSession(ctx, in.SessionID, contextcompact.StrategyTruncate, contextcompact.EmergencyKeepRecent(keep)); cerr == nil {
-						if st, serr := e.Sessions.State(in.SessionID); serr == nil && st != nil {
-							snap = st.Snapshot()
-							if pressure < maxContextPressure {
-								pressure++
-							}
-							epp, eerr := e.preparePrompt(ctx, in, agent, &snap, promptInput{conv: conv, systemPrompt: systemPrompt, tools: req.Tools,
-								toolsMemo: &toolsMemo, keep: &guardKeep, pressure: &pressure})
-							if eerr != nil {
-								return nil, hooks.Payload{}, eerr
-							}
-							pp = epp
-							req.Messages = epp.msgs
-							epp.clampOutput(req)
-							tr.StepID = baseStepID + ":c"
-							r, err = e.chatOrStream(ctx, tr, in, req)
+					pp = npp
+					req.Messages = npp.msgs
+					npp.clampOutput(req)
+					if mwPipe != nil {
+						mctx = buildMiddlewareContext(agent, in, iter, systemPrompt, req.Messages)
+						scResp, sc, mwErr := mwPipe.Before(ctx, mctx)
+						if mwErr != nil {
+							return nil, hooks.Payload{}, fmt.Errorf("runtime: middleware before (iter %d): %w", iter, mwErr)
+						}
+						applyMiddlewareContext(req.Messages, mctx, systemPrompt)
+						if sc {
+							r, err = &llm.ChatResponse{Content: scResp, Model: "middleware"}, nil
+							break
 						}
 					}
+					tr.StepID = fmt.Sprintf("%s:c%d", baseStepID, refusals)
+					continue
 				}
 				if err != nil && !usingFallback && agent.Brain.Fallback != nil && fallbackWorthy(errclass.Classify(err).Category, retries) {
 					usingFallback = true
@@ -1378,13 +1373,7 @@ func (e *Engine) runPhases(
 			pp.ledger.learn(pp.measure, resp.Usage.PromptTokens)
 		}
 
-		var beNotes []behavior.Violation
-		if be != nil {
-			beNotes = append(beNotes, be.OnAgentText(in.SessionID, resp.Content)...)
-		}
-
 		if len(resp.ToolCalls) == 0 {
-			e.injectBehaviorNotes(ctx, in, tr, beNotes)
 			if stopVetoes < maxStopHold {
 				stopRes := e.fireHook(ctx, in.AppID, agent, schema.HookEventStop,
 					withTurnState(hooks.Payload{
@@ -1421,23 +1410,9 @@ func (e *Engine) runPhases(
 		toolCallsUsed += len(resp.ToolCalls)
 		metrics := e.computeHookMetrics(snap, agent, resp.Content, toolCallsUsed)
 
-		var beBlocks map[int]string
-		if be != nil {
-			beBlocks = map[int]string{}
-			for i, tc := range resp.ToolCalls {
-				for _, v := range be.PreTool(in.SessionID, tc.Name, tc.Arguments, resp.Content) {
-					if v.Level == "block" {
-						beBlocks[i] = v.Format()
-					} else {
-						beNotes = append(beNotes, v)
-					}
-				}
-			}
-		}
-
 		readable := canReadSpilledFiles(tools, reachable)
 		batch := e.newToolBatch(tr, in, resp.ToolCalls, readable)
-		outcomes := e.dispatchToolsParallel(withToolBatch(ctx, batch), tr, in, app, agent, resp.ToolCalls, metrics, modeGate, beBlocks)
+		outcomes := e.dispatchToolsParallel(WithOfferedTools(withToolBatch(ctx, batch), tools), tr, in, app, agent, resp.ToolCalls, metrics, modeGate)
 		if !agentHasTools {
 			explainNoToolsDeclared(outcomes, resp.ToolCalls)
 		}
@@ -1447,16 +1422,6 @@ func (e *Engine) runPhases(
 		if err := e.persistToolResults(ctx, tr, in, resp.ToolCalls, outcomes, readable, batch.savedSet()); err != nil {
 			return nil, hooks.Payload{}, err
 		}
-
-		if be != nil {
-			for i, tc := range resp.ToolCalls {
-				if _, blocked := beBlocks[i]; blocked {
-					continue
-				}
-				beNotes = append(beNotes, be.PostTool(in.SessionID, tc.Name, tc.Arguments, outcomeToResult(outcomes[i]))...)
-			}
-		}
-		e.injectBehaviorNotes(ctx, in, tr, beNotes)
 
 		if st, sErr := e.Sessions.State(in.SessionID); sErr == nil && st != nil {
 			snap = st.Snapshot()
@@ -1472,7 +1437,11 @@ func (e *Engine) runPhases(
 		// the agent the new mode's instructions, and the next turn re-injects the
 		// mode prompt cleanly; rebuilding it mid-loop would risk double-appending
 		// the behavior/context blocks.)
-		tools, promoted = promoteFound(tools, reachable, resp.ToolCalls, outcomes, promoted)
+		// With tool_focus.add_used: at_compaction the list stays as it is for the whole turn: a found tool is called through
+		// execute_tool, and the provider's cache of the conversation is not lost at the next step.
+		if promotesFoundTools(app, agent) {
+			tools, promoted = promoteFound(tools, reachable, resp.ToolCalls, outcomes, promoted)
+		}
 		if snap.ActiveMode != "" && snap.ActiveMode != appliedMode {
 			if nt, ng, okm := e.modePartition(app, in, modeAgentID, snap.ActiveMode, fullTools); okm {
 				tools = nt
@@ -1517,7 +1486,7 @@ func (e *Engine) runPhases(
 		slog.Uint64("seq", lastSeq),
 	)
 	e.emitTokenUsage(ctx, in, tr.ID, turnUsage, usage)
-	e.touchContext(in.SessionID)
+	e.settleContext(in.SessionID)
 	if e.PrepareSummary != nil {
 		e.PrepareSummary(in.SessionID, llm.UserJWTFromContext(ctx))
 	}
@@ -1529,6 +1498,14 @@ func (e *Engine) touchContext(sessionID string) {
 	if e.ContextTouch != nil {
 		e.ContextTouch(sessionID)
 	}
+}
+
+func (e *Engine) settleContext(sessionID string) {
+	if e.ContextSettle != nil {
+		e.ContextSettle(sessionID)
+		return
+	}
+	e.touchContext(sessionID)
 }
 
 func (e *Engine) PreWarmSession(sessionID, appID string) {
@@ -1556,6 +1533,23 @@ func (e *Engine) PreWarmSession(sessionID, appID string) {
 	if err != nil || res.SystemPrompt == "" {
 		return
 	}
+	brain := agent.Brain
+	if e.Sessions != nil {
+		if st, serr := e.Sessions.State(sessionID); serr == nil && st != nil {
+			snap := st.Snapshot()
+			if m := snap.ModelOverrides[agent.ID]; m != "" {
+				brain.Model = m
+			} else {
+				for _, v := range snap.ModelOverrides {
+					if v != "" {
+						brain.Model = v
+						break
+					}
+				}
+			}
+		}
+	}
+	e.rememberParts(sessionID, brain, res.SystemPrompt, res.Tools)
 	e.recordContextParts(sessionID, res.SystemPrompt, res.Tools)
 }
 
@@ -1647,30 +1641,15 @@ func (e *Engine) runtimeMaxTokens(appID string) int {
 	return rt.Definition.Runtime.Context.MaxTokens
 }
 
-const safetyCharsPerToken = 3
-
-func (e *Engine) msgByteCap(sessionID string, snap sessionstore.SessionSnapshot, brain schema.Brain) int {
-	capBytes := maxMessageBytes
+// msgTokenCap is the most tokens one message may hold in the model's window, 0 when the window is unknown.
+func (e *Engine) msgTokenCap(sessionID string, snap sessionstore.SessionSnapshot, brain schema.Brain) int {
 	cv := e.freshContextView(sessionID, snap, brain)
 	if cv.Limit > 0 {
 		if budget := cv.Limit - cv.System - cv.Tools - 256; budget > 256 {
-			if b := budget * safetyCharsPerToken; b < capBytes {
-				capBytes = b
-			}
+			return budget
 		}
 	}
-	return capBytes
-}
-
-// obsParamsFromBrain resolves the observation-masking parameters from the
-// agent's YAML context config, filling zeros with daemon defaults. The
-// background recompute resolves the same config so the gauge matches the view.
-func obsParamsFromBrain(brain schema.Brain) contextcompact.ObsParams {
-	var p contextcompact.ObsParams
-	if c := brain.Context; c != nil {
-		p = contextcompact.ObsParams{KeepRecent: c.ObsKeepRecent, MinChars: c.ObsMinChars, HeadChars: c.ObsHeadChars, TailChars: c.ObsTailChars, ClearBatch: c.ObsClearBatch}
-	}
-	return contextcompact.ResolveObsParams(p)
+	return 0
 }
 
 // defaultMaxOutputTokens is the per-request output ceiling sent when neither the
@@ -1714,13 +1693,10 @@ func (e *Engine) viewMessages(snap sessionstore.SessionSnapshot, brain schema.Br
 	viewMsgs := snap.Messages
 	if cc := snap.ContextCompaction; cc != nil && cc.CutoffSeq > 0 {
 		recap, _ := contextcompact.EffectiveSummary(snap)
-		if len(snap.Facts) > 0 {
-			recap = contextcompact.StripKeyFactsSection(recap)
-		}
 		viewMsgs = contextcompact.ApplyViewPinned(snap.Messages, cc.CutoffSeq, recap, cc.PinnedSeqs)
 	}
 	if e.MicroCompactView {
-		viewMsgs = contextcompact.MicroCompact(viewMsgs, obsUnderPressure(obsParamsFromBrain(brain), pressure))
+		viewMsgs = contextcompact.MicroCompact(viewMsgs, obsUnderPressure(contextcompact.ObsParamsOf(brain.Context), pressure))
 	}
 	return keepRecentImages(viewMsgs, brain.MaxImagesPerTurn, attachments.Names(snap))
 }
@@ -1728,7 +1704,7 @@ func (e *Engine) viewMessages(snap sessionstore.SessionSnapshot, brain schema.Br
 func (e *Engine) convertView(ctx context.Context, conv *adapter.Converter, snap sessionstore.SessionSnapshot, systemPrompt, sessionID string, brain schema.Brain, viewMsgs []sessionstore.Message) []llm.ChatMessage {
 	msgs := conv.Convert(ctx, viewMsgs)
 	applyImagePolicy(msgs, brain)
-	snipOversizedMessages(msgs, e.msgByteCap(sessionID, snap, brain))
+	snipOversizedMessages(msgs, maxMessageBytes, e.msgTokenCap(sessionID, snap, brain), brain.Model)
 	if systemPrompt != "" {
 		msgs = append([]llm.ChatMessage{{Role: "system", Content: systemPrompt}}, msgs...)
 	}
@@ -1837,7 +1813,7 @@ func (e *Engine) warnCompactionOff(appID, model, reason string) {
 
 func (e *Engine) guardContextPressure(
 	ctx context.Context, in TurnInput, agent *schema.Agent,
-	snap *sessionstore.SessionSnapshot, pol autoCompactPolicy, keep *int, pressure *int, measured int,
+	snap *sessionstore.SessionSnapshot, pol autoCompactPolicy, keep *int, pressure *int, measured, stated int,
 ) bool {
 	if !pol.on || pol.threshold <= 0 {
 		return false
@@ -1847,6 +1823,9 @@ func (e *Engine) guardContextPressure(
 		return false
 	}
 	cv := e.freshContextView(in.SessionID, *snap, agent.Brain)
+	if stated > 0 && (!cv.WindowKnown || cv.Limit <= 0 || promptCeiling(stated, agent.Brain) < cv.Limit) {
+		cv.Limit, cv.WindowKnown = promptCeiling(stated, agent.Brain), true
+	}
 	if cv.Limit <= 0 || !cv.WindowKnown {
 		e.warnCompactionOff(in.AppID, agent.Brain.Model, "the model's context window is unknown: the gateway's catalog does not list it and the agent declares no brain.context.max_tokens")
 		return false
@@ -1855,7 +1834,8 @@ func (e *Engine) guardContextPressure(
 	if used <= 0 {
 		used = cv.Used
 	}
-	if used < compactionTriggerPoint(cv.Limit, pol.threshold) {
+	trigger := compactionTriggerPoint(cv.Limit, pol.threshold)
+	if used < trigger {
 		return false
 	}
 	// No user-message replay: the compactor caps the cutoff at the last user
@@ -1865,7 +1845,9 @@ func (e *Engine) guardContextPressure(
 	// spurious empty user bubble.
 	k := contextcompact.KeepRecentOrDefault(*keep)
 	cutoffBefore := compactionCutoff(*snap)
-	if cerr := e.Compactor.CompactSession(contextcompact.WithHotPath(ctx), in.SessionID, pol.strategy, k); cerr != nil {
+	cctx := contextcompact.WithCause(contextcompact.WithHotPath(ctx),
+		contextcompact.Cause{Reason: contextcompact.CauseThreshold, Measured: used, Trigger: trigger, Limit: cv.Limit})
+	if cerr := e.Compactor.CompactSession(cctx, in.SessionID, pol.strategy, k); cerr != nil {
 		e.Logger.Warn("runtime: per-round context guard compaction failed (non-fatal)",
 			slog.String("session_id", in.SessionID), slog.String("err", cerr.Error()))
 		return false
@@ -1951,6 +1933,7 @@ func (e *Engine) persistAssistantStep(
 	if err != nil {
 		return 0, fmt.Errorf("runtime: persist assistant message: %w", err)
 	}
+	e.touchContext(in.SessionID)
 	return seq, nil
 }
 
@@ -2315,7 +2298,6 @@ func (e *Engine) dispatchToolsParallel(
 	ctx context.Context, tr *turn.Turn, in TurnInput,
 	app *appmgr.RuntimeApp, agent *schema.Agent,
 	calls []llm.ChatToolCall, metrics hooks.Payload, gate *modeGuard,
-	beBlocks map[int]string,
 ) []ToolOutcome {
 	ctx = withModeGuard(ctx, gate)
 	if e.PathPolicies != nil {
@@ -2343,14 +2325,6 @@ func (e *Engine) dispatchToolsParallel(
 					}
 				}
 			}()
-
-			if beBlocks != nil {
-				if msg, blocked := beBlocks[i]; blocked {
-					outcomes[i] = ToolOutcome{Status: "errored", Error: msg}
-					e.finishToolCall(ctx, in, tr, agent, tc, outcomes, i, metrics, start)
-					return
-				}
-			}
 
 			repeatKey := repeatKeyOf(tc)
 			if repeatKey != "" && tr.SameResults(repeatKey) >= repeatLimit {
@@ -2514,88 +2488,6 @@ func (e *Engine) finishToolCall(
 	}
 }
 
-func (e *Engine) runBehaviorClassifier(
-	ctx context.Context, tr *turn.Turn, app *appmgr.RuntimeApp, agent *schema.Agent,
-	be *behavior.Engine, in TurnInput, snap *sessionstore.SessionSnapshot,
-	tools []llm.ToolSpec, apiKey, baseURL string,
-) {
-	cctx := ctx
-	if to := be.ClassifierTimeout(); to > 0 {
-		var cancel context.CancelFunc
-		cctx, cancel = context.WithTimeout(ctx, time.Duration(to)*time.Second)
-		defer cancel()
-	}
-	chat := func(c context.Context, system, user string) (string, error) {
-		resp, err := e.LLM.Chat(c, &llm.ChatRequest{
-			BYOK:        app.Meta != nil && app.Meta.BYOK,
-			Attribution: agent.Brain.Attribution != nil && *agent.Brain.Attribution,
-			Provider:    agent.Brain.Provider,
-			Model:       agent.Brain.Model,
-			APIKey:      apiKey,
-			BaseURL:     baseURL,
-			UserJWT:     in.UserJWT,
-			Messages: []llm.ChatMessage{
-				{Role: "system", Content: system},
-				{Role: "user", Content: user},
-			},
-
-			AppID:         in.AppID,
-			SessionID:     in.SessionID,
-			UserID:        in.UserID,
-			AgentID:       agentRunID(in.AgentRunID, agent.ID),
-			AgentRole:     agent.Role,
-			CorrelationID: "classify:" + tr.ID,
-		})
-		if err != nil || resp == nil {
-			return "", err
-		}
-		return resp.Content, nil
-	}
-	directive := be.Classify(cctx, in.SessionID, classifyInputFromSnap(*snap, tools), chat)
-	if directive == "" {
-		return
-	}
-	e.injectSystemDirective(ctx, in, tr.ID, directive, DirectiveBehaviorClassify, nil, nil)
-	if st, err := e.Sessions.State(in.SessionID); err == nil && st != nil {
-		*snap = st.Snapshot()
-	}
-}
-
-func classifyInputFromSnap(snap sessionstore.SessionSnapshot, tools []llm.ToolSpec) behavior.ClassifyInput {
-	in := behavior.ClassifyInput{}
-	for i := len(snap.Messages) - 1; i >= 0; i-- {
-		if snap.Messages[i].Role == "user" {
-			in.UserMessage = snap.Messages[i].Content
-			break
-		}
-	}
-	for _, t := range tools {
-		in.ToolInventory = append(in.ToolInventory, behavior.ToolInfo{
-			Name: t.Name, Description: t.Description,
-		})
-	}
-	for _, m := range snap.Messages {
-		in.Recent = append(in.Recent, behavior.HistMsg{Role: m.Role, Content: m.Content})
-	}
-	return in
-}
-
-func (e *Engine) injectBehaviorNotes(ctx context.Context, in TurnInput, tr *turn.Turn, notes []behavior.Violation) {
-	if len(notes) == 0 {
-		return
-	}
-	parts := make([]string, 0, len(notes))
-	severity := "warning"
-	for _, v := range notes {
-		parts = append(parts, v.Format())
-		if v.Level == "block" {
-			severity = "critical"
-		}
-	}
-	body := wrapRuntimeDirective("behavior_enforcement", severity, strings.Join(parts, "\n\n"))
-	e.injectSystemDirective(ctx, in, tr.ID, body, DirectiveBehaviorEnforce, nil, nil)
-}
-
 func (e *Engine) emitSecurityDecision(
 	ctx context.Context,
 	sessionID, appID, userID, correlationID string,
@@ -2648,6 +2540,26 @@ func (e *Engine) emitSecurityDecision(
 	}
 }
 
+// userMessageWaits reports whether the user already wrote a message this turn has not read, in an app where a message
+// answers an approval. Opening a card then would hold the message back behind a decision the user has moved past.
+func (e *Engine) userMessageWaits(app *appmgr.RuntimeApp, sessionID string) bool {
+	if app == nil || !app.Definition.MessageAnswersApproval() || e.Sessions == nil {
+		return false
+	}
+	st, err := e.Sessions.State(sessionID)
+	if err != nil || st == nil {
+		return false
+	}
+	st.RLock()
+	defer st.RUnlock()
+	for _, q := range st.Queue {
+		if q.Status == "queued" && q.Speaker == "" && q.Author == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Engine) awaitApproval(
 	ctx context.Context,
 	sessionID, appID, userID, correlationID string,
@@ -2661,6 +2573,10 @@ func (e *Engine) awaitApproval(
 			Result: approval.ResultCancelled,
 			Reason: "no approval registry wired (SG-5 disabled at runtime)",
 		}
+	}
+
+	if e.userMessageWaits(app, sessionID) {
+		return approval.Resolution{Result: approval.ResultAnswered}
 	}
 
 	requestID := uuid.NewString()
@@ -2686,12 +2602,19 @@ func (e *Engine) awaitApproval(
 			approvalExtra = map[string]any{"summary": summary}
 		}
 	}
+	if info := guardApprovalFrom(ctx); info != nil {
+		if approvalExtra == nil {
+			approvalExtra = map[string]any{}
+		}
+		approvalExtra["guard"] = info
+	}
 	if card := approvalCardFrom(ctx); card != "" {
 		if approvalExtra == nil {
 			approvalExtra = map[string]any{}
 		}
 		approvalExtra["card"] = card
 	}
+	e.settleContext(sessionID)
 	_, _ = e.Sessions.AppendDurable(ctx, sessionstore.Event{
 		Type:          sessionstore.EventApprovalRequest,
 		SessionID:     sessionID,
@@ -2711,6 +2634,15 @@ func (e *Engine) awaitApproval(
 			CallID:     callID,
 		},
 	})
+
+	// A message recorded while the card was being opened did not see it.
+	if e.userMessageWaits(app, sessionID) &&
+		e.ApprovalRegistry.Resolve(requestID, approval.Resolution{Result: approval.ResultAnswered}) {
+		_, _ = e.Sessions.AppendDurable(ctx, sessionstore.Event{
+			Type: sessionstore.EventApprovalDenied, SessionID: sessionID, AppID: appID, UserID: userID, CorrelationID: correlationID,
+			Approval: &sessionstore.ApprovalPayload{ID: requestID, Status: sessionstore.ApprovalAnswered},
+		})
+	}
 
 	if tr != nil && in != nil {
 		arRes := e.fireHook(ctx, appID, agent, schema.HookEventApprovalRequest, hooks.Payload{
@@ -2752,7 +2684,6 @@ func (e *Engine) awaitApproval(
 		resultEvent = sessionstore.EventApprovalGranted
 		resultStatus = "granted"
 		sig := toolSignature(module, action, params)
-		e.addAllowedSig(sessionID, sig)
 		_, _ = e.Sessions.AppendDurable(ctx, sessionstore.Event{
 			Type:      sessionstore.EventToolAllowed,
 			SessionID: sessionID,
@@ -2796,6 +2727,7 @@ func (e *Engine) awaitApproval(
 	return res
 }
 
+// enforceGate decides whether a call runs: the app's permissions first, then its guard. It returns nil when it does.
 func (e *Engine) enforceGate(
 	ctx context.Context,
 	sessionID, appID, userID, correlationID string,
@@ -2803,14 +2735,32 @@ func (e *Engine) enforceGate(
 	toolName, callID string, args map[string]any,
 	tr *turn.Turn, in *TurnInput,
 ) *ToolOutcome {
+	blocked, approved := e.enforcePermissions(ctx, sessionID, appID, userID, correlationID, app, agent, toolName, callID, args, tr, in)
+	if blocked != nil || guardConfig(app) == nil {
+		return blocked
+	}
+	return e.enforceGuard(ctx, gatedCall{
+		sessionID: sessionID, appID: appID, userID: userID, correlationID: correlationID, app: app, agent: agent,
+		tool: e.resolveToolName(appID, agentIDOf(agent), userID, toolName), callID: callID, args: args, approved: approved, tr: tr, in: in,
+	})
+}
+
+// enforcePermissions applies the app's own rules on a call. approved is true when a person has allowed this very call.
+func (e *Engine) enforcePermissions(
+	ctx context.Context,
+	sessionID, appID, userID, correlationID string,
+	app *appmgr.RuntimeApp, agent *schema.Agent,
+	toolName, callID string, args map[string]any,
+	tr *turn.Turn, in *TurnInput,
+) (blocked *ToolOutcome, approved bool) {
 	agentID := ""
 	if agent != nil {
 		agentID = agent.ID
 	}
-	toolName = e.resolveToolName(appID, agentID, toolName)
+	toolName = e.resolveToolName(appID, agentID, userID, toolName)
 	if e.SessionToolGuard != nil && sessionID != "" {
 		if msg := e.SessionToolGuard(sessionID, toolname.Canonicalize(toolName)); msg != "" {
-			return &ToolOutcome{Status: "errored", Error: msg}
+			return &ToolOutcome{Status: "errored", Error: msg}, false
 		}
 	}
 	if hm, ha := splitToolName(toolName); args != nil {
@@ -2821,20 +2771,13 @@ func (e *Engine) enforceGate(
 		}
 	}
 	if g := modeGuardFromCtx(ctx); g.blocks(toolname.Canonicalize(toolName)) {
-		return &ToolOutcome{Status: "errored", Error: g.blockedError(toolName)}
-	}
-	if tr == nil && in == nil {
-		if be := e.behaviorFor(app); be != nil {
-			if v := be.BlockedSubTool(sessionID, toolName, args); v != nil {
-				return &ToolOutcome{Status: "errored", Error: v.Format()}
-			}
-		}
+		return &ToolOutcome{Status: "errored", Error: g.blockedError(toolName)}, false
 	}
 	if pp, ok := workdir.PathPolicyFromContext(ctx); ok {
 		module, action := splitToolName(toolName)
 		if keys := e.pathParamNames(appID, userID, module, action); len(keys) > 0 && !strings.HasPrefix(module, "mcp_") {
 			if err := workdir.EnforceArgs(pp, args, keys...); err != nil {
-				return &ToolOutcome{Status: "errored", Error: "denied by workdir policy: " + err.Error()}
+				return &ToolOutcome{Status: "errored", Error: "denied by workdir policy: " + err.Error()}, false
 			}
 		}
 	}
@@ -2843,34 +2786,33 @@ func (e *Engine) enforceGate(
 		module, action := splitToolName(toolName)
 		switch verdict, reason := e.IdentityGuard(sessionID, module, action, args); verdict {
 		case "deny":
-			return &ToolOutcome{Status: "errored", Error: "denied by the owner's rules for this agent: " + reason}
+			return &ToolOutcome{Status: "errored", Error: "denied by the owner's rules for this agent: " + reason}, false
 		case "approve":
 			if !e.isToolAllowed(sessionID, module, action, args) && !e.consumeOnce(sessionID, module, action, args) {
 				cardCtx, refused := e.serverApprovalCard(ctx, sessionID, appID, userID, agentIDOf(agent), toolName, callID, module, args)
 				if refused != nil {
-					return refused
+					return refused, false
 				}
 				res := e.awaitApproval(cardCtx, sessionID, appID, userID, correlationID, app, agent, toolName, callID, module, action, args, reason, tr, in)
 				switch res.Result {
 				case approval.ResultApproved, approval.ResultApprovedAlways:
 					ownerApproved = true
 				case approval.ResultDenied:
-					return approvalOutcome("declined", DeniedApprovalMessage(res.Reason))
+					return approvalOutcome("declined", DeniedApprovalMessage(res.Reason)), false
 				case approval.ResultTimeout:
-					return approvalOutcome("pending", ParkedApprovalMessage)
+					return approvalOutcome("pending", ParkedApprovalMessage), false
+				case approval.ResultAnswered:
+					return approvalOutcome("answered", AnsweredApprovalMessage), false
 				default:
-					return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}
+					return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}, false
 				}
 			}
 		}
 	}
 	if e.PolicyEvaluator == nil {
-		return nil
+		return nil, ownerApproved
 	}
 	module, action := splitToolName(toolName)
-	if e.isToolAllowed(sessionID, module, action, args) || e.consumeOnce(sessionID, module, action, args) {
-		return nil
-	}
 	d := e.PolicyEvaluator.Evaluate(ctx, EvaluateInput{
 		AppID:       appID,
 		SessionID:   sessionID,
@@ -2887,49 +2829,51 @@ func (e *Engine) enforceGate(
 		return &ToolOutcome{
 			Status: "errored",
 			Error:  "denied by security policy (" + string(d.Gate) + "): " + d.Reason,
-		}
+		}, false
 	case policy.DecisionNeedsApproval:
-		if ownerApproved {
-			return nil
+		if ownerApproved || e.isToolAllowed(sessionID, module, action, args) || e.consumeOnce(sessionID, module, action, args) {
+			return nil, true
 		}
 		cardCtx, refused := e.serverApprovalCard(ctx, sessionID, appID, userID, agentIDOf(agent), toolName, callID, module, args)
 		if refused != nil {
-			return refused
+			return refused, false
 		}
 		res := e.awaitApproval(cardCtx, sessionID, appID, userID, correlationID, app, agent, toolName, callID, module, action, args, d.Reason, tr, in)
 		switch res.Result {
 		case approval.ResultApproved, approval.ResultApprovedAlways:
-			return nil
+			return nil, true
 		case approval.ResultDenied:
-			return approvalOutcome("declined", DeniedApprovalMessage(res.Reason))
+			return approvalOutcome("declined", DeniedApprovalMessage(res.Reason)), false
 		case approval.ResultTimeout:
-			return approvalOutcome("pending", ParkedApprovalMessage)
+			return approvalOutcome("pending", ParkedApprovalMessage), false
+		case approval.ResultAnswered:
+			return approvalOutcome("answered", AnsweredApprovalMessage), false
 		case approval.ResultCancelled:
-			return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}
+			return &ToolOutcome{Status: "errored", Error: "approval cancelled: " + res.Reason}, false
 		}
 	}
-	return nil
+	return nil, ownerApproved
 }
 
-func (e *Engine) ToolIndexFQNs(ctx context.Context, appID, agentID string) []string {
+func (e *Engine) ToolIndexFQNs(ctx context.Context, appID, agentID, userID string) []string {
 	_, agent := e.resolveAppAgent(ctx, appID, agentID)
 	aid := ""
 	if agent != nil {
 		aid = agent.ID
 	}
 	if r, ok := e.dispatcher().(interface {
-		IndexFQNs(appID, agentID string) []string
+		IndexFQNs(appID, agentID, userID string) []string
 	}); ok {
-		return r.IndexFQNs(appID, aid)
+		return r.IndexFQNs(appID, aid, userID)
 	}
 	return nil
 }
 
-func (e *Engine) resolveToolName(appID, agentID, name string) string {
+func (e *Engine) resolveToolName(appID, agentID, userID, name string) string {
 	if r, ok := e.dispatcher().(interface {
-		ResolveToolName(appID, agentID, name string) string
+		ResolveToolName(appID, agentID, userID, name string) string
 	}); ok {
-		return r.ResolveToolName(appID, agentID, name)
+		return r.ResolveToolName(appID, agentID, userID, name)
 	}
 	return name
 }
@@ -2987,7 +2931,7 @@ func (e *Engine) ExecuteToolGated(ctx context.Context, inv ToolInvocation) ToolO
 	if _, agent := e.resolveAppAgent(ctx, inv.AppID, inv.AgentID); agent != nil {
 		inv.AgentID = agent.ID
 	}
-	inv.Name = e.resolveToolName(inv.AppID, inv.AgentID, inv.Name)
+	inv.Name = e.resolveToolName(inv.AppID, inv.AgentID, inv.UserID, inv.Name)
 	if blocked := e.GateSubTool(ctx, inv); blocked != nil {
 		return *blocked
 	}
@@ -3350,6 +3294,7 @@ func (e *Engine) applyInjection(ctx context.Context, in TurnInput, tr *turn.Turn
 		Message: &sessionstore.MessagePayload{
 			Role:    role,
 			Content: inj.Content,
+			Extra:   map[string]any{sessionstore.ExtraSpeaker: sessionstore.SpeakerRuntime},
 		},
 	}
 	if _, err := e.Sessions.AppendDurable(ctx, ev); err != nil {
@@ -3714,5 +3659,9 @@ func DeniedApprovalMessage(reason string) string {
 	}
 	return msg
 }
+
+// AnsweredApprovalMessage is the result of an action whose card the user left for a message. The message is in the
+// conversation right after it, or comes at the next turn when it was already queued.
+const AnsweredApprovalMessage = "Not run, and not refused: the user wrote a message instead of deciding on this action. Their message is their answer. If it is in the conversation now, follow it; if not, end your turn without calling this tool again, and it comes next. A message never approves an action: if they still want it, even as they word it now, call the tool again and they approve it on a new card."
 
 const ParkedApprovalMessage = "The user has not answered yet. This request stays pending with no deadline and they can approve it at any time, even tomorrow. Stop here: do not retry it, do not try another way, do not conclude and do not change the task status. You will be resumed in this same session with their decision."

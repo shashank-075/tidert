@@ -49,6 +49,7 @@ type Definition struct {
 	ConcurrentSessions  *int                      `json:"concurrent_sessions,omitempty"`
 	MessagesPerSession  *int                      `json:"messages_per_session,omitempty"`
 	SessionDurationSecs *int                      `json:"session_duration_seconds,omitempty"`
+	PrepaidOnly         *bool                     `json:"prepaid_only,omitempty"`
 	Models              map[string]*ModelOverride `json:"models,omitempty"`
 }
 

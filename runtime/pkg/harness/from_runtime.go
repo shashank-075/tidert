@@ -122,6 +122,8 @@ type TurnInput struct {
 
 	ClientMessageID string
 	Message         string
+	// Speaker is the message's sessionstore.ExtraSpeaker; empty for the user's own words.
+	Speaker string
 
 	AttachmentCount int
 

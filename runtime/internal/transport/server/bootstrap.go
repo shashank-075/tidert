@@ -69,7 +69,6 @@ import (
 	"github.com/tidert/tidert/runtime/internal/infrastructure/objstore"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/db"
 	persistdb "github.com/tidert/tidert/runtime/internal/infrastructure/persistence/db"
-	"github.com/tidert/tidert/runtime/internal/infrastructure/tokenizer"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/worker"
 	"github.com/tidert/tidert/runtime/internal/platform/config"
 	"github.com/tidert/tidert/runtime/internal/platform/errsink"
@@ -115,6 +114,7 @@ type Daemon struct {
 	bridge          *SocketIOBridge
 	workspaceLive   *workspaceLive
 	blobStore       *blobstore.Store
+	v1Uploads       v1UploadGrants
 	// objects are the buckets every file lives in: R2 in production, so no file stays on any server.
 	objects         objstore.Buckets
 	officeConverter *officeConverter
@@ -125,15 +125,16 @@ type Daemon struct {
 	gatewayTokens *GatewayTokens
 	authValidator AuthValidator
 
-	workerMgr         *worker.Manager
-	llmClient         *llm.Client
-	llmService        interface{ Shutdown() }
-	embeddingsClient  *embeddings.Client
-	tokenizerClient   *tokenizer.Client
-	serviceGateway    *gateway.Server
-	gatewayAddr       string
-	gatewaySecret     string
-	contextBG         atomic.Pointer[contextsvc.Background]
+	workerMgr        *worker.Manager
+	llmClient        *llm.Client
+	llmService       interface{ Shutdown() }
+	embeddingsClient *embeddings.Client
+	serviceGateway   *gateway.Server
+	gatewayAddr      string
+	gatewaySecret    string
+	contextBG        atomic.Pointer[contextsvc.Background]
+	// windowTried is when each model's window was last looked for in the background.
+	windowTried       sync.Map
 	summaryMaintainer *summaryMaintainer
 	summarySlider     *summarySlider
 	contextTracker    *contextsvc.Tracker
@@ -201,6 +202,8 @@ type Daemon struct {
 	streams streamsEnd
 	// stopServices stops what Start started, once the turns are over.
 	stopServices context.CancelFunc
+	memActivity  atomic.Uint64
+	cfgMu        sync.RWMutex
 	cfgPath      string
 }
 
@@ -215,12 +218,15 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 	if isolatesAgents(cfg) && os.Getenv(bashmod.SandboxEnv) == "" {
 		_ = os.Setenv(bashmod.SandboxEnv, "bwrap")
 	}
+	if err := bashmod.ValidateSandboxEnv(); err != nil {
+		return nil, err
+	}
 	var cgroupSetupErr error
 	cgroupEnvelope := cgjail.Envelope()
 	if cfg.Server.Cloud && os.Getenv(cgjail.RequiredEnv) == "" {
 		_ = os.Setenv(cgjail.RequiredEnv, "1")
 	}
-	if cfg.Server.Cloud && os.Getenv(cgjail.JailsEnv) == "" {
+	if isolatesAgents(cfg) && os.Getenv(cgjail.JailsEnv) == "" {
 		if jails, jerr := cgjail.Setup(cgroupEnvelope); jerr == nil {
 			_ = os.Setenv(cgjail.JailsEnv, jails)
 		} else {
@@ -236,7 +242,7 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 	if len(cfg.Server.SandboxNetworkApps) > 0 && os.Getenv(bashmod.SandboxNetAppsEnv) == "" {
 		_ = os.Setenv(bashmod.SandboxNetAppsEnv, strings.Join(cfg.Server.SandboxNetworkApps, ","))
 	}
-	logger, logFile := newLogger(cfg)
+	logger, logFile := installLogger(cfg)
 	if err := configureFeatures(cfg.Features, logger); err != nil {
 		return nil, err
 	}
@@ -342,7 +348,7 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 		CORSOrigins:     cfg.Server.CORSOrigins,
 		ProjectOrigin:   projectOrigin,
 		Middlewares: []func(nethttp.Handler) nethttp.Handler{
-			httplimit.Middleware(ipLimiter, func(r *nethttp.Request) string { return r.RemoteAddr }),
+			httplimit.Middleware(ipLimiter, clientIP),
 		},
 	}, logger)
 
@@ -410,6 +416,11 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 	}
 	if cfg.Auth.Enabled && !cfg.Auth.DevMode && jwtVerifier == nil {
 		return nil, fmt.Errorf("bootstrap: auth.enabled with dev_mode off requires a JWT verifier (set auth.issuer and auth.jwks_url, or auth.issuers); refusing to start in header-trust mode")
+	}
+
+	skillStore, err := userskills.Open(context.Background(), gdb)
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: user skills: %w", err)
 	}
 
 	bridge := NewSocketIOBridge(siosrv, store, builder, paths, authVal, logger)
@@ -497,7 +508,7 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 		appCompiler:         appCompiler,
 		appMgr:              am,
 		provisioner:         provision.New(filepath.Join(filepath.Dir(cfg.Apps.Root), "tools"), nil, logger),
-		userSkills:          userskills.NewStore(gdb),
+		userSkills:          skillStore,
 		userSnippets:        usersnippets.NewStore(gdb),
 		mcpOAuth:            mcpOAuth,
 		managedMCP:          mcpSrvStore,
@@ -727,6 +738,7 @@ func (d *Daemon) buildEngine() {
 		host.Replay = d.replays
 	}
 	host.ContextTouch = d.touchContext
+	host.ContextSettle = d.settleContext
 	host.DrainMidTurnInject = d.drainMidTurnInject
 	host.ApprovalSummary = func(userID, toolName string, params map[string]any) string {
 		summary, _ := humanApproval(toolName, params, UserLocale(userID))
@@ -829,6 +841,7 @@ func (d *Daemon) buildEngine() {
 	host.Actions = registryActions{Registry: d.modules, Apps: d.appMgr, MCP: mcpCat, Connector: connectorCat}
 	if d.embeddingsClient != nil {
 		host.Embeddings = d.embeddingsClient
+		host.ToolSearchModel = d.cfg.Workers.Embeddings.ToolSearchModel
 	}
 	host.Knowledge = knowledgeGrants{d: d}
 	host.Contributors = registryContributors{Registry: d.modules}
@@ -942,23 +955,9 @@ func (d *Daemon) buildEngine() {
 	host.Tools = busAdapter
 	host.Background = bgMgr
 
-	userSkills := d.userSkills
-	skillLoader := skills.NewLayered(
-		skills.UserLoaderFunc(func(ctx context.Context, appID, userID, command string) (harness.SkillEntry, bool, error) {
-			sk, found, err := userSkills.GetByName(ctx, userID, appID, command)
-			if err != nil || !found {
-				return harness.SkillEntry{}, found, err
-			}
-			return harness.SkillEntry{
-				Command:     "/" + sk.Name,
-				Description: sk.Description,
-				Content:     sk.Instructions,
-			}, true, nil
-		}),
-		skills.New(d.appMgr),
-	)
-
-	host.SkillLoader = skillLoader
+	ownSkills := userSkillLayer{d: d}
+	host.SkillLoader = skills.NewLayered(ownSkills, skills.New(d.appMgr))
+	host.UserSkills = ownSkills
 	host.Progress = func(ctx context.Context, ev sessionstore.Event) {
 		_, _ = d.sessionStore.AppendDurable(ctx, ev)
 	}
@@ -991,7 +990,10 @@ func (d *Daemon) buildEngine() {
 	}
 	d.compactor = compactor
 	if !contextBGSummaryDisabled() {
-		workers := 8
+		workers := d.cfg.Runtime.SummaryWorkers
+		if workers <= 0 {
+			workers = 8
+		}
 		sm := newSummaryMaintainer(d.sessionStore, compactor, d.llmClient, d.logger)
 		sm.Start(workers)
 		d.summaryMaintainer = sm
@@ -1032,7 +1034,9 @@ func (d *Daemon) buildEngine() {
 			if prev != nil {
 				prev(sid, jwt)
 			}
-			d.treeBuilder.Touch(sid, jwt)
+			if d.summaryMaintainer == nil || d.summaryMaintainer.near(sid) {
+				d.treeBuilder.Touch(sid, jwt)
+			}
 		}
 	}
 	if envOn("TIDE_CONTEXT_RECALL") {
@@ -1166,7 +1170,6 @@ func (d *Daemon) Start(ctx context.Context) error {
 		}
 	}
 	d.mirrorAttachments()
-	d.followRecall()
 	for _, keys := range d.keySets {
 		if err := keys.Start(ctx); err != nil {
 			return fmt.Errorf("daemon: jwks of %s: %w", keys.cfg.Issuer, err)
@@ -1177,6 +1180,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 	d.startWorkers(ctx)
 	d.buildEngine()
+	d.followRecall()
 	safego.Go("server.runSignInPrune", func() { d.runSignInPrune(ctx) })
 	d.subscribeToEventBus()
 	d.subscribeBrowserFrames()
@@ -1366,6 +1370,14 @@ func logStateDir(cfg *config.Config) string {
 		return cfg.Apps.Root
 	}
 	return "."
+}
+
+// installLogger builds the daemon's logger and makes it the process default, so that the parts which log through
+// slog.Default follow the configured format, level and file.
+func installLogger(cfg *config.Config) (*slog.Logger, *os.File) {
+	logger, file := newLogger(cfg)
+	slog.SetDefault(logger)
+	return logger, file
 }
 
 func newLogger(cfg *config.Config) (*slog.Logger, *os.File) {

@@ -115,9 +115,10 @@ func NewConfiguredVerifier(ctx context.Context, jwksURL, issuer string, acceptIs
 		if issuer == "" {
 			return nil, errors.New("auth: issuer is required")
 		}
-		// The single-JWKS settings predate per-issuer roles; their tokens
-		// have always made admin and developer roles administrators.
-		legacyAdmins := []string{"admin", "developer"}
+		legacyAdmins := []string{"admin"}
+		if os.Getenv("GATEWAY_DEVELOPER_IS_ADMIN") == "true" {
+			legacyAdmins = append(legacyAdmins, "developer")
+		}
 		list = append(list, Issuer{Issuer: issuer, JWKSURL: jwksURL, AdminRoles: legacyAdmins})
 		for _, iss := range acceptIssuers {
 			if iss != "" && iss != issuer {

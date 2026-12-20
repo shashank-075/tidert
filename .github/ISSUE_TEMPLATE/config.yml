@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Ask a question on Discord
+    url: https://tidert.com/discord
+    about: Questions, help with a setup, and talk with the maintainers.
+  - name: Start a discussion
+    url: https://github.com/tidert/tidert/discussions
+    about: Ideas and longer questions.
   - name: Report a vulnerability
     url: https://github.com/tidert/tidert/security/advisories/new
     about: Report security issues privately, never in a public issue.

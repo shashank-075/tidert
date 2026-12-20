@@ -229,6 +229,9 @@ func buildGraph(root string, maxBytes int64) *codeGraph {
 		fp  codeast.FileParse
 	}
 	workers := runtime.NumCPU()
+	if workers > 4 {
+		workers = 4
+	}
 	if workers > len(paths) {
 		workers = len(paths)
 	}
@@ -282,6 +285,27 @@ func codeContextFor(root string, maxBytes int64, path string, line int) symConte
 	e := cgraphs.get(root, maxBytes)
 	e.maybeBuild()
 	return e.context(path, line)
+}
+
+func purgeIdleCGraphs(now time.Time) {
+	cgraphs.mu.Lock()
+	defer cgraphs.mu.Unlock()
+	for k, e := range cgraphs.byRoot {
+		e.mu.Lock()
+		last := e.usedAt
+		if last.IsZero() {
+			last = e.builtAt
+		}
+		idle := !e.building && e.ready && !last.IsZero() && now.Sub(last) > sindexTTL
+		if idle {
+			e.g = nil
+			e.ready = false
+		}
+		e.mu.Unlock()
+		if idle {
+			delete(cgraphs.byRoot, k)
+		}
+	}
 }
 
 func dedupStrings(in []string, max int) []string {

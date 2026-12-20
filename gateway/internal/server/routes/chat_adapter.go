@@ -321,3 +321,123 @@ func bifrostStreamChunkToLiteLLM(chunk *schemas.BifrostStreamChunk, id string) m
 	}
 	return out
 }
+
+type liteLLMStreamDelta struct {
+	ProviderSpecificFields any                                    `json:"provider_specific_fields"`
+	Content                *string                                `json:"content"`
+	ReasoningContent       *string                                `json:"reasoning_content"`
+	Role                   *string                                `json:"role"`
+	FunctionCall           any                                    `json:"function_call"`
+	ToolCalls              []schemas.ChatAssistantMessageToolCall `json:"tool_calls"`
+	Audio                  any                                    `json:"audio"`
+}
+
+type liteLLMStreamChoice struct {
+	Index        int                `json:"index"`
+	Delta        liteLLMStreamDelta `json:"delta"`
+	FinishReason *string            `json:"finish_reason"`
+	LogProbs     any                `json:"logprobs"`
+}
+
+type liteLLMPromptTokensDetails struct {
+	CachedTokens        int `json:"cached_tokens"`
+	CacheCreationTokens int `json:"cache_creation_tokens"`
+}
+
+type liteLLMCompletionTokensDetails struct {
+	ReasoningTokens          int `json:"reasoning_tokens"`
+	TextTokens               int `json:"text_tokens"`
+	AudioTokens              int `json:"audio_tokens"`
+	AcceptedPredictionTokens int `json:"accepted_prediction_tokens"`
+	RejectedPredictionTokens int `json:"rejected_prediction_tokens"`
+}
+
+type liteLLMStreamUsage struct {
+	CompletionTokens        int                             `json:"completion_tokens"`
+	PromptTokens            int                             `json:"prompt_tokens"`
+	TotalTokens             int                             `json:"total_tokens"`
+	PromptTokensDetails     *liteLLMPromptTokensDetails     `json:"prompt_tokens_details,omitempty"`
+	CacheReadInputTokens    *int                            `json:"cache_read_input_tokens,omitempty"`
+	CacheCreationInput      *int                            `json:"cache_creation_input_tokens,omitempty"`
+	CompletionTokensDetails *liteLLMCompletionTokensDetails `json:"completion_tokens_details,omitempty"`
+}
+
+type liteLLMStreamChunk struct {
+	ID                     string                `json:"id"`
+	Created                int                   `json:"created"`
+	Model                  string                `json:"model"`
+	Object                 string                `json:"object"`
+	SystemFingerprint      *string               `json:"system_fingerprint"`
+	Choices                []liteLLMStreamChoice `json:"choices"`
+	ProviderSpecificFields any                   `json:"provider_specific_fields"`
+	Citations              any                   `json:"citations"`
+	Usage                  *liteLLMStreamUsage   `json:"usage,omitempty"`
+
+	choiceBuf [1]liteLLMStreamChoice
+	usageBuf  liteLLMStreamUsage
+	ptdBuf    liteLLMPromptTokensDetails
+	ctdBuf    liteLLMCompletionTokensDetails
+}
+
+func populateLiteLLMStreamChunk(out *liteLLMStreamChunk, chunk *schemas.BifrostStreamChunk, id string) {
+	bf := chunk.BifrostChatResponse
+	if id == "" {
+		id = streamResponseID(chunk)
+	}
+	out.ID = id
+	out.Created = bf.Created
+	out.Model = bf.Model
+	out.Object = "chat.completion.chunk"
+	if bf.SystemFingerprint != "" {
+		out.SystemFingerprint = &bf.SystemFingerprint
+	}
+	if len(bf.Choices) <= len(out.choiceBuf) {
+		out.Choices = out.choiceBuf[:len(bf.Choices)]
+	} else {
+		out.Choices = make([]liteLLMStreamChoice, len(bf.Choices))
+	}
+	for i, ch := range bf.Choices {
+		c := liteLLMStreamChoice{
+			Index:        ch.Index,
+			FinishReason: ch.FinishReason,
+		}
+		if ch.ChatStreamResponseChoice != nil && ch.ChatStreamResponseChoice.Delta != nil {
+			d := ch.ChatStreamResponseChoice.Delta
+			c.Delta.Content = d.Content
+			c.Delta.Role = d.Role
+			c.Delta.ReasoningContent = d.Reasoning
+			if len(d.ToolCalls) > 0 {
+				c.Delta.ToolCalls = d.ToolCalls
+			}
+		}
+		out.Choices[i] = c
+	}
+	if bf.Usage != nil {
+		u := bf.Usage
+		out.usageBuf = liteLLMStreamUsage{
+			CompletionTokens: u.CompletionTokens,
+			PromptTokens:     u.PromptTokens,
+			TotalTokens:      u.PromptTokens + u.CompletionTokens,
+		}
+		if u.PromptTokensDetails != nil {
+			out.ptdBuf = liteLLMPromptTokensDetails{
+				CachedTokens:        u.PromptTokensDetails.CachedReadTokens,
+				CacheCreationTokens: u.PromptTokensDetails.CachedWriteTokens,
+			}
+			out.usageBuf.PromptTokensDetails = &out.ptdBuf
+			out.usageBuf.CacheReadInputTokens = &u.PromptTokensDetails.CachedReadTokens
+			out.usageBuf.CacheCreationInput = &u.PromptTokensDetails.CachedWriteTokens
+		}
+		if u.CompletionTokensDetails != nil {
+			out.ctdBuf = liteLLMCompletionTokensDetails{
+				ReasoningTokens:          u.CompletionTokensDetails.ReasoningTokens,
+				TextTokens:               u.CompletionTokensDetails.TextTokens,
+				AudioTokens:              u.CompletionTokensDetails.AudioTokens,
+				AcceptedPredictionTokens: u.CompletionTokensDetails.AcceptedPredictionTokens,
+				RejectedPredictionTokens: u.CompletionTokensDetails.RejectedPredictionTokens,
+			}
+			out.usageBuf.CompletionTokensDetails = &out.ctdBuf
+		}
+		out.Usage = &out.usageBuf
+	}
+}

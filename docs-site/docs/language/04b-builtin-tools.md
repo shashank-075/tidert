@@ -29,7 +29,7 @@ catalog size (see [Tools](04-tools.md)).
 |------|------|
 | `ask_user` | Ask-user enabled |
 | `call_app` | Call-app enabled |
-| `use_skill` | Skills enabled |
+| `use_skill` | The app ships skills, or allows [user skills](../reference/runtime/user-skills.md) |
 | `memory.*` | Memory enabled |
 | `agent` + `kv` | Agent spawn enabled |
 | `report_problem` | Granted by name (see below) |

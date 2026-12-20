@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -125,6 +126,9 @@ func (m *Manager) Embed(ctx context.Context, model, role string, inputs []string
 		return nil, "", 0, err
 	}
 	texts := applyPrefix(spec, role, inputs)
+	if role == RoleQuery {
+		ctx = backend.ForQuery(ctx)
+	}
 	vecs, err := be.Embed(ctx, texts, normalize)
 	if err != nil {
 		return nil, "", 0, err
@@ -192,32 +196,41 @@ func (m *Manager) load(ctx context.Context, spec models.Spec) (backend.Backend, 
 	}
 
 	modelDir := filepath.Join(m.baseDir, spec.ID)
+	modelFile := m.modelFile
+	if spec.File != "" {
+		modelFile = spec.File
+	}
 	files := []loader.File{
-		{Name: m.modelFile, URL: spec.ModelURL(m.modelFile)},
-		{Name: "tokenizer.json", URL: spec.TokenizerURL()},
+		{Name: modelFile, URL: spec.ModelURL(modelFile), SHA: spec.SHA256[modelFile]},
+		{Name: "tokenizer.json", URL: spec.TokenizerURL(), SHA: spec.SHA256["tokenizer.json"]},
 	}
 
-	if m.modelFile == "model.onnx" {
+	if modelFile == "model.onnx" {
 		for _, extra := range spec.ExtraFiles {
-			files = append(files, loader.File{Name: extra, URL: spec.ExtraURL(extra)})
+			files = append(files, loader.File{Name: extra, URL: spec.ExtraURL(extra), SHA: spec.SHA256[extra]})
 		}
 	}
+	// A pinned model never falls back to deterministic vectors: they look like embeddings but carry no meaning, and
+	// a search ranked by them is silently wrong. Its caller gets the error and uses its own fallback.
+	fallback := m.mode == ModeAuto && !spec.Pinned()
 	if err := loader.Ensure(ctx, modelDir, files, m.log); err != nil {
-		if m.mode == ModeAuto {
+		if fallback {
 			m.log.Warn("embeddings: model fetch failed, using deterministic fallback", "model", spec.ID, "err", err.Error())
 			return backend.NewDeterministicFor(spec), nil
 		}
 		return nil, fmt.Errorf("embeddings: fetch %s: %w", spec.ID, err)
 	}
 
-	be, err := backend.NewONNXFromSpec(modelDir, m.modelFile, spec)
+	be, err := backend.NewONNXFromSpec(modelDir, modelFile, spec)
 	if err != nil {
-		if m.mode == ModeAuto {
+		if fallback {
 			m.log.Warn("embeddings: ONNX load failed, using deterministic fallback", "model", spec.ID, "err", err.Error())
 			return backend.NewDeterministicFor(spec), nil
 		}
 		return nil, fmt.Errorf("embeddings: load %s: %w", spec.ID, err)
 	}
+	// Reading the tokenizer leaves several times its size as garbage: give it back now, the worker then sits idle.
+	debug.FreeOSMemory()
 	m.log.Info("embeddings: model loaded", "model", be.Model(), "dim", be.Dimension(), "pooling", spec.Pooling)
 	return be, nil
 }
@@ -315,3 +328,6 @@ func applyPrefix(spec models.Spec, role string, inputs []string) []string {
 	}
 	return out
 }
+
+// ToolSearchModel is the model tool search embeds with unless the daemon config names another.
+const ToolSearchModel = models.ToolSearch

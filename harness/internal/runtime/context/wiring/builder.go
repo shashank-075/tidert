@@ -3,16 +3,21 @@ package wiring
 import (
 	"context"
 	"fmt"
+	"hash/maphash"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/tidert/tidert/harness/internal/runtime"
 	"github.com/tidert/tidert/harness/internal/runtime/context/embeddings"
 	"github.com/tidert/tidert/harness/internal/runtime/context/index"
 	"github.com/tidert/tidert/harness/internal/runtime/context/injection"
 	"github.com/tidert/tidert/harness/internal/runtime/context/prompt"
+	"github.com/tidert/tidert/runtime/pkg/harness"
 	"github.com/tidert/tidert/runtime/pkg/harness/llm"
 	domainmodule "github.com/tidert/tidert/runtime/pkg/harness/module"
 	"github.com/tidert/tidert/runtime/pkg/harness/policy"
@@ -35,6 +40,9 @@ type Builder struct {
 
 	Knowledge KnowledgeGrants
 
+	// UserSkills lists the skills each user wrote; nil = none.
+	UserSkills harness.UserSkills
+
 	IndexBuilder *index.Builder
 
 	Planner *injection.Planner
@@ -42,6 +50,15 @@ type Builder struct {
 	Assembler *prompt.Assembler
 
 	EmbeddingClient embeddings.EmbeddingClient
+
+	// ToolSearchModel names the embedding model tool search ranks with; empty uses embeddings.ToolSearchModel.
+	ToolSearchModel string
+
+	// Reranker is the optional decision model that reorders the best candidates of each search, with how many it
+	// sees and how long a search waits for it. Nil keeps the local ranking.
+	Reranker         index.Reranker
+	RerankCandidates int
+	RerankTimeout    time.Duration
 
 	// Cloud enables the cloud_workspace_bounds prompt section (daemon-wide).
 	Cloud bool
@@ -51,6 +68,18 @@ type Builder struct {
 	AppFunctions func(appID, bundleDir string) []llm.ToolSpec
 
 	cache sync.Map
+	// latest finds an entry by app, agent and toolset alone: search and every tool call read the index that way.
+	latest sync.Map // indexKey -> *cacheEntry
+
+	builds atomic.Int64
+}
+
+// ArtifactBuilds counts how many times the tool index and its artifacts were built, one per cache entry.
+func (b *Builder) ArtifactBuilds() int64 {
+	if b == nil {
+		return 0
+	}
+	return b.builds.Load()
 }
 
 func New(actions AvailableActions) *Builder {
@@ -82,6 +111,24 @@ func (b *Builder) WithConnectors(c ConnectorResolver) *Builder {
 	return b
 }
 
+// WithUserSkills makes the agents aware of the skills their user wrote.
+func (b *Builder) WithUserSkills(s harness.UserSkills) *Builder {
+	b.UserSkills = s
+	return b
+}
+
+func (b *Builder) userSkills(in runtime.ContextRequest) []prompt.SkillEntry {
+	if b.UserSkills == nil || !in.UseSkillEnabled || in.UserID == "" || in.App == nil || in.App.Meta == nil {
+		return nil
+	}
+	list := b.UserSkills.UserSkills(in.App.Meta.AppID, in.UserID)
+	out := make([]prompt.SkillEntry, 0, len(list))
+	for _, sk := range list {
+		out = append(out, prompt.SkillEntry{Name: strings.TrimPrefix(sk.Command, "/"), Description: sk.Description, Updated: sk.Updated})
+	}
+	return out
+}
+
 func (b *Builder) WithCloud(cloud bool) *Builder {
 	b.Cloud = cloud
 	return b
@@ -109,9 +156,23 @@ type cacheKey struct {
 	ReqConn  bool
 	ReqSec   bool
 	Report   bool
+	// Toolset is the fingerprint of the tools this user may reach in the app (toolsetFingerprint). Users whose MCP
+	// servers give them different tools get different entries, so one user's index, search results and execute_tool
+	// targets never come from another user's toolset; users with the same tools share one entry.
+	Toolset toolsetID
+}
+
+// EntryIdle is how long a built toolset stays in memory without a turn using it. Building one again takes
+// milliseconds: its vectors are kept apart, per application.
+var EntryIdle = time.Hour
+
+type indexKey struct {
+	app, agent string
+	toolset    toolsetID
 }
 
 type cacheEntry struct {
+	used      atomic.Int64 // unix nanoseconds of the last turn
 	once      sync.Once
 	idx       *index.ToolIndex
 	tools     []llm.ToolSpec
@@ -129,12 +190,25 @@ func (b *Builder) BuildFor(ctx context.Context, in runtime.ContextRequest) (runt
 	}
 
 	key := buildCacheKey(in)
-	loaded, _ := b.cache.LoadOrStore(key, &cacheEntry{})
+	var universe []policy.AvailableAction
+	if in.App != nil && in.App.Meta != nil {
+		universe = b.universeFor(in.App.Meta.AppID, in.UserID)
+	}
+	key.Toolset = toolsetFingerprint(universe)
+	loaded, known := b.cache.LoadOrStore(key, &cacheEntry{})
 	entry := loaded.(*cacheEntry)
+	entry.used.Store(time.Now().UnixNano())
+	if !known {
+		b.dropIdle()
+	}
 	entry.once.Do(func() {
-		entry.idx, entry.tools, entry.focus, entry.mode, entry.sections, entry.dynamic, entry.err = b.buildArtifacts(ctx, in)
+		b.builds.Add(1)
+		entry.idx, entry.tools, entry.focus, entry.mode, entry.sections, entry.dynamic, entry.err = b.buildArtifacts(ctx, in, universe)
 		entry.reachable = injection.SpecsOf(entry.focus)
 	})
+	if !known && entry.err == nil && entry.idx != nil {
+		b.latest.Store(indexKey{key.AppID, key.AgentID, key.Toolset}, entry)
+	}
 	if entry.err != nil {
 		return runtime.ContextResult{}, entry.err
 	}
@@ -191,10 +265,35 @@ func focusTools(in runtime.ContextRequest, e *cacheEntry, tools []llm.ToolSpec) 
 		return tools, nil, nil
 	}
 	core, budget := focusOf(in)
-	picked, unknown := injection.Focus(e.focus, core, in.Focus, budget)
+	req := in.Focus
+	if kept := knownTools(e.focus, in.UsedTools); len(kept) > 0 {
+		req.Preferred = append(slices.Clone(req.Preferred), kept...)
+	}
+	picked, unknown := injection.Focus(e.focus, core, req, budget)
 	loaded = make([]llm.ToolSpec, 0, len(tools)+len(picked))
 	loaded = append(append(loaded, tools...), picked...)
 	return loaded, e.reachable, unknown
+}
+
+// knownTools keeps the names the user may still reach: a tool used earlier and since withdrawn from them, or removed
+// from the app, is dropped without a word. The candidates are already past the agent's gates.
+func knownTools(all []injection.Candidate, names []string) []string {
+	if len(names) == 0 {
+		return nil
+	}
+	have := make(map[string]bool, len(all))
+	for i := range all {
+		for _, name := range []string{all[i].FQN, all[i].Spec.Name, all[i].Spec.Canonical} {
+			have[name] = true
+		}
+	}
+	var out []string
+	for _, n := range names {
+		if have[n] {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func focusOf(in runtime.ContextRequest) ([]string, int) {
@@ -246,6 +345,7 @@ func (b *Builder) assemblePrompt(in runtime.ContextRequest, e *cacheEntry, modul
 	}
 	var siblings []schema.Agent
 	var skills []prompt.SkillEntry
+	own := b.userSkills(in)
 	var caps []prompt.CapabilityBody
 	if in.App != nil && in.App.Definition != nil {
 		siblings = in.App.Definition.Agents
@@ -254,7 +354,8 @@ func (b *Builder) assemblePrompt(in runtime.ContextRequest, e *cacheEntry, modul
 			catalog = dev.Skills
 			for _, sk := range catalog {
 				name := strings.TrimPrefix(sk.Command, "/")
-				if name == "" {
+				// A user's skill takes the place of the app's skill of the same name.
+				if name == "" || slices.ContainsFunc(own, func(s prompt.SkillEntry) bool { return strings.EqualFold(s.Name, name) }) {
 					continue
 				}
 				skills = append(skills, prompt.SkillEntry{
@@ -284,6 +385,7 @@ func (b *Builder) assemblePrompt(in runtime.ContextRequest, e *cacheEntry, modul
 	}
 	return asm.Assemble(prompt.PromptContext{
 		Skills:             skills,
+		UserSkills:         own,
 		CapabilityBodies:   caps,
 		Agent:              in.Agent,
 		AppName:            in.AppName,
@@ -322,14 +424,13 @@ func isCachedConnectorTitle(title string) bool {
 	}
 }
 
-func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest) (*index.ToolIndex, []llm.ToolSpec, []injection.Candidate, string, []domainmodule.PromptSection, map[string]string, error) {
-	var universe []policy.AvailableAction
-	if b.Actions != nil && in.App != nil && in.App.Meta != nil {
-		universe = b.Actions.ForApp(in.App.Meta.AppID, in.UserID)
+// universeFor is every tool the user may reach in the app, before the agent's gates. Connector tools are left out
+// when the Hub is their source: they are resolved live per turn and merged in BuildFor.
+func (b *Builder) universeFor(appID, userID string) []policy.AvailableAction {
+	if b.Actions == nil || appID == "" {
+		return nil
 	}
-	// Connector tools are per-user and resolved live per turn (see BuildFor). They
-	// must never enter this per-app cache (keyed without the user), so strip them
-	// here when the Hub is the source; they are merged back in BuildFor.
+	universe := b.Actions.ForApp(appID, userID)
 	if b.Connectors != nil && len(universe) > 0 {
 		filtered := universe[:0:0]
 		for _, a := range universe {
@@ -340,7 +441,56 @@ func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest)
 		}
 		universe = filtered
 	}
+	return universe
+}
 
+// toolsetID identifies a toolset inside this process.
+type toolsetID [2]uint64
+
+var toolsetSeeds = [2]maphash.Seed{maphash.MakeSeed(), maphash.MakeSeed()}
+
+// toolsetFingerprint identifies a toolset by every tool's definition, whatever their order, so two users share a cache
+// entry only when they may reach exactly the same tools. It runs on every turn and every tool call, so it allocates
+// nothing: a tool whose lister computed a digest is read through it, the others through what the index keeps of them.
+// The seeds are drawn at start-up and never leave the process: nobody can craft two toolsets that collide.
+func toolsetFingerprint(universe []policy.AvailableAction) toolsetID {
+	id := toolsetID{uint64(len(universe)), 0}
+	for i := range toolsetSeeds {
+		var h maphash.Hash
+		h.SetSeed(toolsetSeeds[i])
+		for k := range universe {
+			a := &universe[k]
+			h.Reset()
+			h.WriteString(a.Module)
+			h.WriteByte(0)
+			h.WriteString(a.Action)
+			h.WriteByte(0)
+			if a.DiscoveryOnly {
+				h.WriteByte(1)
+			}
+			if a.Spec != nil {
+				h.WriteByte(2)
+				if a.Spec.Digest != "" {
+					h.WriteString(a.Spec.Digest)
+				} else {
+					h.WriteString(string(a.Spec.RiskLevel))
+					h.WriteByte(0)
+					h.WriteString(a.Spec.Description)
+					for j := range a.Spec.Params {
+						h.WriteByte(0)
+						h.WriteString(a.Spec.Params[j].Name)
+						h.WriteByte(0)
+						h.WriteString(a.Spec.Params[j].Description)
+					}
+				}
+			}
+			id[i] += h.Sum64()
+		}
+	}
+	return id
+}
+
+func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest, universe []policy.AvailableAction) (*index.ToolIndex, []llm.ToolSpec, []injection.Candidate, string, []domainmodule.PromptSection, map[string]string, error) {
 	ib := b.IndexBuilder
 	if ib == nil {
 		ib = index.NewBuilder()
@@ -350,14 +500,24 @@ func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest)
 	if in.App != nil && in.App.Definition != nil && in.App.Definition.Tools != nil {
 		caps = in.App.Definition.Tools.Capabilities
 	}
+	warnUnmatchedGuardTools(in.App, universe)
 	idx := ib.Build(appActive, caps, in.Agent, universe)
+	if idx != nil && b.Reranker != nil {
+		idx.Reranker, idx.RerankCandidates, idx.RerankTimeout = b.Reranker, b.RerankCandidates, b.RerankTimeout
+	}
 
 	if b.EmbeddingClient != nil && idx != nil && len(idx.Tools) > 0 {
-		semIdx, err := embeddings.NewSemanticIndex(ctx, b.EmbeddingClient,
-			embeddings.BuildCorpus(idx.Tools))
-		if err == nil && semIdx != nil {
-			embeddings.Attach(idx, semIdx, b.EmbeddingClient)
+		model := b.ToolSearchModel
+		if model == "" {
+			model = embeddings.ToolSearchModel
 		}
+		// The vectors are computed in the background: the first turn never waits for the model, and searches rank
+		// by keywords until the vectors are ready.
+		scope := ""
+		if in.App != nil && in.App.Meta != nil {
+			scope = in.App.Meta.AppID
+		}
+		embeddings.AttachAsync(idx, b.EmbeddingClient, model, scope, slog.Default())
 	}
 
 	planner := b.Planner
@@ -472,14 +632,20 @@ func buildCacheKey(in runtime.ContextRequest) cacheKey {
 	return k
 }
 
-func (b *Builder) IndexFor(appID, agentID string) *index.ToolIndex {
+// IndexFor is the tool index of this agent for this user: the one built from the tools the user may reach. It is
+// nil until a turn of that user has built it.
+func (b *Builder) IndexFor(appID, agentID, userID string) *index.ToolIndex {
 	if b == nil {
 		return nil
+	}
+	toolset := toolsetFingerprint(b.universeFor(appID, userID))
+	if e, ok := b.latest.Load(indexKey{appID, agentID, toolset}); ok {
+		return e.(*cacheEntry).idx
 	}
 	var found *index.ToolIndex
 	b.cache.Range(func(k, v any) bool {
 		ck := k.(cacheKey)
-		if ck.AppID != appID || ck.AgentID != agentID {
+		if ck.AppID != appID || ck.AgentID != agentID || ck.Toolset != toolset {
 			return true
 		}
 		entry := v.(*cacheEntry)
@@ -492,11 +658,29 @@ func (b *Builder) IndexFor(appID, agentID string) *index.ToolIndex {
 	return found
 }
 
+// dropIdle frees the toolsets no turn used for EntryIdle. It runs when a new one is built, the only time the cache
+// grows; without it every change of a user's tools would stay in memory until the process stops.
+func (b *Builder) dropIdle() {
+	before := time.Now().Add(-EntryIdle).UnixNano()
+	b.cache.Range(func(k, v any) bool {
+		if used := v.(*cacheEntry).used.Load(); used != 0 && used < before {
+			b.drop(k.(cacheKey), v)
+		}
+		return true
+	})
+}
+
+// drop forgets one entry, and the direct way to it when it leads there.
+func (b *Builder) drop(k cacheKey, entry any) {
+	b.cache.CompareAndDelete(k, entry)
+	b.latest.CompareAndDelete(indexKey{k.AppID, k.AgentID, k.Toolset}, entry)
+}
+
 func (b *Builder) Invalidate(appID, appVersion, agentID string) {
 	if b == nil {
 		return
 	}
-	b.cache.Range(func(k, _ any) bool {
+	b.cache.Range(func(k, v any) bool {
 		ck := k.(cacheKey)
 		if appID != "" && ck.AppID != appID {
 			return true
@@ -507,7 +691,7 @@ func (b *Builder) Invalidate(appID, appVersion, agentID string) {
 		if agentID != "" && ck.AgentID != agentID {
 			return true
 		}
-		b.cache.Delete(k)
+		b.drop(ck, v)
 		return true
 	})
 }

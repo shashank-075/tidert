@@ -1,8 +1,12 @@
 package server
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"html"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,6 +15,36 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/transport/server/mcpoauth"
 )
+
+const mcpOAuthStateCookie = "tide_mcp_oauth"
+
+func (d *Daemon) oauthStateTag(state string) string {
+	mac := hmac.New(sha256.New, d.endUserTokenKey())
+	mac.Write([]byte(state))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (d *Daemon) setMCPOAuthCookie(w http.ResponseWriter, r *http.Request, state string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     mcpOAuthStateCookie,
+		Value:    d.oauthStateTag(state),
+		Path:     "/",
+		MaxAge:   600,
+		HttpOnly: true,
+		Secure:   r.TLS != nil || strings.HasPrefix(d.publicAPIBase(), "https://"),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (d *Daemon) verifyMCPOAuthCookie(w http.ResponseWriter, r *http.Request, state string) bool {
+	c, err := r.Cookie(mcpOAuthStateCookie)
+	if err != nil {
+		return true
+	}
+	http.SetCookie(w, &http.Cookie{Name: mcpOAuthStateCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	want := d.oauthStateTag(state)
+	return hmac.Equal([]byte(c.Value), []byte(want))
+}
 
 func (d *Daemon) mcpServers(appID string) map[string]schema.MCPServerConfig {
 	if d.mcpCatalog == nil {
@@ -78,6 +112,7 @@ func (d *Daemon) mcpOAuthAuthorize(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "authorize_failed", err.Error())
 		return
 	}
+	d.setMCPOAuthCookie(w, r, state)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"auth_url":  authURL,
 		"state":     state,
@@ -95,6 +130,10 @@ func (d *Daemon) mcpOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("state")
 	if code == "" || state == "" {
 		writeOAuthHTML(w, http.StatusBadRequest, "Missing code or state.")
+		return
+	}
+	if !d.verifyMCPOAuthCookie(w, r, state) {
+		writeOAuthHTML(w, http.StatusBadRequest, "This authorization was not started in this browser session.")
 		return
 	}
 	p, err := d.mcpOAuth.TakeState(r.Context(), state)

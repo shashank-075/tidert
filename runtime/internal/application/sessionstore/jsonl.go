@@ -71,6 +71,12 @@ func ReadJSONL(path string, mode JSONLReadMode, quarantinePath string) (*JSONLRe
 		res.LinesRead++
 		var ev Event
 		if decErr := json.Unmarshal(trimmed, &ev); decErr != nil {
+			if glued := gluedEvents(trimmed, res.LastGoodSeq); len(glued) > 0 {
+				res.Events = append(res.Events, glued...)
+				res.LastGoodSeq = glued[len(glued)-1].Seq
+				res.LastGoodOff = offset
+				continue
+			}
 			res.BadLines++
 			res.BadOffsets = append(res.BadOffsets, startOff)
 			res.Partial = true
@@ -79,7 +85,8 @@ func ReadJSONL(path string, mode JSONLReadMode, quarantinePath string) (*JSONLRe
 			}
 			if quarantinePath != "" {
 				if quarantine == nil {
-					quarantine, err = os.OpenFile(quarantinePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+					// Every damaged line of the journal goes in again at each read: start the file anew.
+					quarantine, err = os.OpenFile(quarantinePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 					if err != nil {
 						return res, fmt.Errorf("jsonl quarantine open: %w", err)
 					}
@@ -130,7 +137,10 @@ type JSONLWriter struct {
 }
 
 func OpenJSONLAppend(path string, fsync bool) (*JSONLWriter, error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := openJournal(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		f, err = os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("jsonl append open: %w", err)
 	}

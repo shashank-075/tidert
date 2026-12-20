@@ -54,9 +54,17 @@ type SessionSnapshot struct {
 	ContextSystemTokens     int                       `json:"context_system_tokens,omitempty"`
 	ContextToolsTokens      int                       `json:"context_tools_tokens,omitempty"`
 	ContextMessageTokens    int                       `json:"context_message_tokens,omitempty"`
+	ContextBreakdown        *ContextBreakdown         `json:"context_breakdown,omitempty"`
 	ContextProviderTokens   int                       `json:"context_provider_tokens,omitempty"`
+	ContextProviderSeq      uint64                    `json:"context_provider_seq,omitempty"`
+	ContextMeasured         bool                      `json:"context_measured,omitempty"`
 	TokensIn                int64                     `json:"tokens_in,omitempty"`
 	TokensOut               int64                     `json:"tokens_out,omitempty"`
+	ReasoningTokens         int64                     `json:"reasoning_tokens,omitempty"`
+	CacheReadTokens         int64                     `json:"cache_read_tokens,omitempty"`
+	LLMCalls                int                       `json:"llm_calls,omitempty"`
+	TurnUsage               []TurnUsage               `json:"turn_usage,omitempty"`
+	CurrentTurnSeq          uint64                    `json:"current_turn_seq,omitempty"`
 	UsdTotal                float64                   `json:"usd_total,omitempty"`
 	Title                   string                    `json:"title,omitempty"`
 	Workspace               string                    `json:"workspace,omitempty"`

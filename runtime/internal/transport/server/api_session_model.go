@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/tidert/tidert/runtime/internal/application/appmgr"
+	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
 	"github.com/tidert/tidert/runtime/internal/application/contextsvc"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/llm"
 
@@ -204,17 +205,18 @@ func (d *Daemon) gatewayRealModelID(ctx context.Context, bearer, alias string) (
 	real, ok := gwCatalog.realModelIDs[alias]
 	stale := time.Since(gwCatalog.at) >= gwCatalogTTL
 	gwCatalog.mu.Unlock()
-	if ok {
+	// A catalog entry ages like the rest of the catalog: a tokenizer named on the gateway later is picked up within the TTL.
+	if ok && !stale {
 		return real, true
 	}
 	if !stale && gwCatalog.kinds != nil {
 		return "", false
 	}
 	if bearer == "" {
-		return "", false
+		return real, ok
 	}
 	if _, err := d.gatewayModelKinds(ctx, bearer); err != nil {
-		return "", false
+		return real, ok
 	}
 	gwCatalog.mu.Lock()
 	real, ok = gwCatalog.realModelIDs[alias]
@@ -596,7 +598,8 @@ func (d *Daemon) putSessionModel(w http.ResponseWriter, r *http.Request) {
 				jwt := d.resolveGatewayJWT(r)
 				go func() {
 					defer safego.Recover("server.putSessionModel")
-					cctx := llm.WithUserJWT(context.Background(), jwt)
+					cctx := contextcompact.WithCause(llm.WithUserJWT(context.Background(), jwt),
+						contextcompact.Cause{Reason: contextcompact.CauseModelChange, Measured: snap.ContextTokens, Trigger: trigger, Limit: maxCtx})
 					if cerr := d.compactor.CompactSession(cctx, sid, "", 0); cerr != nil {
 						d.logger.Warn("putSessionModel: reactive compaction failed",
 							"sid", sid, "err", cerr.Error())

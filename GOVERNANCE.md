@@ -84,6 +84,9 @@ needs an explicit justification accepted by the group.
 
 ## 6. How decisions are made
 
+- **Reserved to the lead maintainer**: the licences, the name and the logo, the direction of the project, what is public
+  and what is commercial, the hosted service, who holds a role, and who owns the repository and its accounts. These are
+  not put to a vote, and the lead maintainer may refuse or revert any change. The rest of this section is about the code.
 - **Day-to-day changes** go through pull requests. A change is merged once an approver of every area it touches, and of
   every group whose subject it touches, has approved it, and CI is green.
 - **Large changes** start as an RFC in `runtime/docs/rfcs/` (or the docs of the area). A change is large when it adds or

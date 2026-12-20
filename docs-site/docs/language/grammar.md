@@ -100,7 +100,7 @@ ContextConfig ::= {
                     [ output_reserved: int ],                  # default 4096
                     [ strategy: ("truncate" | "summarize") ],  # default "summarize"
                     [ keep_recent: int ],                      # default 6
-                    [ compression_trigger: float [0, 1] ],     # default 0.97
+                    [ compression_trigger: float [0, 1] ],     # default 0.95
                     [ compaction_target: float ],              # default 0.30
                     [ summary_max_tokens: int ],               # default 2048
                     [ auto_compact: bool ],                    # default true
@@ -176,6 +176,7 @@ CapabilitiesConfig ::= {
                          [ approve: [CapabilityGrant, ...] ],
                          [ deny: [CapabilityGrant, ...] ],
                          [ approval_timeout: int [30, 3600] ],                 # default 300
+                         [ approval_on_message: "wait" | "answer" ],           # default wait
                          [ hidden_modules: [string, ...] ],
                          [ hidden_actions: [CapabilityGrant, ...] ]
                        }
@@ -188,14 +189,14 @@ See [App Configuration -> tools](02-app-config.md#tools).
 
 ```ebnf
 SecurityBlock ::= {
-                    [ behavior: BehaviorConfig ],              # see Behavior Engine
-                    [ credentials_schema: CredentialsSchemaConfig ]
+                    [ credentials_schema: CredentialsSchemaConfig ],
+                    [ guard: GuardConfig ]                     # see Guard
                   }
 ```
 
-Each sub-block has its own grammar covered in
-[Behavior Engine](43-behavior.md)
-and [Credentials](../reference/runtime/credentials.md).
+Each sub-block is covered in
+[Credentials](../reference/runtime/credentials.md)
+and [Guard](43-guard.md).
 
 ## `ui:` UIBlock
 
@@ -257,14 +258,14 @@ EnvVar       ::= "env."     identifier
 SecretVar    ::= "secret."  identifier
 SysVar       ::= "sys."     identifier
 AppVar       ::= "app."     identifier
-BundleNs     ::= ( "prompt." | "skill." | "behavior." | "asset." ) identifier
+BundleNs     ::= ( "prompt." | "skill." | "asset." ) identifier
 RuntimeVar   ::= identifier "." identifier { "." identifier }
 ```
 
 **Counted as a family**, the compile-time resolvers are six:
 `UserVar`, `EnvVar`, `SecretVar`, `SysVar`, `AppVar`, and the
-`BundleNs` family. The `BundleNs` family itself fans out into four
-filesystem-backed prefixes (`prompt.`, `skill.`, `behavior.`, `asset.`), so the raw prefix count is nine. `RuntimeVar` is the
+`BundleNs` family. The `BundleNs` family itself fans out into three
+filesystem-backed prefixes (`prompt.`, `skill.`, `asset.`), so the raw prefix count is eight. `RuntimeVar` is the
 seventh production and is **not** compile-time resolved: it is
 left verbatim and consumed at runtime (typically by the channels
 module's `prepare` pipeline).

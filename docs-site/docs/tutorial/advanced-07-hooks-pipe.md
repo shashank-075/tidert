@@ -4,7 +4,7 @@ title: "Advanced 7 - Hooks pipe (tool chaining)"
 sidebar_label: "Advanced 7: Pipe"
 ---
 
-The behaviour engine adds rules around tool calls; middleware
+Capabilities decide which tools an agent may call; middleware
 wraps the LLM call. **Hooks v2** sit at a third spot - they fire
 on **tool lifecycle events** and can modify, gate, or extend
 each call as it happens. The hook action that does the most
@@ -197,20 +197,18 @@ predicate, `action:` one of the registered types. The full
 schema (events, conditions, actions, cooldowns, max_fires,
 priority) is in [Tool hooks](../language/31-tool-hooks.md).
 
-## Hooks vs middleware vs behaviour
+## Hooks vs middleware
 
-The three runtime layers feel similar but each operates on a
+The two runtime layers feel similar but each operates on a
 different scope:
 
 | Layer            | Fires on                           | Scope                  | Typical use                       |
 |------------------|------------------------------------|------------------------|-----------------------------------|
 | Middleware       | LLM call                           | Per request to the model | Mask secrets, content filter, knowledge-base inject |
 | Hooks            | Tool call lifecycle (start / end)  | Per individual tool call | Pipe chaining, lint after write, gate     |
-| Behaviour engine | Tool call (with rule evaluation)   | Per tool call (rules)  | "Read before edit", "no `rm -rf`"  |
 
 Pick by where your trigger lives: **inside an LLM request** →
-middleware. **Around a tool call** → hooks. **Pattern-based on
-tool params** → behaviour. They compose, not compete.
+middleware. **Around a tool call** → hooks. They compose, not compete.
 
 ## When to reach for pipe
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/tidert/tidert/harness/internal/runtime"
 	"github.com/tidert/tidert/harness/internal/runtime/context/embeddings"
+	"github.com/tidert/tidert/harness/internal/runtime/context/index"
 	"github.com/tidert/tidert/harness/internal/runtime/context/prompt"
 	"github.com/tidert/tidert/harness/internal/runtime/context/wiring"
 	"github.com/tidert/tidert/runtime/pkg/harness/appmgr"
@@ -229,6 +230,7 @@ func TestBuildFor_Cached(t *testing.T) {
 	}}
 	app := approvalBotApp()
 	b := wiring.New(&countingActions{inner: actions, count: &calls})
+	var first *index.ToolIndex
 	for i := 0; i < 3; i++ {
 		_, err := b.BuildFor(context.Background(), runtime.ContextRequest{
 			App: app, Agent: &app.Definition.Agents[0],
@@ -236,9 +238,17 @@ func TestBuildFor_Cached(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		idx := b.IndexFor("approval-bot", "main", "")
+		if first == nil {
+			first = idx
+		}
+		if idx == nil || idx != first {
+			t.Fatalf("turn %d built a new index: the artifacts must be cached", i+1)
+		}
 	}
-	if calls != 1 {
-		t.Errorf("AvailableActions.ForApp called %d times, want 1 (cache miss only on first)", calls)
+	// The toolset is read on every turn (it is the user's, from memory caches) to pick the cache entry.
+	if calls < 3 {
+		t.Errorf("AvailableActions.ForApp called %d times, want once per turn", calls)
 	}
 }
 
@@ -264,13 +274,16 @@ func TestBuildFor_Invalidate(t *testing.T) {
 	_, _ = b.BuildFor(context.Background(), runtime.ContextRequest{
 		App: app, Agent: &app.Definition.Agents[0],
 	})
+	before := b.IndexFor("approval-bot", "main", "")
 	b.Invalidate("approval-bot", "", "")
 	_, _ = b.BuildFor(context.Background(), runtime.ContextRequest{
 		App: app, Agent: &app.Definition.Agents[0],
 	})
-	if calls != 2 {
-		t.Errorf("invalidate didn't drop cache : calls=%d, want 2", calls)
+	after := b.IndexFor("approval-bot", "main", "")
+	if before == nil || after == nil || before == after {
+		t.Errorf("invalidate didn't drop the cache: the index was not rebuilt")
 	}
+	_ = calls
 }
 
 func TestBuildFor_WithEmbeddings_NoPanic(t *testing.T) {
@@ -328,10 +341,8 @@ func TestBuildFor_MemoryReRenderedPerTurn(t *testing.T) {
 	if p1 == p2 {
 		t.Error("identical prompts across turns with different memory — memory is frozen")
 	}
-	if calls != 1 {
-		t.Errorf("artifacts rebuilt : ForApp called %d times, want 1 (index cached)", calls)
-	}
-	if idx := b.IndexFor("approval-bot", "main"); idx == nil {
+	_ = calls
+	if idx := b.IndexFor("approval-bot", "main", ""); idx == nil {
 		t.Error("IndexFor returned nil after BuildFor — cached index lost")
 	}
 }
@@ -344,5 +355,57 @@ func TestBuildFor_NilApp_GracefulEmpty(t *testing.T) {
 	}
 	if len(res.Tools) != 0 {
 		t.Errorf("nil App (no tools) → got %d tools, want 0 (no pollution)", len(res.Tools))
+	}
+}
+
+// perUserActions gives each user the tools listed for them, as an MCP server that answers per user does.
+type perUserActions map[string][]policy.AvailableAction
+
+func (p perUserActions) ForApp(_, userID string) []policy.AvailableAction { return p[userID] }
+
+// Two users of one app whose servers give them different tools each get an index of their own tools only: search,
+// get_tool and execute_tool read IndexFor with the user, so one never reaches the other's tools. Users with the same
+// tools share one index.
+func TestBuildFor_IndexIsIsolatedPerUserToolset(t *testing.T) {
+	base := sampleUniverse()
+	admin := append(append([]policy.AvailableAction{}, base...), policy.AvailableAction{
+		Module: base[0].Module, Action: "delete_everything",
+		Spec: &tool.Spec{Name: base[0].Module + ".delete_everything", Description: "Delete every record", RiskLevel: tool.RiskLow},
+	})
+	b := wiring.New(perUserActions{"admin": admin, "member": base, "member2": base})
+	app := approvalBotApp()
+	for _, u := range []string{"admin", "member", "member2"} {
+		if _, err := b.BuildFor(context.Background(), runtime.ContextRequest{App: app, Agent: &app.Definition.Agents[0], UserID: u}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	has := func(idx *index.ToolIndex, action string) bool {
+		for _, t := range idx.Tools {
+			if t.Action == action {
+				return true
+			}
+		}
+		return false
+	}
+	ai, mi, m2 := b.IndexFor("approval-bot", "main", "admin"), b.IndexFor("approval-bot", "main", "member"), b.IndexFor("approval-bot", "main", "member2")
+	if ai == nil || mi == nil || m2 == nil {
+		t.Fatal("every user must have an index after their turn")
+	}
+	if !has(ai, "delete_everything") {
+		t.Fatal("the admin's index must hold the admin's tool")
+	}
+	if has(mi, "delete_everything") || has(m2, "delete_everything") {
+		t.Fatal("a member's index holds a tool only the admin may reach")
+	}
+	for _, r := range mi.Search("delete_everything", 20) {
+		if r.Tool.Action == "delete_everything" {
+			t.Fatal("a member's search found the admin's tool")
+		}
+	}
+	if mi != m2 {
+		t.Error("two users with the same tools must share one index")
+	}
+	if b.IndexFor("approval-bot", "main", "stranger") != nil {
+		t.Error("a user whose toolset was never built must get no index, never another user's")
 	}
 }

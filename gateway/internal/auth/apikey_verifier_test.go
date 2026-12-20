@@ -2,8 +2,15 @@ package auth
 
 import (
 	"context"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // These tests cover the pure-logic surface of APIKeyVerifier that does
@@ -144,4 +151,139 @@ func TestNewAPIKeyVerifier_NilPool(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error with nil pool")
 	}
+}
+
+type validKeyRow struct {
+	keyID  string
+	userID string
+	scopes []string
+}
+
+func (r validKeyRow) Scan(dest ...any) error {
+	*(dest[0].(*string)) = r.keyID
+	*(dest[1].(*string)) = r.userID
+	*(dest[2].(*[]string)) = r.scopes
+	*(dest[3].(**time.Time)) = nil
+	return nil
+}
+
+type fakeValidKeyStore struct {
+	queries atomic.Int64
+	delay   time.Duration
+	keys    map[string]validKeyRow
+}
+
+func (s *fakeValidKeyStore) QueryRow(_ context.Context, _ string, args ...any) pgx.Row {
+	s.queries.Add(1)
+	if s.delay > 0 {
+		time.Sleep(s.delay)
+	}
+	h, _ := args[0].(string)
+	if row, ok := s.keys[h]; ok {
+		return row
+	}
+	return noRow{}
+}
+
+func (s *fakeValidKeyStore) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, nil
+}
+
+func TestAPIKeyVerifier_ShardedCacheHitSingleflightAndInvalidate(t *testing.T) {
+	token, _, hash, err := GenerateAPIKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &fakeValidKeyStore{
+		delay: 15 * time.Millisecond,
+		keys: map[string]validKeyRow{
+			hash: {keyID: "key-1", userID: "user-1", scopes: []string{"chat:write"}},
+		},
+	}
+	v, err := NewAPIKeyVerifier(context.Background(), store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+
+	const callers = 64
+	var wg sync.WaitGroup
+	errs := make(chan error, callers)
+	wg.Add(callers)
+	for range callers {
+		go func() {
+			defer wg.Done()
+			p, verr := v.Verify(token)
+			if verr != nil {
+				errs <- verr
+				return
+			}
+			if p.UserID != "user-1" || p.JTI != "key-1" {
+				errs <- pgx.ErrNoRows
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for verr := range errs {
+		t.Fatalf("concurrent Verify failed: %v", verr)
+	}
+	if got := store.queries.Load(); got != 1 {
+		t.Fatalf("singleflight queries = %d, want 1", got)
+	}
+
+	if _, err := v.Verify(token); err != nil {
+		t.Fatalf("cached Verify failed: %v", err)
+	}
+	if got := store.queries.Load(); got != 1 {
+		t.Fatalf("cached Verify queried DB %d times, want 1", got)
+	}
+
+	v.Invalidate("key-1")
+	store.delay = 0
+	if _, err := v.Verify(token); err != nil {
+		t.Fatalf("post-Invalidate Verify failed: %v", err)
+	}
+	if got := store.queries.Load(); got != 2 {
+		t.Fatalf("post-Invalidate queries = %d, want 2", got)
+	}
+}
+
+func BenchmarkAPIKeyVerifier_ParallelHit(b *testing.B) {
+	const numKeys = 4096
+	tokens := make([]string, numKeys)
+	keys := make(map[string]validKeyRow, numKeys)
+	for i := range numKeys {
+		tok := APIKeyPrefix + "bench-key-token-number-" + strconv.Itoa(i)
+		h := apiKeyHash(tok)
+		tokens[i] = tok
+		keys[h] = validKeyRow{
+			keyID:  "kid-" + strconv.Itoa(i),
+			userID: "uid-" + strconv.Itoa(i),
+			scopes: []string{"chat:write"},
+		}
+	}
+	store := &fakeValidKeyStore{keys: keys}
+	v, err := NewAPIKeyVerifier(context.Background(), store)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer v.Close()
+	for _, tok := range tokens {
+		if _, err := v.Verify(tok); err != nil {
+			b.Fatal(err)
+		}
+	}
+
+	var seq atomic.Uint64
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			idx := seq.Add(1) & (numKeys - 1)
+			if _, err := v.Verify(tokens[idx]); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }

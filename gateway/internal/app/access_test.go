@@ -37,14 +37,9 @@ func TestAccess_NoAdminRouteAnswersANonAdmin(t *testing.T) {
 	}
 }
 
-// publicRoutes answer without a token on purpose. The media routes are
-// proxied to the media service, which authenticates them itself.
 var publicRoutes = map[string]bool{
 	"GET /healthz": true, "GET /readyz": true, "GET /v1/billing/plans": true,
 	"GET /v1/billing/products/{product}/plans": true, "POST /webhooks/stripe": true,
-	"POST /v1/audio/speech": true, "POST /v1/audio/translations": true, "POST /v1/decisions": true,
-	"POST /v1/images/edits": true, "POST /v1/images/generations": true, "GET /v1/realtime": true,
-	"POST /v1/videos/generations": true,
 }
 
 func TestAccess_OnlyTheKnownPublicRoutesAnswerWithoutAToken(t *testing.T) {

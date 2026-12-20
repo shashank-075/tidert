@@ -56,7 +56,11 @@ func (s *hookSource) ForApp(appID string) *hooks.Engine {
 	}
 	var rtHooks []schema.Hook
 	if app.Definition.Runtime != nil {
-		rtHooks = app.Definition.Runtime.Hooks
+		for _, h := range app.Definition.Runtime.Hooks {
+			if h.ID != retiredAutoCompactHook {
+				rtHooks = append(rtHooks, h)
+			}
+		}
 	}
 	merged := append(hooks.BuiltinHooks(), rtHooks...)
 	if appGrantsLSP(app.Definition) {
@@ -66,6 +70,10 @@ func (s *hookSource) ForApp(appID string) *hooks.Engine {
 	actual, _ := s.cache.LoadOrStore(appID, eng)
 	return actual.(*hooks.Engine)
 }
+
+// retiredAutoCompactHook is the hook the compiler used to add to every app. Apps compiled then still carry it: the engine
+// alone decides when a conversation is compacted by itself.
+const retiredAutoCompactHook = "_auto_compact"
 
 func appGrantsLSP(def *schema.AppDefinition) bool {
 	if def == nil || def.Tools == nil {

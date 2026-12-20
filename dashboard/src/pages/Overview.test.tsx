@@ -85,7 +85,7 @@ describe("overview", () => {
     expect(card("Read from cache")).toHaveTextContent("+40 pts");
     expect(card("Active users")).toHaveTextContent("−50%");
     expect(card("Tokens")).toHaveTextContent("12k");
-    expect(card("Tokens")).toHaveTextContent("10k in (9.0k from cache) · 2.0k out · includes 2 estimated requests: the provider sent no usage");
+    expect(card("Tokens")).toHaveTextContent("10k in (9.0k from cache) · 2.0k out · includes 2 requests not measured: the provider sent no usage and the model has no public tokenizer");
     expect(screen.getByText("Spend per day")).toBeTruthy();
     const requestsTab = screen.getByRole("tab", { name: /Requests/ });
     expect(screen.getByRole("tab", { name: /Conversations/ }).getAttribute("aria-selected")).toBe("true");

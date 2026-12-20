@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/tidert/tidert/gateway/internal/config"
+	"github.com/tidert/tidert/gateway/internal/truncation"
 )
 
 type billedRow struct {
@@ -126,13 +127,18 @@ func TestBilling_EachProviderIsBilledExactlyAtItsPublishedPrice(t *testing.T) {
 				// never the cache twice.
 				var sum struct {
 					Totals struct {
-						Total  float64 `json:"tokens_total"`
-						Input  float64 `json:"tokens_input"`
-						Output float64 `json:"tokens_output"`
+						Total    float64 `json:"tokens_total"`
+						Input    float64 `json:"tokens_input"`
+						Output   float64 `json:"tokens_output"`
+						Requests float64 `json:"requests"`
 					} `json:"totals"`
 				}
-				_, out := g.do("GET", "/admin/usage/summary", nil, g.adminAuth...)
-				_ = json.Unmarshal(out, &sum)
+				// The summary stops just before the moment it is read, to the millisecond on SQLite: a call recorded in that
+				// same millisecond shows in the next read.
+				eventually(t, "the summary counts the call", func() bool {
+					_, out := g.do("GET", "/admin/usage/summary", nil, g.adminAuth...)
+					return json.Unmarshal(out, &sum) == nil && sum.Totals.Requests == 1
+				})
 				want := float64(tc.want.prompt + tc.want.completion)
 				if sum.Totals.Total != want || sum.Totals.Input != float64(tc.want.prompt) || sum.Totals.Output != float64(tc.want.completion) {
 					t.Fatalf("summary tokens %+v, want total %v = %d in + %d out", sum.Totals, want, tc.want.prompt, tc.want.completion)
@@ -142,7 +148,7 @@ func TestBilling_EachProviderIsBilledExactlyAtItsPublishedPrice(t *testing.T) {
 						Value float64 `json:"value"`
 					} `json:"series"`
 				}
-				_, out = g.do("GET", "/admin/usage/timeline?metric=tokens_total&days=1", nil, g.adminAuth...)
+				_, out := g.do("GET", "/admin/usage/timeline?metric=tokens_total&days=1", nil, g.adminAuth...)
 				_ = json.Unmarshal(out, &series)
 				if len(series.Series) == 0 || series.Series[len(series.Series)-1].Value != want {
 					t.Fatalf("daily tokens: %s, want %v", out, want)
@@ -152,15 +158,16 @@ func TestBilling_EachProviderIsBilledExactlyAtItsPublishedPrice(t *testing.T) {
 	}
 }
 
-// When a provider sends no usage, the gateway estimates the tokens as a last resort and says so: the call is stored as
-// an estimate, its trace span carries the mark, and the summary tells how many calls were estimated. A provider's own
-// numbers are never marked.
-func TestBilling_ACallWithoutTheProvidersUsageIsMarkedAsAnEstimate(t *testing.T) {
+// When a provider sends no usage, the gateway counts what was sent and generated with the model's own tokenizer and
+// says so: the call is stored as counted. A model whose maker publishes no tokenizer is still billed, but stored as not
+// measured, and the summary tells how many calls were. A provider's own numbers are never replaced.
+func TestBilling_ACallWithoutTheProvidersUsageIsCountedOrNotMeasured(t *testing.T) {
 	id := newIssuer(t)
 	up := newUpstream(t)
 	g := newGateway(t, func(c *config.Config) { id.trust(c) })
 	g.adminAuth = bearer(id.token(t, "admin-1", "roles", []string{"admin"}))
 	g.routePriced(up, "m1", "gpt-4o", "openai_compat", gpt4o)
+	g.routePriced(up, "m2", "claude-sonnet-4-5", "openai_compat", gpt4o)
 	stream := chatOf("hello")
 	stream["stream"] = true
 	up.reply = sse(textChunk("chatcmpl-1", "hello there"), finishChunk("chatcmpl-1", 0, 0))
@@ -171,18 +178,29 @@ func TestBilling_ACallWithoutTheProvidersUsageIsMarkedAsAnEstimate(t *testing.T)
 	if code, out := g.do("POST", "/v1/chat/completions", chatOf("hello"), bearer(id.token(t, "whole"))...); code != 200 {
 		t.Fatalf("%d %s", code, out)
 	}
+	closed := chatOf("hello")
+	closed["model"] = "m2"
+	if code, out := g.do("POST", "/v1/chat/completions", closed, bearer(id.token(t, "closed"))...); code != 200 {
+		t.Fatalf("%d %s", code, out)
+	}
 	up.reply = sse(textChunk("chatcmpl-3", "hello there"), finishChunk("chatcmpl-3", 900, 77))
 	if code, out := g.do("POST", "/v1/chat/completions", stream, bearer(id.token(t, "reported"))...); code != 200 {
 		t.Fatalf("%d %s", code, out)
 	}
-	for user, want := range map[string]string{"streamed": "estimate", "whole": "estimate", "reported": "provider"} {
-		var source string
+	want := map[string]string{"streamed": "counted", "whole": "counted", "closed": "estimate", "reported": "provider"}
+	sent, _ := truncation.ExactTokens("gpt-4o", "hello\n")
+	out, _ := truncation.ExactTokens("gpt-4o", "hello there")
+	for user, source := range want {
+		var got string
 		var prompt, completion int
 		eventually(t, "the usage row of "+user, func() bool {
-			return g.pool.QueryRow(context.Background(), `SELECT usage_source, prompt_tokens, completion_tokens FROM gateway_usage_events WHERE user_id = $1`, user).Scan(&source, &prompt, &completion) == nil
+			return g.pool.QueryRow(context.Background(), `SELECT usage_source, prompt_tokens, completion_tokens FROM gateway_usage_events WHERE user_id = $1`, user).Scan(&got, &prompt, &completion) == nil
 		})
-		if source != want || prompt == 0 || completion == 0 {
-			t.Fatalf("%s: usage_source %q, prompt %d, completion %d; want %s with tokens", user, source, prompt, completion, want)
+		if got != source || prompt == 0 || completion == 0 {
+			t.Fatalf("%s: usage_source %q, prompt %d, completion %d; want %s with tokens", user, got, prompt, completion, source)
+		}
+		if source == "counted" && (prompt != sent || completion != out) {
+			t.Fatalf("%s: counted %d/%d, the model's tokenizer finds %d/%d", user, prompt, completion, sent, out)
 		}
 		if user == "reported" && (prompt != 900 || completion != 77) {
 			t.Fatalf("the provider's numbers were replaced: %d/%d", prompt, completion)
@@ -196,10 +214,10 @@ func TestBilling_ACallWithoutTheProvidersUsageIsMarkedAsAnEstimate(t *testing.T)
 	}
 	eventually(t, "the summary counts the calls", func() bool {
 		_, out := g.do("GET", "/admin/usage/summary", nil, g.adminAuth...)
-		return json.Unmarshal(out, &sum) == nil && sum.Totals.Requests == 3
+		return json.Unmarshal(out, &sum) == nil && sum.Totals.Requests == 4
 	})
-	if sum.Totals.Estimated != 2 {
-		t.Fatalf("summary: %+v, want the two calls without the provider's usage marked as estimates", sum.Totals)
+	if sum.Totals.Estimated != 1 {
+		t.Fatalf("summary: %+v, want the one call of a model with no public tokenizer marked as not measured", sum.Totals)
 	}
 	var list struct {
 		Items []struct {
@@ -207,13 +225,13 @@ func TestBilling_ACallWithoutTheProvidersUsageIsMarkedAsAnEstimate(t *testing.T)
 			Source string `json:"usage_source"`
 		} `json:"items"`
 	}
-	_, out := g.do("GET", "/admin/usage/requests", nil, g.adminAuth...)
-	if err := json.Unmarshal(out, &list); err != nil || len(list.Items) != 3 {
-		t.Fatalf("requests: %s", out)
+	_, raw := g.do("GET", "/admin/usage/requests", nil, g.adminAuth...)
+	if err := json.Unmarshal(raw, &list); err != nil || len(list.Items) != 4 {
+		t.Fatalf("requests: %s", raw)
 	}
 	for _, it := range list.Items {
-		if want := map[string]string{"streamed": "estimate", "whole": "estimate", "reported": "provider"}[it.User]; it.Source != want {
-			t.Fatalf("%s listed as %q, want %q", it.User, it.Source, want)
+		if it.Source != want[it.User] {
+			t.Fatalf("%s listed as %q, want %q", it.User, it.Source, want[it.User])
 		}
 	}
 }

@@ -34,18 +34,19 @@ schema internal/application/compiler/schema
 	ActionGate
 	ActionLog
 	ActionNotify
+	AddUsedAtCompaction
+	AddUsedImmediately
+	AddUsedOf
 	Agent
 	AgentModules
+	AllToolFocusAddUsed
 	AppDefinition
 	AppMeta
-	BehaviorConfig
-	BehaviorRuleDefinition
 	Brain
 	CapAuto
 	CapBlock
 	CapabilitiesConfig
 	CapabilityGrant
-	ClassifierConfig
 	ClientTool
 	CondAllOf
 	CondContextPressure
@@ -53,6 +54,9 @@ schema internal/application/compiler/schema
 	ContextBlock
 	ContextConfig
 	ContextSection
+	DefaultGuardHistory
+	DefaultGuardMaxArgumentChars
+	DefaultGuardThreshold
 	DevBlock
 	FlowBranch
 	FlowConfig
@@ -61,6 +65,25 @@ schema internal/application/compiler/schema
 	FlowNode
 	FlowRetry
 	FlowRoute
+	GuardAllow
+	GuardAsk
+	GuardBlock
+	GuardConfig
+	GuardEffect
+	GuardEnforce
+	GuardMode
+	GuardObserve
+	GuardOff
+	GuardPatternMatches
+	GuardRule
+	GuardSpeaker
+	GuardSpeakerAgent
+	GuardSpeakerContact
+	GuardSpeakerTrigger
+	GuardSpeakerUser
+	GuardText
+	GuardUnlessNever
+	GuardUnlessUserAsked
 	Hook
 	HookAction
 	HookCondition
@@ -90,18 +113,17 @@ schema internal/application/compiler/schema
 	NormalizeServers
 	OutputConfig
 	OutputJSON
+	RiskHigh
 	RiskLevel
-	RuleActionBlock
-	RuleActionWarn
-	RuleWhenPreTool
+	RiskLow
+	RiskMedium
 	RuntimeBlock
 	SecurityBlock
 	SkillEntry
 	SubAgentsConfig
-	StateTrackingConfig
-	StateTrackingCounterConfig
 	TemplateBlock
 	ToolFocus
+	ToolFocusAddUsed
 	ToolInjection
 	ToolInjectionCompactDirect
 	ToolInjectionDirect
@@ -112,18 +134,23 @@ schema internal/application/compiler/schema
 contextcompact internal/application/contextcompact
 	ApplyView
 	ApplyViewPinned
+	Cause
+	CauseOf
+	CauseProviderRefused
+	CauseThreshold
 	EffectiveSummary
 	EmergencyKeepRecent
 	IsContextOverflow
 	KeepRecentOrDefault
 	MicroCompact
 	ObsParams
-	ResolveObsParams
+	ObsParamsOf
+	RequestedFromOverflow
 	StrategySummarize
 	StrategyTruncate
-	StripKeyFactsSection
 	Truncate
 	WindowFromOverflow
+	WithCause
 	WithHotPath
 
 contextsvc internal/application/contextsvc
@@ -156,10 +183,15 @@ embeddings internal/application/embeddings
 	EmbeddingClient
 	EmbeddingDim
 	MockClient
+	ModelEmbedder
 	NewSemanticIndex
+	NewSemanticIndexOf
 	Normalize
+	RoleDocument
+	RoleQuery
 	SemanticHit
 	SemanticIndex
+	ToolSearchModel
 	Vector
 
 errclass internal/application/errclass
@@ -199,6 +231,7 @@ policy internal/application/policy
 	GatePolicy
 	GateRisk
 	Invocation
+	IsRuntimeTool
 	IsSystemModule
 	NewRateLimiter
 	PolicyContext
@@ -213,6 +246,7 @@ approval internal/application/policy/approval
 	Registry
 	Resolution
 	Result
+	ResultAnswered
 	ResultApproved
 	ResultApprovedAlways
 	ResultCancelled
@@ -226,6 +260,7 @@ sessionstore internal/application/sessionstore
 	AgentPayload
 	AllowedToolPayload
 	Apply
+	ApprovalAnswered
 	ApprovalPayload
 	ApprovalState
 	BackgroundTaskPayload
@@ -233,6 +268,7 @@ sessionstore internal/application/sessionstore
 	Bus
 	BusConfig
 	ContextCompactPayload
+	ContextCompactionState
 	ContextSummaryPayload
 	CostPayload
 	DiskFlusherConfig
@@ -278,6 +314,7 @@ sessionstore internal/application/sessionstore
 	EventTurnStarted
 	EventType
 	EventUserMessage
+	ExtraSpeaker
 	FlowPayload
 	HookPayload
 	MemoryPayload
@@ -303,9 +340,16 @@ sessionstore internal/application/sessionstore
 	SecurityDecisionPayload
 	SessionSnapshot
 	SessionState
+	SpeakerAgent
+	SpeakerContact
+	SpeakerRuntime
+	SpeakerTrigger
+	SpeakerUser
+	SubAgentSession
 	Todo
 	TodoPayload
 	ToolCallSpec
+	ToolCallState
 	ToolPayload
 	ToolResultSpec
 	TranscriptFromParts
@@ -323,7 +367,10 @@ subagent internal/application/subagent
 	Settings
 
 tokencount internal/application/tokencount
+	NearestCount
 	OfflineExactCount
+	Prefix
+	Suffix
 
 toolname internal/application/toolname
 	Canonicalize
@@ -472,6 +519,7 @@ harnesstest/worker internal/infrastructure/worker
 	Spec
 
 harnesstest/config internal/platform/config
+	Config
 	Defaults
 	WorkerPool
 

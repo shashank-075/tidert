@@ -177,9 +177,23 @@ func hydrateFromSnapshot(s *SessionState, snap *SessionSnapshot) {
 	s.ContextSystemTokens = snap.ContextSystemTokens
 	s.ContextToolsTokens = snap.ContextToolsTokens
 	s.ContextMessageTokens = snap.ContextMessageTokens
+	s.ContextBreakdown = snap.ContextBreakdown
 	s.ContextProviderTokens = snap.ContextProviderTokens
+	s.ContextProviderSeq = snap.ContextProviderSeq
+	s.ContextMeasured = snap.ContextMeasured
 	s.TokensIn = snap.TokensIn
 	s.TokensOut = snap.TokensOut
+	s.ReasoningTokens = snap.ReasoningTokens
+	s.CacheReadTokens = snap.CacheReadTokens
+	s.LLMCalls = snap.LLMCalls
+	if len(snap.TurnUsage) > 0 {
+		tu := snap.TurnUsage
+		if len(tu) > MaxTurnUsageEntries {
+			tu = tu[len(tu)-MaxTurnUsageEntries:]
+		}
+		s.TurnUsage = append([]TurnUsage(nil), tu...)
+	}
+	s.CurrentTurnSeq = snap.CurrentTurnSeq
 	s.EntryModelWindow = snap.EntryModelWindow
 	s.ReasoningEffort = snap.ReasoningEffort
 	s.EffortOverrides = snap.EffortOverrides

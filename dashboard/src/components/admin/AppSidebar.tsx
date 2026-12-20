@@ -1,7 +1,8 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { BrandMark } from '@/components/admin/BrandMark';
 import { appConfig } from '@/lib/appConfig';
-import { BellRing, Database, FlaskConical, Activity, ArrowLeftRight, Boxes, GanttChart, Grid3x3, History, Key, KeyRound, Layers3, LayoutDashboard, Layers, LogOut, MessagesSquare, Network, Server, Settings as SettingsIcon, Stethoscope, Tag, Users as UsersIcon, Repeat } from 'lucide-react';
+import { BellRing, Database, FlaskConical, Activity, ArrowLeftRight, Boxes, GanttChart, Grid3x3, History, Key, KeyRound, Layers3, LayoutDashboard, Layers, LogOut, MessagesSquare, Network, Server, Settings as SettingsIcon, Stethoscope, Tag, Users as UsersIcon } from 'lucide-react';
+import { extensionNav } from '@/lib/extensions';
 import {
   Sidebar,
   SidebarContent,
@@ -18,7 +19,7 @@ import {
 import { setApiToken } from '@/lib/api/client';
 import { useAlerts } from '@/lib/api/alerts';
 
-const groups = [
+const baseGroups = [
   {
     label: 'Monitor',
     items: [
@@ -46,7 +47,6 @@ const groups = [
     label: 'Analyze',
     items: [
       { title: 'Datasets', url: '/datasets', icon: Database },
-      { title: 'Replays', url: '/replays', icon: Repeat },
       { title: 'Experiments', url: '/experiments', icon: FlaskConical },
       { title: 'Pivot', url: '/pivot', icon: Grid3x3 },
       { title: 'Compare', url: '/compare', icon: ArrowLeftRight },
@@ -62,6 +62,15 @@ const groups = [
     ],
   },
 ];
+
+const groups = baseGroups.map((g) => {
+  const items = [...g.items];
+  for (const n of extensionNav.filter((x) => x.section === g.label)) {
+    const at = items.findIndex((it) => it.title === n.after);
+    items.splice(at < 0 ? items.length : at + 1, 0, { title: n.title, url: n.url, icon: n.icon });
+  }
+  return { ...g, items };
+});
 
 /** How many enabled rules are firing now: Alerts sits low in System, so a firing rule shows on every page. */
 function useFiringRules() {

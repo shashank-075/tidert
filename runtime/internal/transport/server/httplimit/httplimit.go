@@ -16,16 +16,17 @@ import (
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-// Limiter is a per-key token-bucket rate limiter. The zero value is not usable;
-// build one with New. A nil *Limiter is valid and always allows (so callers can
-// treat "disabled" as nil without branching on the hot path).
+const maxLimiterBuckets = 65536
+
 type Limiter struct {
 	rps     float64
 	burst   float64
-	buckets sync.Map // key string -> *bucket
+	buckets sync.Map
+	count   atomic.Int64
 
 	stop chan struct{}
 }
@@ -57,9 +58,14 @@ func (l *Limiter) Allow(key string) bool {
 	now := time.Now()
 	v, ok := l.buckets.Load(key)
 	if !ok {
-		// First sighting: start full, spend one. LoadOrStore keeps it correct
-		// under a race (only one stored; the loser reuses the winner).
-		v, ok = l.buckets.LoadOrStore(key, &bucket{tokens: l.burst, last: now})
+		if l.count.Load() >= maxLimiterBuckets {
+			return false
+		}
+		var loaded bool
+		v, loaded = l.buckets.LoadOrStore(key, &bucket{tokens: l.burst, last: now})
+		if !loaded {
+			l.count.Add(1)
+		}
 	}
 	b := v.(*bucket)
 	b.mu.Lock()
@@ -102,7 +108,9 @@ func (l *Limiter) janitor() {
 				full := b.tokens >= l.burst
 				b.mu.Unlock()
 				if idle && full {
-					l.buckets.Delete(k)
+					if _, existed := l.buckets.LoadAndDelete(k); existed {
+						l.count.Add(-1)
+					}
 				}
 				return true
 			})

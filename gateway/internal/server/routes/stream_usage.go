@@ -1,10 +1,17 @@
 package routes
 
 import (
+	"context"
+	"net/http"
 	"strings"
+	"time"
 
 	"github.com/maximhq/bifrost/core/schemas"
+	"github.com/rs/zerolog/log"
 
+	"github.com/tidert/tidert/gateway/internal/db"
+	"github.com/tidert/tidert/gateway/internal/models"
+	"github.com/tidert/tidert/gateway/internal/quota"
 	"github.com/tidert/tidert/gateway/internal/truncation"
 )
 
@@ -133,46 +140,80 @@ func (g *generatedText) choicesOf() []map[string]any {
 	return out
 }
 
-// fillMissingUsage estimates what the provider did not report from the prompt that was sent and the text that was
-// generated. A provider's own numbers always win; an estimate is marked as one, never shown as the provider's count.
-func fillMissingUsage(acc *usageAccumulator, req *schemas.BifrostChatRequest, out *generatedText) {
-	if req == nil {
+// recordStreamEnd records a stream that is over. When the provider reported no usage, its tokens are counted after
+// the request is done: the client never waits for that count.
+func (h *ChatHandler) recordStreamEnd(r *http.Request, req *schemas.BifrostChatRequest, started time.Time, acc usageAccumulator, out *generatedText, errClass string, m *models.Model, attr chatAttr, bfErr *schemas.BifrostError) {
+	if req == nil || (acc.prompt > 0 && (acc.completion > 0 || out == nil || out.b.Len() == 0)) {
+		h.recordStream(r, req, started, acc, errClass, m, attr, bfErr)
 		return
 	}
-	if acc.prompt == 0 {
-		acc.prompt = promptTokens(req)
-		acc.estimated = true
-	}
-	if acc.completion == 0 && out != nil && out.b.Len() > 0 {
-		acc.completion = truncation.TextTokens(req.Model, out.b.String())
-		acc.estimated = true
-	}
+	acc.ended = time.Now()
+	usageLater(r, func(r *http.Request) {
+		generated := ""
+		if out != nil {
+			generated = out.b.String()
+		}
+		prompt, completion, source := countUsage(req, generated)
+		if acc.prompt == 0 {
+			acc.prompt, acc.source = prompt, source
+		}
+		if acc.completion == 0 && generated != "" {
+			acc.completion, acc.source = completion, source
+		}
+		h.recordStream(r, req, started, acc, errClass, m, attr, bfErr)
+	})
 }
 
-func promptTokens(req *schemas.BifrostChatRequest) int {
+// usageLater runs fn once the request is over, on its own goroutine, with the request's values but not its
+// cancellation.
+func usageLater(r *http.Request, fn func(*http.Request)) {
+	detached := r.WithContext(context.WithoutCancel(r.Context()))
+	hold := quota.WalletHoldFrom(r.Context())
+	hold.Retain()
+	go func() {
+		defer hold.Release()
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Error().Interface("panic", rec).Msg("usage: counting the tokens of a call failed")
+			}
+		}()
+		fn(detached)
+	}()
+}
+
+// countUsage is what a call whose provider reported no usage is billed. With a public tokenizer it is the exact count
+// of what was sent (messages, tool calls and tool definitions) and generated, marked as counted by the gateway. For a
+// model whose maker publishes no tokenizer it is a count in the nearest vocabulary, kept for billing and never shown as
+// a measure.
+func countUsage(req *schemas.BifrostChatRequest, generated string) (prompt, completion int, source string) {
+	sent := promptText(req)
+	if p, ok := truncation.ExactTokens(req.Model, sent); ok {
+		c, _ := truncation.ExactTokens(req.Model, generated)
+		return p, c, db.UsageCounted
+	}
+	return truncation.TextTokens(req.Model, sent), truncation.TextTokens(req.Model, generated), db.UsageEstimated
+}
+
+func promptText(req *schemas.BifrostChatRequest) string {
 	var b strings.Builder
-	for _, m := range req.Input {
-		b.WriteString(string(m.Role))
-		if m.Content != nil {
-			if m.Content.ContentStr != nil {
-				b.WriteString(*m.Content.ContentStr)
-			}
-			for _, blk := range m.Content.ContentBlocks {
-				if blk.Text != nil {
-					b.WriteString(*blk.Text)
-				}
-			}
-		}
-		if m.ChatAssistantMessage != nil {
-			for _, tc := range m.ChatAssistantMessage.ToolCalls {
-				if tc.Function.Name != nil {
-					b.WriteString(*tc.Function.Name)
-				}
-				b.WriteString(tc.Function.Arguments)
-			}
+	images := 0
+	if p := req.Params; p != nil {
+		for _, t := range p.Tools {
+			_, text := toolText(t)
+			b.WriteString(text)
+			b.WriteByte('\n')
 		}
 	}
-	return truncation.TextTokens(req.Model, b.String()) + 4*len(req.Input)
+	for _, m := range req.Input {
+		text, calls := messageTexts(m, &images)
+		b.WriteString(text)
+		b.WriteByte('\n')
+		if calls != "" {
+			b.WriteString(calls)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
 }
 
 // choicesText is the text of a non-streamed answer: its content and the calls it made.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -49,6 +50,25 @@ type discoveredAuth struct {
 
 var wwwAuthResourceRe = regexp.MustCompile(`(?i)resource_metadata\s*=\s*"([^"]+)"`)
 
+func oauthEndpointSecure(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	if u.Scheme != "http" {
+		return false
+	}
+	host := strings.Trim(u.Hostname(), "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func parseWWWAuthenticate(header string) string {
 	if m := wwwAuthResourceRe.FindStringSubmatch(header); m != nil {
 		return m[1]
@@ -68,9 +88,14 @@ type discoCacheEntry struct {
 	at   time.Time
 }
 
+// guardedClient reaches the addresses an MCP server gives, which on a shared daemon must not lead to its private network.
+func guardedClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: safehttp.DialContext(), TLSHandshakeTimeout: 10 * time.Second}}
+}
+
 func newDiscoverer() *discoverer {
 	return &discoverer{
-		client: &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: safehttp.DialContext(), TLSHandshakeTimeout: 10 * time.Second}},
+		client: guardedClient(15 * time.Second),
 		ttl:    time.Hour,
 		cache:  map[string]discoCacheEntry{},
 	}
@@ -111,6 +136,13 @@ func (d *discoverer) discover(ctx context.Context, serverURL string) (discovered
 	}
 	if meta.Issuer == "" {
 		meta.Issuer = issuer
+	} else if strings.TrimRight(meta.Issuer, "/") != strings.TrimRight(issuer, "/") {
+		return discoveredAuth{}, fmt.Errorf("mcpoauth: issuer mismatch: expected %q, got %q", issuer, meta.Issuer)
+	}
+	for _, ep := range []string{meta.AuthorizationEndpoint, meta.TokenEndpoint, meta.RegistrationEndpoint, meta.RevocationEndpoint} {
+		if ep != "" && !oauthEndpointSecure(ep) {
+			return discoveredAuth{}, fmt.Errorf("mcpoauth: insecure OAuth endpoint %q", ep)
+		}
 	}
 	out := discoveredAuth{meta: meta, resourceScopes: resourceScopes, resource: resource}
 

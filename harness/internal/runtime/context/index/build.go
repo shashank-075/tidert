@@ -27,8 +27,6 @@ func (b *Builder) Build(
 	idx := &ToolIndex{
 		Tools:      make(map[string]*IndexedTool, len(visible)),
 		Categories: make(map[string][]string),
-		keyword:    make(map[string]map[string]struct{}),
-		prefixes:   make(map[string]map[string]struct{}),
 		synonyms:   b.Synonyms,
 	}
 
@@ -52,7 +50,7 @@ func (b *Builder) Build(
 		it.DiscoveryOnly = a.DiscoveryOnly
 		idx.Tools[fqn] = it
 		idx.Categories[a.Module] = append(idx.Categories[a.Module], fqn)
-		b.indexTokens(idx, it)
+		idx.addKeywordDoc(it)
 	}
 
 	for mod, fqns := range idx.Categories {
@@ -60,69 +58,6 @@ func (b *Builder) Build(
 		idx.Categories[mod] = fqns
 	}
 	return idx
-}
-
-func (b *Builder) indexTokens(idx *ToolIndex, it *IndexedTool) {
-	add := func(tok string) {
-		if tok == "" {
-			return
-		}
-		set, ok := idx.keyword[tok]
-		if !ok {
-			set = make(map[string]struct{})
-			idx.keyword[tok] = set
-		}
-		set[it.FQN] = struct{}{}
-	}
-	addPrefix := func(tok string) {
-		if len(tok) < 2 {
-			return
-		}
-		for i := 2; i <= len(tok); i++ {
-			pfx := tok[:i]
-			set, ok := idx.prefixes[pfx]
-			if !ok {
-				set = make(map[string]struct{})
-				idx.prefixes[pfx] = set
-			}
-			set[it.FQN] = struct{}{}
-		}
-	}
-
-	add(it.FQN)
-	add(it.Module + "." + it.Action)
-
-	for _, t := range tokenizeWithCamel(it.Action) {
-		add(t)
-		addPrefix(t)
-	}
-	for _, t := range tokenizeWithCamel(it.Module) {
-		add(t)
-		addPrefix(t)
-	}
-
-	for _, tag := range it.Tags {
-		for _, t := range tokenizeWithCamel(tag) {
-			add(t)
-		}
-	}
-
-	for _, alias := range it.Aliases {
-		for _, t := range tokenizeWithCamel(alias) {
-			add(t)
-			addPrefix(t)
-		}
-	}
-
-	for _, p := range it.Params {
-		for _, t := range tokenizeWithCamel(p.Name) {
-			add(t)
-		}
-	}
-
-	for _, t := range tokenizeWithCamel(it.Description) {
-		add(t)
-	}
 }
 
 func (b *Builder) MergeExtra(idx *ToolIndex, specs []llm.ToolSpec) {
@@ -150,7 +85,7 @@ func (b *Builder) MergeExtra(idx *ToolIndex, specs []llm.ToolSpec) {
 		}
 		idx.Tools[fqn] = it
 		idx.Categories[module] = append(idx.Categories[module], fqn)
-		b.indexTokens(idx, it)
+		idx.addKeywordDoc(it)
 	}
 	for mod, fqns := range idx.Categories {
 		sortStrings(fqns)

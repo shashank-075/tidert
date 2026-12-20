@@ -28,7 +28,10 @@ func (d *Daemon) readinessHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bashmod.SandboxHealth(); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "degraded", "service": "tided", "sandbox": err.Error()})
+		if d.logger != nil {
+			d.logger.Warn("readiness: sandbox check failed", "err", err.Error())
+		}
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "degraded", "service": "tided", "sandbox": "unavailable"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "tided", "sandbox": "ok"})

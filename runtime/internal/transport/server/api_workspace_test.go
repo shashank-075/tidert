@@ -91,8 +91,7 @@ func TestWorkspace_FileRoute_Isolation(t *testing.T) {
 		h.daemon.getWorkspaceFile,
 	)
 
-	tmp := t.TempDir()
-	createBody := `{"title":"t","workdir":` + jsonQuote(tmp) + `}`
+	createBody := `{"title":"t","workdir":` + jsonQuote(ownWorkdir(t, "app-1", "user-A")) + `}`
 	code, body := h.do(t, "POST", "/api/apps/app-1/sessions", "user-A", createBody)
 	if code != http.StatusCreated {
 		t.Fatalf("create: %d %s", code, string(body))
@@ -172,4 +171,11 @@ func mustWrite(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func ownWorkdir(t *testing.T, appID, userID string) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	return filepath.Join(home, ".tide", "workdirs", appID, userID, "chosen")
 }

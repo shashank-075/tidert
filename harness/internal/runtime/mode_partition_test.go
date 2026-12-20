@@ -1,11 +1,13 @@
 package runtime
 
 import (
+	"context"
 	"testing"
 
 	"github.com/tidert/tidert/runtime/pkg/harness/appmgr"
 	"github.com/tidert/tidert/runtime/pkg/harness/llm"
 	"github.com/tidert/tidert/runtime/pkg/harness/schema"
+	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 )
 
 func modeTestApp() *appmgr.RuntimeApp {
@@ -105,5 +107,16 @@ func TestModePartition_NoModesOrUnknown(t *testing.T) {
 		// resolve to the default mode rather than fail; either way it must not
 		// panic. Accept a resolved default as valid.
 		_ = ok
+	}
+}
+
+func TestApplyTurnMode_ATurnWithoutAModeRunsInTheModeActiveWhenItStarts(t *testing.T) {
+	e := &Engine{}
+	full := []llm.ToolSpec{{Name: "filesystem.read"}, {Name: "filesystem.write"}}
+	tools := append([]llm.ToolSpec(nil), full...)
+	snap := &sessionstore.SessionSnapshot{ActiveMode: "build"}
+	guard, _, _, _ := e.applyTurnMode(context.Background(), nil, modeTestApp(), TurnInput{AppID: "app"}, "", snap, &tools)
+	if guard != nil || len(tools) != len(full) {
+		t.Fatalf("a queued message without a mode ran in the default plan mode, not the build mode switched to meanwhile: %v", toolNames(tools))
 	}
 }

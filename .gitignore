@@ -13,7 +13,8 @@ go.work
 go.work.sum
 __pycache__/
 *.pyc
-.claude/
+.claude/*
+!.claude/settings.json
 .cursor/
 .idea/
 .vscode/

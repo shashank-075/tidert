@@ -1,14 +1,23 @@
 package routes
 
 import (
+	"github.com/tidert/tidert/gateway/internal/extension"
+	"github.com/tidert/tidert/gateway/internal/server/apiutil"
+
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/tidert/tidert/gateway/internal/auth"
 	"github.com/tidert/tidert/gateway/internal/db"
@@ -17,104 +26,231 @@ import (
 )
 
 type UserHandler struct {
-	Models  *models.Repo
-	DB      *db.Pool
-	Plans   *quota.Registry
-	Quota   *quota.Engine
-	MaxDays int
+	Models       *models.Repo
+	DB           *db.Pool
+	Plans        *quota.Registry
+	Quota        *quota.Engine
+	MaxDays      int
+	AuthDisabled bool
+	PeriodEnd    extension.PeriodEnd
+
+	modelsCache [3]atomic.Pointer[serializedModelsView]
 }
+
+type serializedModelsView struct {
+	repo *models.Repo
+	gen  uint64
+	body []byte
+}
+
+type modelPricingView struct {
+	InputPer1K      float64 `json:"input_per_1k"`
+	OutputPer1K     float64 `json:"output_per_1k"`
+	CacheReadPer1K  float64 `json:"cache_read_per_1k"`
+	CacheWritePer1K float64 `json:"cache_write_per_1k"`
+	AudioPerMinute  float64 `json:"audio_per_minute"`
+	Currency        string  `json:"currency"`
+}
+
+type modelCapabilitiesView struct {
+	Streaming  bool `json:"streaming"`
+	Tools      bool `json:"tools"`
+	Vision     bool `json:"vision"`
+	AudioInput bool `json:"audio_input"`
+	ImageGen   bool `json:"image_gen"`
+	VideoGen   bool `json:"video_gen"`
+}
+
+type modelListItem struct {
+	ID                string                 `json:"id"`
+	Object            string                 `json:"object"`
+	Created           int                    `json:"created"`
+	OwnedBy           string                 `json:"owned_by"`
+	MaxContextTokens  int                    `json:"max_context_tokens"`
+	MaxOutputTokens   int                    `json:"max_output_tokens"`
+	Kind              string                 `json:"kind"`
+	Categories        []string               `json:"categories"`
+	Pricing           modelPricingView       `json:"pricing"`
+	Description       string                 `json:"description"`
+	SupportsReasoning bool                   `json:"supports_reasoning"`
+	ReasoningType     string                 `json:"reasoning_type"`
+	ReasoningLevels   []string               `json:"reasoning_levels"`
+	ProviderSlug      *string                `json:"provider_slug,omitempty"`
+	RealModelID       *string                `json:"real_model_id,omitempty"`
+	TokenMultiplier   *float64               `json:"token_multiplier,omitempty"`
+	Capabilities      *modelCapabilitiesView `json:"capabilities,omitempty"`
+	TokenizerHFRepo   string                 `json:"tokenizer_hf_repo,omitempty"`
+}
+
+type modelListResponse struct {
+	Object string          `json:"object"`
+	Data   []modelListItem `json:"data"`
+}
+
+var emptyModelsListJSON = []byte("{\"object\":\"list\",\"data\":[]}\n")
 
 func (h *UserHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 	if h.Models == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": []any{}})
+		w.Header()["Content-Type"] = jsonContentTypeSlice
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(emptyModelsListJSON)
 		return
 	}
-	list, err := h.Models.ListAvailable(r.Context())
+	list, gen, err := h.Models.ListAvailableWithGen(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", err.Error()))
 		return
 	}
-	// `?view=internal` toggles the enriched shape used by TideRT-native
-	// clients (web dashboard, Flutter, internal apps). Adds:
-	//   - provider_slug, real_model_id     (which upstream actually serves)
-	//   - capabilities {streaming, tools,  derived from kind + metadata
-	//     vision, audio_input}
-	//   - token_multiplier                 (Copilot-style premium request
-	//                                       multiplier; 1.0 = neutral)
-	// External SDKs hitting /v1/models without the param keep the
-	// OpenRouter-style anonymized shape.
-	internalView := r.URL.Query().Get("view") == "internal"
-	out := make([]map[string]any, 0, len(list))
-	for _, m := range list {
-		// SQL guarantees Categories is non-nil (COALESCE → empty array),
-		// but pgx may still hand us a Go-side nil on edge cases. Default
-		// to []string{} so the JSON renders as `[]`, not `null`.
-		cats := m.Categories
-		if cats == nil {
-			cats = []string{}
+	viewIdx := h.modelsView(r)
+	if gen != 0 {
+		if cached := h.modelsCache[viewIdx].Load(); cached != nil && cached.repo == h.Models && cached.gen == gen {
+			w.Header()["Content-Type"] = jsonContentTypeSlice
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(cached.body)
+			return
 		}
-		kind := m.Kind
-		if kind == "" {
-			kind = "chat"
+	}
+	body, merr := buildSerializedModelsView(list, viewIdx)
+	if merr != nil {
+		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", merr.Error()))
+		return
+	}
+	if gen != 0 {
+		h.modelsCache[viewIdx].Store(&serializedModelsView{
+			repo: h.Models,
+			gen:  gen,
+			body: body,
+		})
+	}
+	w.Header()["Content-Type"] = jsonContentTypeSlice
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+}
+
+func (h *UserHandler) modelsView(r *http.Request) int {
+	p, hasPrincipal := auth.FromContext(r.Context())
+	if !hasQueryViewInternal(r.URL.RawQuery) || (!hasPrincipal && !h.AuthDisabled) {
+		return 0
+	}
+	if !hasPrincipal || p.IsAdmin() {
+		return 2
+	}
+	return 1
+}
+
+func (h *UserHandler) GetModel(w http.ResponseWriter, r *http.Request) {
+	id := pathParam(r, "*")
+	if h.Models != nil {
+		list, _, err := h.Models.ListAvailableWithGen(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", err.Error()))
+			return
 		}
-		// Pricing block. Per-1K-token rates surfaced publicly so SDKs
-		// can show "this will cost ~$X" before sending. Zero values
-		// (unknown) are still emitted: clients shouldn't have to
-		// branch on missing fields.
-		pricing := map[string]any{
-			"input_per_1k":       m.CostPer1KInput,
-			"output_per_1k":      m.CostPer1KOutput,
-			"cache_read_per_1k":  m.CostPer1KCacheRead,
-			"cache_write_per_1k": m.CostPer1KCacheWrite,
-			"audio_per_minute":   m.CostPerMinuteAudio,
-			"currency":           "USD",
-		}
-		row := map[string]any{
-			"id":      m.Alias,
-			"object":  "model",
-			"created": 0,
-			// All models surface as `owned_by: "tide"` to external
-			// clients — the internal provider routing (claude_code,
-			// opencode, featherless, openai, …) is gateway-private by
-			// default. Matches the OpenRouter / Helicone pattern: the
-			// aggregator hides its backend choices unless explicitly
-			// asked via ?view=internal. The /admin/models endpoint
-			// always exposes the real provider_slug for operator tools.
-			"owned_by":           "tide",
-			"max_context_tokens": m.MaxContextTokens,
-			// max_output_tokens is the per-request output ceiling.
-			// 0 = unknown / no cap surfaced. Clients should treat it
-			// as advisory; the upstream is still the source of truth.
-			"max_output_tokens": m.MaxOutputTokens,
-			// TideRT extensions — non-OpenAI clients ignore unknown
-			// fields. `kind` is the modality bucket (chat | audio |
-			// image | video | realtime | embedding); `categories` is
-			// the tier set (free / pro / enterprise) covered by an
-			// active credential.
-			"kind":       kind,
-			"categories": cats,
-			"pricing":    pricing,
-			// TideRT is itself a provider now: publish the description
-			// and the reasoning contract so any client (SDK, daemon, third
-			// party) can render + drive the model without hard-coding
-			// per-model quirks. All advisory, non-secret.
-			"description":        m.Description,
-			"supports_reasoning": m.SupportsReasoning,
-			"reasoning_type":     reasoningTypeOrNone(m),
-			"reasoning_levels":   reasoningLevelsOrEmpty(m),
-		}
-		if internalView {
-			row["provider_slug"] = m.ProviderSlug
-			row["real_model_id"] = m.RealModelID
-			row["token_multiplier"] = m.TokenMultiplier
-			row["capabilities"] = deriveCapabilities(m, kind)
-			if repo, ok := m.Metadata["tokenizer_hf_repo"].(string); ok && repo != "" {
-				row["tokenizer_hf_repo"] = repo
+		for i := range list {
+			if list[i].Alias == id {
+				writeJSON(w, http.StatusOK, modelItem(&list[i], h.modelsView(r)))
+				return
 			}
 		}
-		out = append(out, row)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": out})
+	writeJSON(w, http.StatusNotFound, map[string]any{"error": modelNotFoundError(id), "detail": "model_not_found"})
+}
+
+func modelItem(m *models.Model, viewIdx int) modelListItem {
+	cats := m.Categories
+	if cats == nil {
+		cats = []string{}
+	}
+	kind := m.Kind
+	if kind == "" {
+		kind = "chat"
+	}
+	levels := m.ReasoningLevels
+	if levels == nil {
+		levels = []string{}
+	}
+	item := modelListItem{
+		ID:               m.Alias,
+		Object:           "model",
+		Created:          0,
+		OwnedBy:          "tide",
+		MaxContextTokens: m.MaxContextTokens,
+		MaxOutputTokens:  m.MaxOutputTokens,
+		Kind:             kind,
+		Categories:       cats,
+		Pricing: modelPricingView{
+			InputPer1K:      m.CostPer1KInput,
+			OutputPer1K:     m.CostPer1KOutput,
+			CacheReadPer1K:  m.CostPer1KCacheRead,
+			CacheWritePer1K: m.CostPer1KCacheWrite,
+			AudioPerMinute:  m.CostPerMinuteAudio,
+			Currency:        "USD",
+		},
+		Description:       m.Description,
+		SupportsReasoning: m.SupportsReasoning,
+		ReasoningType:     reasoningTypeOrNone(*m),
+		ReasoningLevels:   levels,
+	}
+	if viewIdx >= 1 {
+		caps := deriveCapabilitiesStruct(*m, kind)
+		item.Capabilities = &caps
+		if repo, ok := m.Metadata["tokenizer_hf_repo"].(string); ok && repo != "" {
+			item.TokenizerHFRepo = repo
+		}
+		if viewIdx == 2 {
+			ps := m.ProviderSlug
+			rm := m.RealModelID
+			tm := m.TokenMultiplier
+			item.ProviderSlug = &ps
+			item.RealModelID = &rm
+			item.TokenMultiplier = &tm
+		}
+	}
+	return item
+}
+
+func buildSerializedModelsView(list []models.Model, viewIdx int) ([]byte, error) {
+	out := make([]modelListItem, len(list))
+	for i := range list {
+		out[i] = modelItem(&list[i], viewIdx)
+	}
+	raw, err := chatJSON.Marshal(&modelListResponse{
+		Object: "list",
+		Data:   out,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append(raw, '\n'), nil
+}
+
+func hasQueryViewInternal(rawQuery string) bool {
+	if rawQuery == "" {
+		return false
+	}
+	if rawQuery == "view=internal" {
+		return true
+	}
+	if strings.IndexByte(rawQuery, '%') >= 0 {
+		v, _ := url.ParseQuery(rawQuery)
+		return v.Get("view") == "internal"
+	}
+	rem := rawQuery
+	for rem != "" {
+		var seg string
+		if i := strings.IndexByte(rem, '&'); i >= 0 {
+			seg, rem = rem[:i], rem[i+1:]
+		} else {
+			seg, rem = rem, ""
+		}
+		if seg == "view=internal" {
+			return true
+		}
+		if strings.HasPrefix(seg, "view=") {
+			return false
+		}
+	}
+	return false
 }
 
 // deriveCapabilities derives client-facing capability flags from a
@@ -147,6 +283,42 @@ func reasoningLevelsOrEmpty(m models.Model) []string {
 		return []string{}
 	}
 	return m.ReasoningLevels
+}
+
+func deriveCapabilitiesStruct(m models.Model, kind string) modelCapabilitiesView {
+	supportsStreaming := kind == "chat" || kind == "realtime"
+	supportsTools := false
+	supportsVision := false
+	supportsAudioInput := kind == "audio" || kind == "realtime"
+	supportsImageGen := kind == "image"
+	supportsVideoGen := kind == "video"
+
+	if m.Metadata != nil {
+		if v, ok := m.Metadata["supports_tools"].(bool); ok {
+			supportsTools = v
+		} else if kind == "chat" {
+			supportsTools = true
+		}
+		if v, ok := m.Metadata["supports_vision"].(bool); ok {
+			supportsVision = v
+		}
+		if v, ok := m.Metadata["supports_streaming"].(bool); ok {
+			supportsStreaming = v
+		}
+		if v, ok := m.Metadata["supports_audio_input"].(bool); ok {
+			supportsAudioInput = v
+		}
+	} else if kind == "chat" {
+		supportsTools = true
+	}
+	return modelCapabilitiesView{
+		Streaming:  supportsStreaming,
+		Tools:      supportsTools,
+		Vision:     supportsVision,
+		AudioInput: supportsAudioInput,
+		ImageGen:   supportsImageGen,
+		VideoGen:   supportsVideoGen,
+	}
 }
 
 func deriveCapabilities(m models.Model, kind string) map[string]bool {
@@ -235,9 +407,9 @@ func (h *UserHandler) QuotaMe(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		var cycleEnd *time.Time
-		if needCycle && h.DB != nil {
-			if cust, err := h.DB.GetStripeCustomerByUser(r.Context(), uid); err == nil && cust != nil {
-				cycleEnd = cust.CurrentPeriodEnd
+		if needCycle && h.PeriodEnd != nil {
+			if end, ok := h.PeriodEnd(r.Context(), uid); ok {
+				cycleEnd = &end
 			}
 		}
 		resetFor := func(window string, fallback time.Time) string {
@@ -929,11 +1101,7 @@ func loadCountersForUser(ctx context.Context, pool *db.Pool, userID string) []ma
 	return out
 }
 
-func writeJSON(w http.ResponseWriter, code int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(payload)
-}
+func writeJSON(w http.ResponseWriter, code int, payload any) { apiutil.WriteJSON(w, code, payload) }
 
 // pickCostLimit returns the headline cap for the cost_usd metric:
 // monthly preferred, falling back to weekly / daily / hourly / minutely
@@ -997,9 +1165,11 @@ func (h *UserHandler) Credits(w http.ResponseWriter, r *http.Request) {
 		"total_usage":       0.0,
 		"remaining_credits": nil,
 	}
+	prepaidOnly := false
 	if h.Plans != nil {
 		def, planID, _, _, _ := h.Plans.UserPlanSnapshot(r.Context(), uid)
 		resp["plan_id"] = planID
+		prepaidOnly = def != nil && def.PrepaidOnly != nil && *def.PrepaidOnly
 		if def != nil && def.CostUSD != nil {
 			// Prefer monthly cap as the "total credits" headline; fall
 			// back to whichever window is configured.
@@ -1023,6 +1193,35 @@ func (h *UserHandler) Credits(w http.ResponseWriter, r *http.Request) {
 				}
 				break
 			}
+		}
+	}
+	var walletBal, walletGranted float64
+	if h.DB != nil {
+		b, g, err := h.DB.GetOverage(r.Context(), uid)
+		if err == nil || errors.Is(err, pgx.ErrNoRows) {
+			walletBal = b
+			walletGranted = g
+		}
+	} else if h.Quota != nil {
+		walletBal = h.Quota.OverageBalance(uid)
+	}
+	resp["wallet_balance_usd"] = walletBal
+	resp["wallet_granted_total_usd"] = walletGranted
+	if walletBal > 0 || walletGranted > 0 {
+		if walletGranted > 0 {
+			if cur, ok := resp["total_credits"].(float64); ok {
+				resp["total_credits"] = cur + walletGranted
+			} else {
+				resp["total_credits"] = walletGranted
+				if prepaidOnly {
+					resp["total_usage"] = math.Max(0, walletGranted-walletBal)
+				}
+			}
+		}
+		if cur, ok := resp["remaining_credits"].(float64); ok {
+			resp["remaining_credits"] = cur + walletBal
+		} else {
+			resp["remaining_credits"] = walletBal
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": resp})

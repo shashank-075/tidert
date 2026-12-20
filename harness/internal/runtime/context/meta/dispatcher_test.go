@@ -3,6 +3,7 @@ package meta_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/tidert/tidert/harness/internal/runtime"
 	"github.com/tidert/tidert/harness/internal/runtime/context/index"
 	"github.com/tidert/tidert/harness/internal/runtime/context/meta"
+	"github.com/tidert/tidert/runtime/pkg/harness/llm"
 	"github.com/tidert/tidert/runtime/pkg/harness/policy"
 	"github.com/tidert/tidert/runtime/pkg/harness/schema"
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
@@ -124,8 +126,8 @@ func (f *fakeInner) Dispatch(_ context.Context, call runtime.ToolInvocation) run
 	}
 }
 
-func lookupOf(idx *index.ToolIndex) func(string, string) *index.ToolIndex {
-	return func(string, string) *index.ToolIndex { return idx }
+func lookupOf(idx *index.ToolIndex) func(string, string, string) *index.ToolIndex {
+	return func(string, string, string) *index.ToolIndex { return idx }
 }
 
 func buildTestIndex(t *testing.T) *index.ToolIndex {
@@ -618,7 +620,7 @@ func TestResolveToolName_BareResolves(t *testing.T) {
 		"nonexistent":     "nonexistent",
 	}
 	for in, want := range cases {
-		if got := d.ResolveToolName("app", "main", in); got != want {
+		if got := d.ResolveToolName("app", "main", "", in); got != want {
 			t.Errorf("ResolveToolName(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -666,5 +668,104 @@ func TestNoInner_ReturnsClearError(t *testing.T) {
 	}
 	if !strings.Contains(out.Error, "not wired") {
 		t.Errorf("error should say 'not wired' : %q", out.Error)
+	}
+}
+
+// A focused search shows the best tools with their parameters and the next ones by name, all granted to the agent,
+// none twice, and tells the agent how to conclude that no tool does the job.
+func TestSearchTools_Focused_ListsTheNextClosestTools(t *testing.T) {
+	universe := make([]policy.AvailableAction, 0, 20)
+	for i := 0; i < 20; i++ {
+		name := fmt.Sprintf("invoice_step_%02d", i)
+		universe = append(universe, policy.AvailableAction{Module: "billing", Action: name, Spec: &tool.Spec{
+			Name: "billing." + name, Description: fmt.Sprintf("Invoice step %d. More detail here.", i), RiskLevel: tool.RiskLow,
+		}})
+	}
+	caps := &schema.CapabilitiesConfig{DefaultPolicy: schema.CapAuto, MaxRiskLevel: schema.RiskLevel(tool.RiskHigh)}
+	idx := index.NewBuilder().Build(true, caps, &schema.Agent{ID: "main"}, universe)
+	idx.Focused = true
+	d := &meta.MetaDispatcher{IndexLookup: lookupOf(idx)}
+	out := d.Dispatch(context.Background(), runtime.ToolInvocation{
+		Name: "context_builder.search_tools", Args: map[string]any{"query": "invoice step", "limit": 4},
+	})
+	var res struct {
+		Hits []struct{ Name string }        `json:"hits"`
+		Also []struct{ Name, About string } `json:"also"`
+		Note string                         `json:"note"`
+	}
+	if len(out.Parts) == 0 {
+		t.Fatal("empty outcome")
+	}
+	if err := json.Unmarshal([]byte(out.Parts[0].Text), &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) != 4 || len(res.Also) != meta.AlsoConsider {
+		t.Fatalf("hits %d, also %d; want 4 and %d", len(res.Hits), len(res.Also), meta.AlsoConsider)
+	}
+	seen := map[string]bool{}
+	for _, h := range res.Hits {
+		seen[h.Name] = true
+	}
+	for _, a := range res.Also {
+		if seen[a.Name] {
+			t.Errorf("%s is both a hit and in also", a.Name)
+		}
+		if strings.Contains(a.About, "More detail") {
+			t.Errorf("also gives one sentence, got %q", a.About)
+		}
+	}
+	if !strings.Contains(res.Note, "no tool does it") {
+		t.Errorf("the note must say how to conclude that no tool does the job: %q", res.Note)
+	}
+}
+
+// The outcome of a search says, for the trace only, how it was ranked and what the decision model did.
+func TestSearchTools_RecordsHowTheSearchWasRanked(t *testing.T) {
+	idx := buildTestIndex(t)
+	d := &meta.MetaDispatcher{IndexLookup: lookupOf(idx)}
+	out := d.Dispatch(context.Background(), runtime.ToolInvocation{
+		Name: "context_builder.search_tools", Args: map[string]any{"query": "read file"},
+	})
+	if out.Metadata["search_ranking"] != "keyword" {
+		t.Fatalf("metadata = %v, want search_ranking keyword", out.Metadata)
+	}
+	if _, ok := out.Metadata["search_decision"]; ok {
+		t.Fatal("no decision model is configured: no decision entry")
+	}
+	if strings.Contains(out.Parts[0].Text, "search_ranking") {
+		t.Fatal("the ranking is for the trace, not for the agent")
+	}
+}
+
+// A tool the agent already has in its list leaves its place to another result, and is named so the agent calls it.
+func TestSearchTools_Focused_DoesNotSpendAPlaceOnAToolAlreadyInTheList(t *testing.T) {
+	idx := buildTestIndex(t)
+	idx.Focused = true
+	d := &meta.MetaDispatcher{IndexLookup: lookupOf(idx)}
+	search := func(ctx context.Context) (hits []string, loaded []string) {
+		out := d.Dispatch(ctx, runtime.ToolInvocation{Name: "context_builder.search_tools", Args: map[string]any{"query": "file", "limit": 1}})
+		var res struct {
+			Hits   []struct{ Name string } `json:"hits"`
+			Loaded []string                `json:"already_in_your_list"`
+		}
+		if err := json.Unmarshal([]byte(out.Parts[0].Text), &res); err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range res.Hits {
+			hits = append(hits, h.Name)
+		}
+		return hits, res.Loaded
+	}
+	before, loaded := search(context.Background())
+	if len(before) != 1 || len(loaded) != 0 {
+		t.Fatalf("hits %v loaded %v", before, loaded)
+	}
+	ctx := runtime.WithOfferedTools(context.Background(), []llm.ToolSpec{{Name: strings.ReplaceAll(before[0], ".", "__")}})
+	after, loaded := search(ctx)
+	if len(after) != 1 || after[0] == before[0] {
+		t.Fatalf("hits %v: the place must go to a tool the agent does not have", after)
+	}
+	if len(loaded) != 1 || loaded[0] != before[0] {
+		t.Fatalf("loaded %v, want %v named as already in the list", loaded, before)
 	}
 }

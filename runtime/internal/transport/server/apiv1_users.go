@@ -36,7 +36,7 @@ func v1UserOf(u *models.PublicEndUser, created bool) map[string]any {
 
 func v1ProjectOnly(w http.ResponseWriter, r *http.Request) *v1Principal {
 	p := v1PrincipalOf(r.Context())
-	if p.Kind != v1Project {
+	if p.Kind != v1Project || p.ClientToken {
 		v1Fail(w, r, v1Problem{Status: http.StatusForbidden, Code: "project_key_required", Message: "users belong to a project: use the project's secret key (sk_)"})
 		return nil
 	}
@@ -219,6 +219,13 @@ func (d *Daemon) v1DeleteUser(w http.ResponseWriter, r *http.Request) {
 		d.logger.Warn("users: conversations not erased yet; the delete can be sent again", slog.String("user", u.ExternalID), slog.String("err", err.Error()))
 		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "delete_incomplete", Message: "the user is disabled but some of their conversations are not erased yet; send the same delete again"})
 		return
+	}
+	if d.userSkills != nil {
+		if err := d.userSkills.DeleteUser(r.Context(), publicapi.EndUserPrincipal(u)); err != nil {
+			d.logger.Warn("users: skills not erased yet; the delete can be sent again", slog.String("user", u.ExternalID), slog.String("err", err.Error()))
+			v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "delete_incomplete", Message: "the user is disabled but their skills are not erased yet; send the same delete again"})
+			return
+		}
 	}
 	if err := st.DeleteEndUser(r.Context(), p.Project.OwnerScope, p.Project.ID, u.ID); err != nil {
 		if prob := v1UserErr(err); prob != nil {

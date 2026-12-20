@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -120,7 +121,7 @@ func (d *Daemon) forkSession(w http.ResponseWriter, r *http.Request) {
 	// workdir) rather than failing the fork itself.
 	newWorkdir := workdir
 	if workdir != "" {
-		if resolved, werr := d.resolveWorkdir(r.Context(), appID, userID, newSid, ""); werr == nil && resolved != "" && resolved != workdir {
+		if resolved, werr := d.resolveWorkdir(r.Context(), appID, userID, newSid, ""); werr == nil && resolved != "" && resolved != workdir && filepath.Clean(filepath.Dir(workdir)) == filepath.Clean(filepath.Dir(resolved)) {
 			if cerr := copyDirTree(workdir, resolved); cerr != nil {
 				d.logger.Warn("forkSession: workspace copy failed, fork will share the parent's workdir instead",
 					"src", workdir, "dst", resolved, "err", cerr.Error())
@@ -131,17 +132,25 @@ func (d *Daemon) forkSession(w http.ResponseWriter, r *http.Request) {
 	}
 	title := "Fork of " + forkLabel(srcTitle, srcSid)
 
+	startMeta := sessionstore.MetaPayload{}
+	for i := range jres.Events {
+		if jres.Events[i].Type == sessionstore.EventSessionStarted && jres.Events[i].Meta != nil {
+			startMeta = *jres.Events[i].Meta
+			break
+		}
+	}
+	startMeta.Title = title
+	startMeta.Workspace = workspace
+	startMeta.Workdir = newWorkdir
+	startMeta.Interrupted = false
+
 	evs := make([]sessionstore.Event, 0, len(jres.Events)+1)
 	evs = append(evs, sessionstore.Event{
 		Type:      sessionstore.EventSessionStarted,
 		SessionID: newSid,
 		AppID:     appID,
 		UserID:    userID,
-		Meta: &sessionstore.MetaPayload{
-			Title:     title,
-			Workspace: workspace,
-			Workdir:   newWorkdir,
-		},
+		Meta:      &startMeta,
 	})
 	var userMsgs, asstMsgs int
 	for i := range jres.Events {
@@ -215,7 +224,13 @@ func (d *Daemon) exportSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap, _, _ := sessionstore.ReadSnapshot(d.sessionPaths.SessionDir(sid))
-	transcript := sessionstore.ClientMessages(sessionstore.TranscriptFromParts(snap, filterClientHidden(jres.Events)))
+	visible := filterClientHidden(jres.Events)
+	transcript := sessionstore.ClientMessages(sessionstore.TranscriptFromParts(snap, visible))
+	isVisitor := false
+	if e := embedUserOf(r.Context()); e != nil && e.valid() {
+		isVisitor = true
+		_, transcript = visitorView(visible, transcript)
+	}
 
 	state.RLock()
 	appID := state.AppID
@@ -224,6 +239,12 @@ func (d *Daemon) exportSession(w http.ResponseWriter, r *http.Request) {
 	firstSeq := state.FirstSeq
 	lastSeq := state.LastSeq
 	state.RUnlock()
+	if isVisitor {
+		workspace = ""
+	}
+	if d.appHidesWork(appID) {
+		transcript = sanitizeMessagesWithoutWork(transcript, isVisitor)
+	}
 	if title == "" {
 		title = "Untitled Session"
 	}

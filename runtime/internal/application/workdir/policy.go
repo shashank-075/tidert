@@ -16,6 +16,7 @@ type PathPolicy struct {
 	readOnly     []string
 	unrestricted bool
 	denied       []string
+	tideDir      string
 	aliases      map[string]string
 }
 
@@ -68,6 +69,7 @@ func NewPolicy(opts Options) PathPolicy {
 		}
 	}
 	p.denied = daemonSecretPaths(opts.Home)
+	p.tideDir = resolveTideDir(opts.Home)
 	return p
 }
 
@@ -131,9 +133,6 @@ func (p PathPolicy) Enforce(raw string) (string, error) {
 	if p.isDenied(resolved) {
 		return "", fmt.Errorf("path %q is a protected daemon secret", raw)
 	}
-	if p.unrestricted {
-		return resolved, nil
-	}
 	if p.root != "" && within(p.root, resolved) {
 		return resolved, nil
 	}
@@ -141,6 +140,12 @@ func (p PathPolicy) Enforce(raw string) (string, error) {
 		if within(extra, resolved) {
 			return resolved, nil
 		}
+	}
+	if p.tideDir != "" && (resolved == p.tideDir || within(p.tideDir, resolved)) {
+		return "", fmt.Errorf("path %q is inside protected daemon state", raw)
+	}
+	if p.unrestricted {
+		return resolved, nil
 	}
 	return "", fmt.Errorf("path %q escapes the workdir", raw)
 }
@@ -251,6 +256,13 @@ func canonical(p string) string {
 }
 
 func resolveExistingPrefix(abs string) string {
+	return resolveExistingPrefixDepth(abs, 0)
+}
+
+func resolveExistingPrefixDepth(abs string, depth int) string {
+	if depth > 40 {
+		return abs
+	}
 	cur := abs
 	var tail []string
 	for {
@@ -260,6 +272,16 @@ func resolveExistingPrefix(abs string) string {
 			}
 			parts := append([]string{real}, reversed(tail)...)
 			return filepath.Join(parts...)
+		}
+		if target, err := os.Readlink(cur); err == nil {
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(cur), target)
+			}
+			next := filepath.Clean(target)
+			if len(tail) > 0 {
+				next = filepath.Join(append([]string{next}, reversed(tail)...)...)
+			}
+			return resolveExistingPrefixDepth(next, depth+1)
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
@@ -309,13 +331,25 @@ func daemonSecretPaths(home string) []string {
 		filepath.Join(dg, "auth"),
 		filepath.Join(dg, "master.key"),
 		filepath.Join(dg, "server.key"),
+		filepath.Join(dg, "bg-ops.token"),
+		filepath.Join(dg, "config.yaml"),
 		filepath.Join(dg, "credentials.json"),
 		filepath.Join(dg, "tide.db"),
+		filepath.Join(dg, "tide-background.db"),
+		filepath.Join(dg, "errors.db"),
 		filepath.Join(dg, "kv"),
 		filepath.Join(dg, "sessions"),
 		filepath.Join(dg, "state"),
 		filepath.Join(dg, "logs"),
 		filepath.Join(home, ".claude", ".credentials.json"),
+		filepath.Join(home, ".ssh"),
+		filepath.Join(home, ".aws"),
+		filepath.Join(home, ".gnupg"),
+		filepath.Join(home, ".kube"),
+		filepath.Join(home, ".config", "gcloud"),
+		filepath.Join(home, ".docker", "config.json"),
+		filepath.Join(home, ".netrc"),
+		filepath.Join(home, ".git-credentials"),
 	}
 	out := make([]string, 0, len(raw))
 	for _, r := range raw {
@@ -326,6 +360,18 @@ func daemonSecretPaths(home string) []string {
 	}
 	secretPathsOf[home] = secretPaths{out, time.Now()}
 	return out
+}
+
+func resolveTideDir(home string) string {
+	if home == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			home = h
+		}
+	}
+	if home == "" {
+		return ""
+	}
+	return canonicalRecent(filepath.Join(home, ".tide"))
 }
 
 func expandHome(p, home string) string {

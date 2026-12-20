@@ -133,7 +133,7 @@ func (m *summarySlider) Touch(sid, jwt string) {
 		return
 	}
 	cfg, brain, _, _ := m.compactor.resolveContextConfig(context.Background(), snap.AppID, sid)
-	if exactMessageTokens(snap.Messages) < contextMessageBudgetAt(cfg, brain, snap, m.compactor.modelWindow, m.start) {
+	if messageTokens(snap.Messages, brain.Model) < contextMessageBudgetAt(cfg, brain, snap, m.compactor.modelWindow, m.start) {
 		return
 	}
 	_, covered := contextcompact.EffectiveSummary(snap)
@@ -363,6 +363,7 @@ func (m *summarySlider) consolidate(sid string) {
 			AppID:     snap.AppID,
 			UserID:    snap.UserID,
 			CtxCompact: &sessionstore.ContextCompactPayload{
+				Reason:        contextcompact.CauseRecapUpdate,
 				CutoffSeq:     now.CutoffSeq,
 				Summary:       contextcompact.FrameSummary(merged),
 				Method:        "slide_recover",

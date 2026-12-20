@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
+	"github.com/tidert/tidert/runtime/internal/application/toolname"
 )
 
 var moduleAliases = map[string]string{
@@ -50,6 +51,13 @@ func normalizeModuleAliases(def *schema.AppDefinition) {
 	aliasCapabilities(def.CapabilitiesTop)
 	if def.Runtime != nil {
 		aliasStringList(def.Runtime.DirectModules)
+	}
+	if def.Security != nil && def.Security.Guard != nil {
+		for _, r := range def.Security.Guard.Rules {
+			for i := range r.Tools {
+				r.Tools[i] = aliasFQN(toolname.Canonicalize(strings.TrimSpace(r.Tools[i])))
+			}
+		}
 	}
 	for i := range def.Agents {
 		def.Agents[i].Modules = aliasAgentModules(def.Agents[i].Modules)

@@ -18,17 +18,15 @@ type EffectiveTurn struct {
 
 	SystemPromptSuffix string
 
-	ToolGrants      []schema.CapabilityGrant
-	BehaviorProfile string
+	ToolGrants []schema.CapabilityGrant
 }
 
 func (e EffectiveTurn) Filtered() bool { return e.ToolGrants != nil }
 
 type AppDefaults struct {
-	DefaultMode         string
-	MaxTurns            int
-	Timeout             float64
-	BaseBehaviorProfile string
+	DefaultMode string
+	MaxTurns    int
+	Timeout     float64
 }
 
 func DefaultModeID(modes map[string]schema.ModeDef, order []string, declared string) string {
@@ -59,9 +57,8 @@ func Resolve(modes map[string]schema.ModeDef, order []string, modeID string, def
 	md, ok := modes[resolvedID]
 	if resolvedID == "" || !ok {
 		return EffectiveTurn{
-			MaxTurns:        def.MaxTurns,
-			Timeout:         def.Timeout,
-			BehaviorProfile: def.BaseBehaviorProfile,
+			MaxTurns: def.MaxTurns,
+			Timeout:  def.Timeout,
 		}
 	}
 
@@ -83,10 +80,6 @@ func Resolve(modes map[string]schema.ModeDef, order []string, modeID string, def
 	if md.Timeout != nil && *md.Timeout > 0 {
 		timeout = *md.Timeout
 	}
-	profile := md.BehaviorProfile
-	if profile == "" {
-		profile = def.BaseBehaviorProfile
-	}
 	return EffectiveTurn{
 		ActiveModeID:       resolvedID,
 		ModeLabel:          label,
@@ -94,7 +87,6 @@ func Resolve(modes map[string]schema.ModeDef, order []string, modeID string, def
 		Timeout:            timeout,
 		SystemPromptSuffix: md.SystemPrompt,
 		ToolGrants:         grants,
-		BehaviorProfile:    profile,
 	}
 }
 
@@ -132,7 +124,7 @@ func ComputeToolPartition(grants []schema.CapabilityGrant, offered []string) (al
 	for _, name := range offered {
 		module, action := splitFQN(name)
 
-		if policy.IsSystemModule(module) || policy.IsMetaTool(action) || policy.IsRuntimeInternalModule(module) {
+		if policy.IsSystemModule(module) || policy.IsMetaTool(name) || policy.IsRuntimeInternalModule(module) {
 			allowed[name] = struct{}{}
 			continue
 		}

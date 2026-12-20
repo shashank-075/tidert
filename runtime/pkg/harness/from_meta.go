@@ -274,6 +274,15 @@ type SkillEntry struct {
 	Description string
 	Content     string
 	Dir         string
+	// Updated is when the user last changed the skill, empty for an app's skill.
+	Updated string
+}
+
+// UserSkills lists the skills a user wrote for an app, without their content,
+// sorted by command. It is asked on every turn and answers from memory; an app
+// that does not allow user skills has none.
+type UserSkills interface {
+	UserSkills(appID, userID string) []SkillEntry
 }
 
 type BackgroundManager interface {

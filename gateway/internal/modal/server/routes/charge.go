@@ -2,9 +2,11 @@ package routes
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/models"
+	"github.com/tidert/tidert/gateway/internal/quota"
 )
 
 type modelGetter interface {
@@ -57,4 +59,23 @@ func imageUsage(n int) func(models.Model) models.Usage {
 		}
 		return models.Usage{CompletionTokens: n}
 	}
+}
+
+// reserveMedia sets aside the most a call can cost on the balance that pays for
+// it, and answers the caller itself when that balance cannot cover it.
+func reserveMedia(w http.ResponseWriter, r *http.Request, g modelGetter, alias string, atMost func(models.Model) models.Usage) bool {
+	hold := quota.WalletHoldFrom(r.Context())
+	if hold == nil {
+		return true
+	}
+	c := chargeMedia(r.Context(), g, alias, atMost)
+	if c.provider == "" {
+		writeJSON(w, http.StatusNotFound, errPayload("model_not_found", "this model has no price on this gateway"))
+		return false
+	}
+	if _, outcome := hold.Reserve(r.Context(), c.charge.Billed, 0, 0, true); outcome != quota.Reserved {
+		quota.WriteWalletRefusal(w, r.Context(), outcome)
+		return false
+	}
+	return true
 }

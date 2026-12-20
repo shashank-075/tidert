@@ -192,8 +192,12 @@ func (m *Module) fetch(ctx context.Context, raw json.RawMessage) (tool.Result, e
 
 	default:
 
+		cacheKey := urlStr
+		if id, ok := tool.IdentityFromContext(ctx); ok && id.UserID != "" {
+			cacheKey = id.UserID + "\x00" + urlStr
+		}
 		if !wantShot && !wantLive {
-			htmlDoc, cached = cache.get(urlStr)
+			htmlDoc, cached = cache.get(cacheKey)
 		}
 		if !cached {
 			doc, ferr := m.loadDoc(ctx, client, urlStr, cfg)
@@ -226,7 +230,7 @@ func (m *Module) fetch(ctx context.Context, raw json.RawMessage) (tool.Result, e
 				}
 			}
 			if !wantShot && !wantLive {
-				cache.set(urlStr, htmlDoc)
+				cache.set(cacheKey, htmlDoc)
 			}
 		}
 	}

@@ -11,6 +11,7 @@ type Registry = approval.Registry
 type Resolution = approval.Resolution
 type Result = approval.Result
 
+const ResultAnswered = approval.ResultAnswered
 const ResultApproved = approval.ResultApproved
 const ResultApprovedAlways = approval.ResultApprovedAlways
 const ResultCancelled = approval.ResultCancelled

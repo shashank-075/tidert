@@ -5,4 +5,7 @@ package tokencount
 
 import "github.com/tidert/tidert/runtime/internal/application/tokencount"
 
+var NearestCount = tokencount.NearestCount
 var OfflineExactCount = tokencount.OfflineExactCount
+var Prefix = tokencount.Prefix
+var Suffix = tokencount.Suffix

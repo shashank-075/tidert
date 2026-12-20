@@ -14,12 +14,21 @@ type CapabilitiesConfig struct {
 	Approve         []CapabilityGrant `yaml:"approve,omitempty" json:"approve,omitempty"`
 	Deny            []CapabilityGrant `yaml:"deny,omitempty" json:"deny,omitempty"`
 	ApprovalTimeout int               `yaml:"approval_timeout,omitempty" json:"approval_timeout,omitempty"`
-	HiddenModules   []string          `yaml:"hidden_modules,omitempty" json:"hidden_modules,omitempty"`
-	HiddenActions   []CapabilityGrant `yaml:"hidden_actions,omitempty" json:"hidden_actions,omitempty"`
+	// ApprovalOnMessage is what a user's message does to a waiting card: "wait" (default) or "answer".
+	ApprovalOnMessage ApprovalMessageMode `yaml:"approval_on_message,omitempty" json:"approval_on_message,omitempty"`
+
+	HiddenModules []string          `yaml:"hidden_modules,omitempty" json:"hidden_modules,omitempty"`
+	HiddenActions []CapabilityGrant `yaml:"hidden_actions,omitempty" json:"hidden_actions,omitempty"`
 
 	MaxDataClassification string `yaml:"max_data_classification,omitempty" json:"max_data_classification,omitempty"`
 
 	RateLimits map[string]int `yaml:"rate_limits,omitempty" json:"rate_limits,omitempty"`
+}
+
+// MessageAnswersApproval reports whether a user's message answers the approval cards that wait.
+func (a *AppDefinition) MessageAnswersApproval() bool {
+	return a != nil && a.Tools != nil && a.Tools.Capabilities != nil &&
+		a.Tools.Capabilities.ApprovalOnMessage == ApprovalMessageAnswer
 }
 
 type CapabilityGrant struct {

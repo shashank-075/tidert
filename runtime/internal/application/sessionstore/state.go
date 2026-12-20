@@ -54,17 +54,27 @@ type SessionState struct {
 	ContextSystemTokens  int
 	ContextToolsTokens   int
 	ContextMessageTokens int
+	ContextBreakdown     *ContextBreakdown
 
 	ContextProviderTokens int
+	// ContextProviderSeq is the event that brought ContextProviderTokens: the provider read every message before it.
+	ContextProviderSeq uint64
+	// ContextMeasured is true while ContextTokens is the engine's measure of the next request.
+	ContextMeasured bool
 
 	PreparedSummary *PreparedSummaryState
 	SummarySegments []SummarySegment
 	Recalls         []RecallBlock
 	TreeNodes       []TreeNode
 
-	TokensIn  int64
-	TokensOut int64
-	UsdTotal  float64
+	TokensIn        int64
+	TokensOut       int64
+	ReasoningTokens int64
+	CacheReadTokens int64
+	LLMCalls        int
+	TurnUsage       []TurnUsage
+	CurrentTurnSeq  uint64
+	UsdTotal        float64
 
 	Title                string
 	Workspace            string
@@ -97,6 +107,17 @@ type SessionState struct {
 	Partial    bool
 }
 
+const MaxTurnUsageEntries = 256
+
+type TurnUsage struct {
+	UserSeq         uint64 `json:"user_seq"`
+	LLMCalls        int    `json:"llm_calls,omitempty"`
+	TokensIn        int64  `json:"tokens_in,omitempty"`
+	TokensOut       int64  `json:"tokens_out,omitempty"`
+	ReasoningTokens int64  `json:"reasoning_tokens,omitempty"`
+	CacheReadTokens int64  `json:"cache_read_tokens,omitempty"`
+}
+
 type ToolSpec struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description,omitempty"`
@@ -120,6 +141,8 @@ type Message struct {
 	// Author is the agent that wrote this message, for a message another agent
 	// sent through agent messaging; nil for the user's and the agent's own.
 	Author *AgentAuthor `json:"author,omitempty"`
+	// WrittenBy is the message's ExtraSpeaker; read it through Speaker.
+	WrittenBy string `json:"written_by,omitempty"`
 
 	// Exact token count, and the vocabulary it was counted in. Filled once,
 	// off the turn path, and never recomputed: a session's total is the sum of
@@ -128,6 +151,24 @@ type Message struct {
 	// redone before it can be trusted.
 	Tokens      int    `json:"tokens,omitempty"`
 	TokensModel string `json:"tokens_model,omitempty"`
+}
+
+// Speaker says whose words a user-role message carries. Only SpeakerUser is the user: hooks, other agents, triggers and
+// outside contacts also write with the user role, and none of them speaks for the user.
+func (m *Message) Speaker() string {
+	switch {
+	case m.Role != "user":
+		return m.Role
+	case m.Internal:
+		return SpeakerRuntime
+	case m.WrittenBy != "":
+		return m.WrittenBy
+	case m.Author != nil:
+		return SpeakerAgent
+	case len(m.TriggerEvent) > 0:
+		return SpeakerTrigger
+	}
+	return SpeakerUser
 }
 
 type ToolCallState struct {
@@ -148,13 +189,15 @@ type ToolCallState struct {
 }
 
 type ApprovalState struct {
-	ID         string         `json:"id"`
-	Kind       string         `json:"kind"`
-	Payload    map[string]any `json:"payload,omitempty"`
-	Status     string         `json:"status"`
-	Reason     string         `json:"reason,omitempty"`
-	CreatedAt  int64          `json:"created_at"`
-	ResolvedAt int64          `json:"resolved_at,omitempty"`
+	ID             string         `json:"id"`
+	Kind           string         `json:"kind"`
+	Payload        map[string]any `json:"payload,omitempty"`
+	Status         string         `json:"status"`
+	Reason         string         `json:"reason,omitempty"`
+	RequestReason  string         `json:"request_reason,omitempty"`
+	DecisionReason string         `json:"decision_reason,omitempty"`
+	CreatedAt      int64          `json:"created_at"`
+	ResolvedAt     int64          `json:"resolved_at,omitempty"`
 
 	AgentID    string         `json:"agent_id,omitempty"`
 	ToolName   string         `json:"tool_name,omitempty"`
@@ -191,6 +234,7 @@ type QueueEntry struct {
 	ErrorCode       string    `json:"error_code,omitempty"`
 	Inject          bool      `json:"inject,omitempty"`
 	Attachments     []BlobRef `json:"attachments,omitempty"`
+	Speaker         string    `json:"speaker,omitempty"`
 	// Author marks a queued inject as an inter-agent message (nil for user injects).
 	Author *AgentAuthor `json:"author,omitempty"`
 }
@@ -425,9 +469,17 @@ func (s *SessionState) Snapshot() SessionSnapshot {
 		ContextSystemTokens:      s.ContextSystemTokens,
 		ContextToolsTokens:       s.ContextToolsTokens,
 		ContextMessageTokens:     s.ContextMessageTokens,
+		ContextBreakdown:         s.ContextBreakdown,
 		ContextProviderTokens:    s.ContextProviderTokens,
+		ContextProviderSeq:       s.ContextProviderSeq,
+		ContextMeasured:          s.ContextMeasured,
 		TokensIn:                 s.TokensIn,
 		TokensOut:                s.TokensOut,
+		ReasoningTokens:          s.ReasoningTokens,
+		CacheReadTokens:          s.CacheReadTokens,
+		LLMCalls:                 s.LLMCalls,
+		TurnUsage:                append([]TurnUsage(nil), s.TurnUsage...),
+		CurrentTurnSeq:           s.CurrentTurnSeq,
 		UsdTotal:                 s.UsdTotal,
 		Title:                    s.Title,
 		Workspace:                s.Workspace,
@@ -498,6 +550,9 @@ func cloneStringMap(in map[string]string) map[string]string {
 }
 
 func cloneAnyMap(in map[string]any) map[string]any {
+	if len(in) == 0 {
+		return nil
+	}
 	out := make(map[string]any, len(in))
 	for k, v := range in {
 		out[k] = v

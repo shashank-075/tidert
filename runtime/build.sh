@@ -47,7 +47,6 @@ TARGETS=(
   "bin/tide-worker|./cmd/tide-worker|${BASE_TAGS}"
   "bin/tide-worker-llm|./cmd/tide-worker-llm|${BASE_TAGS}"
   "bin/tide-worker-embeddings|./cmd/tide-worker-embeddings|${BASE_TAGS} onnx"
-  "bin/tide-worker-tokenizer|./cmd/tide-worker-tokenizer|${BASE_TAGS}"
   "bin/tide-background|./cmd/tide-background|${BASE_TAGS}"
 )
 

@@ -49,7 +49,7 @@ func RunConfigRefresher(
 				}
 				if modelRepo != nil {
 					modelRepo.InvalidateAll()
-					modelRepo.ReloadDefaultMarkup(ctx)
+					modelRepo.ReloadSettings(ctx)
 				}
 				if plansReg != nil {
 					if rerr := plansReg.ReloadPlans(ctx); rerr != nil {

@@ -26,6 +26,9 @@ func NewAssembler() *Assembler {
 			ModuleSectionsSection{},
 			ToolUsageSection{},
 			UserPromptSection{},
+			// Last: it differs from one user to the next, and everything before it
+			// stays a prefix the provider's cache shares between them.
+			UserSkillsSection{},
 		},
 	}
 }

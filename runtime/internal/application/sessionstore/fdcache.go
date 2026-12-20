@@ -30,7 +30,7 @@ func newFDCache(max int) *fdCache {
 	}
 	return &fdCache{
 		max:     max,
-		entries: make(map[string]*fdEntry, max),
+		entries: make(map[string]*fdEntry, min(max, 8)),
 		order:   list.New(),
 	}
 }
@@ -46,12 +46,12 @@ func (c *fdCache) Get(path string) (f *os.File, created bool, err error) {
 		return e.f, false, nil
 	}
 
-	f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err = openJournal(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		f, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND, 0o644)
 		created = err == nil
 		if errors.Is(err, fs.ErrExist) {
-			f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
+			f, err = openJournal(path)
 		}
 	}
 	if err != nil {

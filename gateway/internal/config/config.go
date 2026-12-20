@@ -4,27 +4,31 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type Config struct {
-	AnalyticsMaxDays    int
-	ListenAddr          string
-	LogLevel            string
-	ShutdownGracePeriod time.Duration
-	ReadHeaderTimeout   time.Duration
-	ReadTimeout         time.Duration
-	WriteTimeout        time.Duration
-	IdleTimeout         time.Duration
-	RequestIdleTimeout  time.Duration
-	MaxRequestBytes     int64
-	BifrostPoolSize     int
-	JWKSURL             string
-	JWTIssuer           string
-	JWTAcceptIssuers    []string
-	AuthIssuers         string
+	AnalyticsMaxDays       int
+	ListenAddr             string
+	LogLevel               string
+	ShutdownGracePeriod    time.Duration
+	ReadHeaderTimeout      time.Duration
+	ReadTimeout            time.Duration
+	WriteTimeout           time.Duration
+	IdleTimeout            time.Duration
+	RequestIdleTimeout     time.Duration
+	MaxRequestBytes        int64
+	BifrostPoolSize        int
+	H2MaxConcurrentStreams int
+	UsageWorkers           int
+	UsageQueueSize         int
+	JWKSURL                string
+	JWTIssuer              string
+	JWTAcceptIssuers       []string
+	AuthIssuers            string
 	// AdminKey is a secret of the operator that signs in as an
 	// administrator: the dashboard\'s first sign-in, scripts. 32+ characters.
 	AdminKey     string
@@ -59,6 +63,7 @@ type Config struct {
 	// Without it /metrics is closed unless MetricsPublic opens it to all.
 	MetricsToken  string
 	MetricsPublic bool
+	ModelsPublic  bool
 
 	// PProf debug endpoints (off by default).
 	PProfEnabled bool
@@ -92,20 +97,7 @@ type Config struct {
 	// paths return 404 (use case: gateway-go-only deployment).
 	ModalProxyURL string
 
-	// Stripe billing. When StripeSecretKey is empty the billing
-	// endpoints (/v1/billing/*) and the webhook (/webhooks/stripe) are
-	// still registered but answer 503 (billing_disabled) — the gateway
-	// runs perfectly fine without Stripe configured. StripeWebhookSecret
-	// is the signing secret of the configured webhook endpoint; it MUST
-	// be set for the webhook to accept events (signature verification).
-	StripeSecretKey      string
-	Products             string
 	GatewayServiceSecret string
-	StripeWebhookSecret  string
-	// StripeReconcileInterval is how often the billing reconciler polls Stripe
-	// to repair any plan/mirror desync left by a missed webhook. 0 disables it
-	// (webhooks alone). Default 15 min.
-	StripeReconcileInterval time.Duration
 
 	Traces   TracesConfig
 	Alerts   AlertsConfig
@@ -165,15 +157,18 @@ func Load() Config {
 		// cap (Bifrost grows the pool on demand) — sizing it large just
 		// reduces GC pressure under sustained load. 5000 covers a comfortable
 		// 5K req/s working set on a single instance.
-		BifrostPoolSize:  getInt("TIDE_GATEWAY_BIFROST_POOL_SIZE", 5000),
-		UserRPS:          getFloat("TIDE_GATEWAY_USER_RPS", 5000),
-		UserBurst:        getInt("TIDE_GATEWAY_USER_BURST", 10000),
-		JWKSURL:          getString("TIDE_GATEWAY_AUTH_JWKS_URL", ""),
-		JWTIssuer:        getString("TIDE_GATEWAY_AUTH_ISSUER", "tide"),
-		JWTAcceptIssuers: parseJSONStringList(getString("TIDE_GATEWAY_AUTH_ACCEPT_ISSUERS", "")),
-		AuthIssuers:      getString("TIDE_GATEWAY_AUTH_ISSUERS", ""),
-		AdminKey:         getString("TIDE_GATEWAY_ADMIN_KEY", ""),
-		AuthDisabled:     getString("TIDE_GATEWAY_AUTH_DISABLED", "") == "1",
+		BifrostPoolSize:        getInt("TIDE_GATEWAY_BIFROST_POOL_SIZE", 5000),
+		H2MaxConcurrentStreams: getInt("TIDE_GATEWAY_H2_MAX_CONCURRENT_STREAMS", 4096),
+		UsageWorkers:           getInt("TIDE_GATEWAY_USAGE_WORKERS", max(8, runtime.NumCPU())),
+		UsageQueueSize:         getInt("TIDE_GATEWAY_USAGE_QUEUE_SIZE", 65536),
+		UserRPS:                getFloat("TIDE_GATEWAY_USER_RPS", 5000),
+		UserBurst:              getInt("TIDE_GATEWAY_USER_BURST", 10000),
+		JWKSURL:                getString("TIDE_GATEWAY_AUTH_JWKS_URL", ""),
+		JWTIssuer:              getString("TIDE_GATEWAY_AUTH_ISSUER", "tide"),
+		JWTAcceptIssuers:       parseJSONStringList(getString("TIDE_GATEWAY_AUTH_ACCEPT_ISSUERS", "")),
+		AuthIssuers:            getString("TIDE_GATEWAY_AUTH_ISSUERS", ""),
+		AdminKey:               getString("TIDE_GATEWAY_ADMIN_KEY", ""),
+		AuthDisabled:           getString("TIDE_GATEWAY_AUTH_DISABLED", "") == "1",
 		// Off by default — additive feature flag, opt-in. Set to "1" to
 		// turn on personal API keys (sk-tide-* tokens).
 		APIKeysEnabled:       getString("TIDE_GATEWAY_API_KEYS_ENABLED", "") == "1",
@@ -190,6 +185,7 @@ func Load() Config {
 		AppURL:        getString("TIDE_GATEWAY_APP_URL", ""),
 		MetricsToken:  getString("TIDE_GATEWAY_METRICS_TOKEN", ""),
 		MetricsPublic: getString("TIDE_GATEWAY_METRICS_PUBLIC", "") == "1",
+		ModelsPublic:  getString("TIDE_GATEWAY_MODELS_PUBLIC", "") == "1" || strings.EqualFold(getString("TIDE_GATEWAY_MODELS_PUBLIC", ""), "true"),
 		AppName:       getString("TIDE_GATEWAY_APP_NAME", ""),
 
 		TLSCertFile: getString("TIDE_GATEWAY_TLS_CERT_FILE", ""),
@@ -216,12 +212,8 @@ func Load() Config {
 		// proxy by setting the env var to the empty string.
 		ModalProxyURL: getString("TIDE_GATEWAY_MODAL_PROXY_URL", "http://127.0.0.1:8003"),
 
-		StripeSecretKey:         getString("TIDE_GATEWAY_STRIPE_SECRET_KEY", ""),
-		StripeWebhookSecret:     getString("TIDE_GATEWAY_STRIPE_WEBHOOK_SECRET", ""),
-		StripeReconcileInterval: getDuration("TIDE_GATEWAY_STRIPE_RECONCILE_S", 900),
-		Products:                getString("TIDE_GATEWAY_PRODUCTS", ""),
-		GatewayServiceSecret:    getString("TIDE_GATEWAY_SERVICE_SECRET", ""),
-		AnalyticsMaxDays:        getInt("TIDE_GATEWAY_ANALYTICS_MAX_DAYS", 0),
+		GatewayServiceSecret: getString("TIDE_GATEWAY_SERVICE_SECRET", ""),
+		AnalyticsMaxDays:     getInt("TIDE_GATEWAY_ANALYTICS_MAX_DAYS", 0),
 		Traces: TracesConfig{
 			Enabled:           strings.EqualFold(getString("TIDE_GATEWAY_TRACES", ""), "true"),
 			RetentionDays:     getInt("TIDE_GATEWAY_TRACES_RETENTION_DAYS", 7),

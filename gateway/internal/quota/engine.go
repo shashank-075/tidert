@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"errors"
 	"hash/maphash"
 	"sync"
 	"time"
@@ -392,6 +393,22 @@ func (e *Engine) SetOverageBalance(userID string, balance float64) {
 	sh.mu.Unlock()
 }
 
+// lowerOverageTo takes the balance the database holds after a debit, unless RAM
+// is already lower: another request's charge is then still on its way there.
+func (e *Engine) lowerOverageTo(userID string, balance float64) {
+	sh := e.shard(userID)
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if balance >= sh.overage[userID] {
+		return
+	}
+	if balance > 0 {
+		sh.overage[userID] = balance
+	} else {
+		delete(sh.overage, userID)
+	}
+}
+
 // DebitOverageRAM decrements the RAM wallet immediately (so the very next gate
 // check sees the lower balance) and returns the new local balance, floored at
 // 0. The authoritative DB decrement is done ASYNC by the caller (the
@@ -431,7 +448,7 @@ func (e *Engine) ChargeOverage(userID string, costUSD float64) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if bal, err := e.pool.DebitOverage(ctx, userID, costUSD); err == nil {
-			e.SetOverageBalance(userID, bal) // authoritative
+			e.lowerOverageTo(userID, bal)
 		}
 	})
 }
@@ -754,39 +771,43 @@ func (e *Engine) flushOnce(ctx context.Context) (err error) {
 	if len(batch) == 0 || e.pool == nil {
 		return nil
 	}
-	// Batched UPSERT via UNNEST. Sets value to the snapshotted total
-	// (NOT incremental delta) so the DB always reflects the latest RAM
-	// state; this also means crash-recovery is just "read DB at boot".
-	users := make([]string, len(batch))
-	metrics := make([]string, len(batch))
-	keys := make([]string, len(batch))
-	values := make([]float64, len(batch))
-	resets := make([]time.Time, len(batch))
-	for i, p := range batch {
-		users[i] = p.userID
-		metrics[i] = p.metric
-		keys[i] = p.windowKey
-		values[i] = p.value
-		resets[i] = p.resetAt
+	const flushChunkSize = 8192
+	for start := 0; start < len(batch); start += flushChunkSize {
+		chunk := batch[start:min(start+flushChunkSize, len(batch))]
+		users := make([]string, len(chunk))
+		metrics := make([]string, len(chunk))
+		keys := make([]string, len(chunk))
+		values := make([]float64, len(chunk))
+		resets := make([]time.Time, len(chunk))
+		for i, p := range chunk {
+			users[i] = p.userID
+			metrics[i] = p.metric
+			keys[i] = p.windowKey
+			values[i] = p.value
+			resets[i] = p.resetAt
+		}
+		bg, cancel := context.WithTimeout(ctx, 10*time.Second)
+		_, err = e.pool.Exec(bg, `
+			INSERT INTO gateway_quota_counters
+				(user_id, metric, window_key, value, reset_at, updated_at)
+			SELECT u, m, w, v, r, NOW()
+			FROM UNNEST(
+				$1::text[],
+				$2::text[],
+				$3::text[],
+				$4::float8[],
+				$5::timestamptz[]
+			) AS x(u, m, w, v, r)
+			ON CONFLICT (user_id, metric, window_key) DO UPDATE
+			SET value = EXCLUDED.value,
+			    updated_at = NOW()
+		`, users, metrics, keys, values, resets)
+		cancel()
+		if err != nil {
+			return err
+		}
 	}
-	bg, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	_, err = e.pool.Exec(bg, `
-		INSERT INTO gateway_quota_counters
-			(user_id, metric, window_key, value, reset_at, updated_at)
-		SELECT u, m, w, v, r, NOW()
-		FROM UNNEST(
-			$1::text[],
-			$2::text[],
-			$3::text[],
-			$4::float8[],
-			$5::timestamptz[]
-		) AS x(u, m, w, v, r)
-		ON CONFLICT (user_id, metric, window_key) DO UPDATE
-		SET value = EXCLUDED.value,
-		    updated_at = NOW()
-	`, users, metrics, keys, values, resets)
-	return err
+	return nil
 }
 
 // supervisorLoop walks dirty users and sets sticky blocks when a quota rule
@@ -892,6 +913,21 @@ func (e *Engine) evaluate(ctx context.Context, userID string, reserve bool) (*Bl
 	sh := e.shard(userID)
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
+	if def.PrepaidOnly != nil && *def.PrepaidOnly {
+		if sh.overage[userID] > 0 {
+			if release, ok := sh.serveOnWalletLocked(userID, reserve); ok {
+				return nil, true, release
+			}
+			return &BlockInfo{
+				UserID: userID, BlockedUntil: now.Add(time.Second), Reason: "wallet_in_use",
+				Metric: "cost_usd", Window: "balance",
+			}, false, noRelease
+		}
+		return &BlockInfo{
+			UserID: userID, BlockedUntil: now.Add(time.Minute), Reason: "wallet_empty",
+			Metric: "cost_usd", Window: "balance",
+		}, false, noRelease
+	}
 	user := sh.counters[userID]
 	pending := float64(sh.inflight[userID])
 	for _, win := range Windows {
@@ -1079,6 +1115,20 @@ func (e *Engine) RefreshOverage(ctx context.Context) {
 		e.LoadOverage(balances)
 	}
 	e.refreshProjects(ctx)
+}
+
+func (e *Engine) RefreshUserOverage(ctx context.Context, userID string) {
+	if e.pool == nil || userID == "" {
+		return
+	}
+	bal, _, err := e.pool.GetOverage(ctx, userID)
+	if err != nil {
+		if errors.Is(err, pgxNoRows()) {
+			e.SetOverageBalance(userID, 0)
+		}
+		return
+	}
+	e.SetOverageBalance(userID, bal)
 }
 
 func windowFromKey(windowKey string) string {

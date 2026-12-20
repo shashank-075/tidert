@@ -24,6 +24,10 @@ type ContextRequest struct {
 
 	Focus injection.FocusRequest
 
+	// UsedTools are the tools this conversation already ran, most recent first (usedTools). A focused agent gets
+	// them back in its list on every later turn, within the focus budget, instead of searching for them again.
+	UsedTools []string
+
 	MemoryEnabled bool
 
 	HistoryEnabled bool

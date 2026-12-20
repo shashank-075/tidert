@@ -29,7 +29,7 @@ $env:CGO_ENABLED = '1'
 # A running daemon locks its .exe, so go build can't overwrite it. Stop the
 # daemon + workers first (unless -NoStop).
 if (-not $NoStop) {
-  Get-Process tided, 'tide-worker', 'tide-worker-llm', 'tide-worker-tokenizer', 'tide-worker-embeddings' -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process tided, 'tide-worker', 'tide-worker-llm', 'tide-worker-embeddings' -ErrorAction SilentlyContinue | Stop-Process -Force
   Start-Sleep -Milliseconds 600
 }
 

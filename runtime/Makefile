@@ -22,7 +22,7 @@ else
 	EXT :=
 endif
 
-WORKERS  := tide-worker tide-worker-llm tide-worker-embeddings tide-worker-tokenizer
+WORKERS  := tide-worker tide-worker-llm tide-worker-embeddings
 SERVICES := tide-background
 ALL_BINS := $(BINARY_DAEMON) $(BINARY_CLI) $(WORKERS) $(SERVICES)
 DIST     := dist/tide-$(VERSION)
@@ -58,22 +58,10 @@ build-daemon:
 build-cli:
 	$(GO) build -C ../clients/cli $(GOFLAGS) -ldflags "-s -w -X main.version=$(VERSION)" -o $(CURDIR)/bin/$(BINARY_CLI)$(EXT) ./cmd/tide
 
-# Directory holding libtokenizers.a (daulet/tokenizers native lib), linked
-# statically into the tokenizer worker for the `localtok` HF-tokenizer backend.
-# Defaults to the local dev install; CI overrides it to the path it downloads
-# the pinned release into.
-TOKENIZERS_LIB_DIR ?= $(HOME)/.tide/tools/lib
-
 .PHONY: build-workers
 build-workers:
 	@for w in $(WORKERS); do \
-		if [ "$$w" = "tide-worker-tokenizer" ] && [ -f "$(TOKENIZERS_LIB_DIR)/libtokenizers.a" ]; then \
-			echo "building $$w with localtok (lib: $(TOKENIZERS_LIB_DIR))"; \
-			CGO_ENABLED=1 CGO_LDFLAGS="-L$(TOKENIZERS_LIB_DIR)" \
-				$(GO) build $(GOFLAGS) -tags "treesitter localtok" -ldflags "$(LDFLAGS)" -o bin/$$w$(EXT) ./cmd/$$w || exit 1; \
-		else \
-			$(GO) build $(GOFLAGS) -tags treesitter -ldflags "$(LDFLAGS)" -o bin/$$w$(EXT) ./cmd/$$w || exit 1; \
-		fi; \
+		$(GO) build $(GOFLAGS) -tags treesitter -ldflags "$(LDFLAGS)" -o bin/$$w$(EXT) ./cmd/$$w || exit 1; \
 	done
 
 .PHONY: build-services
@@ -91,7 +79,7 @@ dist: build
 		elif [ -f "bin/$$b$(EXT)" ]; then cp "bin/$$b$(EXT)" "$(DIST)/"; \
 		else echo "missing bin/$$b"; exit 1; fi; \
 	done
-	cp config.example.yaml README.md LICENSE $(DIST)/
+	cp config.example.yaml ../README.md ../LICENSE ../LICENSE_EE.md ../LICENSING.md ../NOTICE $(DIST)/
 	@echo "Bundle ready: $(DIST)/ — deploy this whole folder"
 
 .PHONY: run

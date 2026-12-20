@@ -32,6 +32,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 
 	eng.Streaming = rc.Streaming
 	eng.ContextTouch = h.ContextTouch
+	eng.ContextSettle = h.ContextSettle
 	eng.DrainMidTurnInject = h.DrainMidTurnInject
 	eng.ApprovalSummary = h.ApprovalSummary
 	eng.ContextRecordParts = h.ContextRecordParts
@@ -59,16 +60,32 @@ func Build(h harness.Host) (harness.Harness, error) {
 		// always matches what it can SEE.
 		SessionModules: eng.SessionModules,
 	}
+	if h.Config != nil {
+		d := h.Config.Guard.Decision
+		eng.Guard = newGuard(decisionModel{Use: "guard", URL: d.URL, Model: d.Model, Env: d.APIKeyEnv}, d.Timeout)
+	}
 	eng.PathPolicies = h.PathPolicies
 	eng.MiddlewareCustomFactory = h.Middleware
 
 	contextBuilder := wiring.New(h.Actions)
 	if h.Embeddings != nil {
 		contextBuilder = contextBuilder.WithEmbeddings(h.Embeddings)
+		contextBuilder.ToolSearchModel = h.ToolSearchModel
+	}
+	if h.Config != nil {
+		d := h.Config.ToolSearch.Decision
+		if rr, ok := decisionReranker(d.Enabled, decisionModel{Use: "tool search", URL: d.URL, Model: d.Model, Env: d.APIKeyEnv}); ok {
+			contextBuilder.Reranker = rr
+			contextBuilder.RerankCandidates = h.Config.ToolSearch.Decision.Candidates
+			contextBuilder.RerankTimeout = h.Config.ToolSearch.Decision.Timeout
+		}
 	}
 	contextBuilder = contextBuilder.WithCloud(h.Config.Server.Cloud)
 	contextBuilder = contextBuilder.WithKnowledge(h.Knowledge)
 	contextBuilder = contextBuilder.WithContributors(h.Contributors)
+	if h.UserSkills != nil {
+		contextBuilder = contextBuilder.WithUserSkills(h.UserSkills)
+	}
 	// Single runtime source of connector tools: the Connector Hub, resolved live
 	// per (user, app). When wired, the context builder merges connector tools and
 	// emits the connectors prompt section from it.
@@ -104,8 +121,8 @@ func Build(h harness.Host) (harness.Harness, error) {
 
 	eng.Dispatcher = &meta.MetaDispatcher{
 		LocalizeNames: eng.LocalizeNames,
-		IndexLookup: func(appID, agentID string) *index.ToolIndex {
-			return contextBuilder.IndexFor(appID, agentID)
+		IndexLookup: func(appID, agentID, userID string) *index.ToolIndex {
+			return contextBuilder.IndexFor(appID, agentID, userID)
 		},
 		Inner:                 h.Tools,
 		Replay:                h.Replay,
@@ -124,7 +141,6 @@ func Build(h harness.Host) (harness.Harness, error) {
 		Functions:             h.Functions,
 		ModeSwitch:            h.ModeSwitch,
 		SessionEvents:         h.SessionEvents,
-		AppCaller:             runtime.NewAppCaller(eng),
 		AgentMessenger:        h.AgentMessenger,
 		WebBaseURL:            h.Config.Server.WebBaseURL,
 		KnowledgeSearch:       h.KnowledgeSearch,

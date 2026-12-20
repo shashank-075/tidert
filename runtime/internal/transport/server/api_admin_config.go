@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -71,7 +72,19 @@ type configPatch struct {
 	ServerCloud                      *bool   `json:"server_cloud,omitempty"`
 }
 
+func (d *Daemon) requireDaemonAdmin(w http.ResponseWriter, r *http.Request) bool {
+	if (d.isolatesAgents() || d.jwtVerifier != nil) && !callerIsAdmin(r.Context()) {
+		writeError(w, http.StatusForbidden, "forbidden", "administrator access required")
+		return false
+	}
+	return true
+}
+
 func (d *Daemon) getAdminConfig(w http.ResponseWriter, r *http.Request) {
+	if !d.requireDaemonAdmin(w, r) {
+		return
+	}
+	d.cfgMu.RLock()
 	snap := configSnapshot{
 		Logging: loggingSnap{
 			Level:  d.cfg.Logging.Level,
@@ -102,14 +115,32 @@ func (d *Daemon) getAdminConfig(w http.ResponseWriter, r *http.Request) {
 		},
 		ConfigPath: d.cfgPath,
 	}
+	d.cfgMu.RUnlock()
 	writeJSON(w, http.StatusOK, snap)
 }
 
 func (d *Daemon) patchAdminConfig(w http.ResponseWriter, r *http.Request) {
+	if !d.requireDaemonAdmin(w, r) {
+		return
+	}
 	var patch configPatch
 	if err := readJSON(r, &patch); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
+	}
+
+	d.cfgMu.Lock()
+	if d.isolatesAgents() {
+		if patch.ServerCloud != nil && *patch.ServerCloud != d.cfg.Server.Cloud {
+			d.cfgMu.Unlock()
+			writeError(w, http.StatusForbidden, "forbidden", "server.cloud cannot be modified over HTTP in isolated mode")
+			return
+		}
+		if patch.WorkersGatewayURL != nil && *patch.WorkersGatewayURL != d.cfg.Workers.LLM.GatewayURL {
+			d.cfgMu.Unlock()
+			writeError(w, http.StatusForbidden, "forbidden", "workers.llm.gateway_url cannot be modified over HTTP in isolated mode")
+			return
+		}
 	}
 
 	if patch.LoggingLevel != nil {
@@ -170,11 +201,14 @@ func (d *Daemon) patchAdminConfig(w http.ResponseWriter, r *http.Request) {
 		d.cfg.Server.Cloud = *patch.ServerCloud
 	}
 
+	var writeErr error
 	if d.cfgPath != "" {
-		if err := d.writeConfigFile(); err != nil {
-			writeError(w, http.StatusInternalServerError, "write_failed", err.Error())
-			return
-		}
+		writeErr = d.writeConfigFile()
+	}
+	d.cfgMu.Unlock()
+	if writeErr != nil {
+		writeError(w, http.StatusInternalServerError, "write_failed", "failed to persist configuration")
+		return
 	}
 
 	d.getAdminConfig(w, r)
@@ -225,7 +259,26 @@ func (d *Daemon) writeConfigFile() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(d.cfgPath, out, 0644)
+	tmp, err := os.CreateTemp(filepath.Dir(d.cfgPath), ".config-*.yaml")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if _, err := tmp.Write(out); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return os.Rename(tmpName, d.cfgPath)
 }
 
 func setNested(m map[string]any, section, key string, val any) {
@@ -238,6 +291,9 @@ func setNested(m map[string]any, section, key string, val any) {
 }
 
 func (d *Daemon) restartDaemon(w http.ResponseWriter, r *http.Request) {
+	if !d.requireDaemonAdmin(w, r) {
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"restarting": true})
 	go func() {
 		defer safego.Recover("server.restartDaemon")

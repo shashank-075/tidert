@@ -49,7 +49,9 @@ foreach ($name in $cmds.Keys) {
 }
 
 Copy-Item config.example.yaml (Join-Path $bundle "config.example.yaml")
-Copy-Item README.md (Join-Path $bundle "README.md")
+foreach ($doc in "README.md", "LICENSE", "LICENSE_EE.md", "LICENSING.md", "NOTICE") {
+    Copy-Item (Join-Path ".." $doc) (Join-Path $bundle $doc)
+}
 
 $zip = "$bundle.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }

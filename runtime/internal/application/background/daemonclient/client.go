@@ -728,8 +728,12 @@ func actAsFromCtx(ctx context.Context) string {
 }
 
 func (c *Client) AppChannelSecret(ctx context.Context, appID, key string) (string, error) {
+	var headers map[string]string
+	if c.opsToken != "" {
+		headers = map[string]string{"X-Tide-Ops-Token": c.opsToken}
+	}
 	status, raw, err := c.do(ctx, http.MethodGet,
-		"/api/apps/"+neturl.PathEscape(appID)+"/channel-secret?key="+neturl.QueryEscape(key), nil, nil)
+		"/api/apps/"+neturl.PathEscape(appID)+"/channel-secret?key="+neturl.QueryEscape(key), nil, headers)
 	if err != nil {
 		return "", err
 	}

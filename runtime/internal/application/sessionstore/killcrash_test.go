@@ -69,7 +69,7 @@ func TestMain(m *testing.M) {
 
 // The process is killed (SIGKILL) at random moments, again and again on the
 // same directory: every event the store confirmed before a kill is there, and
-// every session still loads strictly, as the daemon loads it.
+// every session still loads, as the daemon loads it.
 func TestKill_EveryConfirmedEventSurvivesRepeatedKills(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts and kills a child process many times")
@@ -112,12 +112,17 @@ func TestKill_EveryConfirmedEventSurvivesRepeatedKills(t *testing.T) {
 		_ = cmd.Wait()
 	}
 	total := 0
+	bus, stop := journalBus(t, root)
+	defer stop()
 	for sid, want := range confirmedBy {
-		res, err := Load(NewPaths(root), sid, LoadOptions{Mode: JSONLStrict})
+		res, err := bus.load(sid)
 		if err != nil {
 			t.Fatalf("%s does not load after %d kills: %v", sid, rounds, err)
 		}
 		got := map[uint64]string{}
+		if res.BadEventLines > 1 {
+			t.Fatalf("%s has %d damaged lines: only its last one can be cut", sid, res.BadEventLines)
+		}
 		for _, msg := range res.State.Messages {
 			got[msg.Seq] = msg.Content
 		}

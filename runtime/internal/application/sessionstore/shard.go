@@ -69,7 +69,6 @@ type shard struct {
 	perSidQuota int
 
 	workerGrouped map[string]*sidBuf
-	workerScratch []byte
 	// unnamed: files this shard created whose directories are not synced yet.
 	unnamed map[string]struct{}
 
@@ -105,9 +104,8 @@ func newShard(cfg shardConfig) *shard {
 		done:          make(chan struct{}),
 		cache:         newFDCache(cfg.fdCacheCap),
 		sidPending:    make(map[string]int),
-		workerGrouped: make(map[string]*sidBuf, 16),
+		workerGrouped: make(map[string]*sidBuf, 4),
 		unnamed:       map[string]struct{}{},
-		workerScratch: make([]byte, 0, 64*1024),
 	}
 	s.perSidQuota = max(1, cfg.queueCap*cfg.perSidQuotaPct/100)
 	return s

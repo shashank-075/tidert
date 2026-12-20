@@ -15,6 +15,9 @@ func (v *validator) checkEnums() {
 		v.enum("runtime.session_mode", string(rt.SessionMode), enumStrings(schema.AllSessionModes))
 		v.enum("runtime.workdir_mode", string(rt.WorkdirMode), enumStrings(schema.AllWorkdirModes))
 		v.enum("runtime.tool_injection", string(rt.ToolInjection), enumStrings(schema.AllToolInjections))
+		if rt.ToolFocus != nil {
+			v.enum("runtime.tool_focus.add_used", string(rt.ToolFocus.AddUsed), enumStrings(schema.AllToolFocusAddUsed))
+		}
 		if rt.Input != nil {
 			v.enum("runtime.input.type", string(rt.Input.Type), enumStrings(schema.AllInputTypes))
 		}
@@ -23,6 +26,7 @@ func (v *validator) checkEnums() {
 		}
 		if rt.Context != nil {
 			v.enum("runtime.context.strategy", string(rt.Context.Strategy), enumStrings(schema.AllContextStrategies))
+			v.enum("runtime.context.obs_old_results", string(rt.Context.ObsOldResults), enumStrings(schema.AllObsOldResults))
 		}
 		for i, t := range rt.Triggers {
 			if t.Method != "" {
@@ -54,12 +58,20 @@ func (v *validator) checkEnums() {
 			v.enum(fmt.Sprintf("agents.%d.brain.image_detail", i),
 				string(a.Brain.ImageDetail), enumStrings(schema.AllImageDetails))
 		}
+		if c := a.Brain.Context; c != nil {
+			v.enum(fmt.Sprintf("agents.%d.brain.context.obs_old_results", i),
+				string(c.ObsOldResults), enumStrings(schema.AllObsOldResults))
+		}
 	}
 
 	if t := v.def.Tools; t != nil && t.Capabilities != nil {
 		if t.Capabilities.DefaultPolicy != "" {
 			v.enum("tools.capabilities.default_policy",
 				string(t.Capabilities.DefaultPolicy), enumStrings(schema.AllCapabilityPolicies))
+		}
+		if t.Capabilities.ApprovalOnMessage != "" {
+			v.enum("tools.capabilities.approval_on_message",
+				string(t.Capabilities.ApprovalOnMessage), enumStrings(schema.AllApprovalMessageModes))
 		}
 		if t.Capabilities.MaxRiskLevel != "" {
 			v.enum("tools.capabilities.max_risk_level",

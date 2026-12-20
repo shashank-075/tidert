@@ -57,7 +57,7 @@ func (h *ImagesHandler) Generate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	upstreamCtx, cancel := context.WithTimeout(r.Context(), time.Duration(h.RequestTimeoutS)*time.Second)
+	upstreamCtx, cancel := context.WithTimeout(quota.BilledToTheEnd(r.Context()), time.Duration(h.RequestTimeoutS)*time.Second)
 	defer cancel()
 
 	resolved, err := h.Registry.ResolveImage(upstreamCtx, req.Model)
@@ -76,9 +76,12 @@ func (h *ImagesHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	// progress heartbeat is keep-alive: it tells the client (and any
 	// intermediate proxies) the connection is still live during 30s
 	// upstream call.
+	if !reserveMedia(w, r, modelsOf(h.Models), req.Model, imageUsage(max(req.N, 1))) {
+		return
+	}
 	accept := r.Header.Get("Accept")
 	if strings.Contains(accept, "text/event-stream") {
-		h.generateSSE(upstreamCtx, w, resolved, req)
+		h.generateSSE(upstreamCtx, w, r, resolved, req)
 		return
 	}
 
@@ -167,7 +170,7 @@ func (h *ImagesHandler) Edit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	upstreamCtx, cancel := context.WithTimeout(r.Context(), time.Duration(h.RequestTimeoutS)*time.Second)
+	upstreamCtx, cancel := context.WithTimeout(quota.BilledToTheEnd(r.Context()), time.Duration(h.RequestTimeoutS)*time.Second)
 	defer cancel()
 
 	resolved, err := h.Registry.ResolveImageEditor(upstreamCtx, model)
@@ -180,6 +183,9 @@ func (h *ImagesHandler) Edit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !reserveMedia(w, r, modelsOf(h.Models), model, imageUsage(nVal)) {
+		return
+	}
 	startedAt := time.Now()
 	out, err := resolved.Editor.Edit(upstreamCtx, resolved.RealModelID, resolved.APIKey, modal.ImageEditRequest{
 		Model:          model,
@@ -235,7 +241,7 @@ func (h *ImagesHandler) recordEditUsage(ctx context.Context, r *http.Request, mo
 		h.GlobalCost.Record(c.charge.Upstream)
 	}
 	if h.Quota != nil && userID != "" {
-		h.Quota.Record(userID, []quota.Increment{
+		quota.Settle(r.Context(), h.Quota, userID, []quota.Increment{
 			{Metric: "requests", Delta: 1},
 			{Metric: "image_edits", Delta: 1},
 			{Metric: "cost_usd", Delta: costUSD},
@@ -277,19 +283,21 @@ func (h *ImagesHandler) recordUsage(ctx context.Context, r *http.Request, req *g
 		h.GlobalCost.Record(c.charge.Upstream)
 	}
 	if h.Quota != nil && userID != "" {
-		h.Quota.Record(userID, []quota.Increment{
+		quota.Settle(r.Context(), h.Quota, userID, []quota.Increment{
 			{Metric: "requests", Delta: 1},
 			{Metric: "cost_usd", Delta: costUSD},
 		})
 	}
 }
 
-func (h *ImagesHandler) generateSSE(ctx context.Context, w http.ResponseWriter, resolved *modal.ResolvedImage, req generateRequestPayload) {
+func (h *ImagesHandler) generateSSE(ctx context.Context, w http.ResponseWriter, r *http.Request, resolved *modal.ResolvedImage, req generateRequestPayload) {
 	flusher, _ := w.(http.Flusher)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+
+	startedAt := time.Now()
 
 	// Heartbeat side-channel — fired off as its own goroutine so we
 	// don't poll-and-block while waiting for the upstream call. The
@@ -324,7 +332,7 @@ func (h *ImagesHandler) generateSSE(ctx context.Context, w http.ResponseWriter, 
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if err := writeSSE(w, "progress", map[string]any{"status": "running"}); err != nil {
+			if err := writeSSE(w, "progress", map[string]any{"status": "running"}); err != nil && quota.WalletHoldFrom(r.Context()) == nil {
 				return
 			}
 			if flusher != nil {
@@ -337,6 +345,7 @@ func (h *ImagesHandler) generateSSE(ctx context.Context, w http.ResponseWriter, 
 					"created": time.Now().Unix(),
 					"data":    out.Images,
 				})
+				h.recordUsage(r.Context(), r, &req, len(out.Images), time.Since(startedAt))
 			case err := <-errC:
 				_ = writeSSE(w, "error", map[string]any{
 					"detail": err.Error(),

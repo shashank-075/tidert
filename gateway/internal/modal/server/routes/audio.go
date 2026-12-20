@@ -58,7 +58,7 @@ func (h *AudioHandler) Speech(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	upstreamCtx, cancel := context.WithTimeout(r.Context(), time.Duration(h.RequestTimeoutS)*time.Second)
+	upstreamCtx, cancel := context.WithTimeout(quota.BilledToTheEnd(r.Context()), time.Duration(h.RequestTimeoutS)*time.Second)
 	defer cancel()
 
 	resolved, err := h.Registry.ResolveAudio(upstreamCtx, req.Model)
@@ -71,6 +71,9 @@ func (h *AudioHandler) Speech(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !reserveMedia(w, r, modelsOf(h.Models), req.Model, func(models.Model) models.Usage { return models.Usage{PromptTokens: len(req.Input)} }) {
+		return
+	}
 	speech, err := resolved.Provider.Speech(upstreamCtx, resolved.RealModelID, resolved.APIKey, modal.AudioSpeechRequest{
 		Model:          req.Model,
 		Input:          req.Input,
@@ -86,6 +89,11 @@ func (h *AudioHandler) Speech(w http.ResponseWriter, r *http.Request) {
 	if speech.Stream != nil {
 		defer speech.Stream.Close()
 	}
+
+	// Accounted once the provider has answered, even if the caller hangs up
+	// while listening. TTS providers bill by character, kept in the "prompt
+	// token" price of the model.
+	defer func() { h.recordUsage(r.Context(), r, &req, len(req.Input), time.Since(startedAt)) }()
 
 	w.Header().Set("Content-Type", speech.ContentType)
 	w.Header().Set("Cache-Control", "no-store")
@@ -126,13 +134,6 @@ func (h *AudioHandler) Speech(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
-	// Account the call AFTER the stream finished. We use char count as
-	// the "prompt" dimension because TTS providers bill by char (OpenAI
-	// $0.015 / 1K chars on tts-1). Mapping char → "prompt token" keeps
-	// us aligned with the existing gateway_models.cost_per_1k_input_tokens
-	// column without inventing a new pricing dimension.
-	h.recordUsage(r.Context(), r, &req, len(req.Input), time.Since(startedAt))
 }
 
 func (h *AudioHandler) recordUsage(ctx context.Context, r *http.Request, req *speechRequestPayload, chars int, dur time.Duration) {
@@ -165,7 +166,7 @@ func (h *AudioHandler) recordUsage(ctx context.Context, r *http.Request, req *sp
 		h.GlobalCost.Record(c.charge.Upstream)
 	}
 	if h.Quota != nil && userID != "" {
-		h.Quota.Record(userID, []quota.Increment{
+		quota.Settle(r.Context(), h.Quota, userID, []quota.Increment{
 			{Metric: "requests", Delta: 1},
 			{Metric: "tokens_input", Delta: float64(chars)},
 			{Metric: "tokens_total", Delta: float64(chars)},

@@ -112,3 +112,34 @@ func TestHistory_TheNameTheModelSendsReachesTheTool(t *testing.T) {
 		t.Fatalf("memory__search_history did not reach the tool: %s", out.Error)
 	}
 }
+
+func TestHistory_ALongToolResultIsReadToItsEnd(t *testing.T) {
+	var body strings.Builder
+	for i := range 3000 {
+		fmt.Fprintf(&body, "row %05d ", i)
+	}
+	full := strings.TrimSpace(body.String())
+	d := historyDispatcher(fakeLog{{Seq: 7, Role: "tool", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeToolResult, ToolResult: &sessionstore.ToolResultSpec{
+		ToolCallID: "A", Parts: []sessionstore.MessagePart{{Type: sessionstore.PartTypeText, Text: full}}}}}}})
+	var got strings.Builder
+	args := map[string]any{"seq": float64(7)}
+	for range 20 {
+		out := outcomeText(callHistory(d, "read_history", args))
+		if len(out) > 4000+300 {
+			t.Fatalf("one read returned %d characters, above its limit", len(out))
+		}
+		body := out[strings.Index(out, "]\n")+2:]
+		next := strings.LastIndex(body, "\n\n(seq 7 goes on: call read_history with seq=7 and offset=")
+		if next < 0 {
+			got.WriteString(body)
+			break
+		}
+		got.WriteString(body[:next])
+		var offset int
+		fmt.Sscanf(body[next:], "\n\n(seq 7 goes on: call read_history with seq=7 and offset=%d", &offset)
+		args = map[string]any{"seq": float64(7), "offset": float64(offset)}
+	}
+	if got.String() != full {
+		t.Fatalf("the result read in pieces is not the whole result: %d of %d characters", got.Len(), len(full))
+	}
+}

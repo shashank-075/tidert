@@ -24,6 +24,51 @@ messages stay intact. It changes only what the model sees: the session
 log keeps every message, and [recall](#recall-memory-beyond-the-visible-context)
 can bring them back.
 
+## What the context is made of
+
+After each turn the runtime measures the request the model will receive next,
+then splits it into parts. The split is computed in the background, after the
+turn, so it never delays an answer. Every part is a count in the model's own
+tokenizer, or the provider's own count for a model whose maker publishes no
+tokenizer. The runtime never shows a guess.
+
+| Part | What it holds |
+|------|---------------|
+| `instructions` | The system prompt and everything injected with it |
+| `tools` | The tool definitions sent to the model; `tool_list` gives each tool's weight, heaviest first |
+| `summary` | The summary that replaced older messages after a compaction |
+| `recalls` | Earlier messages brought back by [recall](#recall-memory-beyond-the-visible-context) |
+| `user` | The user's messages; `last_user` is the last one, and is part of `user` |
+| `assistant` | The agent's replies |
+| `tool_calls` | The tool calls the agent made: names and arguments, as sent |
+| `tool_results` | What the tools answered |
+| `media` | Images |
+| `framing` | What the provider adds around the messages, and anything it counts that is not listed above |
+
+The parts add up to `total`, the size of the context. `framing` is the
+remainder: `framing_measured` is `true` when the total is the provider's count
+of the last request, then adjusted for what changed since. If a provider counts
+fewer tokens than the parts hold, `framing` is 0 and not measured, and `total`
+stays the sum of the parts. `exact` is `false` for a moment while a new piece
+is being counted.
+
+Clients get the split in three places:
+
+- the `context_tokens` event, field `breakdown` (without `tool_list`);
+- the session's `context`, field `breakdown`;
+- `GET /v1/conversations/{id}/context`, and the `context` event of the
+  [public stream](../api/api-your-interface.md#4-render-each-sse-event).
+
+A visitor of an embedded agent, and anyone using an app that hides its work
+(`ui.features.show_work: false`), sees the parts but never `tool_list`: tool
+names stay private.
+
+Each turn's trace carries the same parts as `tide.context.*` attributes. The
+gateway adds `gateway.context` to the trace of each model call: the same
+parts, counted with the model's own tokenizer. For a model whose maker
+publishes no tokenizer, `measured` is `false` and only the number of pieces of
+each kind is given.
+
 ## Where the model's window comes from
 
 Compaction needs the model's context window. The runtime takes the first it
@@ -49,10 +94,10 @@ runtime:
     output_reserved: 4096       # room left for the model reply
     strategy: summarize         # truncate | summarize
     keep_recent: 6              # default: recent messages kept verbatim
-    compression_trigger: 0.97   # default: pressure that starts compaction
+    compression_trigger: 0.95   # default: share of the limit that starts compaction
     compaction_target: 0.30     # default: share of the window compaction aims for
     summary_max_tokens: 2048    # default
-    auto_compact: true          # inject a default compact hook
+    auto_compact: true          # compact by itself at the trigger
     summary_brain:              # optional - a cheaper/faster brain just for summarizing
       provider: deepseek
       model: deepseek-chat
@@ -188,18 +233,55 @@ runtime:
         keep_last: 10
 ```
 
-If you already declare a `compact_context` hook, TideRT does
-not add a second auto-compact hook on top.
+The hook comes on top of the automatic compaction. To compact only
+from your hook, set `auto_compact: false`.
 
-There's a second, separate compaction check besides the hook:
-the engine also watches pressure **continuously during the
-turn** (not just once at `turn_start`, where the hook fires),
-so a single turn that racks up many tool calls can get compacted
-mid-turn before it ever reaches the hook's own threshold. This
-one is always on with `auto_compact` (no way to declare it as a
-hook, since it isn't one) and defaults to a slightly lower
-threshold (0.95 vs. the hook's 0.97) - in practice it's usually
-the one that fires first.
+## When and why a compaction fires
+
+With `auto_compact`, the engine measures every request before it sends
+it, the first of a turn like the ones after a tool call, and compacts
+when the request reaches the compaction point. There is one measure
+and one point. The only other automatic compaction follows a provider
+that refuses a request as too long.
+
+An automatic compaction must free at least a tenth of the limit. When
+the messages that can leave the context hold less than that, none is
+made: the conversation would be summarized again at the next turn for
+nothing.
+
+A recap never loses what the one before it held: a fact the model leaves
+out is carried over, under its own heading. When the model cannot write
+a summary (an error, an empty answer, one cut at the length limit):
+
+- while the next request still fits, no message leaves the context, and
+  the model is asked again a minute later;
+- when it no longer fits, the oldest messages leave the context, and the
+  model goes on with the last recap and the beginning of everything the
+  user said since. Those messages are summarized from the session's log
+  as soon as the model answers again.
+
+Each compaction records its reason and the sizes it was decided on, in
+its `context_compacted` event, in the `context compacted` log line and
+on the turn's trace:
+
+| `reason` | What happened |
+|----------|---------------|
+| `threshold` | During a turn, the next request reached the compaction point |
+| `threshold_at_rest` | Between two turns, the context was at or above it |
+| `provider_refused` | The provider refused the request as too long |
+| `model_change` | The session moved to a model whose compaction point is lower |
+| `requested` | A person or a client asked for it |
+| `hook` | A `compact_context` hook of the app ran |
+| `recap_update` | No message left the context: the recap of an earlier compaction was completed |
+
+| Field | Tokens |
+|-------|--------|
+| `measured_tokens` | Size of the context when it was decided |
+| `trigger_tokens` | The compaction point |
+| `limit_tokens` | The most a request may hold |
+| `provider_tokens` | What the provider counted, when it refused a request |
+| `tokens_freed` | What left the context, the new recap deducted |
+| `new_context_tokens` | Size of the context after it |
 
 ## Strategies
 
@@ -264,7 +346,10 @@ and every call then pays for it. Three settings keep it in check:
 - **`max_tokens`** under `brain.context` or `runtime.context` treats the
   window as smaller than the model's. Compaction then fires at
   `compression_trigger` of it and brings the context back to
-  `compaction_target` of it. Pick the context the agent really needs,
+  `compaction_target` of it. With the default trigger, compaction fires
+  a tenth of the limit before it, at least 2,000 tokens and at most
+  13,000 (a quarter of a very small limit); a trigger the app sets is
+  used as it is. Pick the context the agent really needs,
   not the largest the model accepts.
 - **`summary_brain`** writes the summaries with a cheaper model.
 - **The summary tree and recall** keep the recap small and stable while
@@ -282,8 +367,8 @@ runtime:
 ### Old tool results in the view
 
 The view sent to the model keeps the most recent tool results whole and
-shortens older ones to their start and end. The durable history is never
-changed, and the agent can re-run a tool or read the history to get a
+shortens older ones to their start and end, or to one line. The durable
+history is never changed, and the agent can re-run a tool or read the history to get a
 full result back.
 
 A provider caches the start of a request: a message that changes once
@@ -297,6 +382,7 @@ new tool result.
 | `obs_keep_recent` | 3 | Most recent tool results kept whole. |
 | `obs_min_chars` | 2500 | A shorter result is never shortened. |
 | `obs_head_chars` / `obs_tail_chars` | 1200 / 600 | Characters kept at the start and end of a shortened result. |
+| `obs_old_results` | `excerpt` | What stays of an older result. `excerpt`: its start and end. `note`: one line that tells the agent to call the tool again. |
 | `obs_clear_batch` | `obs_keep_recent` | Results shortened together. Larger: fewer cache rewrites, more whole results in the view. `1`: one at a time, as before. |
 
 ```yaml title="app.yaml"
@@ -305,6 +391,20 @@ brain:
     obs_keep_recent: 8
     obs_min_chars: 12000
     obs_clear_batch: 8     # between 8 and 15 results stay whole
+```
+
+Use `note` when the tools read data that changes, such as records, mail
+or prices: an old copy costs tokens on every call, and the agent may trust
+a value that is no longer true. Keep `excerpt` when a result cannot be
+read again, or costs a lot to produce.
+
+```yaml title="app.yaml"
+brain:
+  context:
+    obs_keep_recent: 8
+    obs_min_chars: 1000    # short results, such as the id of a new record, stay whole
+    obs_old_results: note
+    obs_clear_batch: 16
 ```
 
 When the context nears its limit, results are shortened one at a time
@@ -469,6 +569,8 @@ To let an app remember a user from one conversation to the next, set
 | `summary_max_tokens` | `TIDE_CONTEXT_SUMMARY_MAX_TOKENS` | 2048 | Largest recap, for apps that do not set their own `summary_max_tokens`. |
 | `bg_summary` | `TIDE_CONTEXT_BG_SUMMARY` | on | Prepares summaries in the background so that a compaction applies one without waiting. `off` writes the summary during the compaction. |
 | `bg_summary_start` | `TIDE_CONTEXT_BG_SUMMARY_START` | 0.5 | Share of the compaction point from which summaries are prepared in the background. Before it, no summary call is made: a short conversation costs no model call beyond its own. |
+| `bg_summary_step` | `TIDE_CONTEXT_BG_SUMMARY_STEP` | 0.1 | Share of the window the messages not yet in the prepared summary must hold before it is made again. Far from the compaction point, a summary is not remade after every turn. |
+| `bg_summary_fresh` | `TIDE_CONTEXT_BG_SUMMARY_FRESH` | 0.85 | Share of the compaction point from which the prepared summary is made again after every turn, so that it covers what the compaction will cut. |
 | `hot_path` | `TIDE_CONTEXT_HOT_PATH` | (summarize) | What a compaction does when no prepared summary is ready. Unset: it summarizes. `truncate`: it takes the oldest turns out of the view instead. `slide`: summaries are written ahead in passes, see below. |
 | `pin_instruction` | `TIDE_CONTEXT_PIN_INSTRUCTION` | off | Off: a compaction never cuts the user's current request or what follows it. `on`: the cut may pass it, and the request is kept word for word next to the recap, with earlier user messages up to `user_reserve`. |
 | `user_reserve` | `TIDE_CONTEXT_USER_RESERVE` | 0 | Tokens of earlier user messages kept word for word when `pin_instruction` is on. |

@@ -23,6 +23,7 @@ const GateRisk = policy.GateRisk
 
 type Invocation = policy.Invocation
 
+var IsRuntimeTool = policy.IsRuntimeTool
 var IsSystemModule = policy.IsSystemModule
 var NewRateLimiter = policy.NewRateLimiter
 

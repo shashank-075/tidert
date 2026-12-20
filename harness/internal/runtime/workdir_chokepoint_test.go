@@ -15,6 +15,8 @@ import (
 
 type wdNoSessions struct{ SessionAccess }
 
+func (wdNoSessions) State(string) (*sessionstore.SessionState, error) { return nil, nil }
+
 func (wdNoSessions) AppendDurable(context.Context, sessionstore.Event) (uint64, error) {
 	return 0, nil
 }

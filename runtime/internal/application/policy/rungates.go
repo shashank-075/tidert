@@ -49,6 +49,13 @@ func IsMetaTool(action string) bool {
 	return ok
 }
 
+// IsRuntimeTool reports whether a tool is the runtime's own: searching for tools, running several at once, asking the
+// user, remembering. It does nothing by itself; the app's tool it runs, if any, goes through the gates on its own. A tool
+// of an app's module that happens to share such a name is not one.
+func IsRuntimeTool(module, action string) bool {
+	return IsSystemModule(module) || IsRuntimeInternalModule(module) || (module == "" && IsMetaTool(action))
+}
+
 func RunGates(inv Invocation, pc PolicyContext) Decision {
 	if IsSystemModule(inv.Module) {
 		return Decision{Kind: DecisionAllow, Gate: "system_module_bypass",
@@ -58,7 +65,9 @@ func RunGates(inv Invocation, pc PolicyContext) Decision {
 		return Decision{Kind: DecisionAllow, Gate: "runtime_internal_bypass",
 			Reason: "module " + inv.Module + " is a runtime-internal subsystem (dispatcher-intercepted)"}
 	}
-	if IsMetaTool(inv.Action) {
+	// Only a bare name is the runtime's: a tool of a module, or of an outside MCP server, that takes a meta-tool's name is
+	// gated like any other.
+	if inv.Module == "" && IsMetaTool(inv.Action) {
 		return Decision{Kind: DecisionAllow, Gate: "meta_tool_bypass",
 			Reason: "action " + inv.Action + " is a meta-tool dispatched by the runtime"}
 	}

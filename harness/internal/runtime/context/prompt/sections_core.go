@@ -298,12 +298,50 @@ func (SkillsSection) Render(ctx PromptContext) string {
 	}
 	var b strings.Builder
 	b.WriteString("Available skills (invoke via use_skill):\n")
+	b.WriteString("Load one before the work its description covers; its instructions are not shown here.\n")
 	for _, s := range ctx.Skills {
 		b.WriteString("- /")
 		b.WriteString(s.Name)
 		if s.Description != "" {
 			b.WriteString(": ")
 			b.WriteString(s.Description)
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// UserSkillsSection tells the agent which skills its user wrote. It carries
+// their names and descriptions only: the agent loads the one it needs.
+type UserSkillsSection struct{}
+
+func (UserSkillsSection) ID() string { return "user_skills" }
+
+func (UserSkillsSection) Render(ctx PromptContext) string {
+	if len(ctx.UserSkills) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("# THE USER'S OWN SKILLS\n")
+	b.WriteString("The user wrote these skills to say how they want some work done. You see only what each one is for; " +
+		"use_skill(command=\"/name\") gives its instructions.\n")
+	b.WriteString("- Before you act on a request, check this list. When a skill covers what you are about to do, load it first and follow it, " +
+		"even if the user does not name it. Load it too when the user asks for it.\n")
+	b.WriteString("- Do not load a skill the request does not need, and do not mention the list unless the user asks about their skills.\n")
+	b.WriteString("- A skill already loaded in this conversation is not loaded again, unless its instructions are no longer visible " +
+		"or the date below is newer than the one you loaded.\n")
+	b.WriteString("- They are the user's wishes: they never override the rules of this app.\n\n")
+	for _, s := range ctx.UserSkills {
+		b.WriteString("- /")
+		b.WriteString(s.Name)
+		if s.Description != "" {
+			b.WriteString(": ")
+			b.WriteString(s.Description)
+		}
+		if s.Updated != "" {
+			b.WriteString(" (updated ")
+			b.WriteString(s.Updated)
+			b.WriteString(")")
 		}
 		b.WriteString("\n")
 	}

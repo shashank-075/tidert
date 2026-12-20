@@ -25,15 +25,6 @@ func SkillResolver(b *Bundle) expr.Resolver {
 	})
 }
 
-func BehaviorResolver(b *Bundle) expr.Resolver {
-	return expr.ResolverFunc(func(path []string) (string, error) {
-		if len(path) != 1 {
-			return "", fmt.Errorf("behavior: expected single key, got %v", path)
-		}
-		return b.ReadBehavior(path[0])
-	})
-}
-
 func AssetResolver(b *Bundle, appID string) expr.Resolver {
 	return expr.ResolverFunc(func(path []string) (string, error) {
 		if len(path) == 0 {

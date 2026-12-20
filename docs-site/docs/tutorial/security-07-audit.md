@@ -6,7 +6,7 @@ sidebar_label: "Security 7: Audit"
 
 # Security 7 - Audit trail
 
-When a gate or behaviour rule **rejects** a tool call, TideRT
+When a permission gate or a hook **rejects** a tool call, TideRT
 keeps a trail you can review from the app session UI: what was
 attempted, when, and why it was refused.
 
@@ -23,22 +23,30 @@ the session that failed and read the rejected tool call.
 
 ## Reproduce a rejection
 
-Reuse `custom-rule-bot` from
-[Security 3](security-03-custom-rule.md): a behaviour rule forbids
-writes under `secrets/`.
+Add a gate to any app that has the `bash` module:
 
-```bash
-tide install custom-rule-bot.yaml
-tide chat custom-rule-bot
+```yaml title="app.yaml"
+runtime:
+  hooks:
+    - id: no-rm-rf
+      "on": tool_start
+      condition:
+        type: all_of
+        conditions:
+          - { type: tool_name, match: "bash.run" }
+          - { type: content_contains, keyword: "rm -rf" }
+      action:
+        type: gate
+        allow: false
+        reason: "Remove specific paths, not the tree."
 ```
 
-Ask the agent to write a file under `secrets/`. The rule blocks
-the call. In the session UI you should see the attempted
-`filesystem.write` and a refusal reason that matches your rule.
+Reinstall it, then ask the agent to run `rm -rf ./build`. In the
+session UI you should see the attempted `bash.run` and the hook's `reason`.
 
 ## What to put in YAML for clearer audits
 
-- Give hooks and behaviour rules stable `id` values.
+- Give hooks stable `id` values.
 - Put a clear `reason` on `deny` / `gate` actions.
 - Prefer explicit `tools.capabilities` grants so unexpected tools
   never appear.
@@ -46,5 +54,5 @@ the call. In the session UI you should see the attempted
 ## Related
 
 - [Security language](../language/11-security.md)
-- [Behavior](../language/43-behavior.md)
+- [Tool hooks](../language/31-tool-hooks.md)
 - [Gates tutorial](security-02-gates.md)

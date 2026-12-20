@@ -422,7 +422,7 @@ func (s *Service) Embed(ctx context.Context, req *llm.EmbedRequest) (*llm.EmbedR
 }
 
 func (s *Service) CountTokens(ctx context.Context, req *llm.CountTokensRequest) (*llm.CountTokensResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "bifrost: CountTokens is not backed by an exact tokenizer here; use the daemon's tokenizer worker or gateway /v1/count_tokens")
+	return nil, status.Error(codes.Unimplemented, "bifrost: CountTokens is not backed by an exact tokenizer here; the daemon counts by itself, or asks the gateway's /v1/count_tokens for a model without a public tokenizer")
 }
 
 func (s *Service) ListProviders(ctx context.Context, _ *llm.ListProvidersRequest) (*llm.ListProvidersResponse, error) {
@@ -746,6 +746,7 @@ func (s *Service) buildChatRequest(req *llm.ChatRequest) *schemas.BifrostChatReq
 		Model:    req.Model,
 		Input:    make([]schemas.ChatMessage, 0, len(req.Messages)),
 	}
+	sendReasoning := !rejectsAssistantReasoning(req)
 	for i := range req.Messages {
 		m := &req.Messages[i]
 		bm := schemas.ChatMessage{
@@ -765,12 +766,13 @@ func (s *Service) buildChatRequest(req *llm.ChatRequest) *schemas.BifrostChatReq
 			id := m.ToolCallID
 			bm.ChatToolMessage = &schemas.ChatToolMessage{ToolCallID: &id}
 		}
-		if m.Role == "assistant" && (len(m.ToolCalls) > 0 || m.ReasoningContent != "") {
+		if m.Role == "assistant" && (len(m.ToolCalls) > 0 || (sendReasoning && m.ReasoningContent != "")) {
 			am := &schemas.ChatAssistantMessage{}
 			if len(m.ToolCalls) > 0 {
 				am.ToolCalls = buildAssistantToolCalls(m.ToolCalls)
 			}
 			switch {
+			case !sendReasoning:
 			case m.ReasoningContent != "":
 				rc := m.ReasoningContent
 				am.Reasoning = &rc

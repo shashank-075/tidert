@@ -31,7 +31,7 @@ func TestDispatch_InnerPanic_RecoveredAsErrored(t *testing.T) {
 }
 
 func TestDispatch_SearchToolsNegativeLimit_NoPanic(t *testing.T) {
-	d := &meta.MetaDispatcher{IndexLookup: func(_, _ string) *index.ToolIndex { return tinyIndex() }}
+	d := &meta.MetaDispatcher{IndexLookup: func(_, _, _ string) *index.ToolIndex { return tinyIndex() }}
 	out := d.Dispatch(context.Background(), runtime.ToolInvocation{
 		Name: "context_builder.search_tools",
 		Args: map[string]any{"query": "file", "limit": float64(-1)},
@@ -42,7 +42,7 @@ func TestDispatch_SearchToolsNegativeLimit_NoPanic(t *testing.T) {
 }
 
 func TestDispatch_SearchToolsHugeLimit_NoOOM(t *testing.T) {
-	d := &meta.MetaDispatcher{IndexLookup: func(_, _ string) *index.ToolIndex { return tinyIndex() }}
+	d := &meta.MetaDispatcher{IndexLookup: func(_, _, _ string) *index.ToolIndex { return tinyIndex() }}
 	out := d.Dispatch(context.Background(), runtime.ToolInvocation{
 		Name: "context_builder.search_tools",
 		Args: map[string]any{"query": "file", "limit": float64(1e18)},
@@ -53,7 +53,7 @@ func TestDispatch_SearchToolsHugeLimit_NoOOM(t *testing.T) {
 }
 
 func TestDispatch_BrowseCategoryOverflowPage_NoPanic(t *testing.T) {
-	d := &meta.MetaDispatcher{IndexLookup: func(_, _ string) *index.ToolIndex { return tinyIndex() }}
+	d := &meta.MetaDispatcher{IndexLookup: func(_, _, _ string) *index.ToolIndex { return tinyIndex() }}
 	out := d.Dispatch(context.Background(), runtime.ToolInvocation{
 		Name: "context_builder.search_tools",
 		Args: map[string]any{"category": "fs", "page": float64(4.7e17)},

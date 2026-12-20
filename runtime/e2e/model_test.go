@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 )
 
 // A rule makes the model call a tool when the user's last message contains
@@ -49,15 +51,26 @@ type model struct {
 	auth  []string
 	// window, when set, refuses a request whose messages hold more
 	// characters, the way a provider refuses a context that is too long.
-	window    int
-	refused   int
-	sizes     []int
-	summaries int
+	window int
+	// tokenizer, when set, measures requests and the window in that model's tokens, four of them framing each message,
+	// and the model reports them as a provider does.
+	tokenizer string
+	// scale makes the provider count more than its tokenizer, as a provider whose vocabulary is not published does.
+	scale float64
+	// unseen is added for each tool call sent back: text the provider counts and the runtime does not.
+	unseen int
+	// summaryFault says how the nth summary call goes wrong: "error", "empty", "cut" at the length limit, "slow", "late" by 150 ms, or "".
+	summaryFault func(n int) string
+	refused      int
+	sizes        []int
+	summaries    int
 	// delay holds each answer back, so a test can act while a turn runs.
 	delay time.Duration
 	calls int
 	// inputs holds, for each request, the text of all its messages.
 	inputs []string
+	// heads holds, for each request, its first message and its last one.
+	heads [][2]string
 }
 
 func newModel() *model {
@@ -128,6 +141,32 @@ func (m *model) inputWith(text string) string {
 	return ""
 }
 
+// without counts the conversation requests that end with a message holding last and do not start with text.
+func (m *model) without(text, last string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, r := range m.heads {
+		if strings.HasPrefix(r[1], last) && !strings.Contains(r[0], text) {
+			n++
+		}
+	}
+	return n
+}
+
+// quoting counts the requests that hold a text of the given form.
+func (m *model) quoting(re *regexp.Regexp) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, in := range m.inputs {
+		if re.MatchString(in) {
+			n++
+		}
+	}
+	return n
+}
+
 func (m *model) seenAuth() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -161,11 +200,31 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	size := 0
 	var input strings.Builder
+	m.mu.Lock()
+	tokenizer, scale, unseen := m.tokenizer, m.scale, m.unseen
+	m.mu.Unlock()
+	if scale == 0 {
+		scale = 1
+	}
 	for _, msg := range req.Messages {
 		text := textOf(msg.Content)
-		size += len(text)
+		if msg.Role == "tool" {
+			size += unseen
+		}
+		if tokenizer != "" {
+			n, _ := tokencount.OfflineExactCount(text, tokenizer)
+			size += int(float64(n)*scale) + 4
+		} else {
+			size += len(text)
+		}
 		input.WriteString(text)
 		input.WriteString("\n")
+	}
+	for _, t := range req.Tools {
+		if tokenizer != "" {
+			n, _ := tokencount.OfflineExactCount(t.Function.Name, tokenizer)
+			size += n + 8
+		}
 	}
 	m.mu.Lock()
 	m.auth = append(m.auth, r.Header.Get("Authorization"))
@@ -178,6 +237,9 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 	delay := m.delay
 	m.sizes = append(m.sizes, size)
 	m.inputs = append(m.inputs, input.String())
+	if n := len(req.Messages); n > 0 {
+		m.heads = append(m.heads, [2]string{textOf(req.Messages[0].Content), textOf(req.Messages[n-1].Content)})
+	}
 	if window > 0 && size > window {
 		m.refused++
 	}
@@ -190,8 +252,12 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if window > 0 && size > window {
+		stated, asked := window/4, size/4
+		if tokenizer != "" {
+			stated, asked = window, size
+		}
 		w.WriteHeader(http.StatusBadRequest)
-		writeJSONBody(w, map[string]any{"error": map[string]any{"message": fmt.Sprintf("This model's maximum context length is %d tokens. However, your messages resulted in %d tokens.", window/4, size/4), "type": "invalid_request_error", "code": "context_length_exceeded"}})
+		writeJSONBody(w, map[string]any{"error": map[string]any{"message": fmt.Sprintf("This model's maximum context length is %d tokens. However, your messages resulted in %d tokens.", stated, asked), "type": "invalid_request_error", "code": "context_length_exceeded"}})
 		return
 	}
 
@@ -224,20 +290,47 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	finish := "stop"
+	if tokenizer != "" && len(req.Messages) > 0 && strings.Contains(textOf(req.Messages[0].Content), "You are compacting") {
+		reply = summaryOf(text)
+		m.mu.Lock()
+		fault := ""
+		if m.summaryFault != nil {
+			fault = m.summaryFault(m.summaries)
+		}
+		m.mu.Unlock()
+		switch fault {
+		case "error":
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSONBody(w, map[string]any{"error": map[string]any{"message": "the model is overloaded", "type": "server_error"}})
+			return
+		case "empty":
+			reply = ""
+		case "cut":
+			reply, finish = reply[:len(reply)/3], "length"
+		case "late":
+			time.Sleep(150 * time.Millisecond)
+		case "slow":
+			time.Sleep(3 * time.Second)
+		}
+	}
 	if limit := max(req.MaxTokens, req.MaxCompletionTokens); limit > 0 && len(reply) > limit*4 {
 		reply = reply[:limit*4]
 	}
-	writeCompletion(w, req.Stream, reply, tool, args)
+	usage := map[string]int{"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25}
+	if tokenizer != "" {
+		out, _ := tokencount.OfflineExactCount(reply, tokenizer)
+		usage = map[string]int{"prompt_tokens": size, "completion_tokens": out, "total_tokens": size + out}
+	}
+	writeCompletion(w, req.Stream, reply, tool, args, usage, finish)
 }
 
-func writeCompletion(w http.ResponseWriter, stream bool, reply, tool string, args map[string]any) {
+func writeCompletion(w http.ResponseWriter, stream bool, reply, tool string, args map[string]any, usage map[string]int, finish string) {
 	id := fmt.Sprintf("chatcmpl-%d", time.Now().UnixNano())
-	usage := map[string]int{"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25}
 	argText, _ := json.Marshal(args)
 	call := map[string]any{"id": id + "-call", "type": "function", "function": map[string]any{"name": tool, "arguments": string(argText)}}
 	if !stream {
 		msg := map[string]any{"role": "assistant", "content": reply}
-		finish := "stop"
 		if tool != "" {
 			msg = map[string]any{"role": "assistant", "content": nil, "tool_calls": []any{call}}
 			finish = "tool_calls"
@@ -260,7 +353,7 @@ func writeCompletion(w http.ResponseWriter, stream bool, reply, tool string, arg
 		send(map[string]any{}, "tool_calls", true)
 	} else {
 		send(map[string]any{"role": "assistant", "content": reply}, nil, false)
-		send(map[string]any{}, "stop", true)
+		send(map[string]any{}, finish, true)
 	}
 	fmt.Fprint(w, "data: [DONE]\n\n")
 }
@@ -271,3 +364,26 @@ func writeJSONBody(w http.ResponseWriter, v any) {
 }
 
 var messageIDRe = regexp.MustCompile(`message_id ([0-9a-f-]{36})`)
+
+var rememberRe = regexp.MustCompile(`the backstage word of night \d+ is [a-z]+-[a-z]+`)
+
+// summaryOf is what a careful model writes when it compacts: a few hundred words whatever the size of what it read, and
+// at their end everything it was asked to remember.
+func summaryOf(transcript string) string {
+	words := strings.Fields(transcript)
+	var b strings.Builder
+	b.WriteString("MISSION: keep the conversation going.\nPROGRESS:\n")
+	for i := 0; i < len(words) && b.Len() < 3200; i += max(len(words)/400, 1) {
+		b.WriteString(words[i])
+		b.WriteByte(' ')
+	}
+	b.WriteString("\nKEY FACTS:\n")
+	seen := map[string]bool{}
+	for _, f := range rememberRe.FindAllString(transcript, -1) {
+		if !seen[f] {
+			seen[f] = true
+			b.WriteString("- " + f + "\n")
+		}
+	}
+	return b.String()
+}

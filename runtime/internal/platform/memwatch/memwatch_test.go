@@ -71,3 +71,18 @@ func TestFromEnv_DefaultsTheDumpDirUnderData(t *testing.T) {
 	}
 	_ = http.StatusOK
 }
+
+func TestTuneTargets_OnlyTunesSingleUserLocalProfile(t *testing.T) {
+	if lim, gc := TuneTargets(16<<30, false); lim != 0 || gc != 0 {
+		t.Fatalf("server or self-hosted profile must not auto-tune GC: got limit=%d gc=%d", lim, gc)
+	}
+	if lim, gc := TuneTargets(4<<30, true); lim != 192<<20 || gc != 70 {
+		t.Fatalf("4 GiB local targets = (%d, %d), want (192 MiB, 70)", lim, gc)
+	}
+	if lim, gc := TuneTargets(8<<30, true); lim != 288<<20 || gc != 80 {
+		t.Fatalf("8 GiB local targets = (%d, %d), want (288 MiB, 80)", lim, gc)
+	}
+	if lim, gc := TuneTargets(16<<30, true); lim != 448<<20 || gc != 85 {
+		t.Fatalf("16 GiB local targets = (%d, %d), want (448 MiB, 85)", lim, gc)
+	}
+}

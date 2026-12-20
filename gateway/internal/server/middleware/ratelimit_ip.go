@@ -4,25 +4,28 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 
 	"github.com/tidert/tidert/gateway/internal/ratelimit"
 )
 
-// RateLimitByIP throttles by client IP BEFORE the JWT verifier runs. The
-// per-user limiter that ships with the auth-protected group only bites
-// after a successful token check; an attacker spraying random Bearer
-// tokens would otherwise hammer the JWKS lookup + verify path for free.
-//
-// `trustProxyHeaders` controls whether X-Forwarded-For / X-Real-IP are
-// honoured. Leave it off unless the gateway is behind a reverse proxy
-// you trust (Caddy, nginx, Cloudflare); otherwise clients can spoof
-// their IP and bypass the limit.
+const TrustedProxiesEnv = "TIDE_GATEWAY_TRUSTED_PROXIES"
+
 func RateLimitByIP(rl *ratelimit.Limiter, trustProxyHeaders bool) func(http.Handler) http.Handler {
+	return RateLimitByIPWithServiceProof(rl, trustProxyHeaders, "")
+}
+
+func RateLimitByIPWithServiceProof(rl *ratelimit.Limiter, trustProxyHeaders bool, serviceProof string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if rl == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if serviceProof != "" && serviceProofValid(r, serviceProof) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -53,30 +56,68 @@ func RateLimitByIP(rl *ratelimit.Limiter, trustProxyHeaders bool) func(http.Hand
 	}
 }
 
-// clientIP returns the request's client IP. With trustProxyHeaders=false
-// we always use RemoteAddr (the actual TCP peer). With it enabled we
-// honour the first entry of X-Forwarded-For (closest to the client),
-// falling back to X-Real-IP and then RemoteAddr.
-func clientIP(r *http.Request, trustProxyHeaders bool) string {
-	if trustProxyHeaders {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			// First non-empty token wins. XFF can be a comma list:
-			// "client, proxy1, proxy2".
-			for _, part := range strings.Split(xff, ",") {
-				p := strings.TrimSpace(part)
-				if p != "" {
-					return p
-				}
+func isTrustedProxyAddr(raw string) bool {
+	addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	ip := addr.Unmap()
+	if spec := strings.TrimSpace(os.Getenv(TrustedProxiesEnv)); spec != "" {
+		for _, entry := range strings.Split(spec, ",") {
+			e := strings.TrimSpace(entry)
+			if e == "" {
+				continue
+			}
+			if p, perr := netip.ParsePrefix(e); perr == nil && p.Contains(ip) {
+				return true
+			}
+			if a, aerr := netip.ParseAddr(e); aerr == nil && a.Unmap() == ip {
+				return true
 			}
 		}
-		if xri := r.Header.Get("X-Real-IP"); xri != "" {
-			return strings.TrimSpace(xri)
-		}
+		return false
 	}
-	// Strip the port off RemoteAddr (host:port).
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	return ip.IsLoopback() || ip.IsPrivate()
+}
+
+func remoteHost(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		return strings.TrimSpace(remoteAddr)
 	}
 	return host
+}
+
+func clientIP(r *http.Request, trustProxyHeaders bool) string {
+	peer := remoteHost(r.RemoteAddr)
+	if trustProxyHeaders && isTrustedProxyAddr(peer) {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			var lastValid string
+			for i := len(parts) - 1; i >= 0; i-- {
+				p := strings.TrimSpace(parts[i])
+				if p == "" {
+					continue
+				}
+				addr, err := netip.ParseAddr(p)
+				if err != nil {
+					continue
+				}
+				norm := addr.Unmap().String()
+				lastValid = norm
+				if !isTrustedProxyAddr(norm) {
+					return norm
+				}
+			}
+			if lastValid != "" {
+				return lastValid
+			}
+		}
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+			if addr, err := netip.ParseAddr(xri); err == nil {
+				return addr.Unmap().String()
+			}
+		}
+	}
+	return peer
 }

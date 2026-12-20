@@ -1,6 +1,7 @@
 package index
 
 import (
+	"math"
 	"sort"
 	"strings"
 )
@@ -9,162 +10,154 @@ type SearchResult struct {
 	Tool  *IndexedTool
 	Score int
 	Match string
+	raw   float64
 }
 
+const (
+	// scoreExact puts a tool the query names exactly ("create_automation_rule", "mcp.create_automation_rule") first.
+	scoreExact = 100
+	// scoreSemantic scales a cosine similarity (0..1) to the integer score the agent sees.
+	scoreSemantic = 100
+	// scoreKeyword scales a BM25 score to the integer score the agent sees.
+	scoreKeyword = 10
+	// scorePrefix is the small credit a word that only starts a tool word gets, for typos and stems the keyword
+	// ranking does not fold; it counts only for tools nothing else matched.
+	scorePrefix = 1
+)
+
+// KeywordTiebreak is how many points, of the 100 a semantic score is worth, the best keyword match may add. Chosen
+// on one half of 162 labelled agent searches (8 was best there) and checked on the other half: first place 58.5% to
+// 61.0%, first four 74.4% to 81.7%, against meaning alone.
+var KeywordTiebreak = 8.0
+
+// Search ranks the tools for a query. With a semantic searcher the meaning of the query decides the order, measured
+// on real agent searches as the most accurate signal; keywords then only break ties. Without one, or when the
+// embedding call fails, BM25 over the tool's name, aliases, tags, description and parameter names decides. A tool the
+// query names exactly always comes first.
 func (i *ToolIndex) Search(query string, limit int) []SearchResult {
-	if i == nil || query == "" {
-		return nil
+	res, _ := i.SearchWithInfo(query, limit)
+	return res
+}
+
+// SearchWithInfo is Search, and says how the results were ranked.
+func (i *ToolIndex) SearchWithInfo(query string, limit int) ([]SearchResult, SearchInfo) {
+	var info SearchInfo
+	if i == nil || strings.TrimSpace(query) == "" {
+		return nil, info
 	}
-	tokens := tokenizeWithCamel(query)
-	if len(tokens) == 0 {
-		return nil
+	words := tokenizeWithCamel(query)
+	if len(words) == 0 {
+		return nil, info
 	}
 
-	scores := make(map[string]int, 32)
-	bestMatch := make(map[string]string)
-	add := func(fqn, matchedToken string, contribution int) {
-		scores[fqn] += contribution
-		if contribution > scores[fqn]/2 {
-			bestMatch[fqn] = matchedToken
-		}
-	}
+	scores := make(map[string]float64, 32)
+	match := make(map[string]string)
 
-	for _, raw := range tokens {
-		variants := i.synonyms.Expand(raw)
-		seen := make(map[string]struct{}, len(variants))
-		for _, v := range variants {
-			if _, dup := seen[v]; dup {
-				continue
-			}
-			seen[v] = struct{}{}
-			if fqns, ok := i.keyword[v]; ok {
-				for fqn := range fqns {
-					add(fqn, v, i.scoreTool(v, raw, fqn))
-				}
-			}
-			if v == raw {
-				if fqns, ok := i.prefixes[v]; ok {
-					for fqn := range fqns {
-						add(fqn, v+"*", scorePrefix)
-					}
-				}
-			}
-		}
-	}
-
+	semantic := false
 	if i.Semantic != nil {
 		if qVec, err := i.Semantic.EmbedQuery(query); err == nil && len(qVec) > 0 {
-			semHits := i.Semantic.SearchVector(qVec, 0)
-			for _, h := range semHits {
-				if h.Score <= 0 {
+			for _, h := range i.Semantic.SearchVector(qVec, 0) {
+				if h.Score <= 0 || i.Tools[h.FQN] == nil {
 					continue
 				}
-				contribution := int(h.Score * float32(scoreSemanticWeight))
-				if contribution == 0 {
-					continue
-				}
-				if _, hadKeyword := scores[h.FQN]; !hadKeyword {
-					bestMatch[h.FQN] = "semantic"
-				}
-				scores[h.FQN] += contribution
+				semantic = true
+				scores[h.FQN] = float64(h.Score) * scoreSemantic
+				match[h.FQN] = "semantic"
 			}
+		}
+	}
+
+	keyword := i.keywordScores(words)
+	info.Ranking = "keyword"
+	if semantic {
+		info.Ranking = "semantic"
+		top := 0.0
+		for _, s := range keyword {
+			top = math.Max(top, s)
+		}
+		for fqn, s := range keyword {
+			if _, ok := scores[fqn]; ok && top > 0 {
+				scores[fqn] += KeywordTiebreak * s / top
+			}
+		}
+	} else {
+		for fqn, s := range keyword {
+			scores[fqn] = s * scoreKeyword
+			match[fqn] = "keyword"
+		}
+		if len(scores) == 0 {
+			for fqn, t := range i.Tools {
+				if t == nil {
+					continue
+				}
+				if hits, w := prefixMatch(t, words); hits > 0 {
+					scores[fqn] = float64(hits) * scorePrefix
+					match[fqn] = w + "*"
+				}
+			}
+		}
+	}
+
+	lower := strings.ToLower(strings.TrimSpace(query))
+	for fqn, t := range i.Tools {
+		if t != nil && namesTool(lower, t) {
+			scores[fqn] += scoreExact
+			match[fqn] = "exact"
 		}
 	}
 
 	if len(scores) == 0 {
-		return nil
+		return nil, info
 	}
-
 	out := make([]SearchResult, 0, len(scores))
-	for fqn, score := range scores {
+	for fqn, s := range scores {
 		t := i.Tools[fqn]
 		if t == nil {
 			continue
 		}
-		out = append(out, SearchResult{Tool: t, Score: score, Match: bestMatch[fqn]})
+		out = append(out, SearchResult{Tool: t, Score: int(math.Round(s)), Match: match[fqn], raw: s})
 	}
 	sort.Slice(out, func(a, b int) bool {
-		if out[a].Score != out[b].Score {
-			return out[a].Score > out[b].Score
+		if out[a].raw != out[b].raw {
+			return out[a].raw > out[b].raw
 		}
 		return out[a].Tool.FQN < out[b].Tool.FQN
 	})
+	out = i.rerank(query, out, &info)
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}
-	return out
+	return out, info
 }
 
-const scoreSemanticWeight = 10
+// namesTool reports whether the query is, or contains as a whole word, the tool's full name or its action name. A
+// one-word action ("search") must be the whole query: as a word inside a sentence it says nothing.
+func namesTool(query string, t *IndexedTool) bool {
+	fqn := strings.ToLower(t.FQN)
+	action := strings.ToLower(t.Action)
+	if query == fqn || query == action {
+		return true
+	}
+	if strings.Contains(fqn, ".") && containsWord(query, fqn) {
+		return true
+	}
+	return strings.ContainsAny(action, "_-.") && containsWord(query, action)
+}
 
-const (
-	scoreExactFQN    = 100
-	scoreActionName  = 50
-	scoreModuleName  = 20
-	scoreAlias       = 25
-	scoreTag         = 15
-	scoreParam       = 8
-	scoreDescription = 5
-	scorePrefix      = 3
-)
+func containsWord(s, word string) bool {
+	for from := 0; ; {
+		i := strings.Index(s[from:], word)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(word)
+		if (start == 0 || !isWordByte(s[start-1])) && (end == len(s) || !isWordByte(s[end])) {
+			return true
+		}
+		from = start + 1
+	}
+}
 
-func (i *ToolIndex) scoreTool(v, original, fqn string) int {
-	t := i.Tools[fqn]
-	if t == nil {
-		return 0
-	}
-	score := 0
-
-	if v == strings.ToLower(fqn) {
-		return scoreExactFQN
-	}
-	if v == strings.ToLower(t.Action) {
-		score += scoreActionName
-	}
-	if v == strings.ToLower(t.Module) {
-		score += scoreModuleName
-	}
-	for _, a := range t.Aliases {
-		la := strings.ToLower(a)
-		if v == la {
-			score += scoreAlias
-			break
-		}
-		for _, tok := range tokenizeWithCamel(a) {
-			if v == tok {
-				score += scoreAlias / 2
-				break
-			}
-		}
-	}
-	for _, tag := range t.Tags {
-		if v == strings.ToLower(tag) {
-			score += scoreTag
-			break
-		}
-		for _, tok := range tokenizeWithCamel(tag) {
-			if v == tok {
-				score += scoreTag / 2
-				break
-			}
-		}
-	}
-	for _, tok := range tokenizeWithCamel(t.Description) {
-		if v == tok {
-			score += scoreDescription
-			break
-		}
-	}
-	for _, p := range t.Params {
-		if v == strings.ToLower(p.Name) {
-			score += scoreParam
-			break
-		}
-	}
-
-	if v != strings.ToLower(original) && score > 0 {
-		score = (score * 80) / 100
-	}
-
-	return score
+func isWordByte(b byte) bool {
+	return b == '_' || b == '-' || b == '.' || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
 }
