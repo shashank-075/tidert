@@ -141,6 +141,11 @@ const config = {
             label: "Concepts",
           },
           {
+            href: "https://tidert.com/discord",
+            position: "right",
+            label: "Discord",
+          },
+          {
             href: "https://github.com/tidert/tidert",
             position: "right",
             className: "header-github-link",
@@ -182,6 +187,8 @@ const config = {
               { label: "Versioning", to: "/docs/versioning" },
               { label: "GitHub", href: "https://github.com/tidert/tidert" },
               { label: "Issues", href: "https://github.com/tidert/tidert/issues" },
+              { label: "Discord", href: "https://tidert.com/discord" },
+              { label: "Discussions", href: "https://github.com/tidert/tidert/discussions" },
             ],
           },
         ],

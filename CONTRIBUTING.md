@@ -19,7 +19,7 @@ make run
 
 ## Find your way
 
-[runtime/ARCHITECTURE.md](runtime/ARCHITECTURE.md) maps the code and the path of a message. Issues labelled `good first issue` are scoped for a first contribution.
+[runtime/ARCHITECTURE.md](runtime/ARCHITECTURE.md) maps the code and the path of a message. Issues labelled `good first issue` are scoped for a first contribution. Questions while you work: ask on [Discord](https://tidert.com/discord).
 
 ## Before you start
 

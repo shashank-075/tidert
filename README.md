@@ -11,6 +11,7 @@
   <a href="LICENSING.md"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-4F46E5"></a>
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white">
   <img alt="Platforms: Linux, macOS, Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-0D1117">
+  <a href="https://tidert.com/discord"><img alt="Discord" src="https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -18,7 +19,8 @@
   <a href="https://tidert.dev/">Documentation</a> ·
   <a href="runtime/examples">Examples</a> ·
   <a href="runtime/ARCHITECTURE.md">Architecture</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="https://tidert.com/discord">Discord</a>
 </p>
 
 ---
@@ -249,6 +251,8 @@ Everything needed to run TideRT in production is open source, with no limit on u
 
 ## Community
 
+- [Discord](https://tidert.com/discord): questions, help with a setup, what you build, and talk with the maintainers and other contributors.
+- [GitHub Discussions](https://github.com/tidert/tidert/discussions): ideas and longer questions.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to build, test and propose a change.
 - [GOVERNANCE.md](GOVERNANCE.md): areas, roles, how decisions are made. [MAINTAINERS.md](MAINTAINERS.md) lists who holds them.
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies everywhere in the project.
