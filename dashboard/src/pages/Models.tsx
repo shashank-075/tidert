@@ -36,6 +36,7 @@ import {
 } from "@/lib/api/config";
 import { useDiagPreviewModel, type DiagPreviewModelResult } from "@/lib/api/diag";
 import { PriceAlertsBanner, PriceCheckButton } from "@/components/admin/PriceCheck";
+import { modelPricing } from "@/lib/extensions";
 import { PriceTiersEditor } from "@/components/admin/PriceTiersEditor";
 import { ModelsByCategoryView } from "@/components/admin/ModelsByCategoryView";
 
@@ -51,7 +52,6 @@ const blank: ModelInput = {
   cost_per_minute_audio: 0,
   token_multiplier: 1,
   pricing_source: "auto",
-  markup_percent: null,
   price_tiers: [],
   cost_per_web_search: 0,
   cost_per_image: 0,
@@ -337,24 +337,9 @@ function ModelForm({
         </Select>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label className="text-xs">
-            Margin %
-            <span className="ml-1 text-muted-foreground">(empty = gateway default)</span>
-          </Label>
-          <Input
-            type="number"
-            step="0.1"
-            min={-100}
-            max={1000}
-            value={form.markup_percent ?? ""}
-            onChange={(e) =>
-              set("markup_percent", e.target.value === "" ? null : Number(e.target.value))
-            }
-            className="font-mono"
-            placeholder="default"
-          />
-        </div>
+        {modelPricing && (
+          <modelPricing.Field form={form} onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
+        )}
         <div>
           <Label className="text-xs">
             Price multiplier
@@ -371,8 +356,8 @@ function ModelForm({
         </div>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        Billed to your users = (tokens × multiplier at these prices, plus audio and searches) × (1 + margin), or what
-        the provider charged × multiplier × (1 + margin). A negative margin is a discount.
+        {modelPricing?.help ??
+          "Billed to your users = tokens × multiplier at these prices, plus audio and searches, or what the provider charged × multiplier."}
       </p>
       <div>
         <Label className="text-xs">
@@ -883,7 +868,7 @@ export default function Models() {
               { key: "cost_per_minute_audio", label: "audio_per_minute" },
               { key: "token_multiplier", label: "token_multiplier" },
               { key: "pricing_source", label: "pricing_source" },
-              { key: "markup_percent", label: "markup_percent" },
+              ...(modelPricing?.exportColumns ?? []),
               { key: "max_context_tokens", label: "max_context" },
               { key: "is_custom", label: "custom" },
             ]}
@@ -1007,14 +992,14 @@ export default function Models() {
                   </div>
                   <div
                     className={`text-right font-mono text-xs ${
-                      (m.token_multiplier && m.token_multiplier !== 1) || m.markup_percent != null
+                      (m.token_multiplier && m.token_multiplier !== 1) || modelPricing?.label(m) != null
                         ? "text-warning"
                         : "text-muted-foreground"
                     }`}
-                    title={`Cost: ${m.pricing_source === "price_list" ? "always these prices" : "what the provider charged, else these prices"}; margin: ${m.markup_percent == null ? "gateway default" : `${m.markup_percent}%`}`}
+                    title={`Cost: ${m.pricing_source === "price_list" ? "always these prices" : "what the provider charged, else these prices"}${modelPricing ? `; ${modelPricing.title(m)}` : ""}`}
                   >
                     {fmtMult(m.token_multiplier ?? 1)}
-                    {m.markup_percent != null && <div>{m.markup_percent > 0 ? "+" : ""}{m.markup_percent}%</div>}
+                    {modelPricing?.label(m) != null && <div>{modelPricing.label(m)}</div>}
                     {m.pricing_source === "price_list" && <div>own prices</div>}
                   </div>
                   <div className="text-right font-mono text-xs text-muted-foreground">
@@ -1224,7 +1209,7 @@ function EditModelForm({
         cost_per_minute_audio: row.cost_per_minute_audio,
         token_multiplier: row.token_multiplier ?? 1,
         pricing_source: row.pricing_source ?? "auto",
-        markup_percent: row.markup_percent ?? null,
+        ...modelPricing?.fromRow(row),
         price_tiers: row.price_tiers ?? [],
         cost_per_web_search: row.cost_per_web_search ?? 0,
         cost_per_image: row.cost_per_image ?? 0,

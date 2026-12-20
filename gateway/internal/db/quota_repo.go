@@ -131,3 +131,10 @@ func (r *QuotaRepo) ActiveForUser(ctx context.Context, userID string) ([]QuotaCo
 	}
 	return out, rows.Err()
 }
+
+// DeleteUserQuotaCounters wipes a user's persisted usage counters (used when
+// a new billing period starts so the allowance restarts from zero).
+func (p *Pool) DeleteUserQuotaCounters(ctx context.Context, userID string) error {
+	_, err := p.Exec(ctx, `DELETE FROM gateway_quota_counters WHERE user_id=$1`, userID)
+	return err
+}

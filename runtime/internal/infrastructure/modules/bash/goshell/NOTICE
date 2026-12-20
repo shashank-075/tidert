@@ -1,8 +1,8 @@
-busybox.exe — embedded GNU coreutils for the Windows bash backend
+busybox.exe — embedded Unix tools for the Windows bash backend
 ================================================================
 
 This directory ships a prebuilt `busybox.exe` (BusyBox for Windows /
-busybox-w32, v1.38.0), v1.38.0-FRP, a single self-contained native Win32 executable. The
+busybox-w32, v1.38.0-FRP-6075-g169694ebd), a single self-contained native Win32 executable. The
 daemon embeds it (//go:embed, Windows builds only) and extracts it at runtime to
 supply the standard Unix tools — sed, awk, grep, sort, cut, tr, wc, xargs, find,
 date, sleep, head, tail, cat, ls, … — that the agent's shell pipelines need on a
@@ -16,13 +16,12 @@ The full license text is at: https://www.gnu.org/licenses/old-licenses/gpl-2.0.t
 
 Source
 ------
-BusyBox source (the basis of the binary distributed here):
-  https://busybox.net/                  (upstream BusyBox)
-  https://frippery.org/busybox/         (busybox-w32 Windows port)
+The complete corresponding source of this exact build is commit 169694ebd of
+busybox-w32:
+  https://github.com/rmyorston/busybox-w32/tree/169694ebd
 
-Per GPLv2, the complete corresponding source for this binary is available from
-the URLs above. Distributing this binary with the daemon obliges us to make that
-source available to recipients; the upstream URLs satisfy that obligation.
+Each release of TideRT carries the same source as an asset beside the Windows
+archive: busybox-w32-169694ebd-source.tar.gz.
 
 The embedding (go:embed, extraction, PATH wiring) is the only modification on our
 side; the busybox binary itself is unmodified upstream busybox-w32.

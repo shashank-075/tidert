@@ -10,8 +10,8 @@ import (
 	"github.com/tidert/tidert/gateway/internal/wire"
 
 	"github.com/tidert/tidert/gateway/internal/auth"
+	"github.com/tidert/tidert/gateway/internal/extension"
 	"github.com/tidert/tidert/gateway/internal/metrics"
-	"github.com/tidert/tidert/gateway/internal/products"
 	"github.com/tidert/tidert/gateway/internal/quota"
 )
 
@@ -21,7 +21,7 @@ import (
 // no per-call DB IO in steady state). An at-limit user is refused on the
 // very next request instead of one supervisor tick later, and blocks
 // survive restarts (first request re-evaluates the Boot-restored counters).
-func RequireQuota(engine *quota.Engine, sold *products.Store) func(http.Handler) http.Handler {
+func RequireQuota(engine *quota.Engine, gate extension.AccessGate) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p, ok := auth.FromContext(r.Context())
@@ -39,14 +39,14 @@ func RequireQuota(engine *quota.Engine, sold *products.Store) func(http.Handler)
 				appID = boundApp
 				appOrigin = ""
 			}
-			allowTrial := p.TokenType != "api_key" && (engine == nil || engine.CheckBlock(p.UserID) == nil)
-			if sub, block, routed := sold.RouteFromTrusted(p.UserID, appID, appOrigin, allowTrial, time.Now()); routed {
-				if block != nil {
-					writeProductBlock(w, block)
+			if gate != nil {
+				allowTrial := p.TokenType != "api_key" && (engine == nil || engine.CheckBlock(p.UserID) == nil)
+				if routedReq, routed := gate(w, r, p.UserID, appID, appOrigin, allowTrial); routed {
+					if routedReq != nil {
+						next.ServeHTTP(w, routedReq)
+					}
 					return
 				}
-				next.ServeHTTP(w, r.WithContext(products.WithSubscription(r.Context(), sub)))
-				return
 			}
 			if engine == nil {
 				next.ServeHTTP(w, r)
@@ -131,30 +131,4 @@ func principalBoundApp(p *auth.Principal) string {
 		}
 	}
 	return ""
-}
-
-func writeProductBlock(w http.ResponseWriter, b *products.Block) {
-	if b.Missing {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusPaymentRequired)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"error":  map[string]any{"message": "This product needs an active subscription.", "type": "subscription_required", "code": "subscription_required"},
-			"detail": map[string]any{"code": "subscription_required", "product": b.Product, "tier": b.Tier},
-		})
-		return
-	}
-	resets := b.Resets.UTC().Format("2006-01-02T15:04:05Z")
-	param, _ := json.Marshal(map[string]any{"product": b.Product, "tier": b.Tier, "limit": b.Credits, "actual": b.Used, "retry_after": resets})
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Quota-Reset", resets)
-	w.WriteHeader(http.StatusTooManyRequests)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"error": map[string]any{
-			"message": "This month's credits for this product are used up. Move to a bigger plan or wait for the next period.",
-			"type":    "quota_exceeded",
-			"code":    "quota_exceeded",
-			"param":   string(param),
-		},
-		"detail": map[string]any{"code": "product_quota_exceeded", "product": b.Product, "tier": b.Tier, "limit": b.Credits, "actual": b.Used, "retry_after": resets},
-	})
 }

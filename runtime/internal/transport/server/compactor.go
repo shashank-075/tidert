@@ -824,6 +824,44 @@ func transcriptPieces(msgs []sessionstore.Message, limit int, model string) []st
 	return pieces
 }
 
+// completeFitting is complete for a text that may be longer than the model's window: it is then read in pieces, each with
+// the summary of those before.
+func (s *llmSummarizer) completeFitting(ctx context.Context, system, user string, maxTokens int) (string, error) {
+	size := tokencount.NearestCount(user, s.brain.Model)
+	limit := s.transcriptLimit(maxTokens)
+	if limit <= 0 || limit > size {
+		limit = size
+	}
+	for halved := 0; ; halved++ {
+		out, err := s.completeInPieces(ctx, system, user, limit, maxTokens)
+		if err == nil || halved == maxSummaryHalvings || !contextcompact.IsContextOverflow(err) {
+			return out, err
+		}
+		limit = max(limit/2, 1)
+	}
+}
+
+func (s *llmSummarizer) completeInPieces(ctx context.Context, system, user string, limit, maxTokens int) (string, error) {
+	recap := ""
+	for {
+		piece := user
+		if tokencount.NearestCount(user, s.brain.Model) > limit {
+			if head := tokencount.Prefix(user, s.brain.Model, limit); head != "" {
+				piece = head
+			}
+		}
+		user = user[len(piece):]
+		if recap != "" {
+			piece = "Summary of what comes before, to merge into yours:\n" + recap + "\n\n" + piece
+		}
+		out, err := s.complete(ctx, system, piece, maxTokens)
+		if err != nil || user == "" {
+			return out, err
+		}
+		recap = out
+	}
+}
+
 func (s *llmSummarizer) complete(ctx context.Context, system, user string, maxTokens int) (string, error) {
 	if s.client == nil || s.brain.Provider == "" || s.brain.Model == "" {
 		err := fmt.Errorf("summarizer: no summary brain configured")

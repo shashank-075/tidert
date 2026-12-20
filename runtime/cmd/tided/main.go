@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tidert/tidert/harness/hostwire"
 
@@ -155,11 +156,8 @@ func main() {
 	if action == "replay" {
 		os.Exit(runReplay(flag.Args()[1:], os.Stdout, os.Stderr))
 	}
-	if action == "eval" {
-		os.Exit(runEval(flag.Args()[1:], os.Stdout, os.Stderr))
-	}
-	if action == "eval-runner" {
-		os.Exit(runEvalRunner(flag.Args()[1:], os.Stdout, os.Stderr))
+	if c, ok := extraCommands[action]; ok {
+		os.Exit(c.run(flag.Args()[1:], os.Stdout, os.Stderr))
 	}
 
 	svcConfig := &service.Config{
@@ -220,7 +218,7 @@ func main() {
 		}
 		fmt.Printf("tided: %s ok\n", action)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q (install|uninstall|start|stop|restart|status|run|key|lint|replay|eval|eval-runner)\n", action)
+		fmt.Fprintf(os.Stderr, "unknown command %q (%s)\n", action, strings.Join(commandNames(), "|"))
 		os.Exit(2)
 	}
 }
@@ -249,9 +247,7 @@ commands:
   key create          create an API key for the public API
   lint PATH           check an app folder or app.yaml without installing it
   replay              replay a recorded conversation on a running runtime
-  eval                replay a gateway dataset and score the replies
-  eval-runner         claim replays queued in the gateway's dashboard and run them
-
+%s
 flags:
   -config FILE        runtime config file (default config.yaml)
   -data DIR           data directory (default ~/.tide)
@@ -261,5 +257,5 @@ Each command takes -h for its own flags.
 `
 
 func usage() {
-	fmt.Fprint(flag.CommandLine.Output(), usageText)
+	fmt.Fprintf(flag.CommandLine.Output(), usageText, extraCommandsUsage())
 }

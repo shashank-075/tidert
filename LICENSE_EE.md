@@ -2,7 +2,7 @@
 
 Copyright 2026 Paul Mbathé. All rights reserved.
 
-This licence covers the enterprise features of TideRT: every file in a directory named `ee`, and every file whose name contains `.ee.`, in this repository and in every release built from it (the "Enterprise Software"). It does not cover any other file of TideRT; those are under the licence named in [LICENSING.md](LICENSING.md).
+This licence covers the enterprise features of TideRT: every file in a directory named `ee`, every file whose name contains `.ee.`, and every test file whose name ends in `.ee_test.go`, in this repository and in every release built from it (the "Enterprise Software"). It does not cover any other file of TideRT; those are under the licence named in [LICENSING.md](LICENSING.md).
 
 ## What you may do without a subscription
 

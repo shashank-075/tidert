@@ -1,12 +1,13 @@
 package routes
 
 import (
+	"github.com/tidert/tidert/gateway/internal/server/apiutil"
+
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -389,9 +390,15 @@ func (h *AdminWritesHandler) CreateModel(w http.ResponseWriter, r *http.Request)
 	if pricingSource == "" {
 		pricingSource = "auto"
 	}
-	if msg := validateMargin(pricingSource, body.MarkupPercent); msg != "" {
+	if msg := validatePricingSource(pricingSource); msg != "" {
 		writeJSON(w, http.StatusBadRequest, errPayload("invalid_pricing", msg))
 		return
+	}
+	if body.MarkupPercent != nil {
+		if msg := models.CheckMargin(*body.MarkupPercent); msg != "" {
+			writeJSON(w, http.StatusBadRequest, errPayload("invalid_pricing", msg))
+			return
+		}
 	}
 	tiers := []models.PriceTier{}
 	if body.PriceTiers != nil {
@@ -570,7 +577,7 @@ func (h *AdminWritesHandler) PatchModel(w http.ResponseWriter, r *http.Request) 
 	}
 	if v, ok := body["pricing_source"]; ok {
 		src, _ := v.(string)
-		if msg := validateMargin(src, nil); msg != "" {
+		if msg := validatePricingSource(src); msg != "" {
 			writeJSON(w, http.StatusBadRequest, errPayload("invalid_pricing", msg))
 			return
 		}
@@ -614,7 +621,7 @@ func (h *AdminWritesHandler) PatchModel(w http.ResponseWriter, r *http.Request) 
 			writeJSON(w, http.StatusBadRequest, errPayload("invalid_pricing", "markup_percent must be a number or null"))
 			return
 		}
-		if msg := validateMargin("auto", &m); msg != "" {
+		if msg := models.CheckMargin(m); msg != "" {
 			writeJSON(w, http.StatusBadRequest, errPayload("invalid_pricing", msg))
 			return
 		}
@@ -1318,16 +1325,9 @@ func (h *AdminWritesHandler) AssignUserPlan(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-func decodeJSON(r *http.Request, dest any) error {
-	if r.Body == nil {
-		return errors.New("empty body")
-	}
-	return json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(dest)
-}
+func decodeJSON(r *http.Request, dest any) error { return apiutil.DecodeJSON(r, dest) }
 
-func badJSON(w http.ResponseWriter, err error) {
-	writeJSON(w, http.StatusBadRequest, errPayload("invalid_json", err.Error()))
-}
+func badJSON(w http.ResponseWriter, err error) { apiutil.BadJSON(w, err) }
 
 // errPayload builds the gateway's dual-format error body:
 //
@@ -1403,23 +1403,7 @@ func toFloat(v any) (float64, bool) {
 	return 0, false
 }
 
-func errPayload(t, msg string) map[string]any {
-	var detail string
-	if msg == "" {
-		detail = t
-	} else if t == "" {
-		detail = msg
-	} else {
-		detail = t + ": " + msg
-	}
-	if msg == "" {
-		msg = detail
-	}
-	return map[string]any{
-		"error":  map[string]any{"message": msg, "type": t, "code": t},
-		"detail": detail,
-	}
-}
+func errPayload(t, msg string) map[string]any { return apiutil.ErrPayload(t, msg) }
 
 // jsonbFields lists columns that must be stored as jsonb. Values for these
 // fields are JSON-encoded before being bound to the pg query.
@@ -1467,17 +1451,10 @@ func buildUpdateSet(body map[string]any, allowed []string) (string, []any, error
 var _ = pgx.ErrNoRows
 var _ = time.Now
 
-// maxMarkupPercent bounds the margin: ten times the cost at most.
-const maxMarkupPercent = 1000
-
-// validateMargin checks where a model's cost comes from and its margin. A
-// negative margin is a discount, down to -100% (free).
-func validateMargin(pricingSource string, markup *float64) string {
+// validatePricingSource checks where a model's cost comes from.
+func validatePricingSource(pricingSource string) string {
 	if pricingSource != "auto" && pricingSource != "price_list" {
 		return fmt.Sprintf("pricing_source must be auto or price_list (got %q)", pricingSource)
-	}
-	if markup != nil && (*markup < -100 || *markup > maxMarkupPercent) {
-		return fmt.Sprintf("markup_percent must be between -100 and %d (got %g)", maxMarkupPercent, *markup)
 	}
 	return ""
 }

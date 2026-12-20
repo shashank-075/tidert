@@ -3,7 +3,6 @@ package routes
 import (
 	"context"
 	"errors"
-	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -21,7 +20,6 @@ import (
 // this — never an API key, a project key or an embed visitor.
 type ProjectsHandler struct {
 	DB             *db.Pool
-	Billing        *BillingHandler
 	APIKeyVerifier *auth.APIKeyVerifier
 	KeysEnabled    bool // a key is useless when the gateway does not accept API keys
 	Quota          *quota.Engine
@@ -58,6 +56,12 @@ func accountIDParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 
 // owned loads the account and checks the caller created it. A missing account
 // and someone else's account answer the same 404.
+// Owned reads the project of the path and answers itself unless the caller
+// owns it.
+func (h *ProjectsHandler) Owned(w http.ResponseWriter, r *http.Request) (*auth.Principal, *db.ProjectAccount, bool) {
+	return h.owned(w, r)
+}
+
 func (h *ProjectsHandler) owned(w http.ResponseWriter, r *http.Request) (*auth.Principal, *db.ProjectAccount, bool) {
 	p, ok := h.creator(w, r)
 	if !ok {
@@ -229,52 +233,6 @@ func (h *ProjectsHandler) RevokeKey(w http.ResponseWriter, r *http.Request) {
 		h.APIKeyVerifier.Invalidate(keyID)
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// POST /v1/projects/{project_id}/topup — paid by the creator's own Stripe
-// customer (invoice in their name), credited to the project's balance.
-func (h *ProjectsHandler) Topup(w http.ResponseWriter, r *http.Request) {
-	p, a, ok := h.owned(w, r)
-	if !ok {
-		return
-	}
-	if h.Billing == nil || h.Billing.Stripe == nil || !h.Billing.Stripe.Enabled() {
-		writeJSON(w, http.StatusServiceUnavailable, errPayload("billing_disabled", "stripe not configured"))
-		return
-	}
-	var body topupReq
-	if err := decodeJSON(r, &body); err != nil {
-		badJSON(w, err)
-		return
-	}
-	if body.SuccessURL == "" || body.CancelURL == "" {
-		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "success_url, cancel_url required"))
-		return
-	}
-	if err := validateBillingRedirectURL(body.SuccessURL); err != nil {
-		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "success_url: "+err.Error()))
-		return
-	}
-	if err := validateBillingRedirectURL(body.CancelURL); err != nil {
-		writeJSON(w, http.StatusBadRequest, errPayload("invalid_redirect_url", "cancel_url: "+err.Error()))
-		return
-	}
-	if body.AmountUSD < topupMinUSD || body.AmountUSD > topupMaxUSD {
-		writeJSON(w, http.StatusBadRequest, errPayload("bad_amount", "amount_usd out of range"))
-		return
-	}
-	customerID, err := h.Billing.ensureCustomer(r.Context(), p.UserID, p.Email)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, errPayload("stripe_error", err.Error()))
-		return
-	}
-	url, err := h.Billing.Stripe.CreateTopupCheckoutSession(customerID, int64(math.Round(body.AmountUSD*100)),
-		body.SuccessURL, body.CancelURL, a.ID, p.Email)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, errPayload("stripe_error", err.Error()))
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"url": url})
 }
 
 type endUserSpend struct {

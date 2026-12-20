@@ -1,48 +1,50 @@
 # Licensing
 
-TideRT is free to use, embed and modify in your own products. One thing is reserved: offering it, or something built from it, as a product that competes with TideRT.
+TideRT is open source under the [Apache License 2.0](LICENSE): use it, embed it, modify it, sell what you build with it and host it for others, with no restriction. Only the enterprise features, kept apart, are under a separate licence.
 
 ## What each part is under
 
-| Part | Directory | Licence |
+| Part | Where | Licence |
 |---|---|---|
-| Runtime (daemon, engines, built-in modules) | `runtime/` (except the two folders below) | [PolyForm Shield 1.0.0](LICENSE) |
-| Agent harness | `harness/` | [PolyForm Shield 1.0.0](LICENSE) |
-| Gateway | `gateway/` | [PolyForm Shield 1.0.0](gateway/LICENSE) |
-| Module and middleware SDK | `runtime/pkg/` | [Apache-2.0](runtime/pkg/LICENSE) |
-| CLI and clients | `clients/` | [Apache-2.0](clients/LICENSE) |
-| Dashboard | `dashboard/` | [PolyForm Shield 1.0.0](dashboard/LICENSE) |
-| Examples | `runtime/examples/` | [Apache-2.0](runtime/examples/LICENSE) |
-| Enterprise features | any `ee/` directory, any file named `*.ee.*` | [TideRT Enterprise License](LICENSE_EE.md) |
+| Runtime, harness, gateway, dashboard, module SDK, CLI and clients, examples | every directory | [Apache-2.0](LICENSE) |
+| Enterprise features | every `ee/` directory, every file whose name contains `.ee.`, every test file whose name ends in `.ee_test.go` | [TideRT Enterprise License](LICENSE_EE.md) |
 
-A file is under the licence of the nearest `LICENSE` file above it, except enterprise files, which are always under the TideRT Enterprise License. Third-party components bundled with TideRT keep their own licences: see [NOTICE](NOTICE).
+Third-party components bundled with TideRT keep their own licences: see [NOTICE](NOTICE).
 
-The [PolyForm Shield License](https://polyformproject.org/licenses/shield/1.0.0) is a standard licence. It allows every use, production and commercial use included, except providing a product that competes with TideRT, even free of charge.
+The open-source part is complete on its own: it builds, runs in production and passes its tests with every enterprise file removed. Reliability, security and performance are never held back for the enterprise edition.
 
-**Earlier versions.** v0.2.0 and earlier were published with the runtime, the harness and the gateway under FSL-1.1-ALv2 and the dashboard under Apache-2.0. A copy of those versions is under the licence it came with; every later version is under the licences above.
+## What is in the enterprise features
+
+Today:
+
+- **Billing and products** (`gateway/ee/billing`, `gateway/ee/products`, `gateway/ee/billingapi`): charge your own customers through Stripe, sell plans, top-ups and per-product subscriptions, follow unpaid invoices.
+- **Margins** (`gateway/ee/margin`, the margin fields of the dashboard): bill models above or below what the providers charge, with a gateway-wide margin or one per model.
+- **Evaluation runs** (`gateway/ee/evals`, `gateway/ee/evalsapi`, `tided eval` and `tided eval-runner`, the Replays page of the dashboard in `dashboard/src/ee`): replay a whole dataset on a new model, prompt or runtime version and compare it message by message.
+
+Everything else is Apache-2.0, including the quota engine, plans, limits, spend caps, prepaid balances, traces, alerts, datasets, replaying a single conversation (`tided replay`), experiments, routing, caching and the audit timeline.
+
+**Earlier versions.** v0.2.0 and earlier were published with the runtime, the harness and the gateway under FSL-1.1-ALv2 and the dashboard under Apache-2.0. Versions after v0.2.0 up to v0.4.2 were published with the runtime, the harness, the gateway and the dashboard under the PolyForm Shield License 1.0.0. A copy of those versions is under the licence it came with; every later version is under the licences above.
 
 ## Questions people ask
 
-**Can my company run TideRT in production, for free?** Yes. Internal use, production use and commercial use are allowed.
+**Can my company run TideRT in production, for free?** Yes, everything under Apache-2.0, commercial use included.
 
-**Can I embed it in a product I sell?** Yes, if your product is not itself an agent runtime or platform. A booking tool, a CRM, a support desk or an analytics product that uses TideRT to run its own agents is fine.
+**Can I offer TideRT as a hosted service?** Yes. Apache-2.0 allows it. The name "TideRT" and its logo stay ours: see [TRADEMARKS.md](TRADEMARKS.md).
 
 **Can I modify it and keep my changes private?** Yes. You do not have to publish your changes.
 
-**Can I offer it to my own customers as part of my SaaS?** Yes, as long as what your customers buy is your product, not hosted agent runtime capacity.
+**Can I write and sell my own modules, connectors or tools?** Yes.
 
-**What is not allowed?** Offering others a product or service that competes with TideRT: hosted TideRT, an "agents as a service" platform built on it, a managed agent runtime, or a model gateway or agent dashboard built from ours. The exact text is "Noncompete" and "Competition" in [LICENSE](LICENSE).
+**What do the enterprise features need?** You may read them and try them in development. Using them in production needs a TideRT Enterprise subscription. See [LICENSE_EE.md](LICENSE_EE.md).
 
-**Can I write and sell my own modules, connectors or tools?** Yes. The SDK in `runtime/pkg/` and the clients are Apache-2.0, with no restriction.
+**How do I build without the enterprise features?** Delete every `ee/` directory and every `*.ee.*` and `*.ee_test.go` file. What is left builds and passes its tests; the CI checks it on every change.
 
-**What are the enterprise features?** Features for large deployments, in `ee/` directories, under the [TideRT Enterprise License](LICENSE_EE.md): you may read them and try them in development, and need a subscription to use them in production.
-
-**I am not sure my use is allowed.** Open an issue or write to the maintainer before you ship; the answer is usually yes.
+**I am not sure my use is allowed.** Open an issue or write to the maintainer before you ship.
 
 ## Our commitments
 
 - A version stays under the licence it was published with.
-- The SDK, the clients and the examples stay Apache-2.0.
+- What is Apache-2.0 stays Apache-2.0: a feature never moves from the open-source part to the enterprise features.
 - The name "TideRT" and its logo are trademarks: the code is open, the name is not. A fork must use another name. See [TRADEMARKS.md](TRADEMARKS.md).
 
 ## Contributing

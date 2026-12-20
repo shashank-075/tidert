@@ -22,3 +22,20 @@ export function tokenParts(t: { tokens_input?: number; tokens_output?: number; c
   const estimated = n ? ` · includes ${count(n)} ${n === 1 ? "request" : "requests"} not measured: the provider sent no usage and the model has no public tokenizer` : "";
   return `${count(t.tokens_input)} in${cached} · ${count(t.tokens_output ?? 0)} out${estimated}`;
 }
+
+/**
+ * Adaptive cost formatter for the month-to-date stat card.
+ *
+ * Old behaviour was ``toFixed(2)`` which hid sub-cent values entirely
+ * (a $0.0042 month-to-date showed as "$0.00"). Gateway tracks cost at
+ * 6-8 decimal precision, so we scale the display:
+ *
+ *   $ >= 100      -> 2 decimals ("$1,234.56")  - readable totals
+ *   $ >= 1        -> 4 decimals ("$3.4521")    - mid-tier visibility
+ *   $ <  1        -> 6 decimals ("$0.004321")  - free-tier / debug
+ */
+export function formatCostMTD(n: number): string {
+  if (n >= 100) return n.toFixed(2);
+  if (n >= 1) return n.toFixed(4);
+  return n.toFixed(6);
+}

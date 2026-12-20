@@ -684,6 +684,10 @@ func (h *APIKeysHandler) AdminRevoke(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"object": "api_key", "id": id, "deleted": true})
 }
 
+// EvalRunScope lets an API key run evaluations: claim runs, read their cases
+// and report results. It reaches nothing else of the admin API.
+const EvalRunScope = "evals:run"
+
 // callerHoldsScopes reports whether the caller may hand out these scopes:
 // a signed-in user may, an API key only the scopes it holds itself.
 func callerHoldsScopes(p *auth.Principal, scopes []string) bool {

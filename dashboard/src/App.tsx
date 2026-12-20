@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import AdminLayout from "./components/admin/AdminLayout";
 import { TokenGate } from "./components/admin/TokenGate";
+import { extensionRoutes } from "@/lib/extensions";
 import Overview from "./pages/Overview";
 import Providers from "./pages/Providers";
 import Credentials from "./pages/Credentials";
@@ -23,7 +24,6 @@ import SessionDetail from "./pages/SessionDetail";
 import SessionsList from "./pages/SessionsList";
 import RunDetail from "./pages/RunDetail";
 import Experiments, { ExperimentDetail } from "./pages/Experiments";
-import Replays, { ReplayDetail } from "./pages/Replays";
 import Alerts from "./pages/Alerts";
 import Datasets, { DatasetDetail } from "./pages/Datasets";
 import TracesList from "./pages/TracesList";
@@ -82,8 +82,6 @@ const App = () => (
               <Route path="/sessions" element={<SessionsList />} />
               <Route path="/sessions/:sessionId" element={<SessionDetail />} />
               <Route path="/runs/:runId" element={<RunDetail />} />
-              <Route path="/replays" element={<Replays />} />
-              <Route path="/replays/:id" element={<ReplayDetail />} />
               <Route path="/experiments" element={<Experiments />} />
               <Route path="/experiments/:name" element={<ExperimentDetail />} />
               <Route path="/traces" element={<TracesList />} />
@@ -95,6 +93,7 @@ const App = () => (
               <Route path="/pivot" element={<Pivot />} />
               <Route path="/compare" element={<Compare />} />
               <Route path="/audit" element={<Audit />} />
+              {extensionRoutes.map((r) => <Route key={r.path} path={r.path} element={r.element} />)}
             </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>

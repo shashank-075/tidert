@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run typecheck && vite build",
+    "build": "npm run typecheck && vite build && node scripts/third-party-licenses.mjs dist/THIRD_PARTY_LICENSES.txt",
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "preview": "vite preview",

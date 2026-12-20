@@ -94,6 +94,10 @@ that has no message yet, on a runtime with replays on.
 
 ## Replay a whole dataset
 
+:::note Enterprise feature
+Replaying a whole dataset (the Replays page, `tided eval` and `tided eval-runner`) is an enterprise feature: free to read and try in development, a TideRT Enterprise subscription in production. Replaying one conversation is open source. See [Licensing](https://github.com/tidert/tidert/blob/main/LICENSING.md).
+:::
+
 The gateway keeps datasets of past conversations (the dashboard's Datasets
 page). `tided eval` replays every case of one:
 

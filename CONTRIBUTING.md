@@ -97,7 +97,7 @@ Open a [GitHub issue](https://github.com/tidert/tidert/issues) with steps to rep
 
 ## License and sign-off
 
-Each directory is under the licence of its nearest `LICENSE` file: the runtime, the harness, the gateway and the dashboard under PolyForm Shield 1.0.0, the SDK (`runtime/pkg/`), the clients and the examples under Apache-2.0. Enterprise features (`ee/` directories) are under the TideRT Enterprise License and are written by the maintainers only. [LICENSING.md](LICENSING.md) explains what each allows.
+Everything is under Apache-2.0, except enterprise features: `ee/` directories, files whose name contains `.ee.` and test files ending in `.ee_test.go` are under the TideRT Enterprise License and are written by the maintainers only. [LICENSING.md](LICENSING.md) explains what each allows.
 
 Every contributor accepts the [Contributor License Agreement](CLA.md): you keep your copyright, and the owner of TideRT may license your contribution under any terms, now and later. Accept it once, by ticking its box in your first pull request.
 

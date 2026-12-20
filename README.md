@@ -8,7 +8,7 @@
 <p align="center"><b>The complete agent backend, ready to plug into your product.</b></p>
 
 <p align="center">
-  <a href="LICENSING.md"><img alt="License: PolyForm Shield 1.0.0" src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-4F46E5"></a>
+  <a href="LICENSING.md"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-4F46E5"></a>
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white">
   <img alt="Platforms: Linux, macOS, Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-0D1117">
 </p>
@@ -111,7 +111,7 @@ Then open the dashboard at http://127.0.0.1:8080, add a model provider, and talk
 
 **See every step.** The gateway's dashboard shows each conversation as a trace: every model call and tool call, its duration and cost, and the tokens each tool's result added to the context. Failures are grouped by cause, and alerts reach Telegram, Slack or a webhook.
 
-**Prove each change on your real conversations.** Freeze past conversations into a dataset, then replay them on a new runtime version, model or prompt. Tools answer from the recording, or run for real on a test environment, where each call is marked fixed, broken or still failing. The dashboard sets every replayed message beside its original: cost, context, time, tools. See [Replay a conversation](docs-site/docs/howtos/replay-a-conversation.md).
+**Prove each change on your real conversations.** Freeze past conversations into a dataset, then replay them on a new runtime version, model or prompt. Tools answer from the recording, or run for real on a test environment, where each call is marked fixed, broken or still failing. Replaying one conversation is open source; replaying a whole dataset and comparing it in the dashboard, message by message, is an [enterprise feature](LICENSING.md#what-is-in-the-enterprise-features). See [Replay a conversation](docs-site/docs/howtos/replay-a-conversation.md).
 
 **Model-neutral.** Anthropic, OpenAI, Ollama or any OpenAI-compatible provider. Standard protocols: MCP for tools.
 
@@ -197,11 +197,12 @@ export PATH="$PWD/bin:$PATH"     # add to ~/.zshrc or ~/.bashrc to keep it
 
 ## How the repository is laid out
 
-Three parts, each on its own, each with its own build and tests:
+Four parts, each with its own build and tests:
 
 | Directory | What it is | Go module |
 |---|---|---|
 | [`runtime/`](runtime) | The agent runtime: the daemon `tided`, its workers, the app language, the built-in modules and the SDK (`runtime/pkg`). How it works inside: [runtime/ARCHITECTURE.md](runtime/ARCHITECTURE.md) | `github.com/tidert/tidert/runtime` |
+| [`harness/`](harness) | The default agent loop, which the daemon runs behind a public contract (`runtime/pkg/harness`) | `github.com/tidert/tidert/harness` |
 | [`gateway/`](gateway) | The model gateway: providers, keys, quotas, usage and costs | `github.com/tidert/tidert/gateway` |
 | [`dashboard/`](dashboard) | The gateway's web dashboard | (TypeScript) |
 
@@ -244,7 +245,7 @@ tided run    # foreground (dev)
 
 ## Support and services
 
-The software is the same for everyone. The team that writes it offers support with a service commitment, assisted deployment, training, security and compliance audits, and custom development contributed back to this repository. Certified partner programme for integrators and sovereign clouds.
+Everything needed to run TideRT in production is open source, with no limit on users, agents or traffic. The team that writes it offers support with a service commitment, assisted deployment, training, security and compliance audits, and custom development contributed back to this repository. Certified partner programme for integrators and sovereign clouds.
 
 ## Community
 
@@ -255,12 +256,11 @@ The software is the same for everyone. The team that writes it offers support wi
 
 ## License
 
-Free to use, embed and modify in your own products, commercial ones included.
+TideRT is open source: free to use, embed, modify and host, commercial use included. The enterprise features are kept apart, and everything else works without them.
 
 | Part | Licence |
 |---|---|
-| Runtime (`runtime/`), harness (`harness/`), gateway (`gateway/`) and dashboard (`dashboard/`) | [PolyForm Shield 1.0.0](LICENSE): everything is allowed except providing a product that competes with TideRT, even free of charge. |
-| Module and middleware SDK (`runtime/pkg/`), CLI and clients (`clients/`), examples (`runtime/examples/`) | [Apache-2.0](runtime/pkg/LICENSE) |
-| Enterprise features (`ee/` directories) | [TideRT Enterprise License](LICENSE_EE.md): free in development, a subscription in production |
+| Runtime (`runtime/`), harness (`harness/`), gateway (`gateway/`), dashboard (`dashboard/`), SDK (`runtime/pkg/`), CLI and clients (`clients/`), examples (`runtime/examples/`) | [Apache-2.0](LICENSE) |
+| Enterprise features (`ee/` directories, `*.ee.*` files) | [TideRT Enterprise License](LICENSE_EE.md): free in development, a subscription in production |
 
 [LICENSING.md](LICENSING.md) answers the usual questions, [TRADEMARKS.md](TRADEMARKS.md) says how the name may be used, and [NOTICE](NOTICE) lists third-party components.

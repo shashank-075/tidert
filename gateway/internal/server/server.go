@@ -2,12 +2,13 @@ package server
 
 import (
 	"context"
-	"github.com/tidert/tidert/gateway/internal/alerts"
-	"github.com/tidert/tidert/gateway/internal/datasets"
-	"github.com/tidert/tidert/gateway/internal/evals"
 	"net/http"
 	"net/http/pprof"
 	"strings"
+
+	"github.com/tidert/tidert/gateway/internal/alerts"
+	"github.com/tidert/tidert/gateway/internal/datasets"
+	"github.com/tidert/tidert/gateway/internal/extension"
 
 	"github.com/go-chi/chi/v5"
 	bifrost "github.com/maximhq/bifrost/core"
@@ -16,7 +17,6 @@ import (
 	"golang.org/x/net/http2/h2c"
 
 	"github.com/tidert/tidert/gateway/internal/auth"
-	"github.com/tidert/tidert/gateway/internal/billing"
 	"github.com/tidert/tidert/gateway/internal/categories"
 	"github.com/tidert/tidert/gateway/internal/config"
 	"github.com/tidert/tidert/gateway/internal/credentials"
@@ -27,7 +27,6 @@ import (
 	"github.com/tidert/tidert/gateway/internal/models"
 	"github.com/tidert/tidert/gateway/internal/oauthflow"
 	"github.com/tidert/tidert/gateway/internal/pricecatalog"
-	"github.com/tidert/tidert/gateway/internal/products"
 	"github.com/tidert/tidert/gateway/internal/quota"
 	"github.com/tidert/tidert/gateway/internal/ratelimit"
 	"github.com/tidert/tidert/gateway/internal/responsecache"
@@ -55,14 +54,12 @@ type Deps struct {
 	Health        *routehealth.Store
 	GlobalCost    *globalcost.Tracker
 	Categories    *categories.Store
-	Stripe        *billing.Service
-	Products      *products.Store
+	Extensions    *extension.Set
 	Directory     *directory.Directory
 	Prices        *pricecatalog.Checker
 	Traces        *traces.Store
 	Alerts        *alerts.Engine
 	Datasets      *datasets.Store
-	Evals         *evals.Store
 }
 
 type Server struct {
@@ -121,15 +118,16 @@ func New(cfg config.Config, deps Deps) *Server {
 		ResponseCache: deps.ResponseCache,
 		Health:        deps.Health,
 		GlobalCost:    deps.GlobalCost,
-		Products:      deps.Products,
+		ProductCost:   deps.Extensions.Cost(),
 	}
 
 	userRoutes := &routes.UserHandler{
-		MaxDays: cfg.AnalyticsMaxDays,
-		Models:  deps.Models,
-		DB:      deps.DB,
-		Plans:   deps.Plans,
-		Quota:   deps.Quota,
+		MaxDays:   cfg.AnalyticsMaxDays,
+		Models:    deps.Models,
+		DB:        deps.DB,
+		Plans:     deps.Plans,
+		Quota:     deps.Quota,
+		PeriodEnd: deps.Extensions.PeriodEnd(),
 	}
 
 	countTokensHandler := routes.NewCountTokensHandler(deps.Credentials, deps.Models)
@@ -142,7 +140,6 @@ func New(cfg config.Config, deps Deps) *Server {
 	}
 	alertsHandler := &routes.AlertsHandler{Engine: deps.Alerts, TracesEnabled: deps.Traces != nil}
 	datasetsHandler := &routes.DatasetsHandler{Store: deps.Datasets}
-	evalsHandler := &routes.EvalsHandler{Store: deps.Evals}
 
 	// Personal API keys handler. Mounted ONLY if the feature is enabled
 	// (cfg.APIKeysEnabled). Routes are added inside the auth-protected
@@ -165,7 +162,6 @@ func New(cfg config.Config, deps Deps) *Server {
 	tracesHandler.RequireAdmin = adminRoutes.RequireAdmin
 	alertsHandler.RequireAdmin = adminRoutes.RequireAdmin
 	datasetsHandler.RequireAdmin = adminRoutes.RequireAdmin
-	evalsHandler.RequireAdmin = adminRoutes.RequireAdmin
 
 	adminWrites := &routes.AdminWritesHandler{
 		AdminHandler: adminRoutes,
@@ -214,37 +210,15 @@ func New(cfg config.Config, deps Deps) *Server {
 		Quota:       deps.Quota,
 	}
 
-	billingRoutes := &routes.BillingHandler{
-		DB:     deps.DB,
-		Plans:  deps.Plans,
-		Quota:  deps.Quota,
-		Stripe: deps.Stripe,
-	}
 	projectRoutes := &routes.ProjectsHandler{
 		DB:             deps.DB,
-		Billing:        billingRoutes,
 		APIKeyVerifier: deps.Verifier.APIKey(),
 		KeysEnabled:    cfg.APIKeysEnabled,
 		Quota:          deps.Quota,
 	}
-	productRoutes := &routes.ProductBillingHandler{Billing: billingRoutes, Products: deps.Products, Secret: cfg.ServiceSecret()}
-	billingRoutes.Products = productRoutes
 
-	// Stripe webhook — PUBLIC (no RequireAuth): Stripe authenticates via
-	// the signature header, verified against the signing secret. Must
-	// read the raw body, so it stays off the admin/auth groups entirely.
 	if deps.DB != nil {
-		r.Post("/webhooks/stripe", billingRoutes.Webhook)
-		// Plan catalog — PUBLIC (no RequireAuth): the purchasable options are
-		// not user-specific, so the marketing pricing page can render the real
-		// Stripe prices/products without a session. Every other /v1/billing/*
-		// endpoint stays behind RequireAuth (they read the caller's customer).
-		r.Get("/v1/billing/plans", billingRoutes.ListPlans)
-		r.Get("/v1/billing/products/{product}/plans", productRoutes.Plans)
-		r.Get("/v1/internal/products/{product}/users/{user_id}", productRoutes.InternalState)
-		r.Get("/v1/internal/products/{product}/subscriptions", productRoutes.InternalList)
-		r.Post("/v1/internal/products/{product}/grant", productRoutes.InternalGrant)
-		r.Post("/v1/internal/products/{product}/users/{user_id}/extend-trial", productRoutes.InternalExtendTrial)
+		deps.Extensions.MountAll(extension.Routers{Public: r, RequireAdmin: adminRoutes.RequireAdmin})
 	}
 
 	r.Group(func(pr chi.Router) {
@@ -276,22 +250,13 @@ func New(cfg config.Config, deps Deps) *Server {
 		// JWT principals bypass the scope check (see RequireScope doc).
 		chatChain := pr.With(mw.EnforceGlobalCost(deps.GlobalCost), mw.RequireScope("chat:write"))
 		if deps.Quota != nil {
-			chatChain.With(mw.RequireQuota(deps.Quota, deps.Products)).Post("/v1/chat/completions", chatHandler.ChatCompletions)
+			chatChain.With(mw.RequireQuota(deps.Quota, deps.Extensions.Gate())).Post("/v1/chat/completions", chatHandler.ChatCompletions)
 		} else {
 			chatChain.Post("/v1/chat/completions", chatHandler.ChatCompletions)
 		}
 		if deps.Traces != nil {
 			pr.With(mw.RequireScope("chat:write")).Post("/v1/traces", tracesHandler.Ingest)
 			pr.With(mw.RequireScope("chat:write")).Post("/v1/feedback", tracesHandler.SendFeedback)
-		}
-		if deps.Evals != nil {
-			runner := pr.With(evalsHandler.OnlyRunners)
-			runner.Post("/v1/evals/claim", evalsHandler.Claim)
-			runner.Get("/v1/evals/runs/{id}", evalsHandler.Get)
-			runner.Get("/v1/evals/runs/{id}/cases/{case_id}/source", evalsHandler.Source)
-			runner.Post("/v1/evals/runs/{id}/cases/{case_id}/start", evalsHandler.CaseStarted)
-			runner.Post("/v1/evals/runs/{id}/cases/{case_id}/finish", evalsHandler.CaseFinished)
-			runner.Post("/v1/evals/runs/{id}/finish", evalsHandler.Finish)
 		}
 		countTokensChain := pr.With(mw.RequireScope("count_tokens:write"))
 		countTokensChain.Post("/v1/count_tokens", countTokensHandler.CountTokens)
@@ -318,21 +283,21 @@ func New(cfg config.Config, deps Deps) *Server {
 		// Same quota gate as /v1/chat/completions — this route dispatches
 		// the exact same LLM pipeline, so an over-quota user must not slip
 		// through the legacy door. RequireQuota no-ops when Quota is nil.
-		pr.With(mw.RequireScope("chat:write"), mw.RequireQuota(deps.Quota, deps.Products)).
+		pr.With(mw.RequireScope("chat:write"), mw.RequireQuota(deps.Quota, deps.Extensions.Gate())).
 			Post("/v1/completions", chatHandler.Completions)
 
 		// Audio — distinct scope so a "chat:write" key alone can't burn
 		// audio quota. Quota-gated too: audio_seconds/transcriptions are
 		// enforced plan metrics.
-		pr.With(mw.RequireScope("audio:write"), mw.RequireQuota(deps.Quota, deps.Products)).
+		pr.With(mw.RequireScope("audio:write"), mw.RequireQuota(deps.Quota, deps.Extensions.Gate())).
 			Post("/v1/audio/transcriptions", audioRoutes.Transcriptions)
 
 		if cfg.ModalProxyURL != "" {
 			if mp, err := routes.NewModalProxyHandler(cfg.ModalProxyURL); err == nil {
-				modalAudio := pr.With(mw.RequireScope("audio:write"), mw.RequireQuota(deps.Quota, deps.Products))
-				modalImages := pr.With(mw.RequireScope("images:write"), mw.RequireQuota(deps.Quota, deps.Products))
-				modalVideos := pr.With(mw.RequireScope("videos:write"), mw.RequireQuota(deps.Quota, deps.Products))
-				modalDecisions := pr.With(mw.RequireScope("decisions:write"), mw.RequireQuota(deps.Quota, deps.Products))
+				modalAudio := pr.With(mw.RequireScope("audio:write"), mw.RequireQuota(deps.Quota, deps.Extensions.Gate()))
+				modalImages := pr.With(mw.RequireScope("images:write"), mw.RequireQuota(deps.Quota, deps.Extensions.Gate()))
+				modalVideos := pr.With(mw.RequireScope("videos:write"), mw.RequireQuota(deps.Quota, deps.Extensions.Gate()))
+				modalDecisions := pr.With(mw.RequireScope("decisions:write"), mw.RequireQuota(deps.Quota, deps.Extensions.Gate()))
 				modalRealtime := pr.With(mw.RequireScope("realtime:write"))
 				modalAudio.Post("/v1/audio/speech", mp.ServeHTTP)
 				modalAudio.Post("/v1/audio/translations", mp.ServeHTTP)
@@ -360,33 +325,15 @@ func New(cfg config.Config, deps Deps) *Server {
 			pr.With(mw.RequireScope("keys:read")).Get("/v1/api-keys/{id}/stats", apiKeysRoutes.Stats)
 		}
 
-		// Billing (Stripe). Session-authenticated user endpoints — a
-		// JWT principal is required (the handlers 401 without one). No
-		// scope gate: managing your own subscription is always allowed.
 		if deps.DB != nil {
-			// /v1/billing/plans is registered PUBLICLY above (catalog data).
-			pr.Post("/v1/billing/checkout", billingRoutes.CreateCheckout)
-			pr.Post("/v1/billing/topup", billingRoutes.CreateTopup)
-			pr.Post("/v1/billing/change-plan", billingRoutes.ChangePlan)
-			pr.Post("/v1/billing/portal", billingRoutes.CreatePortal)
-			pr.Get("/v1/billing/subscription", billingRoutes.GetSubscription)
-			pr.Get("/v1/billing/payment-method", billingRoutes.PaymentMethod)
-			pr.Get("/v1/billing/invoices", billingRoutes.Invoices)
-			pr.Post("/v1/billing/cancel", billingRoutes.Cancel)
-			pr.Post("/v1/billing/cancel-now", billingRoutes.CancelNow)
-			pr.Post("/v1/billing/resume", billingRoutes.Resume)
-			pr.Get("/v1/billing/products/me", productRoutes.Mine)
-			pr.Get("/v1/billing/products/{product}/me", productRoutes.Me)
-			pr.Post("/v1/billing/products/{product}/checkout", productRoutes.Checkout)
-
 			// Published projects: prepaid account of a creator's project.
 			pr.Put("/v1/projects/{project_id}/account", projectRoutes.EnsureAccount)
 			pr.Get("/v1/projects/{project_id}/account", projectRoutes.GetAccount)
 			pr.Put("/v1/projects/{project_id}/mode", projectRoutes.SetMode)
 			pr.Post("/v1/projects/{project_id}/keys", projectRoutes.CreateKey)
 			pr.Delete("/v1/projects/{project_id}/keys/{key_id}", projectRoutes.RevokeKey)
-			pr.Post("/v1/projects/{project_id}/topup", projectRoutes.Topup)
 			pr.Get("/v1/projects/{project_id}/usage", projectRoutes.Usage)
+			deps.Extensions.MountAll(extension.Routers{User: pr, RequireAdmin: adminRoutes.RequireAdmin})
 		}
 	})
 
@@ -427,12 +374,6 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.With(datasetsHandler.OnlyAdmins).Get("/admin/datasets/{id}/cases", datasetsHandler.Cases)
 				pr.With(datasetsHandler.OnlyAdmins).Get("/admin/datasets/{id}/cases/{case_id}", datasetsHandler.Case)
 				pr.With(datasetsHandler.OnlyAdmins).Get("/admin/datasets/{id}/cases/{case_id}/events", datasetsHandler.Events)
-			}
-			if deps.Evals != nil {
-				pr.With(evalsHandler.OnlyAdmins).Get("/admin/evals/estimate", evalsHandler.Estimate)
-				pr.With(evalsHandler.OnlyAdmins).Get("/admin/evals/runs", evalsHandler.List)
-				pr.With(evalsHandler.OnlyAdmins).Get("/admin/evals/runs/{id}", evalsHandler.Get)
-				pr.With(evalsHandler.OnlyAdmins).Get("/admin/evals/runs/{id}/cases/{case_id}", evalsHandler.Compare)
 			}
 			pr.Get("/admin/usage/summary", adminRoutes.UsageSummaryV2)
 			pr.Get("/admin/usage/timeline", adminRoutes.UsageTimelineV2)
@@ -502,10 +443,6 @@ func New(cfg config.Config, deps Deps) *Server {
 				pr.With(datasetsHandler.OnlyAdmins).Delete("/admin/datasets/{id}/cases/{case_id}", datasetsHandler.DeleteCase)
 				pr.With(datasetsHandler.OnlyAdmins).Put("/admin/datasets/{id}/cases/{case_id}/events", datasetsHandler.PutEvents)
 			}
-			if deps.Evals != nil {
-				pr.With(evalsHandler.OnlyAdmins).Post("/admin/evals/runs", evalsHandler.Create)
-				pr.With(evalsHandler.OnlyAdmins).Post("/admin/evals/runs/{id}/stop", evalsHandler.Stop)
-			}
 			if deps.Traces != nil {
 				pr.Post("/admin/traces/{trace_id}/feedback", tracesHandler.AddNote)
 				pr.Patch("/admin/feedback/{id}", tracesHandler.ReviewFeedback)
@@ -544,10 +481,7 @@ func New(cfg config.Config, deps Deps) *Server {
 			pr.Post("/admin/quota/users/{user_id}/wallet", adminWrites.CreditUserWallet)
 			pr.Get("/admin/quota/users/{user_id}/plan", adminRoutes.GetUserPlan)
 
-			// Stripe price -> plan mapping (seeded once prices exist in the
-			// Stripe dashboard).
-			pr.Get("/admin/billing/price-map", adminWrites.ListStripePriceMap)
-			pr.Put("/admin/billing/price-map", adminWrites.PutStripePriceMap)
+			deps.Extensions.MountAll(extension.Routers{Admin: pr, RequireAdmin: adminRoutes.RequireAdmin})
 
 			pr.Get("/admin/providers/{slug}", adminRoutes.GetProvider)
 			pr.Get("/admin/providers/{slug}/upstream-models", adminRoutes.ProviderUpstreamModels)

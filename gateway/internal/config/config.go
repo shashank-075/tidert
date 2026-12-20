@@ -96,20 +96,7 @@ type Config struct {
 	// paths return 404 (use case: gateway-go-only deployment).
 	ModalProxyURL string
 
-	// Stripe billing. When StripeSecretKey is empty the billing
-	// endpoints (/v1/billing/*) and the webhook (/webhooks/stripe) are
-	// still registered but answer 503 (billing_disabled) — the gateway
-	// runs perfectly fine without Stripe configured. StripeWebhookSecret
-	// is the signing secret of the configured webhook endpoint; it MUST
-	// be set for the webhook to accept events (signature verification).
-	StripeSecretKey      string
-	Products             string
 	GatewayServiceSecret string
-	StripeWebhookSecret  string
-	// StripeReconcileInterval is how often the billing reconciler polls Stripe
-	// to repair any plan/mirror desync left by a missed webhook. 0 disables it
-	// (webhooks alone). Default 15 min.
-	StripeReconcileInterval time.Duration
 
 	Traces   TracesConfig
 	Alerts   AlertsConfig
@@ -223,12 +210,8 @@ func Load() Config {
 		// proxy by setting the env var to the empty string.
 		ModalProxyURL: getString("TIDE_GATEWAY_MODAL_PROXY_URL", "http://127.0.0.1:8003"),
 
-		StripeSecretKey:         getString("TIDE_GATEWAY_STRIPE_SECRET_KEY", ""),
-		StripeWebhookSecret:     getString("TIDE_GATEWAY_STRIPE_WEBHOOK_SECRET", ""),
-		StripeReconcileInterval: getDuration("TIDE_GATEWAY_STRIPE_RECONCILE_S", 900),
-		Products:                getString("TIDE_GATEWAY_PRODUCTS", ""),
-		GatewayServiceSecret:    getString("TIDE_GATEWAY_SERVICE_SECRET", ""),
-		AnalyticsMaxDays:        getInt("TIDE_GATEWAY_ANALYTICS_MAX_DAYS", 0),
+		GatewayServiceSecret: getString("TIDE_GATEWAY_SERVICE_SECRET", ""),
+		AnalyticsMaxDays:     getInt("TIDE_GATEWAY_ANALYTICS_MAX_DAYS", 0),
 		Traces: TracesConfig{
 			Enabled:           strings.EqualFold(getString("TIDE_GATEWAY_TRACES", ""), "true"),
 			RetentionDays:     getInt("TIDE_GATEWAY_TRACES_RETENTION_DAYS", 7),

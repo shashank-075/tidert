@@ -108,6 +108,8 @@ func newGateway(t *testing.T, mutate func(*config.Config)) *gateway {
 	t.Helper()
 	t.Setenv("TIDE_GATEWAY_DB_MAX_CONNS", "4")
 	t.Setenv("TIDE_GATEWAY_ALLOW_LOOPBACK", "1")
+	t.Setenv("TIDE_GATEWAY_STRIPE_SECRET_KEY", "")
+	t.Setenv("TIDE_GATEWAY_PRODUCTS", "")
 	cfg := config.Load()
 	cfg.DatabaseURL = dbtest.DSN(t)
 	cfg.ListenAddr = ""
@@ -117,8 +119,6 @@ func newGateway(t *testing.T, mutate func(*config.Config)) *gateway {
 	cfg.AuthDisabled = true
 	cfg.JWKSURL = ""
 	cfg.AuthIssuers = ""
-	cfg.StripeSecretKey = ""
-	cfg.Products = ""
 	cfg.PriceCatalogs = ""
 	if mutate != nil {
 		mutate(&cfg)

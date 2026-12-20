@@ -137,7 +137,7 @@ func liteSchemaDB(t *testing.T) *sql.DB {
 var postgresOnly = map[string]string{
 	"internal/background/partitions.go": "monthly usage partitions exist only on Postgres; the keeper does not start on SQLite",
 	"internal/background/retention.go":  "cleans the identity service's audit tables, only when its database is shared",
-	"internal/db/accounts_repo.go":      "reads the identity service's users table, only when its database is shared",
+	"ee/billingdb/accounts.go":          "reads the identity service's users table, only when its database is shared",
 	"internal/db/pool.go":               "probes a Postgres catalog while opening a Postgres pool",
 	"internal/traces/keeper.go":         "daily trace partitions exist only on Postgres; on SQLite the keeper only deletes expired rows",
 }

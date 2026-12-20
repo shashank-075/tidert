@@ -79,7 +79,7 @@ dist: build
 		elif [ -f "bin/$$b$(EXT)" ]; then cp "bin/$$b$(EXT)" "$(DIST)/"; \
 		else echo "missing bin/$$b"; exit 1; fi; \
 	done
-	cp config.example.yaml README.md LICENSE $(DIST)/
+	cp config.example.yaml ../README.md ../LICENSE ../LICENSE_EE.md ../LICENSING.md ../NOTICE $(DIST)/
 	@echo "Bundle ready: $(DIST)/ — deploy this whole folder"
 
 .PHONY: run

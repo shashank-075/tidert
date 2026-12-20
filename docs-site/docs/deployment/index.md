@@ -385,6 +385,10 @@ per line), which a replay prefers.
 
 ### Replays
 
+:::note Enterprise feature
+Replaying a whole dataset (the Replays page, `tided eval` and `tided eval-runner`) is an enterprise feature: free to read and try in development, a TideRT Enterprise subscription in production. Replaying one conversation is open source. See [Licensing](https://github.com/tidert/tidert/blob/main/LICENSING.md).
+:::
+
 The dashboard's Replays page plays a dataset again on another version of an
 agent and sets each message beside its original: cost, input tokens, the
 largest context of its model calls, time, model calls, compaction, cache

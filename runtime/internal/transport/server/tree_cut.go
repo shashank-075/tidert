@@ -94,10 +94,10 @@ func (d *Daemon) treeSummarize(ctx context.Context, sid, jwt, system, user strin
 	}
 	snap := state.Snapshot()
 	c := d.compactor
-	_, brain, agentID, byok := c.resolveContextConfig(ctx, snap.AppID, sid)
+	cfg, brain, agentID, byok := c.resolveContextConfig(ctx, snap.AppID, sid)
 	s := &llmSummarizer{client: c.llm, brain: brain, appID: snap.AppID, sessionID: sid, agentID: agentID, byok: byok, userJWT: jwt,
 		logger: c.logger, resolver: c.credResolver, secrets: c.appSecrets, userID: snap.UserID,
-		customer: c.customerOf != nil && c.customerOf(ctx, sid) != ""}
-	text, err := s.complete(ctx, system, user, maxTokens)
+		customer: c.customerOf != nil && c.customerOf(ctx, sid) != "", window: c.windowOf(brain, cfg, snap)}
+	text, err := s.completeFitting(ctx, system, user, maxTokens)
 	return text, brain.Model, err
 }

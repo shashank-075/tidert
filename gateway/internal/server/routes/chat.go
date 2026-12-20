@@ -25,11 +25,11 @@ import (
 	"github.com/tidert/tidert/gateway/internal/categories"
 	"github.com/tidert/tidert/gateway/internal/credentials"
 	"github.com/tidert/tidert/gateway/internal/db"
+	"github.com/tidert/tidert/gateway/internal/extension"
 	"github.com/tidert/tidert/gateway/internal/globalcost"
 	"github.com/tidert/tidert/gateway/internal/messagenorm"
 	"github.com/tidert/tidert/gateway/internal/metrics"
 	"github.com/tidert/tidert/gateway/internal/models"
-	"github.com/tidert/tidert/gateway/internal/products"
 	"github.com/tidert/tidert/gateway/internal/quota"
 	"github.com/tidert/tidert/gateway/internal/responsecache"
 	"github.com/tidert/tidert/gateway/internal/routehealth"
@@ -115,7 +115,7 @@ type ChatHandler struct {
 	ResponseCache *responsecache.Cache
 	Health        *routehealth.Store
 	GlobalCost    *globalcost.Tracker
-	Products      *products.Store
+	ProductCost   extension.CostSink
 }
 
 type usageAccumulator struct {
@@ -1894,10 +1894,7 @@ func extractUsageTokens(cached any) (int, int) {
 }
 
 func (h *ChatHandler) incrementQuota(r *http.Request, e db.UsageEvent, m *models.Model) {
-	if sub, ok := products.FromContext(r.Context()); ok {
-		if e.TotalCostUSD > 0 {
-			h.Products.Record(sub, e.TotalCostUSD)
-		}
+	if h.ProductCost != nil && h.ProductCost(r.Context(), e.TotalCostUSD) {
 		return
 	}
 	if h.Quota == nil || e.UserID == "" {

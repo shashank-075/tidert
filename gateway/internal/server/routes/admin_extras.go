@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/tidert/tidert/gateway/internal/models"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tidert/tidert/gateway/internal/routehealth"
+	"github.com/tidert/tidert/gateway/internal/runtimesettings"
 
 	"github.com/google/uuid"
 
@@ -885,10 +885,6 @@ func (h *AdminHandler) GetUserPlan(w http.ResponseWriter, r *http.Request) {
 // already has plumbing for these features (responsecache, failover,
 // truncation, quota); only the live-config read is missing.
 var surfacedRuntimeFlags = []map[string]any{
-	{"key": models.DefaultMarkupKey, "group": "pricing", "kind": "float",
-		"label": "Default margin (%)", "min": -100, "max": maxMarkupPercent,
-		"description": "Added on top of the cost of every model without its own margin. Billed = cost × price multiplier × (1 + margin). Negative = a discount.",
-		"implemented": true},
 	{"key": "cache_enabled", "group": "cache", "kind": "bool",
 		"label":       "Response cache",
 		"description": "Master switch. Off = zero overhead, no Redis call.",
@@ -963,7 +959,6 @@ var sensitiveRuntimeFlags = []map[string]any{
 // most of these yet (response cache + failover are not ported); we expose
 // them with defaults so the dashboard can still display + edit the rows.
 var runtimeFlagDefaults = map[string]any{
-	models.DefaultMarkupKey:                0,
 	"cache_enabled":                        false,
 	"cache_default_ttl_seconds":            300,
 	"cache_lookup_timeout_ms":              50,
@@ -1027,12 +1022,22 @@ func (h *AdminHandler) RuntimeSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	flags := make([]map[string]any, 0, len(surfacedRuntimeFlags))
-	for _, spec := range surfacedRuntimeFlags {
+	added := runtimesettings.All()
+	specs := make([]map[string]any, 0, len(added)+len(surfacedRuntimeFlags))
+	defaults := make(map[string]any, len(added))
+	for _, e := range added {
+		specs = append(specs, e.Spec)
+		defaults[e.Key] = e.Default
+	}
+	specs = append(specs, surfacedRuntimeFlags...)
+	flags := make([]map[string]any, 0, len(specs))
+	for _, spec := range specs {
 		key := spec["key"].(string)
 		value, ok := overrides[key]
 		if !ok {
-			value = runtimeFlagDefaults[key]
+			if value, ok = defaults[key]; !ok {
+				value = runtimeFlagDefaults[key]
+			}
 		}
 		row := make(map[string]any, len(spec)+2)
 		for k, v := range spec {
@@ -1168,22 +1173,16 @@ var _ = strings.TrimSpace
 
 // checkRuntimeSetting refuses a setting the gateway could not apply.
 func checkRuntimeSetting(key string, value []byte) string {
-	if key != models.DefaultMarkupKey {
-		return ""
+	if e, ok := runtimesettings.Find(key); ok {
+		return e.Check(value)
 	}
-	v, ok := models.ParseMarkup(value)
-	if !ok {
-		return models.DefaultMarkupKey + " must be a number of percent"
-	}
-	return validateMargin("auto", &v)
+	return ""
 }
 
 // applyRuntimeSetting makes a saved setting take effect on this instance at
 // once; the others read it on their next refresh.
 func applyRuntimeSetting(key string, value []byte) {
-	if key == models.DefaultMarkupKey {
-		if v, ok := models.ParseMarkup(value); ok {
-			models.SetDefaultMarkupPercent(v)
-		}
+	if e, ok := runtimesettings.Find(key); ok {
+		e.Apply(value)
 	}
 }

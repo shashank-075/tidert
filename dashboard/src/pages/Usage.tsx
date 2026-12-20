@@ -56,7 +56,8 @@ import type { UsageMetric, UsageTimelineStacked } from "@/lib/api/types";
 import { useUserDirectory } from "@/lib/api/auth";
 import { useUsageTopUsersMonth } from "@/lib/api/dashboard";
 import { Paged } from "@/components/admin/Paged";
-import { tokenParts } from "@/lib/spend";
+import { formatCostMTD, tokenParts } from "@/lib/spend";
+import { usageCards } from "@/lib/extensions";
 
 /**
  * Usage analytics. Six independent queries:
@@ -238,16 +239,9 @@ export default function Usage() {
               value={`$${formatCostMTD(totals.upstream_cost_usd)}`}
               hint={`${period.label}, what the providers charged`}
             />
-            <StatCard
-              label="Margin"
-              value={`$${formatCostMTD(totals.margin_usd ?? 0)}`}
-              hint={
-                totals.upstream_cost_usd > 0
-                  ? `${(((totals.margin_usd ?? 0) / totals.upstream_cost_usd) * 100).toFixed(1)}% on cost`
-                  : period.label
-              }
-              accent={(totals.margin_usd ?? 0) < 0 ? "destructive" : "primary"}
-            />
+            {usageCards.map((Card, i) => (
+              <Card key={i} totals={totals} period={period.label} />
+            ))}
           </>
         )}
       </div>
@@ -1143,23 +1137,6 @@ function formatBigInt(n: number): string {
   if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
   if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
   return String(Math.round(n));
-}
-
-/**
- * Adaptive cost formatter for the month-to-date stat card.
- *
- * Old behaviour was ``toFixed(2)`` which hid sub-cent values entirely
- * (a $0.0042 month-to-date showed as "$0.00"). Gateway tracks cost at
- * 6-8 decimal precision, so we scale the display:
- *
- *   $ >= 100      -> 2 decimals ("$1,234.56")  - readable totals
- *   $ >= 1        -> 4 decimals ("$3.4521")    - mid-tier visibility
- *   $ <  1        -> 6 decimals ("$0.004321")  - free-tier / debug
- */
-function formatCostMTD(n: number): string {
-  if (n >= 100) return n.toFixed(2);
-  if (n >= 1) return n.toFixed(4);
-  return n.toFixed(6);
 }
 
 // ── Observability widget panels ─────────────────────────────────────

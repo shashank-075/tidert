@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/tidert/tidert/gateway/internal/db"
+	"github.com/tidert/tidert/gateway/internal/runtimesettings"
 	"github.com/tidert/tidert/gateway/internal/safego"
 )
 
@@ -428,9 +429,10 @@ func (m Model) ComputeCost(promptTokens, completionTokens, cacheReadTokens, cach
 	return m.ListPrice(Usage{PromptTokens: promptTokens, CompletionTokens: completionTokens, CacheReadTokens: cacheReadTokens, CacheWriteTokens: cacheWriteTokens, AudioSeconds: audioSeconds})
 }
 
-// ReloadDefaultMarkup reads the gateway-wide margin from the database.
-func (r *Repo) ReloadDefaultMarkup(ctx context.Context) {
+// ReloadSettings applies the settings extensions store in the database, such
+// as a gateway-wide margin.
+func (r *Repo) ReloadSettings(ctx context.Context) {
 	if r != nil && r.pool != nil {
-		LoadDefaultMarkup(ctx, r.pool)
+		runtimesettings.Load(ctx, r.pool)
 	}
 }

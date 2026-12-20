@@ -143,3 +143,28 @@ func TestSummarize_ASummaryTheModelRefusesIsWrittenInSmallerPieces(t *testing.T)
 		t.Fatalf("the summary must be written in pieces the model takes: %q %v, calls of %v characters", out, err, m.sizes)
 	}
 }
+
+func TestSummarize_ATreeNodeLongerThanTheWindowIsReadInPieces(t *testing.T) {
+	user := strings.Repeat("lorem ipsum ", 36000)
+	brain := schema.Brain{Provider: "openai", Model: "small"}
+	m := &sizeRecordingModel{}
+	out, err := (&llmSummarizer{client: m, brain: brain, sessionID: "s1", window: 32000}).completeFitting(context.Background(), "summarize", user, 400)
+	if err != nil || out != "recap of the part" || len(m.sizes) < 2 {
+		t.Fatalf("a long span is read in pieces: %q %v, %d call(s)", out, err, len(m.sizes))
+	}
+	for _, n := range m.sizes {
+		if n > 32000 {
+			t.Errorf("a call of %d tokens, its answer included, does not fit a 32000-token window", n)
+		}
+	}
+
+	m = &sizeRecordingModel{}
+	if _, err := (&llmSummarizer{client: m, brain: brain, sessionID: "s1", window: 1_000_000}).completeFitting(context.Background(), "summarize", user, 400); err != nil || len(m.sizes) != 1 {
+		t.Fatalf("a span that fits is read in one call, got %d %v", len(m.sizes), err)
+	}
+
+	strict := &strictSummaryModel{limit: 150_000}
+	if _, err := (&llmSummarizer{client: strict, brain: brain, sessionID: "s1"}).completeFitting(context.Background(), "summarize", user, 400); err != nil {
+		t.Fatalf("a span the model refuses is read in smaller pieces: %v, calls of %v characters", err, strict.sizes)
+	}
+}
