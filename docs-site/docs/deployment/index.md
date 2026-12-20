@@ -110,7 +110,7 @@ Two things are yours to set:
 
 - **Retry.** Clients of the API send the message again on `503` and while the
   runtime does not answer, with the same
-  [`Idempotency-Key`](../api/api-index.md#tracing-retries-and-limits), so a
+  [`Idempotency-Key`](../api/api-index.md#tracing-idempotency-and-limits), so a
   message is never taken twice.
 
 A process killed outright loses no recorded message. The turn it cut is closed

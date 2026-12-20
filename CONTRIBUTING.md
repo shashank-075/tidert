@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Go 1.27.4+ (the version in `go.mod`)
+- Go 1.27.5+ (the version in `go.mod`)
 - Make
 - SQLite (dev) or PostgreSQL (production)
 

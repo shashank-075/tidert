@@ -57,7 +57,7 @@ Clients get the split in three places:
 - the `context_tokens` event, field `breakdown` (without `tool_list`);
 - the session's `context`, field `breakdown`;
 - `GET /v1/conversations/{id}/context`, and the `context` event of the
-  [public stream](../api/api-your-interface.md#3-show-each-event).
+  [public stream](../api/api-your-interface.md#4-render-each-sse-event).
 
 A visitor of an embedded agent, and anyone using an app that hides its work
 (`ui.features.show_work: false`), sees the parts but never `tool_list`: tool
