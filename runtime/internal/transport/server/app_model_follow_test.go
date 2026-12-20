@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"net/http"
 	"testing"
+	"time"
 
 	"github.com/tidert/tidert/runtime/internal/application/appmgr"
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
@@ -50,6 +52,52 @@ func TestFollowAppModel_ASessionPinnedToAnOldModelRunsOnTheAppsModel(t *testing.
 	d.followAppModel(context.Background(), "u", "acme", "s1", "")
 	if st2, _ := bus.State("s1"); st2.Snapshot().LastSeq != seq {
 		t.Fatal("once on the app's model, nothing more is written")
+	}
+}
+
+// A message posted in a session that started on an earlier model runs on the app's model. A product with one long
+// session per user moves to a new model at each user's next message, and never waits for a new session.
+func TestFollowAppModel_AMessageInAnOldSessionRunsOnTheAppsModel(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		follows bool
+		want    string
+	}{
+		{"the app asks to follow its model", true, ""},
+		{"the app keeps each session's own model", false, "kimi-k2.6"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newAPIHarness(t)
+			app := followApp("app-1", "kimi-k2.7-code", tc.follows)
+			app.Meta = &appmgr.App{AppID: "app-1", Enabled: true, OwnerUserID: "user-A", LegacyPublic: true}
+			h.daemon.appMgr = &fakeAppMgr{apps: map[string]*appmgr.RuntimeApp{"app-1": app}}
+			setGatewayWindows(t, map[string]int{"kimi-k2.7-code": 262144, "kimi-k2.6": 256000})
+			runner := newFakeRunner()
+			h.daemon.engine = runner
+
+			_, body := h.do(t, "POST", "/api/apps/app-1/sessions", "user-A", `{}`)
+			var created map[string]any
+			decodeBody(t, body, &created)
+			sid := created["session_id"].(string)
+			if _, err := h.daemon.sessionStore.AppendDurable(context.Background(), sessionstore.Event{
+				Type: sessionstore.EventModelChanged, SessionID: sid, AppID: "app-1", UserID: "user-A",
+				Meta: &sessionstore.MetaPayload{Model: "kimi-k2.6", AgentID: "main", MaxContextTokens: 256000},
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			if code, body := h.do(t, "POST", "/api/apps/app-1/sessions/"+sid+"/messages", "user-A", `{"content":"hello"}`); code != http.StatusCreated {
+				t.Fatalf("post: %d %s", code, body)
+			}
+			runner.waitCalled(t, 2*time.Second)
+			st, err := h.daemon.sessionStore.State(sid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := st.Snapshot().ModelOverrides["main"]; got != tc.want {
+				t.Fatalf("the turn ran with the session's model set to %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

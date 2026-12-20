@@ -4,7 +4,18 @@ import (
 	"context"
 
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
+	"github.com/tidert/tidert/runtime/pkg/harness"
 )
+
+// turnOnTheAppModel settles the session's model and context window before run, whatever started the turn: a posted
+// message, a queued one, a wake, an approval. Compaction then never sees a cold gateway catalog.
+func (d *Daemon) turnOnTheAppModel(run func(context.Context, harness.TurnInput) error) func(context.Context, harness.TurnInput) error {
+	return func(ctx context.Context, in harness.TurnInput) error {
+		d.followAppModel(ctx, in.UserID, in.AppID, in.SessionID, in.UserJWT)
+		d.ensureSessionModelWindow(ctx, in.UserID, in.AppID, in.SessionID, in.UserJWT)
+		return run(ctx, in)
+	}
+}
 
 func (d *Daemon) followAppModel(ctx context.Context, userID, appID, sid, bearer string) {
 	if d == nil || d.sessionStore == nil || d.appMgr == nil || sid == "" || appID == "" {

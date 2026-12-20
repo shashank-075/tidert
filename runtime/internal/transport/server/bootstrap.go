@@ -1078,10 +1078,10 @@ func (d *Daemon) buildEngine() {
 		d.promptBuilder = h.Prompts
 		mcpCat.onChange = func(appID string) { h.Prompts.Invalidate(appID, "", "") }
 	}
-	d.sessionRunner = newSessionRunner(func(ctx context.Context, in harness.TurnInput) error {
+	d.sessionRunner = newSessionRunner(d.turnOnTheAppModel(func(ctx context.Context, in harness.TurnInput) error {
 		_, err := h.Runner.Run(ctx, in)
 		return err
-	}, idleWindow, d.logger)
+	}), idleWindow, d.logger)
 	d.sessionRunner.queuedHook = d.onTurnQueued
 	d.sessionRunner.dequeuedHook = d.onTurnDequeued
 	d.sessionRunner.midTurnRefire = d.midTurnRefire

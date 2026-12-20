@@ -1381,10 +1381,6 @@ func (d *Daemon) runTurnAsyncMsg(sid, appID, userID, userJWT, mode, skill, templ
 	if d.sessionRunner == nil {
 		return
 	}
-	// Bind EntryModelWindow before the turn so compaction / pressure never
-	// see a cold gateway catalog and fall through to a fabricated 32k.
-	d.followAppModel(context.Background(), userID, appID, sid, userJWT)
-	d.ensureSessionModelWindow(context.Background(), userID, appID, sid, userJWT)
 	d.sessionRunner.WakeTurn(harness.TurnInput{
 		AppID:           appID,
 		SessionID:       sid,

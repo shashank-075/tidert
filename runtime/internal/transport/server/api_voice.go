@@ -94,7 +94,6 @@ func (d *Daemon) prepareVoiceCall(r *http.Request, appID, sid, uid, jwt string) 
 			return sub.Cancel, nil
 		},
 		Trigger: func() {
-			d.followAppModel(context.Background(), uid, appID, sid, jwt)
 			d.sessionRunner.WakeTurn(harness.TurnInput{AppID: appID, SessionID: sid, UserID: uid, UserJWT: jwt})
 		},
 		Abort: func() { d.sessionRunner.Abort(sid) },
