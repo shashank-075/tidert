@@ -227,7 +227,7 @@ type Flow struct {
 }
 
 func NewFlow() *Flow {
-	return &Flow{client: &http.Client{Timeout: 30 * time.Second}}
+	return &Flow{client: guardedClient(30 * time.Second)}
 }
 
 func (f *Flow) exchange(ctx context.Context, ra resolvedAuth, code, redirectURI, verifier string) (*Token, error) {

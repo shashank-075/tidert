@@ -25,7 +25,7 @@ type clientStore struct {
 }
 
 func newClientStore(db *gorm.DB, sealer *Sealer) *clientStore {
-	return &clientStore{db: db, sealer: sealer, http: &http.Client{Timeout: 15 * time.Second}}
+	return &clientStore{db: db, sealer: sealer, http: guardedClient(15 * time.Second)}
 }
 
 func (c *clientStore) getOrRegister(ctx context.Context, meta authServerMetadata, clientName, redirectURI, scope string) (registeredClient, error) {

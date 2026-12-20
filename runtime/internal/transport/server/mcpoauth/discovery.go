@@ -88,9 +88,14 @@ type discoCacheEntry struct {
 	at   time.Time
 }
 
+// guardedClient reaches the addresses an MCP server gives, which on a shared daemon must not lead to its private network.
+func guardedClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: safehttp.DialContext(), TLSHandshakeTimeout: 10 * time.Second}}
+}
+
 func newDiscoverer() *discoverer {
 	return &discoverer{
-		client: &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: safehttp.DialContext(), TLSHandshakeTimeout: 10 * time.Second}},
+		client: guardedClient(15 * time.Second),
 		ttl:    time.Hour,
 		cache:  map[string]discoCacheEntry{},
 	}

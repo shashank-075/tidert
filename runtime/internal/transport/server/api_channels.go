@@ -264,6 +264,20 @@ func (d *Daemon) webhookBaseURL() string {
 // webhookInternalBaseURL is used for daemon→background POSTs (Setup Send test).
 // Prefer loopback ops_url so we never depend on hairpin NAT through the public
 // reverse proxy; the UI still shows webhookBaseURL() (public_url) to clients.
+// webhookTarget joins a path to the webhook server's address and refuses one that would lead to another host, such as
+// "@169.254.169.254/".
+func webhookTarget(base, path string) (string, bool) {
+	b, err := url.Parse(base)
+	if err != nil || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+		return "", false
+	}
+	t, err := url.Parse(base + path)
+	if err != nil || t.Scheme != b.Scheme || t.Host != b.Host || t.User != nil {
+		return "", false
+	}
+	return t.String(), true
+}
+
 func (d *Daemon) webhookInternalBaseURL() string {
 	if d.cfg != nil {
 		if u := strings.TrimRight(strings.TrimSpace(d.cfg.Background.OpsURL), "/"); u != "" {
@@ -362,7 +376,11 @@ func (d *Daemon) appChannelTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	url := d.webhookInternalBaseURL() + inboundPath
+	url, ok := webhookTarget(d.webhookInternalBaseURL(), inboundPath)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad_request", "path must be a path of the webhook server")
+		return
+	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, url, bytes.NewReader(raw))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "bad_gateway", err.Error())
