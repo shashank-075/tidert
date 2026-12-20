@@ -5,7 +5,9 @@
   </picture>
 </p>
 
-<p align="center"><b>The complete agent backend, ready to plug into your product.</b></p>
+<p align="center"><b>The open-source backend for AI agents: everything you'd build around LangGraph, in one runtime.</b></p>
+
+<p align="center">The open-source alternative to OpenAI's Assistants API, with your models, on your servers.</p>
 
 <p align="center">
   <a href="LICENSING.md"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-4F46E5"></a>

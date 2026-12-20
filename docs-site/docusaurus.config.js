@@ -6,7 +6,7 @@ const site = new URL(process.env.DOCS_URL || "https://tidert.dev/");
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "TideRT",
-  tagline: "The complete agent backend, ready to plug into your product.",
+  tagline: "Ship AI agents in your product without building the backend. Open source, self-hosted.",
   favicon: "img/favicon.ico",
 
   url: site.origin,
@@ -98,11 +98,11 @@ const config = {
         { name: "theme-color", content: "#0D9488" },
         { name: "robots", content: "index, follow" },
         { name: "twitter:card", content: "summary_large_image" },
-        { name: "twitter:title", content: "TideRT - the complete agent backend" },
+        { name: "twitter:title", content: "TideRT - ship AI agents without building the backend" },
         { name: "twitter:description", content: "One Go runtime for agents in production: API and live events, durable sessions, end users, MCP tools, approvals, a model gateway with costs per customer, traces and replays." },
         { property: "og:type", content: "website" },
         { property: "og:site_name", content: "TideRT" },
-        { property: "og:title", content: "TideRT - the complete agent backend" },
+        { property: "og:title", content: "TideRT - ship AI agents without building the backend" },
         { property: "og:description", content: "One Go runtime for agents in production: API and live events, durable sessions, end users, MCP tools, approvals, a model gateway with costs per customer, traces and replays." },
       ],
 

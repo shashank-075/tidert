@@ -6,7 +6,9 @@ slug: /
 
 # TideRT
 
-The complete agent backend, ready to plug into your product. You describe
+Ship AI agents in your product without building the backend. Open source, self-hosted.
+
+The open-source backend for AI agents: everything you'd build around LangGraph, in one runtime. You describe
 your agents in a manifest; TideRT runs them behind an API, with durable
 sessions, your end users, MCP tools, human approvals, channels, and a
 model gateway that tracks costs per customer.
