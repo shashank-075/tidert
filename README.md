@@ -29,7 +29,7 @@
 
 Everything a team builds today around a framework like LangGraph, delivered as one Go runtime on a plain Linux VM: agents, API and live event stream, durable sessions, end users, MCP tools, human approvals, knowledge base and channels. No Kubernetes, no KVM, no license key in production. Your models, your infra.
 
-Your product exposes its tools over MCP and its users through token exchange; its screens talk to the conversations API. Nothing to build around the engine.
+Your product exposes its tools over MCP and its users through token exchange, straight from the sign-in it already has (Supabase, Auth0, Clerk, Keycloak or any provider that publishes its keys); its screens talk to the conversations API. Nothing to build around the engine.
 
 ## Quick start
 
@@ -105,6 +105,8 @@ Then open the dashboard at http://127.0.0.1:8080, add a model provider, and talk
 
 **A finished backend, not a framework.** A framework gives you a loop. TideRT gives you the server, end-user auth, conversation storage, recovery after a crash, approvals, quotas, streaming and channels, together.
 
+**Your users, as they are.** Already signing people in with Supabase, Auth0, Clerk or Keycloak? Point the runtime at your provider in a few lines of config: each user talks to your agents under their own identity, sees only their own conversations, and your tools run with their token, so rules such as Supabase row-level security still apply. No account to create, no password stored. See [Use your existing users](docs-site/docs/howtos/use-your-existing-users.md).
+
 **Agents in a manifest.** Model, roles, sub-agents, tools and the actions that need a person's approval are declared in one file, kept in Git, reviewed and deployed like the rest of your code.
 
 **Runs anywhere.** A recent Linux with cgroups v2, SQLite or Postgres. One VM is enough; Kubernetes is possible, never required.
@@ -125,7 +127,7 @@ Then open the dashboard at http://127.0.0.1:8080, add a model provider, and talk
 |---|---|---|
 | 1. Describe the agent | Model, instructions, skills, allowed tools, tools that need the user's approval | App manifest |
 | 2. Hand over its tools | Exposes its own tools over MCP; the runtime calls them with the user's token, under the user's rights | MCP module |
-| 3. Recognise its users | Exchanges the token from its identity provider for a runtime token scoped to its agents | OAuth token exchange |
+| 3. Recognise its users | Exchanges the token from its identity provider (Supabase, Auth0, Clerk…) for a runtime token scoped to its agents: [Use your existing users](docs-site/docs/howtos/use-your-existing-users.md) | OAuth token exchange |
 | 4. Talk to the agent | Opens a conversation, sends messages, follows the answer as it streams | `/v1/conversations`, `/v1/events` (SSE, resumable by event id) |
 | 5. Ask for approval | A sensitive action waits for the user's decision in the product's UI | `/v1/conversations/{id}/approvals` |
 | 6. Go further | WhatsApp, Telegram or voice, knowledge base | Channels, knowledge |

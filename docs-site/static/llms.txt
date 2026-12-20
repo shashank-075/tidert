@@ -106,6 +106,7 @@
 - [How to install an MCP server](https://tidert.dev/docs/howtos/install-an-mcp-server): An MCP server reaches your agents in one of two ways: declared in the app's app.yaml, the same for every user, or installed by one user for themselves, with their own credentials.
 - [Let installers customize a module](https://tidert.dev/docs/howtos/let-installers-customize-modules): Decide, module by module, whether the people who install your app can see and change its settings for their own copy.
 - [Replay a conversation on a new runtime or model](https://tidert.dev/docs/howtos/replay-a-conversation): A replay sends the user messages of a past conversation again, in order, to a new conversation, to compare a new runtime version, model or prompt with the original on the same work.
+- [How to use your existing users (Supabase, Auth0, Clerk…)](https://tidert.dev/docs/howtos/use-your-existing-users): Your product already signs its users in, with Supabase, Auth0, Clerk, Keycloak, Okta or its own server.
 - [How to write a module](https://tidert.dev/docs/howtos/write-a-module): A module gives your agents new tools.
 
 ## Reference

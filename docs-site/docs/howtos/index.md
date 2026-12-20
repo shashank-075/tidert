@@ -17,6 +17,7 @@ to the full module reference instead of repeating it.
 | Attach files to a chat session (paperclip menu)  | [Attach files to chat](attach-files-to-chat.md)     |
 | Replay a conversation on a new runtime or model | [Replay a conversation](replay-a-conversation.md) |
 | Install an MCP server (app or per user)          | [Install an MCP server](install-an-mcp-server.md)   |
+| Sign your users in with Supabase, Auth0, Clerk…  | [Use your existing users](use-your-existing-users.md) |
 
 ## Linked recipes
 
