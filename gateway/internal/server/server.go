@@ -122,12 +122,13 @@ func New(cfg config.Config, deps Deps) *Server {
 	}
 
 	userRoutes := &routes.UserHandler{
-		MaxDays:   cfg.AnalyticsMaxDays,
-		Models:    deps.Models,
-		DB:        deps.DB,
-		Plans:     deps.Plans,
-		Quota:     deps.Quota,
-		PeriodEnd: deps.Extensions.PeriodEnd(),
+		MaxDays:      cfg.AnalyticsMaxDays,
+		Models:       deps.Models,
+		DB:           deps.DB,
+		Plans:        deps.Plans,
+		Quota:        deps.Quota,
+		AuthDisabled: cfg.AuthDisabled,
+		PeriodEnd:    deps.Extensions.PeriodEnd(),
 	}
 
 	countTokensHandler := routes.NewCountTokensHandler(deps.Credentials, deps.Models)
@@ -216,9 +217,52 @@ func New(cfg config.Config, deps Deps) *Server {
 		KeysEnabled:    cfg.APIKeysEnabled,
 		Quota:          deps.Quota,
 	}
+	walletRoutes := &routes.InternalWalletHandler{
+		DB:     deps.DB,
+		Quota:  deps.Quota,
+		Plans:  deps.Plans,
+		Secret: cfg.ServiceSecret(),
+	}
 
 	if deps.DB != nil {
 		deps.Extensions.MountAll(extension.Routers{Public: r, RequireAdmin: adminRoutes.RequireAdmin})
+		r.Get("/v1/internal/users/{user_id}/wallet", walletRoutes.GetWallet)
+		r.Post("/v1/internal/users/{user_id}/topup", walletRoutes.Topup)
+	}
+
+	if cfg.ModelsPublic && deps.Verifier != nil && !cfg.AuthDisabled {
+		modelRoutes := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if strings.TrimSuffix(req.URL.Path, "/") == "/v1/models" {
+				userRoutes.ListModels(w, req)
+				return
+			}
+			userRoutes.GetModel(w, req)
+		})
+		authedModels := mw.RequireScope("models:read")(modelRoutes)
+		if deps.Limiter != nil {
+			authedModels = mw.RateLimitByAPIKey(deps.Limiter)(authedModels)
+			authedModels = mw.RateLimit(deps.Limiter)(authedModels)
+		}
+		if deps.Directory != nil {
+			authedModels = mw.RecordUser(deps.Directory)(authedModels)
+		}
+		authedModels = mw.RequireAuth(deps.Verifier, cfg.ServiceSecret())(authedModels)
+
+		publicOrAuthedModels := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.Header.Get("Authorization") != "" || strings.TrimSpace(req.Header.Get("X-Api-Key")) != "" {
+				authedModels.ServeHTTP(w, req)
+				return
+			}
+			modelRoutes.ServeHTTP(w, req)
+		})
+		if deps.IPLimiter != nil {
+			ipLimited := r.With(mw.RateLimitByIPWithServiceProof(deps.IPLimiter, cfg.TrustProxyHeaders, cfg.ServiceSecret()))
+			ipLimited.Get("/v1/models", publicOrAuthedModels)
+			ipLimited.Get("/v1/models/*", publicOrAuthedModels)
+		} else {
+			r.Get("/v1/models", publicOrAuthedModels)
+			r.Get("/v1/models/*", publicOrAuthedModels)
+		}
 	}
 
 	r.Group(func(pr chi.Router) {
@@ -249,28 +293,68 @@ func New(cfg config.Config, deps Deps) *Server {
 		// Scope gate: API-key principals must carry "chat:write".
 		// JWT principals bypass the scope check (see RequireScope doc).
 		chatChain := pr.With(mw.EnforceGlobalCost(deps.GlobalCost), mw.RequireScope("chat:write"))
+		embedChain := pr.With(mw.EnforceGlobalCost(deps.GlobalCost), mw.RequireAnyScope("embeddings:write", "chat:write"))
 		if deps.Quota != nil {
-			chatChain.With(mw.RequireQuota(deps.Quota, deps.Extensions.Gate())).Post("/v1/chat/completions", chatHandler.ChatCompletions)
+			gatedChat := chatChain.With(mw.RequireQuota(deps.Quota, deps.Extensions.Gate()))
+			gatedChat.Post("/v1/chat/completions", chatHandler.ChatCompletions)
+			gatedChat.Post("/v1/responses", chatHandler.Responses)
+			gatedChat.Post("/v1/messages", chatHandler.Messages)
+			embedChain.With(mw.RequireQuota(deps.Quota, deps.Extensions.Gate())).Post("/v1/embeddings", chatHandler.Embeddings)
 		} else {
 			chatChain.Post("/v1/chat/completions", chatHandler.ChatCompletions)
+			chatChain.Post("/v1/responses", chatHandler.Responses)
+			chatChain.Post("/v1/messages", chatHandler.Messages)
+			embedChain.Post("/v1/embeddings", chatHandler.Embeddings)
 		}
+		pr.With(mw.RequireAnyScope("chat:write", "count_tokens:write")).Post("/v1/messages/count_tokens", chatHandler.CountMessageTokens)
 		if deps.Traces != nil {
 			pr.With(mw.RequireScope("chat:write")).Post("/v1/traces", tracesHandler.Ingest)
 			pr.With(mw.RequireScope("chat:write")).Post("/v1/feedback", tracesHandler.SendFeedback)
+			traceRead := pr.With(mw.RequireScope("usage:read"))
+			traceRead.Get("/v1/traces", tracesHandler.ListMine)
+			traceRead.Get("/v1/traces/stats", tracesHandler.StatsMine)
+			traceRead.Get("/v1/traces/tools", tracesHandler.ToolsMine)
+			traceRead.Get("/v1/traces/failures", tracesHandler.FailuresMine)
+			traceRead.Get("/v1/traces/failures/occurrences", tracesHandler.FailureOccurrencesMine)
+			traceRead.Get("/v1/traces/{trace_id}", tracesHandler.GetMine)
+			traceRead.Get("/v1/traces/{trace_id}/content/{span_id}", tracesHandler.ContentMine)
+			traceRead.Get("/v1/traces/{trace_id}/feedback", tracesHandler.ListFeedbackMine)
+			traceRead.Get("/v1/feedback", tracesHandler.ListFeedbackMine)
+			traceRead.Get("/v1/feedback/summary", tracesHandler.FeedbackSummaryMine)
 		}
 		countTokensChain := pr.With(mw.RequireScope("count_tokens:write"))
 		countTokensChain.Post("/v1/count_tokens", countTokensHandler.CountTokens)
 		// Read-side endpoints — API-key principals need "models:read".
-		readChain := pr.With(mw.RequireScope("models:read"))
-		readChain.Get("/v1/models", userRoutes.ListModels)
+		if !(cfg.ModelsPublic && deps.Verifier != nil && !cfg.AuthDisabled) {
+			readChain := pr.With(mw.RequireScope("models:read"))
+			readChain.Get("/v1/models", userRoutes.ListModels)
+			readChain.Get("/v1/models/*", userRoutes.GetModel)
+		}
 		// Personal-usage endpoints — gated on "usage:read".
 		usageChain := pr.With(mw.RequireScope("usage:read"))
 		usageChain.Get("/v1/quota/me", userRoutes.QuotaMe)
 		usageChain.Get("/v1/usage/me", userRoutes.UsageMe)
+		usageChain.Get("/v1/usage/me/summary", userRoutes.UsageMeSummary)
+		usageChain.Get("/v1/usage/me/timeline", userRoutes.UsageMeTimeline)
+		usageChain.Get("/v1/usage/me/timeline-stacked", userRoutes.UsageMeTimelineStacked)
+		usageChain.Get("/v1/usage/me/top-models", userRoutes.UsageMeTopModels)
+		usageChain.Get("/v1/usage/me/by-month", userRoutes.UsageMeByMonth)
+		usageChain.Get("/v1/usage/me/latency-stats", userRoutes.UsageMeLatencyStats)
+		usageChain.Get("/v1/usage/me/error-breakdown", userRoutes.UsageMeErrorBreakdown)
+		usageChain.Get("/v1/usage/me/hourly-heatmap", userRoutes.UsageMeHourlyHeatmap)
+		usageChain.Get("/v1/usage/me/cache-stats", userRoutes.UsageMeCacheStats)
 		usageChain.Get("/v1/usage/me/apps", userRoutes.UsageMeApps)
+		usageChain.Get("/v1/usage/me/by-app", userRoutes.UsageMeByApp)
+		usageChain.Get("/v1/usage/me/by-app/{app_id}/agents", userRoutes.UsageMeByAppAgents)
 		usageChain.Get("/v1/usage/me/forecast", userRoutes.UsageMeForecast)
 		usageChain.Get("/v1/usage/me/sessions", userRoutes.UsageMeSessions)
+		usageChain.Get("/v1/usage/me/sessions-page", userRoutes.UsageMeSessionsPage)
+		usageChain.Get("/v1/usage/me/sessions/{session_id}", userRoutes.UsageMeSessionByID)
+		usageChain.Get("/v1/usage/me/runs/{run_id}", userRoutes.UsageMeRunByID)
 		usageChain.Get("/v1/usage/me/requests", userRoutes.UsageMeRequests)
+		usageChain.Get("/v1/usage/me/requests-page", userRoutes.UsageMeRequestsPage)
+		usageChain.Get("/v1/usage/me/pivot", userRoutes.UsageMePivot)
+		usageChain.Get("/v1/usage/me/compare-aliases", userRoutes.UsageMeCompareAliases)
 		// OpenRouter-compat surface. auth/key + credits answer "who am I"
 		// and "what's my balance" without any scope: a programmatic
 		// caller must always be able to introspect itself. generation

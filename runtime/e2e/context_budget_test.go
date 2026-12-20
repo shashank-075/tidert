@@ -148,8 +148,19 @@ func runBudget(t *testing.T, b budgetRun) {
 			t.Errorf("an automatic compaction fires at the compaction point and frees a tenth of the limit: %s", line)
 		}
 	}
-	if n := len(regexp.MustCompile(`free too little`).FindAll(log, -1)); n > 0 && b.lookBack > 0 {
-		t.Errorf("%d times the context was over its compaction point and no message could leave it", n)
+	// A turn faster than the background summary goes on while its request fits, and the next compaction uses that summary.
+	// Any other reason, or the same wait twice in a row, leaves the context over its compaction point.
+	waiting := false
+	for _, line := range regexp.MustCompile(`.*(?:free too little|context compacted).*`).FindAllString(string(log), -1) {
+		switch {
+		case b.lookBack == 0:
+		case strings.Contains(line, "context compacted"):
+			waiting = false
+		case waiting || !strings.Contains(line, "the prepared summary covers too little"):
+			t.Errorf("the context is over its compaction point and no message leaves it: %s", line)
+		default:
+			waiting = true
+		}
 	}
 	if b.lookBack > 0 && !rt.llm.saw("<recalled>") {
 		t.Error("the questions quote documents that left the context and nothing was recalled")

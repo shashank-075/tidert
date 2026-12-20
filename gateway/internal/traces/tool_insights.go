@@ -220,11 +220,28 @@ func attrNumber(attrs map[string]any, suffix string) float64 {
 // ToolInsights reads the tool calls started since sinceNs (at most limit, the most recent first) and the turns they
 // belong to, for one app or all of them, and sums them up.
 func (s *Store) ToolInsights(ctx context.Context, sinceNs, untilNs int64, appID string, limit int, rules ToolFindingSet) (*ToolInsights, error) {
-	rows, err := s.pool.Query(ctx, `SELECT trace_id, name, start_ns, end_ns, is_error, COALESCE(status_message, ''),
-		COALESCE(session_id, ''), COALESCE(user_id, ''), attributes, COALESCE(parent_span_id, '')
-		FROM gateway_trace_spans
-		WHERE start_ns >= $1 AND start_ns < $3 AND name LIKE 'tool %'
-		ORDER BY start_ns DESC LIMIT $2`, sinceNs, limit, untilNs)
+	return s.ToolInsightsFiltered(ctx, sinceNs, untilNs, appID, "", limit, rules)
+}
+
+func (s *Store) ToolInsightsFiltered(ctx context.Context, sinceNs, untilNs int64, appID, ownerID string, limit int, rules ToolFindingSet) (*ToolInsights, error) {
+	var q string
+	var args []any
+	if ownerID != "" {
+		q = `SELECT trace_id, name, start_ns, end_ns, is_error, COALESCE(status_message, ''),
+			COALESCE(session_id, ''), COALESCE(user_id, ''), attributes, COALESCE(parent_span_id, '')
+			FROM gateway_trace_spans
+			WHERE owner_id = $4 AND start_ns >= $1 AND start_ns < $3 AND name LIKE 'tool %'
+			ORDER BY start_ns DESC LIMIT $2`
+		args = []any{sinceNs, limit, untilNs, ownerID}
+	} else {
+		q = `SELECT trace_id, name, start_ns, end_ns, is_error, COALESCE(status_message, ''),
+			COALESCE(session_id, ''), COALESCE(user_id, ''), attributes, COALESCE(parent_span_id, '')
+			FROM gateway_trace_spans
+			WHERE start_ns >= $1 AND start_ns < $3 AND name LIKE 'tool %'
+			ORDER BY start_ns DESC LIMIT $2`
+		args = []any{sinceNs, limit, untilNs}
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -270,14 +287,14 @@ func (s *Store) ToolInsights(ctx context.Context, sinceNs, untilNs int64, appID 
 		return nil, err
 	}
 
-	if err := s.measureNextInput(ctx, sinceNs, untilNs, traceSet, calls); err != nil {
+	if err := s.measureNextInput(ctx, sinceNs, untilNs, ownerID, traceSet, calls); err != nil {
 		return nil, err
 	}
-	turns, err := s.toolTurns(ctx, sinceNs, traceSet)
+	turns, err := s.toolTurns(ctx, sinceNs, ownerID, traceSet)
 	if err != nil {
 		return nil, err
 	}
-	turnCount, err := s.countTurns(ctx, sinceNs, untilNs, appID)
+	turnCount, err := s.countTurns(ctx, sinceNs, untilNs, appID, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +332,7 @@ type modelCall struct {
 // them, in the same agent (same parent span). A round is every tool call between two model calls. It is not measured
 // when a model call is missing, when the input did not grow (the context was compacted), or when the conversation was
 // compacted in between. It reads stored spans only: nothing is added to a request.
-func (s *Store) measureNextInput(ctx context.Context, sinceNs, untilNs int64, traceSet map[string]bool, calls []*toolCall) error {
+func (s *Store) measureNextInput(ctx context.Context, sinceNs, untilNs int64, ownerID string, traceSet map[string]bool, calls []*toolCall) error {
 	if len(traceSet) == 0 {
 		return nil
 	}
@@ -324,10 +341,15 @@ func (s *Store) measureNextInput(ctx context.Context, sinceNs, untilNs int64, tr
 		ids = append(ids, id)
 	}
 	margin := int64(time.Hour)
-	rows, err := s.pool.Query(ctx, `SELECT trace_id, COALESCE(parent_span_id, ''), start_ns, attributes, COALESCE(events, '[]'), name
+	q := `SELECT trace_id, COALESCE(parent_span_id, ''), start_ns, attributes, COALESCE(events, '[]'), name
 		FROM gateway_trace_spans
-		WHERE trace_id = ANY($1) AND start_ns >= $2 AND start_ns < $3 AND (name LIKE 'chat %' OR parent_span_id IS NULL)`,
-		ids, sinceNs-margin, untilNs+margin)
+		WHERE trace_id = ANY($1) AND start_ns >= $2 AND start_ns < $3 AND (name LIKE 'chat %' OR parent_span_id IS NULL)`
+	args := []any{ids, sinceNs - margin, untilNs + margin}
+	if ownerID != "" {
+		q += " AND owner_id = $4"
+		args = append(args, ownerID)
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return err
 	}
@@ -408,7 +430,7 @@ func (s *Store) measureNextInput(ctx context.Context, sinceNs, untilNs int64, tr
 }
 
 // toolTurns reads the root span of each trace: the turn, with its app, session, user and status.
-func (s *Store) toolTurns(ctx context.Context, sinceNs int64, traceSet map[string]bool) (map[string]*turnInfo, error) {
+func (s *Store) toolTurns(ctx context.Context, sinceNs int64, ownerID string, traceSet map[string]bool) (map[string]*turnInfo, error) {
 	turns := map[string]*turnInfo{}
 	if len(traceSet) == 0 {
 		return turns, nil
@@ -417,9 +439,15 @@ func (s *Store) toolTurns(ctx context.Context, sinceNs int64, traceSet map[strin
 	for id := range traceSet {
 		ids = append(ids, id)
 	}
-	rows, err := s.pool.Query(ctx, `SELECT trace_id, COALESCE(app_id, ''), COALESCE(session_id, ''), COALESCE(user_id, ''), is_error, attributes
+	q := `SELECT trace_id, COALESCE(app_id, ''), COALESCE(session_id, ''), COALESCE(user_id, ''), is_error, attributes
 		FROM gateway_trace_spans
-		WHERE trace_id = ANY($1) AND parent_span_id IS NULL AND start_ns >= $2`, ids, sinceNs-int64(24*time.Hour))
+		WHERE trace_id = ANY($1) AND parent_span_id IS NULL AND start_ns >= $2`
+	args := []any{ids, sinceNs - int64(24*time.Hour)}
+	if ownerID != "" {
+		q += " AND owner_id = $3"
+		args = append(args, ownerID)
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -443,8 +471,13 @@ func (s *Store) toolTurns(ctx context.Context, sinceNs int64, traceSet map[strin
 	return turns, rows.Err()
 }
 
-func (s *Store) countTurns(ctx context.Context, sinceNs, untilNs int64, appID string) (int, error) {
+func (s *Store) countTurns(ctx context.Context, sinceNs, untilNs int64, appID, ownerID string) (int, error) {
 	var n int
+	if ownerID != "" {
+		err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM gateway_trace_spans
+			WHERE owner_id = $4 AND start_ns >= $1 AND start_ns < $3 AND parent_span_id IS NULL AND name = 'agent turn' AND ($2 = '' OR app_id = $2)`, sinceNs, appID, untilNs, ownerID).Scan(&n)
+		return n, err
+	}
 	err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM gateway_trace_spans
 		WHERE start_ns >= $1 AND start_ns < $3 AND parent_span_id IS NULL AND name = 'agent turn' AND ($2 = '' OR app_id = $2)`, sinceNs, appID, untilNs).Scan(&n)
 	return n, err

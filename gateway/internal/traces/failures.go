@@ -96,21 +96,48 @@ func causeOf(name, msg string) [4]string {
 const noReason = "no reason recorded"
 
 func (s *Store) Failures(ctx context.Context, sinceNs, untilNs int64, limit int) ([]Cause, int, error) {
-	rows, err := s.pool.Query(ctx, `WITH e AS (
-			SELECT trace_id, name, start_ns, status_message, session_id, user_id, CASE WHEN is_error THEN NULL ELSE attributes END AS attributes
-			FROM gateway_trace_spans
-			WHERE start_ns >= $1 AND start_ns < $3 AND (is_error OR name LIKE 'tool %report_problem')
-			ORDER BY start_ns DESC LIMIT $2
-		), t AS (
-			SELECT trace_id, MAX(session_id) AS session_id, MAX(user_id) AS user_id
-			FROM gateway_trace_spans
-			WHERE trace_id IN (SELECT DISTINCT trace_id FROM e)
-			GROUP BY trace_id
-		)
-		SELECT e.trace_id, e.name, e.start_ns, COALESCE(e.status_message, ''),
-		       COALESCE(NULLIF(e.session_id, ''), t.session_id, ''), COALESCE(NULLIF(e.user_id, ''), t.user_id, ''), e.attributes
-		FROM e LEFT JOIN t ON t.trace_id = e.trace_id
-		ORDER BY e.start_ns DESC`, sinceNs, limit, untilNs)
+	return s.FailuresFiltered(ctx, sinceNs, untilNs, "", limit)
+}
+
+func (s *Store) FailuresFiltered(ctx context.Context, sinceNs, untilNs int64, ownerID string, limit int) ([]Cause, int, error) {
+	var q string
+	var args []any
+	if ownerID != "" {
+		q = `WITH e AS (
+				SELECT trace_id, name, start_ns, status_message, session_id, user_id, CASE WHEN is_error THEN NULL ELSE attributes END AS attributes
+				FROM gateway_trace_spans
+				WHERE owner_id = $4 AND start_ns >= $1 AND start_ns < $3 AND (is_error OR name LIKE 'tool %report_problem')
+				ORDER BY start_ns DESC LIMIT $2
+			), t AS (
+				SELECT trace_id, MAX(session_id) AS session_id, MAX(user_id) AS user_id
+				FROM gateway_trace_spans
+				WHERE owner_id = $4 AND trace_id IN (SELECT DISTINCT trace_id FROM e)
+				GROUP BY trace_id
+			)
+			SELECT e.trace_id, e.name, e.start_ns, COALESCE(e.status_message, ''),
+			       COALESCE(NULLIF(e.session_id, ''), t.session_id, ''), COALESCE(NULLIF(e.user_id, ''), t.user_id, ''), e.attributes
+			FROM e LEFT JOIN t ON t.trace_id = e.trace_id
+			ORDER BY e.start_ns DESC`
+		args = []any{sinceNs, limit, untilNs, ownerID}
+	} else {
+		q = `WITH e AS (
+				SELECT trace_id, name, start_ns, status_message, session_id, user_id, CASE WHEN is_error THEN NULL ELSE attributes END AS attributes
+				FROM gateway_trace_spans
+				WHERE start_ns >= $1 AND start_ns < $3 AND (is_error OR name LIKE 'tool %report_problem')
+				ORDER BY start_ns DESC LIMIT $2
+			), t AS (
+				SELECT trace_id, MAX(session_id) AS session_id, MAX(user_id) AS user_id
+				FROM gateway_trace_spans
+				WHERE trace_id IN (SELECT DISTINCT trace_id FROM e)
+				GROUP BY trace_id
+			)
+			SELECT e.trace_id, e.name, e.start_ns, COALESCE(e.status_message, ''),
+			       COALESCE(NULLIF(e.session_id, ''), t.session_id, ''), COALESCE(NULLIF(e.user_id, ''), t.user_id, ''), e.attributes
+			FROM e LEFT JOIN t ON t.trace_id = e.trace_id
+			ORDER BY e.start_ns DESC`
+		args = []any{sinceNs, limit, untilNs}
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -172,11 +199,17 @@ func (s *Store) Failures(ctx context.Context, sinceNs, untilNs int64, limit int)
 		c.Traces, c.Sessions, c.Users = len(c.traces), len(c.sessions), len(c.users)
 		out = append(out, *c)
 	}
-	states, err := s.failureStates(ctx)
-	if err != nil {
-		return nil, 0, err
+	if ownerID == "" {
+		states, err := s.failureStates(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = applyStates(out, states, sinceNs, s.opt.Now().UnixNano(), s.opt.VerifyAfter)
+	} else {
+		for i := range out {
+			out[i].Status = "open"
+		}
 	}
-	out = applyStates(out, states, sinceNs, s.opt.Now().UnixNano(), s.opt.VerifyAfter)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Count != out[j].Count {
 			return out[i].Count > out[j].Count

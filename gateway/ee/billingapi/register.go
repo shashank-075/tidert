@@ -12,6 +12,7 @@ import (
 	"github.com/tidert/tidert/gateway/ee/billingdb"
 	"github.com/tidert/tidert/gateway/ee/products"
 	"github.com/tidert/tidert/gateway/internal/extension"
+	"github.com/tidert/tidert/gateway/internal/quota"
 	"github.com/tidert/tidert/gateway/internal/safego"
 	"github.com/tidert/tidert/gateway/internal/server/routes"
 )
@@ -120,7 +121,11 @@ func productGate(store *products.Store) extension.AccessGate {
 			writeProductBlock(w, block)
 			return nil, true
 		}
-		return r.WithContext(products.WithSubscription(r.Context(), sub)), true
+		ctx := products.WithSubscription(r.Context(), sub)
+		if hold := store.Hold(sub); hold != nil {
+			ctx = quota.WithWalletHold(ctx, hold)
+		}
+		return r.WithContext(ctx), true
 	}
 }
 

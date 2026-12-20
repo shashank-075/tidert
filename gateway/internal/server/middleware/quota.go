@@ -43,6 +43,9 @@ func RequireQuota(engine *quota.Engine, gate extension.AccessGate) func(http.Han
 				allowTrial := p.TokenType != "api_key" && (engine == nil || engine.CheckBlock(p.UserID) == nil)
 				if routedReq, routed := gate(w, r, p.UserID, appID, appOrigin, allowTrial); routed {
 					if routedReq != nil {
+						if hold := quota.WalletHoldFrom(routedReq.Context()); hold != nil {
+							defer hold.Release()
+						}
 						next.ServeHTTP(w, routedReq)
 					}
 					return
@@ -57,8 +60,23 @@ func RequireQuota(engine *quota.Engine, gate extension.AccessGate) func(http.Han
 			ctx := quota.WithSessionID(r.Context(), wire.Header(r.Header, "Session-Id"))
 			r = r.WithContext(ctx)
 			block, overageMode, release := engine.Admit(r.Context(), p.UserID)
+			if block != nil && block.Reason == "wallet_in_use" {
+				quota.WaitForWallet(r.Context(), func() bool {
+					block, overageMode, release = engine.Admit(r.Context(), p.UserID)
+					return block == nil || block.Reason != "wallet_in_use"
+				})
+			}
 			if block == nil {
-				defer release()
+				hold := (*quota.WalletHold)(nil)
+				if overageMode {
+					hold = engine.HoldWallet(p.UserID, release)
+				}
+				if hold != nil {
+					defer hold.Release()
+					r = r.WithContext(quota.WithWalletHold(r.Context(), hold))
+				} else {
+					defer release()
+				}
 				if overageMode {
 					// Plan is exhausted but the USD wallet is covering this
 					// request — tag it so the async recorder debits the wallet
@@ -77,10 +95,14 @@ func RequireQuota(engine *quota.Engine, gate extension.AccessGate) func(http.Han
 			w.Header().Set("X-Quota-Current", strconv.FormatFloat(block.Actual, 'f', -1, 64))
 			retryAfter := block.BlockedUntil.UTC().Format("2006-01-02T15:04:05Z")
 			w.Header().Set("X-Quota-Reset", retryAfter)
-			if wait := time.Until(block.BlockedUntil); wait > 0 && wait < time.Minute {
+			status := http.StatusTooManyRequests
+			if block.Reason == "wallet_empty" {
+				status = http.StatusPaymentRequired
+			}
+			if wait := time.Until(block.BlockedUntil); status != http.StatusPaymentRequired && wait > 0 && wait < time.Minute {
 				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 			}
-			w.WriteHeader(http.StatusTooManyRequests)
+			w.WriteHeader(status)
 			// "error" is the OpenAI-shape block standard clients parse;
 			// "detail" keeps the machine-readable legacy structure. The
 			// structured fields ALSO ride in error.param (JSON string —
@@ -96,9 +118,13 @@ func RequireQuota(engine *quota.Engine, gate extension.AccessGate) func(http.Han
 				message, errType = "This service is temporarily unavailable.", "project_balance_exhausted"
 			}
 			if block.Reason == "wallet_in_use" {
-				message, errType = "The remaining balance is held by requests in progress. Retry in a moment.", "wallet_in_use"
+				message, errType = "Too many requests at once for the remaining credit. Retry in a moment.", "wallet_in_use"
+			}
+			if block.Reason == "wallet_empty" {
+				message, errType = "Insufficient wallet balance. Top up your account to continue.", "insufficient_balance"
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
+				"type": "error",
 				"error": map[string]any{
 					"message": message,
 					"type":    errType,

@@ -10,6 +10,7 @@ import (
 // OccurrenceQuery picks the failures of one cause, newest first. BeforeNs
 // pages: pass the NextBeforeNs of the previous page.
 type OccurrenceQuery struct {
+	OwnerID  string
 	SinceNs  int64
 	BeforeNs int64
 	Kind     string
@@ -64,7 +65,7 @@ func (s *Store) Occurrences(ctx context.Context, q OccurrenceQuery) ([]Occurrenc
 	before := q.BeforeNs
 	var out []Occurrence
 	for len(out) <= q.Limit {
-		batch, scanned, err := s.failedSpans(ctx, q.Kind == "reported", name, q.SinceNs, before)
+		batch, scanned, err := s.failedSpans(ctx, q.Kind == "reported", name, q.OwnerID, q.SinceNs, before)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -77,7 +78,7 @@ func (s *Store) Occurrences(ctx context.Context, q OccurrenceQuery) ([]Occurrenc
 				match = append(match, o)
 			}
 		}
-		if err := s.describe(ctx, match); err != nil {
+		if err := s.describe(ctx, match, q.OwnerID); err != nil {
 			return nil, 0, err
 		}
 		for _, o := range match {
@@ -103,17 +104,30 @@ type spanBatch struct {
 
 // failedSpans reads a batch of the failed spans named name or, for
 // problems agents report, of the report spans, with each one's cause.
-func (s *Store) failedSpans(ctx context.Context, reported bool, name string, sinceNs, beforeNs int64) (spanBatch, int, error) {
+func (s *Store) failedSpans(ctx context.Context, reported bool, name, ownerID string, sinceNs, beforeNs int64) (spanBatch, int, error) {
 	var b spanBatch
 	which := `is_error AND name = $1`
 	if reported {
 		which = `name LIKE 'tool %report_problem' AND $1 <> ''`
 	}
-	rows, err := s.pool.Query(ctx, `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), start_ns, end_ns, COALESCE(status_message, ''),
-			COALESCE(session_id, ''), COALESCE(user_id, ''), COALESCE(app_id, ''), attributes, name
-		FROM gateway_trace_spans
-		WHERE `+which+` AND start_ns >= $2 AND start_ns < $3
-		ORDER BY start_ns DESC LIMIT $4`, name, sinceNs, beforeNs, occurrenceScan)
+	var q string
+	var args []any
+	if ownerID != "" {
+		q = `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), start_ns, end_ns, COALESCE(status_message, ''),
+				COALESCE(session_id, ''), COALESCE(user_id, ''), COALESCE(app_id, ''), attributes, name
+			FROM gateway_trace_spans
+			WHERE owner_id = $5 AND ` + which + ` AND start_ns >= $2 AND start_ns < $3
+			ORDER BY start_ns DESC LIMIT $4`
+		args = []any{name, sinceNs, beforeNs, occurrenceScan, ownerID}
+	} else {
+		q = `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), start_ns, end_ns, COALESCE(status_message, ''),
+				COALESCE(session_id, ''), COALESCE(user_id, ''), COALESCE(app_id, ''), attributes, name
+			FROM gateway_trace_spans
+			WHERE ` + which + ` AND start_ns >= $2 AND start_ns < $3
+			ORDER BY start_ns DESC LIMIT $4`
+		args = []any{name, sinceNs, beforeNs, occurrenceScan}
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return b, 0, err
 	}
@@ -155,7 +169,7 @@ type around struct {
 
 // describe fills each occurrence from the spans around it: its agent turn,
 // the model calls of that turn, and the trace's user and conversation.
-func (s *Store) describe(ctx context.Context, occ []Occurrence) error {
+func (s *Store) describe(ctx context.Context, occ []Occurrence, ownerID string) error {
 	if len(occ) == 0 {
 		return nil
 	}
@@ -167,9 +181,15 @@ func (s *Store) describe(ctx context.Context, occ []Occurrence) error {
 		}
 	}
 	traceIDs, parents := keys(traceSet), keys(parentSet)
-	rows, err := s.pool.Query(ctx, `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), name, start_ns, end_ns, attributes
+	q1 := `SELECT trace_id, span_id, COALESCE(parent_span_id, ''), name, start_ns, end_ns, attributes
 		FROM gateway_trace_spans
-		WHERE trace_id = ANY($1) AND (span_id = ANY($2) OR (parent_span_id = ANY($2) AND name LIKE 'chat %'))`, traceIDs, parents)
+		WHERE trace_id = ANY($1) AND (span_id = ANY($2) OR (parent_span_id = ANY($2) AND name LIKE 'chat %'))`
+	a1 := []any{traceIDs, parents}
+	if ownerID != "" {
+		q1 += " AND owner_id = $3"
+		a1 = append(a1, ownerID)
+	}
+	rows, err := s.pool.Query(ctx, q1, a1...)
 	if err != nil {
 		return err
 	}
@@ -190,8 +210,15 @@ func (s *Store) describe(ctx context.Context, occ []Occurrence) error {
 		return err
 	}
 	who := map[string][3]string{}
-	rows, err = s.pool.Query(ctx, `SELECT trace_id, COALESCE(MAX(user_id), ''), COALESCE(MAX(session_id), ''), COALESCE(MAX(app_id), '')
-		FROM gateway_trace_spans WHERE trace_id = ANY($1) GROUP BY trace_id`, traceIDs)
+	q2 := `SELECT trace_id, COALESCE(MAX(user_id), ''), COALESCE(MAX(session_id), ''), COALESCE(MAX(app_id), '')
+		FROM gateway_trace_spans WHERE trace_id = ANY($1)`
+	a2 := []any{traceIDs}
+	if ownerID != "" {
+		q2 += " AND owner_id = $2"
+		a2 = append(a2, ownerID)
+	}
+	q2 += " GROUP BY trace_id"
+	rows, err = s.pool.Query(ctx, q2, a2...)
 	if err != nil {
 		return err
 	}

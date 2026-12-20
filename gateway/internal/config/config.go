@@ -63,6 +63,7 @@ type Config struct {
 	// Without it /metrics is closed unless MetricsPublic opens it to all.
 	MetricsToken  string
 	MetricsPublic bool
+	ModelsPublic  bool
 
 	// PProf debug endpoints (off by default).
 	PProfEnabled bool
@@ -184,6 +185,7 @@ func Load() Config {
 		AppURL:        getString("TIDE_GATEWAY_APP_URL", ""),
 		MetricsToken:  getString("TIDE_GATEWAY_METRICS_TOKEN", ""),
 		MetricsPublic: getString("TIDE_GATEWAY_METRICS_PUBLIC", "") == "1",
+		ModelsPublic:  getString("TIDE_GATEWAY_MODELS_PUBLIC", "") == "1" || strings.EqualFold(getString("TIDE_GATEWAY_MODELS_PUBLIC", ""), "true"),
 		AppName:       getString("TIDE_GATEWAY_APP_NAME", ""),
 
 		TLSCertFile: getString("TIDE_GATEWAY_TLS_CERT_FILE", ""),

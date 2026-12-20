@@ -18,18 +18,8 @@ const serviceProofHeader = "X-Runtime-Service"
 func RequireAuth(v *auth.Verifier, embedProof string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			authHeader := r.Header.Get("Authorization")
-			if authHeader == "" {
-				rejectAuth(w, "missing_or_malformed_authorization_header")
-				return
-			}
-			parts := strings.SplitN(authHeader, " ", 2)
-			if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-				rejectAuth(w, "missing_or_malformed_authorization_header")
-				return
-			}
-			token := strings.TrimSpace(parts[1])
-			if token == "" {
+			token, ok := extractAuthToken(r)
+			if !ok {
 				rejectAuth(w, "missing_or_malformed_authorization_header")
 				return
 			}
@@ -53,21 +43,58 @@ func RequireAuth(v *auth.Verifier, embedProof string) func(http.Handler) http.Ha
 	}
 }
 
+func extractAuthToken(r *http.Request) (string, bool) {
+	if authHeader := r.Header.Get("Authorization"); authHeader != "" {
+		const prefixLen = len("Bearer ")
+		if len(authHeader) <= prefixLen {
+			return "", false
+		}
+		prefix := authHeader[:prefixLen]
+		if prefix != "Bearer " && !strings.EqualFold(prefix, "Bearer ") {
+			return "", false
+		}
+		token := strings.TrimSpace(authHeader[prefixLen:])
+		return token, token != ""
+	}
+	if apiKey := strings.TrimSpace(r.Header.Get("X-Api-Key")); apiKey != "" {
+		return apiKey, true
+	}
+	return "", false
+}
+
 func rejectAuth(w http.ResponseWriter, detail string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("WWW-Authenticate", "Bearer")
 	w.WriteHeader(http.StatusUnauthorized)
-	_ = json.NewEncoder(w).Encode(map[string]any{"detail": detail})
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"type":   "error",
+		"detail": detail,
+		"error": map[string]any{
+			"type":    "authentication_error",
+			"message": authMessage(detail),
+		},
+	})
+}
+
+func authMessage(detail string) string {
+	switch {
+	case detail == "missing_or_malformed_authorization_header":
+		return "No API key provided. Send it in the Authorization header: Bearer <your key>."
+	case strings.HasSuffix(detail, "api_key_not_found"):
+		return "Invalid API key. It may have been revoked or may have expired."
+	}
+	return detail
 }
 
 var embedUserRoutes = map[string]string{
-	"/v1/chat/completions":     http.MethodPost,
-	"/v1/completions":          http.MethodPost,
-	"/v1/responses":            http.MethodPost,
-	"/v1/messages":             http.MethodPost,
-	"/v1/embeddings":           http.MethodPost,
-	"/v1/audio/transcriptions": http.MethodPost,
-	"/v1/models":               http.MethodGet,
+	"/v1/chat/completions":      http.MethodPost,
+	"/v1/completions":           http.MethodPost,
+	"/v1/responses":             http.MethodPost,
+	"/v1/messages":              http.MethodPost,
+	"/v1/messages/count_tokens": http.MethodPost,
+	"/v1/embeddings":            http.MethodPost,
+	"/v1/audio/transcriptions":  http.MethodPost,
+	"/v1/models":                http.MethodGet,
 }
 
 func serviceProofValid(r *http.Request, want string) bool {

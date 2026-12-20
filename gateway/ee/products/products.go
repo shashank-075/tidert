@@ -14,6 +14,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"github.com/tidert/tidert/gateway/internal/db"
+	"github.com/tidert/tidert/gateway/internal/quota"
 )
 
 const DefaultCreditsPerUSD = 500
@@ -220,6 +221,7 @@ type Store struct {
 	subs    map[string]map[string]Subscription
 	used    map[string]float64
 	pending map[string]float64
+	holds   *quota.CreditHolds
 	loaded  time.Time
 	done    chan struct{}
 }
@@ -233,6 +235,7 @@ func NewStore(pool *db.Pool, catalog []Product) *Store {
 		subs:     map[string]map[string]Subscription{},
 		used:     map[string]float64{},
 		pending:  map[string]float64{},
+		holds:    quota.NewCreditHolds(),
 	}
 	for i := range s.catalog {
 		for _, a := range s.catalog[i].Apps {
@@ -577,6 +580,23 @@ func (s *Store) Record(sub Subscription, costUSD float64) {
 	s.used[k] += costUSD
 	s.pending[k] += costUSD
 	s.mu.Unlock()
+}
+
+// Hold opens the hold of one request on the credits left in sub's period.
+func (s *Store) Hold(sub Subscription) *quota.WalletHold {
+	p := s.Product(sub.Product)
+	if p == nil {
+		return nil
+	}
+	tier := p.Tier(sub.Tier)
+	if tier == nil {
+		return nil
+	}
+	start, _ := sub.Window(time.Now())
+	total := tier.Credits / p.Credits(1)
+	return s.holds.Hold(usageKey(sub.UserID, sub.Product, start),
+		func() float64 { return total - s.Used(sub) },
+		func(cost float64) { s.Record(sub, cost) })
 }
 
 func (s *Store) Put(sub Subscription) {

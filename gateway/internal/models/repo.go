@@ -81,6 +81,7 @@ type Repo struct {
 	cache              sync.Map
 	listCache          atomic.Pointer[cachedList]
 	listAvailableCache atomic.Pointer[cachedList]
+	availableGen       atomic.Uint64
 	sf                 singleflight.Group
 	ttl                time.Duration
 }
@@ -93,6 +94,7 @@ type cachedModel struct {
 type cachedList struct {
 	value    []Model
 	expireAt time.Time
+	gen      uint64
 }
 
 func NewRepo(pool *db.Pool, ttl time.Duration) *Repo {
@@ -115,6 +117,7 @@ func (r *Repo) InvalidateAll() {
 	})
 	r.listCache.Store(nil)
 	r.listAvailableCache.Store(nil)
+	r.availableGen.Add(1)
 }
 
 func (r *Repo) Get(ctx context.Context, alias string) (Model, error) {
@@ -314,10 +317,15 @@ func (r *Repo) queryList(ctx context.Context) ([]Model, error) {
 // Same allocation pattern + 30s cache as List(); the filter adds a single
 // JOIN + EXISTS subquery, both keyed on indexed columns.
 func (r *Repo) ListAvailable(ctx context.Context) ([]Model, error) {
+	list, _, err := r.ListAvailableWithGen(ctx)
+	return list, err
+}
+
+func (r *Repo) ListAvailableWithGen(ctx context.Context) ([]Model, uint64, error) {
 	now := time.Now()
 	if c := r.listAvailableCache.Load(); c != nil && c.value != nil {
 		if now.Before(c.expireAt) {
-			return c.value, nil
+			return c.value, c.gen, nil
 		}
 		if now.Before(c.expireAt.Add(r.ttl)) {
 			safego.Go("models.refreshListAvailable", func() {
@@ -327,22 +335,23 @@ func (r *Repo) ListAvailable(ctx context.Context) ([]Model, error) {
 					return r.queryListAvailable(bg)
 				})
 			})
-			return c.value, nil
+			return c.value, c.gen, nil
 		}
 	}
 	val, err, _ := r.sf.Do("list_available", func() (any, error) {
 		if c := r.listAvailableCache.Load(); c != nil && c.value != nil && time.Now().Before(c.expireAt) {
-			return c.value, nil
+			return c, nil
 		}
 		return r.queryListAvailable(ctx)
 	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return val.([]Model), nil
+	cl := val.(*cachedList)
+	return cl.value, cl.gen, nil
 }
 
-func (r *Repo) queryListAvailable(ctx context.Context) ([]Model, error) {
+func (r *Repo) queryListAvailable(ctx context.Context) (*cachedList, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT m.alias, m.provider_slug, m.real_model_id,
 		       COALESCE(m.cost_per_1k_input_tokens, 0)::float8,
@@ -420,9 +429,14 @@ func (r *Repo) queryListAvailable(ctx context.Context) ([]Model, error) {
 		return nil, err
 	}
 
-	r.listAvailableCache.Store(&cachedList{value: out, expireAt: time.Now().Add(r.ttl)})
+	cl := &cachedList{
+		value:    out,
+		expireAt: time.Now().Add(r.ttl),
+		gen:      r.availableGen.Add(1),
+	}
+	r.listAvailableCache.Store(cl)
 
-	return out, nil
+	return cl, nil
 }
 
 func (m Model) ComputeCost(promptTokens, completionTokens, cacheReadTokens, cacheWriteTokens int, audioSeconds float64) float64 {

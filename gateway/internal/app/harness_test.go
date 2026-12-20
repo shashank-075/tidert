@@ -39,7 +39,7 @@ type upstream struct {
 func newUpstream(t *testing.T) *upstream {
 	u := &upstream{t: t}
 	u.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || !(strings.HasSuffix(r.URL.Path, "/chat/completions") || strings.HasSuffix(r.URL.Path, "/messages")) {
+		if r.Method != http.MethodPost || !(strings.HasSuffix(r.URL.Path, "/chat/completions") || strings.HasSuffix(r.URL.Path, "/messages") || strings.HasSuffix(r.URL.Path, "/embeddings") || strings.HasSuffix(r.URL.Path, "/responses")) {
 			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"up-model","object":"model"}]}`))
 			return
 		}

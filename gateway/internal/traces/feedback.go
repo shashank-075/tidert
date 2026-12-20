@@ -78,6 +78,7 @@ func (s *Store) AddFeedback(ctx context.Context, f Feedback) (Feedback, error) {
 
 // FeedbackQuery picks feedback, newest first. BeforeID pages.
 type FeedbackQuery struct {
+	OwnerID  string
 	SinceNs  int64
 	UntilNs  int64
 	BeforeID int64
@@ -124,6 +125,9 @@ func (s *Store) ListFeedback(ctx context.Context, q FeedbackQuery) ([]Feedback, 
 	}
 	if q.BeforeID > 0 {
 		add("id < ?", q.BeforeID)
+	}
+	if q.OwnerID != "" {
+		add("owner_id = ?", q.OwnerID)
 	}
 	if q.TraceID != "" {
 		add("trace_id = ?", q.TraceID)
@@ -187,9 +191,23 @@ type FeedbackSummary struct {
 }
 
 func (s *Store) SummarizeFeedback(ctx context.Context, sinceNs, untilNs int64) (FeedbackSummary, error) {
+	return s.SummarizeFeedbackFiltered(ctx, sinceNs, untilNs, "")
+}
+
+func (s *Store) SummarizeFeedbackFiltered(ctx context.Context, sinceNs, untilNs int64, ownerID string) (FeedbackSummary, error) {
 	sum := FeedbackSummary{Labels: map[string]int{}, PerDay: map[string]map[string]int{}}
-	rows, err := s.pool.Query(ctx, `SELECT kind, COALESCE(score, 0), label, reviewed_ns IS NULL, created_ns
-		FROM gateway_trace_feedback WHERE created_ns >= $1 AND created_ns < $2`, sinceNs, untilNs)
+	var q string
+	var args []any
+	if ownerID != "" {
+		q = `SELECT kind, COALESCE(score, 0), label, reviewed_ns IS NULL, created_ns
+			FROM gateway_trace_feedback WHERE owner_id = $3 AND created_ns >= $1 AND created_ns < $2`
+		args = []any{sinceNs, untilNs, ownerID}
+	} else {
+		q = `SELECT kind, COALESCE(score, 0), label, reviewed_ns IS NULL, created_ns
+			FROM gateway_trace_feedback WHERE created_ns >= $1 AND created_ns < $2`
+		args = []any{sinceNs, untilNs}
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return sum, err
 	}

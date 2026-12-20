@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -63,7 +64,7 @@ func (h *VideosHandler) Generate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	upstreamCtx, cancel := context.WithTimeout(r.Context(), time.Duration(h.RequestTimeoutS)*time.Second)
+	upstreamCtx, cancel := context.WithTimeout(quota.BilledToTheEnd(r.Context()), time.Duration(h.RequestTimeoutS)*time.Second)
 	defer cancel()
 
 	resolved, err := h.Registry.ResolveVideo(upstreamCtx, req.Model)
@@ -84,6 +85,12 @@ func (h *VideosHandler) Generate(w http.ResponseWriter, r *http.Request) {
 		AspectRat:  req.AspectRatio,
 		Seed:       req.Seed,
 		Extra:      req.Extra,
+	}
+
+	if !reserveMedia(w, r, modelsOf(h.Models), req.Model, func(models.Model) models.Usage {
+		return models.Usage{AudioSeconds: longestVideo(req)}
+	}) {
+		return
 	}
 
 	startedAt := time.Now()
@@ -110,6 +117,23 @@ func (h *VideosHandler) Generate(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 	h.recordUsage(r.Context(), r, req.Model, req.Prompt, out.DurationS, time.Since(startedAt))
+}
+
+const defaultVideoSeconds = 10
+
+// longestVideo is the length asked for, under either name a provider reads.
+func longestVideo(req videoGenerateRequestPayload) float64 {
+	longest := float64(req.Duration)
+	for _, name := range [...]string{"duration", "duration_seconds", "seconds"} {
+		var n float64
+		if _, err := fmt.Sscanf(fmt.Sprint(req.Extra[name]), "%g", &n); err == nil {
+			longest = max(longest, n)
+		}
+	}
+	if longest <= 0 {
+		return defaultVideoSeconds
+	}
+	return longest
 }
 
 func (h *VideosHandler) generateSSE(
@@ -154,7 +178,7 @@ func (h *VideosHandler) generateSSE(
 			if err := writeSSE(w, "progress", map[string]any{
 				"status":    "running",
 				"elapsed_s": elapsed,
-			}); err != nil {
+			}); err != nil && quota.WalletHoldFrom(r.Context()) == nil {
 				return
 			}
 			if flusher != nil {
@@ -213,7 +237,7 @@ func (h *VideosHandler) recordUsage(ctx context.Context, r *http.Request, modelA
 		h.GlobalCost.Record(c.charge.Upstream)
 	}
 	if h.Quota != nil && userID != "" {
-		h.Quota.Record(userID, []quota.Increment{
+		quota.Settle(r.Context(), h.Quota, userID, []quota.Increment{
 			{Metric: "requests", Delta: 1},
 			{Metric: "videos", Delta: 1},
 			{Metric: "video_seconds", Delta: durationS},

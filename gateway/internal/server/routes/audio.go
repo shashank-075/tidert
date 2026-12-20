@@ -143,7 +143,16 @@ func (h *AudioHandler) Transcriptions(w http.ResponseWriter, r *http.Request) {
 		filename = header.Filename
 	}
 
-	respBody, latencyMS, status, ferr := h.forward(r.Context(), resolved, audioBytes, filename, model, language, prompt, "verbose_json", temperature)
+	if hold := quota.WalletHoldFrom(r.Context()); hold != nil && modelEntry != nil {
+		longest := float64(size) / 1000
+		atMost := longest / 60 * modelEntry.CostPerMinuteAudio * max(modelEntry.TokenMultiplier, 1)
+		if _, outcome := hold.Reserve(r.Context(), atMost, 0, 0, true); outcome != quota.Reserved {
+			quota.WriteWalletRefusal(w, r.Context(), outcome)
+			return
+		}
+	}
+
+	respBody, latencyMS, status, ferr := h.forward(billedToTheEnd(r.Context(), false), resolved, audioBytes, filename, model, language, prompt, "verbose_json", temperature)
 	if ferr != nil {
 		h.record(p.UserID, modelEntry, 0, 0, latencyMS, "upstream_error", attribution(r))
 		writeJSON(w, status, errPayload("upstream_error", ferr.Error()))
@@ -179,7 +188,7 @@ func (h *AudioHandler) Transcriptions(w http.ResponseWriter, r *http.Request) {
 		if cost > 0 {
 			incs = append(incs, quota.Increment{Metric: "cost_usd", Delta: cost})
 		}
-		h.Quota.Record(p.UserID, incs)
+		quota.Settle(r.Context(), h.Quota, p.UserID, incs)
 	}
 
 	switch responseFormat {

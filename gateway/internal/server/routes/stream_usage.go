@@ -11,6 +11,7 @@ import (
 
 	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/models"
+	"github.com/tidert/tidert/gateway/internal/quota"
 	"github.com/tidert/tidert/gateway/internal/truncation"
 )
 
@@ -167,7 +168,10 @@ func (h *ChatHandler) recordStreamEnd(r *http.Request, req *schemas.BifrostChatR
 // cancellation.
 func usageLater(r *http.Request, fn func(*http.Request)) {
 	detached := r.WithContext(context.WithoutCancel(r.Context()))
+	hold := quota.WalletHoldFrom(r.Context())
+	hold.Retain()
 	go func() {
+		defer hold.Release()
 		defer func() {
 			if rec := recover(); rec != nil {
 				log.Error().Interface("panic", rec).Msg("usage: counting the tokens of a call failed")

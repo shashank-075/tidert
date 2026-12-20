@@ -64,6 +64,32 @@ type realtimeUsage struct {
 	audioInputSec    atomic.Uint64 // milliseconds (Uint64 for atomic add)
 	audioOutputSec   atomic.Uint64
 	totalTokens      atomic.Uint64
+
+	chargedUSD float64
+}
+
+// biggestResponse is what a session keeps aside for the response to come.
+func biggestResponse(models.Model) models.Usage {
+	return models.Usage{PromptTokens: 8000, CompletionTokens: 4096}
+}
+
+// payResponse charges what the session has used since the last response on the
+// balance that pays for it, and reports whether it covers one more.
+func (h *RealtimeHandler) payResponse(ctx context.Context, model string, u *realtimeUsage) bool {
+	hold := quota.WalletHoldFrom(ctx)
+	if hold == nil {
+		return true
+	}
+	used := chargeMedia(ctx, modelsOf(h.Models), model, u.tokens).charge.Billed
+	hold.Charge(used - u.chargedUSD)
+	u.chargedUSD = max(u.chargedUSD, used)
+	next := chargeMedia(ctx, modelsOf(h.Models), model, biggestResponse).charge.Billed
+	_, outcome := hold.Reserve(ctx, next, 0, 0, true)
+	return outcome == quota.Reserved
+}
+
+func (u *realtimeUsage) tokens(models.Model) models.Usage {
+	return models.Usage{PromptTokens: int(u.promptTokens.Load()), CompletionTokens: int(u.completionTokens.Load())}
 }
 
 // Open handles GET /v1/realtime (Upgrade: websocket). The path is
@@ -132,6 +158,10 @@ func (h *RealtimeHandler) Open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !reserveMedia(w, r, modelsOf(h.Models), model, biggestResponse) {
+		return
+	}
+
 	patterns := realtimeOriginPatterns(h.AllowedOrigins)
 	clientConn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		CompressionMode:    websocket.CompressionDisabled,
@@ -180,7 +210,7 @@ func (h *RealtimeHandler) Open(w http.ResponseWriter, r *http.Request) {
 	// upstream -> client
 	go func() {
 		defer func() { doneC <- struct{}{} }()
-		h.pumpUpstreamToClient(pumpCtx, upstream, clientConn, usage, &lastActivity)
+		h.pumpUpstreamToClient(pumpCtx, upstream, clientConn, usage, &lastActivity, model)
 	}()
 
 	uid, admin := "", false
@@ -299,8 +329,10 @@ func (h *RealtimeHandler) pumpUpstreamToClient(
 	client *websocket.Conn,
 	u *realtimeUsage,
 	lastActivity *atomic.Int64,
+	model string,
 ) {
 	for {
+		funded := true
 		frame, err := upstream.Read(ctx)
 		if err != nil {
 			return
@@ -314,6 +346,7 @@ func (h *RealtimeHandler) pumpUpstreamToClient(
 				u.audioOutputSec.Add(100)
 			case "response.done":
 				updateUsageFromDone(frame.Data, u)
+				funded = h.payResponse(ctx, model, u)
 			}
 		}
 		mt := websocket.MessageText
@@ -321,6 +354,10 @@ func (h *RealtimeHandler) pumpUpstreamToClient(
 			mt = websocket.MessageBinary
 		}
 		if err := client.Write(ctx, mt, frame.Data); err != nil {
+			return
+		}
+		if !funded {
+			writeWSClosing(client, "quota_exceeded", "the remaining credit does not cover another response")
 			return
 		}
 	}
@@ -406,7 +443,7 @@ func (h *RealtimeHandler) recordUsage(ctx context.Context, r *http.Request, mode
 	c := chargeMedia(ctx, modelsOf(h.Models), modelAlias, func(models.Model) models.Usage {
 		return models.Usage{PromptTokens: prompt, CompletionTokens: completion}
 	})
-	costUSD := c.charge.Billed
+	costUSD := c.charge.Billed - u.chargedUSD
 	e := db.UsageEvent{
 		UserID:               userID,
 		Kind:                 "realtime",
@@ -425,7 +462,7 @@ func (h *RealtimeHandler) recordUsage(ctx context.Context, r *http.Request, mode
 		h.GlobalCost.Record(c.charge.Upstream)
 	}
 	if h.Quota != nil && userID != "" {
-		h.Quota.Record(userID, []quota.Increment{
+		quota.Settle(r.Context(), h.Quota, userID, []quota.Increment{
 			{Metric: "requests", Delta: 1},
 			{Metric: "realtime_sessions", Delta: 1},
 			{Metric: "audio_seconds", Delta: audioInS + audioOutS},

@@ -105,6 +105,20 @@ func (s *Store) CallContent(ctx context.Context, spanID string) (StoredContent, 
 	return c, err
 }
 
+func (s *Store) CallContentForOwner(ctx context.Context, spanID, ownerID string) (StoredContent, error) {
+	var c StoredContent
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE(c.input, ''), COALESCE(c.output, ''), c.input_bytes, c.output_bytes, c.truncated
+		FROM gateway_trace_content c
+		WHERE c.span_id = $1 AND EXISTS (
+			SELECT 1 FROM gateway_trace_spans s WHERE s.span_id = c.span_id AND s.owner_id = $2
+		)`, spanID, ownerID).
+		Scan(&c.Input, &c.Output, &c.InputLen, &c.OutputLen, &c.Truncated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, ErrNoContent
+	}
+	return c, err
+}
+
 // ContentEnabled says whether this gateway keeps what model calls received and answered.
 func (s *Store) ContentEnabled() bool { return s != nil && s.content != nil }
 

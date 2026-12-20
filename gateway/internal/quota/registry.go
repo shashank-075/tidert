@@ -465,6 +465,9 @@ func mergeDefs(base, override *Definition) *Definition {
 	if override.Transcriptions != nil {
 		out.Transcriptions = mergeMetric(out.Transcriptions, override.Transcriptions)
 	}
+	if override.PrepaidOnly != nil {
+		out.PrepaidOnly = override.PrepaidOnly
+	}
 	return &out
 }
 
