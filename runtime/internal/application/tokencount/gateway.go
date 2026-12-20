@@ -58,7 +58,8 @@ func (g *GatewayCounter) countOne(ctx context.Context, text, provider, model, ga
 	if err != nil {
 		return 0, err
 	}
-	endpoint := strings.TrimRight(gatewayURL, "/") + "/v1/count_tokens"
+	// The configured address may already end with /v1, as an OpenAI-compatible base URL does.
+	endpoint := strings.TrimSuffix(strings.TrimRight(gatewayURL, "/"), "/v1") + "/v1/count_tokens"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return 0, err
