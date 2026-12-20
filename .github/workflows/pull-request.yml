@@ -41,6 +41,20 @@ jobs:
             deps
           requireScope: false
 
+  no-ai-attribution:
+    name: No AI tool credited
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/no-ai-attribution.sh "${{ github.repository }}" "${{ github.event.pull_request.number }}"
+
   # Accepted once per person: a merged pull request with the box ticked counts for the next ones.
   cla:
     name: Contributor agreement accepted

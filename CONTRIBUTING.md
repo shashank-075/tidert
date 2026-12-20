@@ -17,6 +17,11 @@ make build
 make run
 ```
 
+TideRT credits the people who contribute, not their tools. Write with any assistant you like, but no commit may name an AI tool as its author or co-author: a check of the pull request refuses it. Two settings do it for you:
+
+- `git config core.hooksPath .githooks` removes the lines that Claude Code, Cursor, Copilot and others add to a commit message.
+- Claude Code reads `.claude/settings.json` of this repository, which already turns its credit lines off.
+
 ## Find your way
 
 [runtime/ARCHITECTURE.md](runtime/ARCHITECTURE.md) maps the code and the path of a message. Issues labelled `good first issue` are scoped for a first contribution. Questions while you work: ask on [Discord](https://tidert.com/discord).
