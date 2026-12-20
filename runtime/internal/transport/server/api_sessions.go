@@ -783,7 +783,9 @@ var errStillSaving = errors.New("the conversation's last messages are still bein
 // them are written.
 func (d *Daemon) eraseSession(ctx context.Context, appID, sid string) error {
 	for _, s := range d.sessionFamily(sid) {
+		d.sessionStore.Erase(s)
 		if err := d.sessionStore.FlushSession(ctx, s); err != nil {
+			d.sessionStore.Unerase(s)
 			return errStillSaving
 		}
 		d.sessionStore.DropFD(s)
