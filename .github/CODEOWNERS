@@ -29,7 +29,6 @@
 /runtime/internal/infrastructure/modules/bash/sandbox*         @tidert/tools-integrations @tidert/security
 /runtime/internal/infrastructure/cgjail/                       @tidert/security
 /gateway/internal/auth/                         @tidert/models-gateway @tidert/security
-/SECURITY.md                                    @tidert/security
 
 # Releases and infrastructure.
 /.github/                                       @tidert/releases
@@ -46,6 +45,10 @@
 /LICENSE_EE.md                                  @mbathe
 /NOTICE                                         @mbathe
 /TRADEMARKS.md                                  @mbathe
+/CODE_OF_CONDUCT.md                              @mbathe
+/SECURITY.md                                    @mbathe
+/.github/CODEOWNERS                             @mbathe
+/.github/rulesets/                              @mbathe
 /**/LICENSE                                     @mbathe
 /**/ee/                                         @mbathe
 *.ee.*                                          @mbathe
