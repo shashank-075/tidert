@@ -58,7 +58,7 @@ jobs:
   # Accepted once per person: a merged pull request with the box ticked counts for the next ones.
   cla:
     name: Contributor agreement accepted
-    if: ${{ !contains(fromJSON('["mbathe", "dependabot[bot]"]'), github.event.pull_request.user.login) }}
+    if: ${{ !contains(fromJSON('["mbathe", "dependabot[bot]", "3dw1np", "armelCPU", "chenxiaokeng666-prog", "ezherulutas"]'), github.event.pull_request.user.login) }}
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
