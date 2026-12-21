@@ -69,7 +69,14 @@ const config = {
             "reference/api/**",
           ],
         },
-        blog: false,
+        blog: {
+          routeBasePath: "/blog",
+          blogTitle: "TideRT blog",
+          blogDescription: "Notes from building an open-source runtime for AI agents in production.",
+          showReadingTime: true,
+          postsPerPage: 10,
+          onInlineAuthors: "ignore",
+        },
         theme: {
           customCss: "./src/css/custom.css",
         },
@@ -139,6 +146,11 @@ const config = {
             to: "/docs/concepts/",
             position: "left",
             label: "Concepts",
+          },
+          {
+            to: "/blog",
+            position: "left",
+            label: "Blog",
           },
           {
             href: "https://tidert.com/discord",

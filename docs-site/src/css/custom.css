@@ -900,3 +900,8 @@ blockquote p:last-child { margin-bottom: 0; }
   body { font-size: 11pt; }
   a { color: inherit !important; text-decoration: none !important; }
 }
+
+.blog-wrapper .markdown > p,
+.blog-wrapper .markdown > ul {
+  margin-bottom: 1.15rem;
+}
