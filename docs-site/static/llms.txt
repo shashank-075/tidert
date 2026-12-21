@@ -122,8 +122,10 @@
 - [context_builder Module](https://tidert.dev/docs/reference/modules/context_builder): Auto-loaded meta-tools and primitives (search, execute, parallel, background, ask_user, ...).
 - [database Module](https://tidert.dev/docs/reference/modules/database): SQL/NoSQL connections - connect, query, disconnect.
 - [decide Module](https://tidert.dev/docs/reference/modules/decide): Fast, calibrated decisions with probabilities, from a small decision model.
+- [eventemitter](https://tidert.dev/docs/reference/modules/eventemitter): The helper modules use to publish events on the runtime's event bus. No tools, nothing to declare.
 - [filesystem Module](https://tidert.dev/docs/reference/modules/filesystem): Read, write, edit, list and search files under the session workdir.
 - [http Module](https://tidert.dev/docs/reference/modules/http): Call HTTP APIs - verbs, generic request, download, upload.
+- [image Module](https://tidert.dev/docs/reference/modules/image): Read, crop, resize, retouch, split and combine the images of the workspace.
 - [Module reference](https://tidert.dev/docs/reference/modules): Each agent-facing module has a page below.
 - [LLM providers (brain config)](https://tidert.dev/docs/reference/modules/llm_provider): Brain / LLM stack configuration.
 - [lsp Module](https://tidert.dev/docs/reference/modules/lsp): Live code diagnostics via Language Server Protocol.

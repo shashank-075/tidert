@@ -12020,6 +12020,87 @@ Each question has a `type`, `instructions`, and for some types `criteria`:
 
 
 ========================================================================
+# eventemitter
+Source: https://tidert.dev/docs/reference/modules/eventemitter
+========================================================================
+
+# eventemitter
+
+`eventemitter` is not a module an app declares: it has no tools and no
+`tools.modules` entry. It is the small helper
+(`runtime/internal/infrastructure/modules/eventemitter`) that other modules
+call to publish an event on the runtime's event bus when something happens
+during a tool call. What it emits can be read from outside the agent, to
+watch or debug a running app.
+
+## What an event carries
+
+Each event is published with the event name as both its `topic` and its
+`type`, the app id as `source`, the module's own fields as `data`, and the
+caller's identity as `metadata`:
+
+```json
+{
+  "topic": "bash.command.failed",
+  "type": "bash.command.failed",
+  "source": "shell_runner",
+  "data": {"command": "npm test", "exit_code": 1, "duration_ms": 5321},
+  "metadata": {
+    "session_id": "...",
+    "user_id": "...",
+    "agent_id": "main",
+    "module_id": "bash",
+    "timestamp": "2026-12-20T14:05:09Z"
+  }
+}
+```
+
+If no event bus is attached to the call, nothing is published and the tool
+call goes on unchanged; publishing never makes a tool call fail.
+
+## Events emitted today
+
+| Event | Emitted by | `data` |
+|---|---|---|
+| `bash.command.executed` | [bash](bash.md) `run`, exit code 0 | `command`, `exit_code`, `duration_ms` |
+| `bash.command.failed` | bash `run`, non-zero exit code | `command`, `exit_code`, `duration_ms` |
+| `bash.command.timed_out` | bash `run`, timed out | `command`, `duration_ms` |
+| `http.request.success` | [http](http.md), a response was received (any status) | `url`, `method`, `status_code`, `content_type` |
+| `http.request.timeout` | http, the request timed out | `url`, `method`, `timeout` |
+| `http.request.error` | http, the request failed | `url`, `method`, `error` |
+| `<module>.browser.live` | [browser](browser.md) / [web](web.md), live view started or stopped | `active`, `url` (when starting) |
+| `<module>.browser.frame` | browser / web, one screencast frame | `frame` (base64 image), `url` |
+
+The browser events are forwarded to the session's live view (as
+`web.browser.live` and `web.browser.frame`); the others are only kept in the
+recent-events buffer below.
+
+## Reading recent events
+
+The daemon keeps the last 100 events of the last five minutes in memory and
+serves them on `GET /api/events/recent`. `since` (RFC 3339) narrows the list;
+without it, the last 60 seconds are returned. The buffer holds every
+session's events, so when authentication is on only an admin may read it; on
+a local runtime without authentication it is open.
+
+```bash
+curl "http://localhost:8000/api/events/recent?since=2026-12-20T14:00:00Z"
+```
+
+```json
+{"events": [{"topic": "bash.command.executed", "...": "..."}], "count": 1}
+```
+
+The buffer is a debugging surface, not a store: the oldest events are dropped
+when it is full, and nothing is kept across restarts.
+
+## Related
+
+- [bash](bash.md), [http](http.md), [browser](browser.md) - the modules that emit events
+- [Module reference](index.md)
+
+
+========================================================================
 # filesystem Module
 Source: https://tidert.dev/docs/reference/modules/filesystem
 ========================================================================
@@ -12183,6 +12264,117 @@ tools:
 
 
 ========================================================================
+# image Module
+Source: https://tidert.dev/docs/reference/modules/image
+========================================================================
+
+# image
+
+Work on the images of the conversation's workspace: a photo the user sent
+(saved under `attachments/`) or an image an agent made. The module reads an
+image's size and format, applies a list of edits, cuts one image into several
+and puts several into one. Every result is written as a new file in the
+workspace and, by default, shown to the model so it can check what it made.
+
+The module id is `image`; its code is in
+`runtime/internal/infrastructure/modules/imagetool`.
+
+:::tip Exact tools and parameters
+**`catalog.describe_module image`** returns the real tools and every parameter,
+from the live registry, including the full list of edit steps. Use it instead
+of trusting a list here.
+:::
+
+Tools, at a glance: `info`, `edit`, `split`, `combine`.
+
+## When to use which
+
+- Before cropping by pixels → `info`, for the width and height (and whether
+  the image has transparency). `show: true` also shows it.
+- One image, one result → `edit` with `steps`, applied in order: `crop`,
+  `crop_anchor`, `resize`, `fit`, `fill`, `rotate`, `flip`, `pad`, `trim`,
+  `overlay`, `background`, `brightness`, `contrast`, `saturation`, `gamma`,
+  `hue`, `sharpen`, `blur`, `denoise`, `edges`, `grayscale`, `sepia`, `invert`.
+- One image, many results (a shelf photo into one photo per product) →
+  `split` with `regions`; optional `steps` then apply to every part.
+- Many images, one result (side by side, stacked, a grid) → `combine` with
+  `layout: row | column | grid`.
+
+## Gotchas that matter
+
+- **Paths are inside the workspace.** Nothing outside it is read or written,
+  and a conversation without a workspace cannot use the module.
+- **The original is kept.** `edit` saves next to the source as
+  `<name>-edited.<ext>` (then `-edited-2`, ...) unless `output` names a file;
+  `split` names parts `<name>-part1`, `-part2`, ... unless a region gives
+  `output`. `combine` needs `output`. The output's extension chooses the
+  format (`.jpg`, `.png`, `.gif`, `.bmp`, `.tiff`); JPEG `quality` defaults
+  to 90.
+- **Crop in percent** with `"unit": "percent"` when the size is not known
+  yet.
+- **A phone photo is turned the right way up** (its EXIF orientation) before
+  any step.
+- **`split` is all or nothing:** every region is checked and cut before any
+  file is written, so one bad region leaves the workspace unchanged.
+- **Limits:** 40 MB and 50 megapixels per input image, 10,000 pixels a side
+  for a result, 16 images per `info` or `combine` call, 30 regions per
+  `split`. At most six images are shown per call.
+- All four tools are `RiskLow`.
+
+## A working app
+
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
+
+```yaml
+app:
+  app_id: photo_studio
+  name: Photo Studio
+runtime:
+  entry_agent: main
+agents:
+  - id: main
+    system_prompt: |
+      You prepare product photos. The photos the user sends are in
+      attachments/. Read their size with image.info, then make square
+      1000x1000 images on a white background with image.edit (a pad step),
+      or cut a photo of several products into one image each with
+      image.split. Never overwrite the user's originals.
+    brain:
+      provider: openai
+      backend: openai_compat
+      model: gpt-4.1
+      config:
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
+tools:
+  modules:
+    image: {}
+  capabilities:
+    grant:
+      - module: image
+        tools: [info, edit, split, combine]
+```
+
+A call the agent might make, turning a photo into a square product image:
+
+```json
+{
+  "path": "attachments/shoe.jpg",
+  "steps": [
+    {"op": "trim", "tolerance": 10},
+    {"op": "pad", "width": 1000, "height": 1000, "color": "white", "margin": 40}
+  ],
+  "output": "products/shoe-square.jpg"
+}
+```
+
+## Related
+
+- [filesystem](filesystem.md) - list, move and delete the files the module writes
+- [Workdir sandbox](../runtime/workdir-sandbox.md) - where the workspace is and what may be written
+
+
+========================================================================
 # Module reference
 Source: https://tidert.dev/docs/reference/modules
 ========================================================================
@@ -12218,6 +12410,7 @@ up there rather than trusting any hand-written list.
 | [browser](browser.md) | Drive a real browser session (open / act / read). |
 | [database](database.md) | Connect to a database (postgres, mysql, mongodb, redis). |
 | [appdb](appdb.md) | SQL on a SQLite database the runtime keeps in the session's folder. |
+| [image](image.md) | Read, crop, resize, retouch, split and combine the images of the workspace. |
 
 ### Intelligence and orchestration
 
@@ -12262,13 +12455,17 @@ up there rather than trusting any hand-written list.
 | [lsp](lsp.md) | Language Server Protocol diagnostics (`notify_change`, `diagnostics`). |
 
 **Registered in `tided`:** `appdb`, `bash`, `browser`, `catalog`,
-`connector`, `database`, `decide`, `filesystem`, `http`, `lsp`, `mcp`,
+`connector`, `database`, `decide`, `filesystem`, `http`, `image`, `lsp`, `mcp`,
 `rag`, `scheduler`, `vcs`, `web`, `whatsapp`, `workspace`. (The authoritative, always-current
 list is `catalog.list_modules`.)
 
 **System catalog modules (built into the runtime directly, not a
 separate registered module):** `memory`, `agent_spawn`,
 `context_builder`, `channels` (manifest for background).
+
+**Not a module:** [eventemitter](eventemitter.md) is the helper that `bash`,
+`http` and the browser publish events with; it has no tools and is not
+declared.
 
 ## YAML aliases
 

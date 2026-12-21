@@ -34,6 +34,7 @@ up there rather than trusting any hand-written list.
 | [browser](browser.md) | Drive a real browser session (open / act / read). |
 | [database](database.md) | Connect to a database (postgres, mysql, mongodb, redis). |
 | [appdb](appdb.md) | SQL on a SQLite database the runtime keeps in the session's folder. |
+| [image](image.md) | Read, crop, resize, retouch, split and combine the images of the workspace. |
 
 ### Intelligence and orchestration
 
@@ -78,13 +79,17 @@ up there rather than trusting any hand-written list.
 | [lsp](lsp.md) | Language Server Protocol diagnostics (`notify_change`, `diagnostics`). |
 
 **Registered in `tided`:** `appdb`, `bash`, `browser`, `catalog`,
-`connector`, `database`, `decide`, `filesystem`, `http`, `lsp`, `mcp`,
+`connector`, `database`, `decide`, `filesystem`, `http`, `image`, `lsp`, `mcp`,
 `rag`, `scheduler`, `vcs`, `web`, `whatsapp`, `workspace`. (The authoritative, always-current
 list is `catalog.list_modules`.)
 
 **System catalog modules (built into the runtime directly, not a
 separate registered module):** `memory`, `agent_spawn`,
 `context_builder`, `channels` (manifest for background).
+
+**Not a module:** [eventemitter](eventemitter.md) is the helper that `bash`,
+`http` and the browser publish events with; it has no tools and is not
+declared.
 
 ## YAML aliases
 
