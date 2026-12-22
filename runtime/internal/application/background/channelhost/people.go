@@ -96,12 +96,8 @@ func codeIn(ev channel.Event) (code string, asked bool) {
 	return code, asked
 }
 
-func (d *Directory) Identify(ctx context.Context, spec InstanceSpec, ev channel.Event) (Verdict, error) {
+func (d *Directory) Identify(ctx context.Context, spec InstanceSpec, ev channel.Event, link *cq.Link) (Verdict, error) {
 	users := spec.Users.withDefaults()
-	link, err := d.links.Link(ctx, spec.ID, ev.Sender.ID)
-	if err != nil {
-		return Verdict{}, channel.Temporary(0, "the links could not be read")
-	}
 	code, asked := codeIn(ev)
 	if code != "" && (asked || link == nil) {
 		linked, err := d.links.Redeem(ctx, spec.ID, hashCode(code), ev.Sender.ID)
@@ -140,4 +136,8 @@ func guestID(instance, sender string) string {
 
 func (d *Directory) KeepConversation(ctx context.Context, spec InstanceSpec, sender string, person Person, conversation string) error {
 	return d.links.SetConversation(ctx, cq.Link{Instance: spec.ID, Sender: sender, UserID: person.UserID}, conversation)
+}
+
+func (d *Directory) KeepAsk(ctx context.Context, instance, sender string, ask []byte) error {
+	return d.links.SetAsk(ctx, instance, sender, ask)
 }

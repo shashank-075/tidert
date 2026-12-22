@@ -32,9 +32,12 @@ type Verdict struct {
 
 // People decides who is writing. An error keeps the message for later: nobody is answered on a doubt.
 type People interface {
-	Identify(ctx context.Context, instance InstanceSpec, ev channel.Event) (Verdict, error)
+	// link is the sender's, or nil when they have none.
+	Identify(ctx context.Context, instance InstanceSpec, ev channel.Event, link *cq.Link) (Verdict, error)
 	// KeepConversation records the conversation opened for a sender, for their next messages.
 	KeepConversation(ctx context.Context, instance InstanceSpec, sender string, person Person, conversation string) error
+	// KeepAsk keeps what the conversation waits for from the sender. nil: nothing.
+	KeepAsk(ctx context.Context, instance, sender string, ask []byte) error
 }
 
 type Turn struct {
@@ -44,13 +47,23 @@ type Turn struct {
 	// MessageID is the same each time one message is tried again, so that the runtime runs it once.
 	MessageID string
 	Text      string
+	Files     []Attachment
 }
 
 // Runtime runs a turn to its end. An error is retried when channel.IsRetryable says so.
 type Runtime interface {
 	// Open starts the conversation of a person who has none.
 	Open(ctx context.Context, instance, app string, person Person) (conversation string, err error)
-	Run(ctx context.Context, turn Turn) (answer string, err error)
+	Run(ctx context.Context, turn Turn) (Answer, error)
+	// Decide answers an ask and waits for the turn it frees. ErrAskClosed means that nothing waits for this decision.
+	Decide(ctx context.Context, turn Turn, ask string, d Decision) (Answer, error)
+	// Cancel stops the turn of a conversation, if there is one.
+	Cancel(ctx context.Context, instance string, person Person) error
+	// Upload gives the runtime a file of this person, to send with a message.
+	Upload(ctx context.Context, instance string, person Person, path, name, mime string) (Attachment, error)
+	Transcribe(ctx context.Context, instance, app string, person Person, path, name, mime string) (string, error)
+	// Download writes a file of a conversation to path.
+	Download(ctx context.Context, instance string, person Person, hash, path string) error
 }
 
 type InstanceSpec struct {
@@ -58,7 +71,49 @@ type InstanceSpec struct {
 	App      string
 	Channel  string
 	Users    Users
+	Batch    Batch
 	Instance channel.Instance
+}
+
+// Answer is what a turn says to the person, and the files it gives them.
+type Answer struct {
+	Text  string
+	Files []Attachment
+	// Asks are what the turn waits for, oldest first.
+	Asks []Ask
+	// User and Conversation say where the files are read from.
+	User         string
+	Conversation string
+}
+
+// Texts are the words of the host itself.
+type Texts struct {
+	ApproveAction string
+	Approve       string
+	Deny          string
+	ReplyNumber   string
+	ReplySeveral  string
+	OpenApp       string
+	AskClosed     string
+	Stopped       string
+}
+
+func (t Texts) withDefaults() Texts {
+	for field, text := range map[*string]string{
+		&t.ApproveAction: "I need your approval for this action:",
+		&t.Approve:       "Approve",
+		&t.Deny:          "Refuse",
+		&t.ReplyNumber:   "Reply with the number of your choice.",
+		&t.ReplySeveral:  "Reply with the numbers of your choices, for example 1, 2.",
+		&t.OpenApp:       "Open the app to answer.",
+		&t.AskClosed:     "This question is already closed.",
+		&t.Stopped:       "Stopped.",
+	} {
+		if *field == "" {
+			*field = text
+		}
+	}
+	return t
 }
 
 type Settings struct {
@@ -73,6 +128,9 @@ type Settings struct {
 	MaxWebhookBytes int64
 	// FailureText is what a person reads when their message could not be answered.
 	FailureText string
+	// FileFailureText is what they read when a file could not be sent. %s is its name.
+	FileFailureText string
+	Texts           Texts
 	// Keep is how long a handled message stays stored. It must outlast the time a platform repeats a post.
 	Keep   time.Duration
 	Plugin Options
@@ -100,6 +158,10 @@ func (s Settings) withDefaults() Settings {
 	if s.FailureText == "" {
 		s.FailureText = "Sorry, I couldn't answer that message. Please try again."
 	}
+	if s.FileFailureText == "" {
+		s.FileFailureText = "Sorry, I couldn't send you the file %s."
+	}
+	s.Texts = s.Texts.withDefaults()
 	s.Plugin = s.Plugin.withDefaults()
 	return s
 }
@@ -239,7 +301,7 @@ func (h *Host) store(ctx context.Context, instance string, events []channel.Even
 		if err != nil {
 			return err
 		}
-		items = append(items, cq.NewItem{Direction: cq.Inbound, Instance: instance, Chat: ev.Chat.ID, Key: ev.ID, Payload: payload})
+		items = append(items, cq.NewItem{Direction: cq.Inbound, Instance: instance, Chat: laneOf(ev), Sender: ev.Sender.ID, Key: ev.ID, Payload: payload})
 	}
 	if _, err := h.queue.Add(ctx, items...); err != nil {
 		return channel.Temporary(0, "the events could not be stored")
@@ -494,29 +556,91 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	verdict, err := h.people.Identify(ctx, spec, ev)
+	verdict, err := h.people.Identify(ctx, spec, ev, it.Link)
 	if err != nil {
 		return nil, err
 	}
 	if verdict.Person == nil {
 		return h.replies(it, caps.Text.MaxLength, verdict.Replies...), nil
 	}
-	text := messageText(ev)
-	if text == "" {
-		return nil, nil
+	person := *verdict.Person
+	if isStop(ev) {
+		// What the person sent before is given up too: the turn at work, and the messages that wait behind it.
+		if err := h.queue.Drop(ctx, ev.Chat.ID, it); err != nil {
+			return nil, channel.Temporary(0, "the messages that wait could not be stopped")
+		}
+		if person.Conversation != "" {
+			if err := h.runtime.Cancel(ctx, spec.ID, person); err != nil && !errors.Is(err, ErrNoConversation) {
+				return nil, err
+			}
+		}
+		return h.replies(it, caps.Text.MaxLength, h.set.Texts.Stopped), nil
 	}
 	if caps.Typing {
 		stop := h.typing(ctx, plugin, it.Instance, ev.Chat.ID)
 		defer stop()
 	}
-	reply, err := h.turn(ctx, spec, ev.Sender.ID, Turn{Instance: spec.ID, App: spec.App, Person: *verdict.Person, MessageID: fmt.Sprintf("channel-%d", it.ID), Text: text})
+	if ev, err = h.gather(ctx, spec.Batch, it, ev); err != nil {
+		return nil, err
+	}
+	var limit int64
+	if caps.Files != nil {
+		limit = caps.Files.MaxBytes
+	}
+	text, files, err := h.read(ctx, spec, plugin, limit, person, ev)
+	if err != nil || (text == "" && len(files) == 0 && ev.Type != channel.EventChoice) {
+		return nil, err
+	}
+	open := openAskOf(it.Link)
+	turn := Turn{Instance: spec.ID, App: spec.App, Person: person, MessageID: fmt.Sprintf("channel-%d", it.ID), Text: text, Files: files}
+	reply, err := h.decide(ctx, ev, open, turn)
+	if errors.Is(err, errNoDecision) {
+		reply, err = h.turn(ctx, spec, ev.Sender.ID, turn)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return h.replies(it, caps.Text.MaxLength, reply), nil
+	asks, err := h.showAsk(ctx, it, ev.Sender.ID, caps, open, reply.Asks)
+	if err != nil {
+		return nil, err
+	}
+	out := append(h.replies(it, caps.Text.MaxLength, reply.Text), h.fileReplies(it, reply)...)
+	return append(out, asks...), nil
 }
 
-func (h *Host) turn(ctx context.Context, spec InstanceSpec, sender string, turn Turn) (string, error) {
+var errNoDecision = errors.New("the message decides nothing")
+
+// decide handles a message that answers the open ask: a button, or words when they do.
+func (h *Host) decide(ctx context.Context, ev channel.Event, open *openAsk, turn Turn) (Answer, error) {
+	button := ev.Type == channel.EventChoice
+	var d *Decision
+	switch {
+	case open == nil:
+	case button:
+		d = open.pressed(ev.Choice)
+	case len(turn.Files) == 0:
+		d = open.typed(turn.Text)
+	}
+	if d == nil && !button {
+		return Answer{}, errNoDecision
+	}
+	if d != nil {
+		answer, err := h.runtime.Decide(ctx, turn, open.Ask.ID, *d)
+		switch {
+		case errors.Is(err, ErrAskClosed) && !button:
+			return Answer{}, errNoDecision // it is an ordinary message now
+		case !errors.Is(err, ErrAskClosed):
+			return answer, err
+		}
+	}
+	closed := Answer{Text: h.set.Texts.AskClosed}
+	if d == nil && open != nil {
+		closed.Asks = []Ask{open.Ask} // an older button: the open ask is shown again
+	}
+	return closed, nil
+}
+
+func (h *Host) turn(ctx context.Context, spec InstanceSpec, sender string, turn Turn) (Answer, error) {
 	if turn.Person.Conversation != "" {
 		reply, err := h.runtime.Run(ctx, turn)
 		if !errors.Is(err, ErrNoConversation) {
@@ -525,11 +649,11 @@ func (h *Host) turn(ctx context.Context, spec InstanceSpec, sender string, turn 
 	}
 	conversation, err := h.runtime.Open(ctx, turn.Instance, turn.App, turn.Person)
 	if err != nil {
-		return "", err
+		return Answer{}, err
 	}
 	// Kept before the turn: a retry must find the conversation where the message already is.
 	if err := h.people.KeepConversation(ctx, spec, sender, turn.Person, conversation); err != nil {
-		return "", channel.Temporary(0, "the conversation could not be kept")
+		return Answer{}, channel.Temporary(0, "the conversation could not be kept")
 	}
 	turn.Person.Conversation = conversation
 	return h.runtime.Run(ctx, turn)
@@ -568,25 +692,17 @@ func (h *Host) typing(ctx context.Context, plugin *Supervisor, instance, chat st
 type outbound struct {
 	Target  channel.Target  `json:"target"`
 	Message channel.Message `json:"message"`
+	// File is read from the runtime when the message goes out.
+	File *heldFile `json:"file,omitempty"`
 }
 
 // replies are the messages that answer an inbound item. Their keys depend on the item only.
 func (h *Host) replies(it cq.Item, limit int, texts ...string) []cq.NewItem {
-	var ev channel.Event
-	if json.Unmarshal(it.Payload, &ev) != nil || ev.Chat.ID == "" {
-		return nil
-	}
-	var out []cq.NewItem
+	var out []channel.Message
 	for _, text := range texts {
-		for _, part := range splitText(text, limit) {
-			payload, err := json.Marshal(outbound{Target: channel.Target{ChatID: ev.Chat.ID}, Message: channel.Message{Type: channel.MessageText, Text: part}})
-			if err != nil {
-				continue
-			}
-			out = append(out, cq.NewItem{Direction: cq.Outbound, Instance: it.Instance, Chat: ev.Chat.ID, Key: fmt.Sprintf("reply:%d:%d", it.ID, len(out)), Payload: payload})
-		}
+		out = append(out, splitMessages(text, limit)...)
 	}
-	return out
+	return h.messages(it, "text", out...)
 }
 
 func (h *Host) deliver(ctx context.Context, it cq.Item) error {
@@ -598,5 +714,11 @@ func (h *Host) deliver(ctx context.Context, it cq.Item) error {
 	if !ok {
 		return channel.Temporary(0, "instance %s is not open here", it.Instance)
 	}
-	return plugin.Call(ctx, channel.MethodSend, channel.SendParams{Instance: it.Instance, Target: out.Target, Message: out.Message, IdempotencyKey: it.Key}, nil)
+	send := func(m channel.Message, key string) error {
+		return plugin.Call(ctx, channel.MethodSend, channel.SendParams{Instance: it.Instance, Target: out.Target, Message: m, IdempotencyKey: key}, nil)
+	}
+	if out.File == nil {
+		return send(out.Message, it.Key)
+	}
+	return h.deliverFile(ctx, it, plugin, *out.File, send)
 }

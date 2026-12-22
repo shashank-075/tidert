@@ -11,6 +11,8 @@ type Link struct {
 	Sender       string
 	UserID       string
 	Conversation string
+	// Ask is what the conversation waits for from this sender, as the host stored it.
+	Ask []byte
 }
 
 // Links is shared by every instance of the runtime.
@@ -20,6 +22,8 @@ type Links interface {
 	// SaveLink creates a link, or replaces the sender's.
 	SaveLink(ctx context.Context, link Link) error
 	// SetConversation records the conversation of a link that still belongs to the same user.
+	// SetAsk keeps what the conversation waits for. nil: nothing.
+	SetAsk(ctx context.Context, instance, sender string, ask []byte) error
 	SetConversation(ctx context.Context, link Link, conversation string) error
 	DeleteLink(ctx context.Context, instance, sender string) error
 	// ListLinks returns links in the order of their senders, after one sender.

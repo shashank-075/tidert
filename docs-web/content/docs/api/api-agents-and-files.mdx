@@ -153,14 +153,15 @@ curl "https://agents.example.com/v1/files?name=rider.pdf" \
 }
 ```
 
-Download an attachment belonging to one of the user's conversations:
+Download a file of one of the user's conversations, whether the user attached it or a
+tool gave it to them:
 
 ```
 GET /v1/files/{hash}?conversation={conversation_id}
 ```
 
 The runtime verifies that the caller owns `{conversation_id}` and that `{hash}`
-was attached to a message in that conversation before serving the bytes with
+belongs to that conversation before serving the bytes with
 `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
 
 ## Audio transcription (`POST /v1/audio/transcriptions`)

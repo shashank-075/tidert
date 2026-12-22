@@ -46,6 +46,11 @@ func channelPlugins(cfg service.Config, db *gorm.DB, client *daemonclient.Client
 				Mode: channelhost.UsersMode(users.Mode), Allow: users.Allow,
 				UnknownText: users.UnknownText, LinkedText: users.LinkedText, BadCodeText: users.BadCodeText,
 			}}
+			idle, most, err := p.Conversation.Batch.Durations()
+			if err != nil && p.Err == nil {
+				p.Err = err
+			}
+			spec.Batch = channelhost.Batch{Idle: idle, Max: most}
 			if cfg.PublicURL != "" {
 				spec.Instance.WebhookURL = strings.TrimRight(cfg.PublicURL, "/") + "/channels/" + id
 			}

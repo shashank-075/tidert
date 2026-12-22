@@ -32,6 +32,7 @@ type row struct {
 	Direction   cq.Direction `gorm:"size:8;not null;index:idx_channel_items_open_due,priority:1,where:state IN ('pending'\\,'leased')"`
 	Instance    string       `gorm:"size:191;not null"`
 	Chat        string       `gorm:"size:191;not null"`
+	Sender      string       `gorm:"size:191;not null;default:''"`
 	Lane        string       `gorm:"size:400;not null;index:idx_channel_items_open_lane,priority:1,where:state IN ('pending'\\,'leased')"`
 	Key         string       `gorm:"size:400;not null;uniqueIndex"`
 	Payload     []byte       `gorm:"not null"`
@@ -49,12 +50,12 @@ type row struct {
 func (row) TableName() string { return "channel_items" }
 
 func (r row) item() cq.Item {
-	return cq.Item{ID: r.ID, Direction: r.Direction, Instance: r.Instance, Chat: r.Chat, Key: r.Key, Payload: r.Payload, Attempts: r.Attempts, ClaimToken: r.ClaimToken}
+	return cq.Item{ID: r.ID, Direction: r.Direction, Instance: r.Instance, Chat: r.Chat, Key: r.Key, Payload: r.Payload, Attempts: r.Attempts, ClaimToken: r.ClaimToken, At: r.CreatedAt, Sender: r.Sender}
 }
 
 func newRow(n cq.NewItem, now time.Time) row {
 	scope := string(n.Direction) + ":" + n.Instance + ":"
-	return row{Direction: n.Direction, Instance: n.Instance, Chat: n.Chat, Lane: scope + n.Chat, Key: scope + n.Key, Payload: n.Payload, State: itemPending, RunAfter: now}
+	return row{Direction: n.Direction, Instance: n.Instance, Chat: n.Chat, Sender: n.Sender, Lane: scope + n.Chat, Key: scope + n.Key, Payload: n.Payload, State: itemPending, RunAfter: now}
 }
 
 type pluginState struct {
@@ -96,24 +97,41 @@ func add(tx *gorm.DB, items []cq.NewItem) (int, error) {
 }
 
 // The first unfinished item of its lane, due, and not held by a live worker.
-const claimable = `direction = @direction AND run_after <= @now
+const claimable = `channel_items.direction = @direction AND run_after <= @now
 	AND state IN ('pending', 'leased') AND (state = 'pending' OR (state = 'leased' AND locked_until < @now))
 	AND NOT EXISTS (SELECT 1 FROM channel_items earlier
 		WHERE earlier.lane = channel_items.lane AND earlier.id < channel_items.id AND earlier.state IN ('pending', 'leased'))`
+
+// claimed is an item to take, with the link of its sender when there is one.
+type claimed struct {
+	ID           uint64
+	UserID       *string
+	Conversation *string
+	Ask          []byte
+}
 
 func (s *Store) Claim(ctx context.Context, direction cq.Direction, instances []string, limit int, lease time.Duration) ([]cq.Item, error) {
 	now := time.Now().UTC()
 	args := map[string]any{"direction": direction, "now": now}
 	token := uuid.NewString()
 	var rows []row
+	links := map[uint64]claimed{}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		sel := tx.Model(&row{}).Where("instance IN ?", instances).Where(claimable, args).Order("id").Limit(limit)
+		// The sender's link comes with the claim: handling a message reads nothing more, and what it uses is current
+		// whatever another instance changed.
+		sel := tx.Model(&row{}).Joins("LEFT JOIN channel_links link ON link.instance = channel_items.instance AND link.sender = channel_items.sender").
+			Where("channel_items.instance IN ?", instances).Where(claimable, args).Order("channel_items.id").Limit(limit)
 		if tx.Name() == "postgres" {
-			sel = sel.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
+			sel = sel.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "channel_items"}, Options: "SKIP LOCKED"})
 		}
-		var ids []uint64
-		if err := sel.Pluck("id", &ids).Error; err != nil || len(ids) == 0 {
+		var found []claimed
+		err := sel.Select("channel_items.id, link.user_id, link.conversation, link.ask").Scan(&found).Error
+		if err != nil || len(found) == 0 {
 			return err
+		}
+		ids := make([]uint64, len(found))
+		for i, f := range found {
+			ids[i], links[f.ID] = f.ID, f
 		}
 		return tx.Model(&rows).Clauses(clause.Returning{}).Where("id IN ?", ids).Where(claimable, args).Updates(map[string]any{
 			"state": itemLeased, "locked_until": now.Add(lease), "claim_token": token, "attempts": gorm.Expr("attempts + 1"),
@@ -126,6 +144,9 @@ func (s *Store) Claim(ctx context.Context, direction cq.Direction, instances []s
 	out := make([]cq.Item, len(rows))
 	for i, r := range rows {
 		out[i] = r.item()
+		if l := links[r.ID]; l.UserID != nil {
+			out[i].Link = &cq.Link{Instance: r.Instance, Sender: r.Sender, UserID: *l.UserID, Conversation: *l.Conversation, Ask: l.Ask}
+		}
 	}
 	return out, nil
 }
@@ -165,6 +186,44 @@ func (s *Store) Purge(ctx context.Context, before time.Time, limit int) (int, er
 	old := s.db.Model(&row{}).Select("id").Where("ended_at < ?", before.UTC()).Limit(limit)
 	res := s.db.WithContext(ctx).Where("id IN (?)", old).Delete(&row{})
 	return int(res.RowsAffected), res.Error
+}
+
+func (s *Store) Following(ctx context.Context, it cq.Item) ([]cq.Item, error) {
+	lane := laneOf(it.Direction, it.Instance, it.Chat)
+	var rows []row
+	err := s.db.WithContext(ctx).Where("lane = ? AND id > ? AND state IN ('pending', 'leased')", lane, it.ID).Order("id").Find(&rows).Error
+	out := make([]cq.Item, len(rows))
+	for i, r := range rows {
+		out[i] = r.item()
+	}
+	return out, err
+}
+
+func (s *Store) Absorb(ctx context.Context, it cq.Item, followers []cq.Item, payload []byte) error {
+	ids := make([]uint64, len(followers))
+	for i, f := range followers {
+		ids[i] = f.ID
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := held(tx, it, map[string]any{"payload": payload}); err != nil {
+			return err
+		}
+		res := tx.Model(&row{}).Where("id IN ? AND state = ?", ids, itemPending).Updates(map[string]any{"state": itemDone, "ended_at": time.Now().UTC()})
+		if res.Error == nil && res.RowsAffected != int64(len(ids)) {
+			return cq.ErrLeaseLost
+		}
+		return res.Error
+	})
+}
+
+func laneOf(d cq.Direction, instance, chat string) string {
+	return newRow(cq.NewItem{Direction: d, Instance: instance, Chat: chat}, time.Time{}).Lane
+}
+
+func (s *Store) Drop(ctx context.Context, chat string, before cq.Item) error {
+	return s.db.WithContext(ctx).Model(&row{}).
+		Where("lane = ? AND id < ? AND state IN ('pending', 'leased')", laneOf(cq.Inbound, before.Instance, chat), before.ID).
+		Updates(map[string]any{"state": itemDone, "ended_at": time.Now().UTC(), "locked_until": nil, "claim_token": "", "last_error": "stopped by the person"}).Error
 }
 
 func (s *Store) Finish(ctx context.Context, it cq.Item, produced ...cq.NewItem) error {

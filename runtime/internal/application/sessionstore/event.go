@@ -315,6 +315,8 @@ type ToolPayload struct {
 	PreviousContent string         `json:"previous_content,omitempty"`
 	NewContent      string         `json:"new_content,omitempty"`
 	Metadata        map[string]any `json:"metadata,omitempty"`
+	// Files are for the user: a reply names them and the model does not read them.
+	Files []BlobRef `json:"files,omitempty"`
 }
 
 // ApprovalAnswered is the status of an approval_denied event whose card a message of the user closed: the action was

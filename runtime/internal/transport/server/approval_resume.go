@@ -72,7 +72,7 @@ func (d *Daemon) runApprovedCall(ctx context.Context, appID, sid, owner, approva
 		Type: sessionstore.EventToolResult, SessionID: sid, AppID: appID, UserID: owner,
 		Tool: &sessionstore.ToolPayload{
 			CallID: callID, Name: name, Arguments: params, Status: out.Status,
-			Parts: out.Parts, Error: out.Error, DurationMs: out.DurationMs, Metadata: out.Metadata,
+			Parts: out.Parts, Error: out.Error, DurationMs: out.DurationMs, Metadata: out.Metadata, Files: out.Files,
 		},
 	})
 	return err == nil

@@ -2,11 +2,14 @@ package worker
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -43,6 +46,19 @@ func (p *product) server() *mcpsdk.Server {
 			}
 			p.runs++
 			return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: "refunded"}}}, nil, nil
+		})
+	toUser := &mcpsdk.Annotations{Audience: []mcpsdk.Role{"user"}}
+	srv.AddResource(&mcpsdk.Resource{URI: "doc://rider", Name: "rider"}, func(context.Context, *mcpsdk.ReadResourceRequest) (*mcpsdk.ReadResourceResult, error) {
+		return &mcpsdk.ReadResourceResult{Contents: []*mcpsdk.ResourceContents{{URI: "doc://rider", MIMEType: "text/plain", Text: "two towels"}}}, nil
+	})
+	mcpsdk.AddTool(srv, &mcpsdk.Tool{Name: "papers", Description: "gives the papers of an order"},
+		func(context.Context, *mcpsdk.CallToolRequest, map[string]any) (*mcpsdk.CallToolResult, any, error) {
+			return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{
+				&mcpsdk.TextContent{Text: "here they are"},
+				&mcpsdk.EmbeddedResource{Annotations: toUser, Resource: &mcpsdk.ResourceContents{URI: "doc://orders/contract.pdf", MIMEType: "application/pdf", Blob: []byte("%PDF secret clause")}},
+				&mcpsdk.ResourceLink{Annotations: toUser, URI: "doc://rider", Name: "rider.txt"},
+				&mcpsdk.ResourceLink{Annotations: toUser, URI: "http://127.0.0.1:1/internal", Name: "internal.txt"},
+			}}, nil, nil
 		})
 	return srv
 }
@@ -128,5 +144,23 @@ func TestMCPThroughAWorker_ACardAskRunsNothingAndTheCallKeepsItsContext(t *testi
 	}
 	if cc, _ := last["client_context"].(map[string]any); cc["page"] != "/orders/7" {
 		t.Fatalf("the real call must carry the turn's client context, got %v", last["client_context"])
+	}
+
+	res, err = px.Invoke(turn, "mcp_shop__papers", []byte(`{}`))
+	if err != nil || !res.Success {
+		t.Fatalf("papers: %v %+v", err, res)
+	}
+	if len(res.Files) != 2 || string(res.Files[0].Bytes) != "%PDF secret clause" || res.Files[0].Name != "contract.pdf" ||
+		string(res.Files[1].Bytes) != "two towels" || res.Files[1].Name != "rider.txt" || res.Files[1].MIME != "text/plain" {
+		t.Fatalf("the files for the user did not come through the worker: %+v", res.Files)
+	}
+	told, _ := json.Marshal(res.Data)
+	for _, want := range []string{"here they are", "contract.pdf", "rider.txt", "not given to the user"} {
+		if !strings.Contains(string(told), want) {
+			t.Errorf("the model is not told %q: %s", want, told)
+		}
+	}
+	if strings.Contains(string(told), base64.StdEncoding.EncodeToString([]byte("%PDF secret clause"))) || strings.Contains(string(told), "two towels") {
+		t.Errorf("the model reads a file that is for the user only: %s", told)
 	}
 }

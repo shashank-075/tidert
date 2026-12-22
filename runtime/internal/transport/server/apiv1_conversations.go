@@ -433,6 +433,29 @@ func (d *Daemon) v1ConversationViewWithSnap(r *http.Request, sid, agent string, 
 	return out
 }
 
+// v1GivenFiles lists the files the tools gave to the user after seq, in order.
+func (d *Daemon) v1GivenFiles(sid string, after uint64) []sessionstore.BlobRef {
+	st, err := d.sessionStore.State(sid)
+	if err != nil || st == nil {
+		return nil
+	}
+	var calls []*sessionstore.ToolCallState
+	st.RLock()
+	for _, c := range st.ToolCalls {
+		if c.CompletedSeq > after && len(c.Files) > 0 {
+			cp := *c
+			calls = append(calls, &cp)
+		}
+	}
+	st.RUnlock()
+	sort.Slice(calls, func(i, j int) bool { return calls[i].CompletedSeq < calls[j].CompletedSeq })
+	var out []sessionstore.BlobRef
+	for _, c := range calls {
+		out = append(out, c.Files...)
+	}
+	return out
+}
+
 func (d *Daemon) v1LastSeq(sid string) uint64 {
 	if d.sessionStore == nil {
 		return 0
@@ -486,6 +509,9 @@ func (d *Daemon) v1Await(r *http.Request, sid string, seq uint64, clientID strin
 				if failure := d.v1LastError(sid, seq, replies); failure != nil && (seq > 0 || clientID == "") {
 					out["status"], out["error"] = "failed", failure
 				}
+			}
+			if files := d.v1GivenFiles(sid, seq); len(files) > 0 && (seq > 0 || clientID == "") {
+				out["files"] = files
 			}
 			if n := len(replies); n > 0 {
 				out["reply"] = replies[n-1].Content
@@ -1090,6 +1116,34 @@ func (d *Daemon) v1PostWithOpts(r *http.Request, sid, agent, content string, opt
 	return out, nil
 }
 
+// v1MessageKnown says whether this message was already sent: the approvals that wait may then be its own.
+func (d *Daemon) v1MessageKnown(sid, clientID string) bool {
+	if clientID == "" {
+		return false
+	}
+	st, err := d.sessionStore.State(sid)
+	if err != nil || st == nil {
+		return false
+	}
+	_, known := st.SeenClientMessage(clientID)
+	return known
+}
+
+// v1DecidedAt is where the conversation recorded this same decision, or 0.
+func (d *Daemon) v1DecidedAt(sid, id, decision string) uint64 {
+	st, err := d.sessionStore.State(sid)
+	if err != nil || st == nil {
+		return 0
+	}
+	st.RLock()
+	defer st.RUnlock()
+	ap := st.Approvals[id]
+	if ap == nil || (decision == "deny" && ap.Status != "denied") || (decision != "deny" && ap.Status != "granted") {
+		return 0
+	}
+	return ap.ResolvedSeq
+}
+
 // v1CloseCutTurn records that a restart cut the turn of the message at seq, so that a caller who sends it again reads that
 // rather than a success with no answer. Nothing else closes that turn before the next one starts.
 func (d *Daemon) v1CloseCutTurn(ctx context.Context, appID, sid, userID string, seq uint64) {
@@ -1220,7 +1274,7 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mergedCtx := v1MergeClientContext(req.Context, req.Client)
-	if req.SupersedeApprovals {
+	if req.SupersedeApprovals && !d.v1MessageKnown(sid, req.ClientMessageID) {
 		d.v1SupersedePendingApprovals(r, sid, agent)
 	}
 	postOpts := v1PostOpts{
@@ -1438,6 +1492,19 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		if pending[i].ID == id {
 			target = &pending[i]
 		}
+	}
+	if seq := d.v1DecidedAt(sid, id, decision); target == nil && seq > 0 && !req.Stream {
+		// The same decision sent again, by a caller that did not read the first answer.
+		v1HoldOpen(w, req.Wait)
+		d.v1CloseCutTurn(r.Context(), agent, sid, userIDOf(r.Context()), seq)
+		out := d.v1ConversationViewFor(r, sid, agent)
+		if req.Wait > 0 {
+			for k, v := range d.v1Await(r, sid, seq, "", req.Wait) {
+				out[k] = v
+			}
+		}
+		v1OK(w, http.StatusOK, out)
+		return
 	}
 	if !v1ApprovalRe.MatchString(id) || target == nil {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "approval_not_found", Message: "no action waiting with this id in this conversation"})

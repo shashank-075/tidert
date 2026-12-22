@@ -187,6 +187,7 @@ type ToolCallState struct {
 	UnifiedDiff     string         `json:"unified_diff,omitempty"`
 	PreviousContent string         `json:"previous_content,omitempty"`
 	NewContent      string         `json:"new_content,omitempty"`
+	Files           []BlobRef      `json:"files,omitempty"`
 }
 
 type ApprovalState struct {
@@ -199,6 +200,7 @@ type ApprovalState struct {
 	DecisionReason string         `json:"decision_reason,omitempty"`
 	CreatedAt      int64          `json:"created_at"`
 	ResolvedAt     int64          `json:"resolved_at,omitempty"`
+	ResolvedSeq    uint64         `json:"resolved_seq,omitempty"`
 
 	AgentID    string         `json:"agent_id,omitempty"`
 	ToolName   string         `json:"tool_name,omitempty"`

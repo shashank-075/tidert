@@ -3,6 +3,7 @@ package channels
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 )
@@ -40,6 +41,32 @@ type ConversationConfig struct {
 	// Key is the project key the channel acts with, for the user who writes and nobody else.
 	Key   string      `yaml:"key"`
 	Users UsersConfig `yaml:"users"`
+	Batch BatchConfig `yaml:"batch"`
+}
+
+// BatchConfig makes one turn of messages sent in quick succession. Idle is the silence that ends a batch; without it
+// every message has its own turn.
+type BatchConfig struct {
+	Idle string `yaml:"idle"`
+	Max  string `yaml:"max"`
+}
+
+// Durations reads the settings. An empty one is 0.
+func (b BatchConfig) Durations() (idle, max time.Duration, err error) {
+	for _, f := range []struct {
+		name, value string
+		to          *time.Duration
+	}{{"idle", b.Idle, &idle}, {"max", b.Max, &max}} {
+		if f.value == "" {
+			continue
+		}
+		d, err := time.ParseDuration(f.value)
+		if err != nil || d <= 0 {
+			return 0, 0, fmt.Errorf("batch.%s: %q is not a duration such as 1500ms", f.name, f.value)
+		}
+		*f.to = d
+	}
+	return idle, max, nil
 }
 
 type UsersConfig struct {

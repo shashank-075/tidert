@@ -46,6 +46,52 @@ func TestAMessageDeliveredTwiceIsStoredOnce(t *testing.T) {
 	}
 }
 
+func TestAnItemAbsorbsTheOnesBehindItOrNone(t *testing.T) {
+	t.Parallel()
+	q, ctx := newStore(t), context.Background()
+	if _, err := q.Add(ctx, in("a", "a1"), in("b", "b1"), in("a", "a2"), in("a", "a3")); err != nil {
+		t.Fatal(err)
+	}
+	first := claim(t, q, cq.Inbound, time.Minute)[0]
+	behind, err := q.Following(ctx, first)
+	if err != nil || len(behind) != 2 || string(behind[0].Payload) != "a2" || behind[0].At.IsZero() {
+		t.Fatalf("behind a1: %v, %v", behind, err)
+	}
+	stale := first
+	stale.ClaimToken = "someone else"
+	if err := q.Absorb(ctx, stale, behind[:1], []byte("x")); !errors.Is(err, cq.ErrLeaseLost) {
+		t.Fatalf("a worker that lost the item absorbed others: %v", err)
+	}
+	if err := q.Absorb(ctx, first, behind[:1], []byte("a1+a2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Absorb(ctx, first, behind[:1], []byte("again")); !errors.Is(err, cq.ErrLeaseLost) {
+		t.Fatalf("a2 was absorbed twice: %v", err)
+	}
+	if err := q.Retry(ctx, first, 0, "crash"); err != nil {
+		t.Fatal(err)
+	}
+	if again := claim(t, q, cq.Inbound, time.Minute); len(again) != 1 || string(again[0].Payload) != "a1+a2" {
+		t.Fatalf("after a crash: %v", again)
+	}
+	if err := q.Finish(ctx, heldNow(t, q, first.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if next := claim(t, q, cq.Inbound, time.Minute); len(next) != 1 || string(next[0].Payload) != "a3" {
+		t.Fatalf("a3 comes next, got %v", next)
+	}
+}
+
+// heldNow reads an item back as the worker that holds it sees it.
+func heldNow(t *testing.T, q *Store, id uint64) cq.Item {
+	t.Helper()
+	var r row
+	if err := q.db.First(&r, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	return r.item()
+}
+
 func TestOneChatIsHandledInOrderAndChatsInParallel(t *testing.T) {
 	t.Parallel()
 	q, ctx := newStore(t), context.Background()

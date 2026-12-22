@@ -159,6 +159,9 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		} else if t.Diff != "" {
 			out["diff"] = t.Diff
 		}
+		if len(t.Files) > 0 {
+			out["files"] = t.Files
+		}
 		if t.Error != "" {
 			out["error"] = t.Error
 		}

@@ -13,16 +13,19 @@ import (
 	"github.com/tidert/tidert/runtime/pkg/channel"
 )
 
-type slowRuntime struct{ turn time.Duration }
+type slowRuntime struct {
+	noMedia
+	turn time.Duration
+}
 
 func (s slowRuntime) Open(context.Context, string, string, Person) (string, error) { return "c", nil }
 
-func (s slowRuntime) Run(ctx context.Context, _ Turn) (string, error) {
+func (s slowRuntime) Run(ctx context.Context, _ Turn) (Answer, error) {
 	select {
 	case <-time.After(s.turn):
 	case <-ctx.Done():
 	}
-	return "ok", nil
+	return Answer{Text: "ok"}, nil
 }
 
 // BenchmarkManyChatsAtOnce: n people write at the same moment, each turn lasts a second.
@@ -30,7 +33,7 @@ func BenchmarkManyChatsAtOnce(b *testing.B) {
 	for _, n := range []int{100, 1000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
 			for range b.N {
-				w := newWorldOn(b, slowRuntime{time.Second})
+				w := newWorldOn(b, slowRuntime{turn: time.Second})
 				start := time.Now()
 				var wg sync.WaitGroup
 				for i := range n {

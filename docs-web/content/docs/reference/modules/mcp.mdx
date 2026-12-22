@@ -57,6 +57,33 @@ tools:
 Full field-by-field coverage, including the inline OAuth `auth:` block,
 is on the [MCP language page](/docs/language/mcp#remote-servers-sse--streamable-http).
 
+## Files for the user
+
+A tool gives the user a file by returning a resource whose `annotations.audience`
+contains `user`: an embedded resource, a `resource_link` over `https`, or a
+`resource_link` the server answers to with `resources/read`.
+
+```json
+{
+  "content": [
+    { "type": "text", "text": "The invoice is ready." },
+    {
+      "type": "resource_link",
+      "uri": "https://files.example.com/invoice-42.pdf",
+      "name": "invoice-42.pdf",
+      "mimeType": "application/pdf",
+      "annotations": { "audience": ["user"] }
+    }
+  ]
+}
+```
+
+The file is stored with the conversation and listed in `files`, on the
+`tool.result` event and on the answer of a request that waits for the turn. The
+agent is told that the file was given and does not read it; add `assistant` to
+the audience when it must. One result carries up to 32 MB of files, and a link
+to a private network address is refused.
+
 ## Related
 
 - [MCP language page](/docs/language/mcp)

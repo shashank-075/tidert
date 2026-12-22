@@ -545,6 +545,13 @@ func (d *Daemon) v1GetFile(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	for _, c := range snap.ToolCalls {
+		for i := range c.Files {
+			if matched == nil && c.Files[i].Hash == hash {
+				matched = &c.Files[i]
+			}
+		}
+	}
 	if matched == nil {
 		v1Fail(w, r, notFound)
 		return

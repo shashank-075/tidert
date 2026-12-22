@@ -113,7 +113,7 @@ curl -N https://agents.example.com/v1/conversations/34428ad3-.../messages \
 | `context` | Optional per-turn JSON object (up to 16 KB). |
 | `client` | Optional `{ "surface": "...", "tools": [...] }`. |
 | `client_message_id` | Optional printable ASCII correlation ID (1 to 128 chars) echoed on the user `message` event and deduplicated across retries. |
-| `supersede_approvals` | When `true`, automatically denies any open `pending_approvals` on the conversation before dispatching the new turn. |
+| `supersede_approvals` | When `true`, automatically denies any open `pending_approvals` on the conversation before dispatching the new turn. A message sent again with the same `client_message_id` leaves them open. |
 | `wait` | `0` to `100` seconds when `stream` is `false`. |
 | `stream` | `true` streams SSE events directly on this response (`event: conversation` first, then turn events until `turn.ended` or `approval.requested`). |
 | `agents` | `"all"` multiplexes sub-agent events when `stream: true`. |
@@ -259,6 +259,25 @@ POST /v1/conversations/{id}/approvals/{approval}
 | `wait` | `0` to `100` seconds to wait for the resumed turn when `stream` is `false`. |
 | `stream` | `true` streams the resumed turn as `text/event-stream` on this response. |
 | `agents` | `"all"` includes sub-agent events when `stream: true`. |
+
+A decision sent again, for example after a lost response, returns what followed the
+first one. The opposite decision on a resolved approval returns `404`.
+
+## Files given by tools
+
+A tool can [give the user a file](../reference/modules/mcp.md#files-for-the-user).
+It is listed in `files`, on the `tool.result` event and on the response of a request
+with `wait`:
+
+```json
+{
+  "files": [
+    { "hash": "9f86...", "name": "invoice-42.pdf", "mime": "application/pdf", "size": 18420 }
+  ]
+}
+```
+
+Download it with `GET /v1/files/{hash}?conversation={id}`.
 
 ## Sub-agents
 

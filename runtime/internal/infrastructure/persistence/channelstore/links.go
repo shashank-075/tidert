@@ -15,6 +15,7 @@ type linkRow struct {
 	Sender       string `gorm:"primaryKey;size:191"`
 	UserID       string `gorm:"size:191;not null;index"`
 	Conversation string `gorm:"size:191;not null;default:''"`
+	Ask          []byte
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -22,7 +23,7 @@ type linkRow struct {
 func (linkRow) TableName() string { return "channel_links" }
 
 func (l linkRow) link() *cq.Link {
-	return &cq.Link{Instance: l.Instance, Sender: l.Sender, UserID: l.UserID, Conversation: l.Conversation}
+	return &cq.Link{Instance: l.Instance, Sender: l.Sender, UserID: l.UserID, Conversation: l.Conversation, Ask: l.Ask}
 }
 
 type codeRow struct {
@@ -52,14 +53,18 @@ func (s *Store) SaveLink(ctx context.Context, link cq.Link) error {
 func saveLink(tx *gorm.DB, link cq.Link) error {
 	return tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "instance"}, {Name: "sender"}},
-		DoUpdates: clause.AssignmentColumns([]string{"user_id", "conversation", "updated_at"}),
-	}).Create(&linkRow{Instance: link.Instance, Sender: link.Sender, UserID: link.UserID, Conversation: link.Conversation}).Error
+		DoUpdates: clause.AssignmentColumns([]string{"user_id", "conversation", "ask", "updated_at"}),
+	}).Create(&linkRow{Instance: link.Instance, Sender: link.Sender, UserID: link.UserID, Conversation: link.Conversation, Ask: link.Ask}).Error
 }
 
 func (s *Store) SetConversation(ctx context.Context, link cq.Link, conversation string) error {
 	return s.db.WithContext(ctx).Model(&linkRow{}).
 		Where("instance = ? AND sender = ? AND user_id = ?", link.Instance, link.Sender, link.UserID).
 		Update("conversation", conversation).Error
+}
+
+func (s *Store) SetAsk(ctx context.Context, instance, sender string, ask []byte) error {
+	return s.db.WithContext(ctx).Model(&linkRow{}).Where("instance = ? AND sender = ?", instance, sender).Update("ask", ask).Error
 }
 
 func (s *Store) DeleteLink(ctx context.Context, instance, sender string) error {

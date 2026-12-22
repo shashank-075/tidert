@@ -3109,6 +3109,7 @@ func toolResultEvent(spillWorkdir string, readable bool, tr *turn.Turn, in TurnI
 		Error:      out.Error,
 		DurationMs: out.DurationMs,
 		Metadata:   maps.Clone(out.Metadata),
+		Files:      out.Files,
 	}
 	if d := out.Diff; d != nil {
 		tp.Diff = d.Summary

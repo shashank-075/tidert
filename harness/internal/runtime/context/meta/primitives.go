@@ -225,7 +225,9 @@ func (m *MetaDispatcher) handleRunParallel(ctx context.Context, call runtime.Too
 	}
 
 	results := make([]map[string]any, n)
+	var files []sessionstore.BlobRef
 	for i := range outcomes {
+		files = append(files, outcomes[i].Files...)
 		results[i] = map[string]any{
 			"name":   names[i],
 			"status": outcomes[i].Status,
@@ -241,7 +243,9 @@ func (m *MetaDispatcher) handleRunParallel(ctx context.Context, call runtime.Too
 			results[i]["content"] = content
 		}
 	}
-	return jsonOutcome(map[string]any{"results": results})
+	out := jsonOutcome(map[string]any{"results": results})
+	out.Files = files
+	return out
 }
 
 // handleRequestConnection shows a "connect <service>" card and waits: the

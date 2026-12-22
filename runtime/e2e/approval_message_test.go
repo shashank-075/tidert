@@ -130,3 +130,34 @@ func TestApprovals_AMessageClosesACardWhoseTurnIsOver(t *testing.T) {
 		t.Errorf("the action ran: %q", body)
 	}
 }
+
+func TestApprovals_TheSameDecisionAgainReturnsTheAnswer(t *testing.T) {
+	rt, c, id, first := startNotes(t, "")
+	card := "/v1/conversations/" + id + "/approvals/" + first
+	_, once := rt.do(c, "POST", card, map[string]any{"decision": "approve", "wait": 20})
+	code, again := rt.do(c, "POST", card, map[string]any{"decision": "approve", "wait": 20})
+	if code != http.StatusOK || str(again["reply"]) == "" || str(again["reply"]) != str(once["reply"]) {
+		t.Errorf("sent again: %d %q, first %q", code, str(again["reply"]), str(once["reply"]))
+	}
+	if code, _ := rt.do(c, "POST", card, map[string]any{"decision": "deny"}); code != http.StatusNotFound {
+		t.Errorf("the opposite decision comes too late, got %d", code)
+	}
+}
+
+func TestApprovals_AMessageSentAgainKeepsItsOwnCard(t *testing.T) {
+	rt := startRuntime(t)
+	rt.llm.setRules(writeRule("save the rule", "everywhere"))
+	rt.install("notes", "", writeNeedsApproval)
+	c := call{key: rt.key("notes"), user: "u1"}
+	_, conv := rt.do(c, "POST", "/v1/conversations", map[string]any{"agent": "notes"})
+	send := func() []map[string]any {
+		_, out := rt.do(c, "POST", "/v1/conversations/"+str(conv["id"])+"/messages", map[string]any{
+			"content": "save the rule", "client_message_id": "m1", "supersede_approvals": true, "wait": 20,
+		})
+		return asList(out["pending_approvals"])
+	}
+	first, again := send(), send()
+	if len(first) != 1 || len(again) != 1 || str(first[0]["id"]) != str(again[0]["id"]) {
+		t.Errorf("the card changed: %v then %v", first, again)
+	}
+}

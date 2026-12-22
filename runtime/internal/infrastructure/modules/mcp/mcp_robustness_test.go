@@ -71,7 +71,7 @@ func TestWrapResult_ImageOnly_NotEmpty(t *testing.T) {
 	res := &mcpsdk.CallToolResult{Content: []mcpsdk.Content{
 		&mcpsdk.ImageContent{MIMEType: "image/png", Data: []byte("img")},
 	}}
-	out := wrapResult("everything", "getTinyImage", res)
+	out := wrapResult("everything", "getTinyImage", res, nil, nil)
 	if !out.Success {
 		t.Fatalf("image result should be a success: %+v", out)
 	}

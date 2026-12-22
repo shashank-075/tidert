@@ -192,7 +192,12 @@ func (m *Module) Invoke(ctx context.Context, toolName string, params []byte) (to
 	if err != nil {
 		return failResult(err), nil
 	}
-	return wrapResult(server, action, res), nil
+	readCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	files, told := userFiles(readCtx, res, func(c context.Context, uri string) (*mcpsdk.ReadResourceResult, error) {
+		return m.pool.readResource(c, key, uri)
+	})
+	return wrapResult(server, action, res, files, told), nil
 }
 
 func (m *Module) serverConfig(ctx context.Context, server string) (schema.MCPServerConfig, bool) {

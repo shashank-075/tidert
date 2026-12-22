@@ -289,6 +289,8 @@ type ToolOutcome struct {
 	DurationMs int64
 	Diff       *tool.DiffView
 	Metadata   map[string]any
+	// Files are what the tool gives to the user. The model does not read them.
+	Files []sessionstore.BlobRef
 }
 
 type BlobLoader interface {

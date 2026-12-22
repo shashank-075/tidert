@@ -46,7 +46,7 @@ func seedDone(t testing.TB, s *channelstore.Store, n int) {
 
 type fakePeople struct{}
 
-func (fakePeople) Identify(_ context.Context, _ InstanceSpec, ev channel.Event) (Verdict, error) {
+func (fakePeople) Identify(_ context.Context, _ InstanceSpec, ev channel.Event, _ *cq.Link) (Verdict, error) {
 	if ev.Sender.ID == "stranger" {
 		return Verdict{Replies: []string{"Who are you?"}}, nil
 	}
@@ -57,7 +57,32 @@ func (fakePeople) KeepConversation(context.Context, InstanceSpec, string, Person
 	return nil
 }
 
+func (fakePeople) KeepAsk(context.Context, string, string, []byte) error { return nil }
+
+// noMedia is a runtime that takes no file.
+type noMedia struct{}
+
+func (noMedia) Upload(context.Context, string, Person, string, string, string) (Attachment, error) {
+	return Attachment{}, errors.New("no file expected")
+}
+
+func (noMedia) Transcribe(context.Context, string, string, Person, string, string, string) (string, error) {
+	return "", errors.New("no voice note expected")
+}
+
+func (noMedia) Download(context.Context, string, Person, string, string) error {
+	return errors.New("no file expected")
+}
+
+func (noMedia) Decide(context.Context, Turn, string, Decision) (Answer, error) {
+	return Answer{}, errors.New("no decision expected")
+}
+
+func (noMedia) Cancel(context.Context, string, Person) error { return errors.New("no stop expected") }
+
 type fakeRuntime struct {
+	noMedia
+
 	mu    sync.Mutex
 	turns []Turn
 	run   func(Turn) (string, error)
@@ -65,11 +90,12 @@ type fakeRuntime struct {
 
 func (f *fakeRuntime) Open(context.Context, string, string, Person) (string, error) { return "c", nil }
 
-func (f *fakeRuntime) Run(_ context.Context, t Turn) (string, error) {
+func (f *fakeRuntime) Run(_ context.Context, t Turn) (Answer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.turns = append(f.turns, t)
-	return f.run(t)
+	text, err := f.run(t)
+	return Answer{Text: text}, err
 }
 
 type world struct {

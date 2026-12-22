@@ -282,7 +282,8 @@ or a user and a message. The reply window applies (section 9).
 4. **Media.** A voice note is transcribed with the runtime's speech service and marked as a voice note; an
    image is given to the model; a document is attached to the conversation. Size limits are settings.
 5. The turn starts through `/v1/conversations/{id}/messages`. While it runs, the channel shows "typing".
-   A message that arrives meanwhile is queued, as on the web. `/stop` cancels the turn.
+   A message that arrives meanwhile is queued, as on the web. `/stop` cancels the turn and
+   gives up the messages that wait behind it.
 6. The answer is sent. A tool that returns a file for the user (an MCP `resource_link` or embedded resource
    whose `annotations.audience` contains `user`) has it sent as a document; files the agent writes to the
    conversation's outbox are sent too.

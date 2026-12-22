@@ -19,6 +19,12 @@ func (c *checker) checkChannelPlugin(base, name string, p map[string]any) {
 		c.emit(diagnostic.CodeMissingRequired, base+".conversation.key",
 			fmt.Sprintf("provider %q has no project key, so nobody could be answered: set it from a secret", name), "")
 	}
+	batch, _ := conversation["batch"].(map[string]any)
+	idle, _ := batch["idle"].(string)
+	most, _ := batch["max"].(string)
+	if _, _, err := (bgchannels.BatchConfig{Idle: idle, Max: most}).Durations(); err != nil {
+		c.emit(diagnostic.CodeBadEnum, base+".conversation.batch", fmt.Sprintf("provider %q: %v", name, err), "")
+	}
 	users, _ := conversation["users"].(map[string]any)
 	if mode, _ := users["mode"].(string); mode != "" && !slices.Contains(bgchannels.UserModes, mode) {
 		c.emit(diagnostic.CodeBadEnum, base+".conversation.users.mode",

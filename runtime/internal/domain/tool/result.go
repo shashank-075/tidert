@@ -16,6 +16,15 @@ type Result struct {
 	Diff     *DiffView      `json:"-"`
 
 	OutputParts []OutputPart `json:"-"`
+
+	// Files are for the user, not for the model: they are stored with the call and named in the reply.
+	Files []File `json:"files,omitempty"`
+}
+
+type File struct {
+	Name  string `json:"name"`
+	MIME  string `json:"mime,omitempty"`
+	Bytes []byte `json:"bytes"`
 }
 
 const (
