@@ -1,0 +1,140 @@
+---
+id: plans-and-quotas
+title: Plans and quotas
+sidebar_label: Plans and quotas
+---
+
+# Plans and quotas
+
+A **plan** sets how much each of its users may consume, and which provider
+keys they may consume it from. Every user has exactly one plan: the one you
+assign, or else the **default plan**.
+
+![Plans: a default free plan and a pro plan](/img/gateway/plans.webp)
+
+## Create a plan
+
+**Plans → New plan**. The ID cannot change later, because user assignments
+refer to it. The limits are written as JSON.
+
+![The New plan dialog](/img/gateway/dialog-plan.webp)
+
+The same plan through the admin API:
+
+```bash
+curl -X POST http://127.0.0.1:8002/admin/quota/plans \
+  -H "Authorization: Bearer $TIDE_GATEWAY_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "free",
+    "name": "Free",
+    "description": "Try the assistant.",
+    "is_default": true,
+    "quota_def": {
+      "requests": {"per_day": 50},
+      "cost_usd": {"per_month": 2}
+    },
+    "allowed_categories": ["free", "pro"]
+  }'
+```
+
+## Writing limits
+
+A limit is a **metric** and a **window**:
+
+```json
+{
+  "requests":     {"per_minute": 60, "per_day": 1000},
+  "tokens_total": {"per_day": 100000},
+  "cost_usd":     {"per_month": 10}
+}
+```
+
+| Metrics | |
+| --- | --- |
+| `requests` | Calls. |
+| `tokens_total`, `tokens_input`, `tokens_output` | Tokens. |
+| `cost_usd` | Dollars, at the price the user is billed. |
+| `messages` | Messages. |
+| `audio_seconds`, `transcriptions` | Speech models. |
+
+| Windows | Resets |
+| --- | --- |
+| `per_minute`, `per_hour` | At the start of each minute or hour. |
+| `per_day` | At midnight UTC. |
+| `per_week` | On Monday, at midnight UTC. |
+| `per_month` | On the 1st, at midnight UTC. |
+| `per_cycle` | Only when a billing cycle renews it. |
+
+Windows follow the calendar: a `per_day` limit starts again at midnight,
+not 24 hours after the first call. The gateway stores the short form above
+in its full form, `{"limit": 50, "reset": "fixed_daily"}`.
+
+A plan can also set:
+
+| Field | Effect |
+| --- | --- |
+| `concurrent_sessions` | How many conversations a user may have open at once. |
+| `prepaid_only` | Calls are only served while the user's prepaid wallet has money. |
+| `models` | Different limits per model alias, for example a tighter cap on an expensive model. |
+
+## Which keys a plan may use
+
+`allowed_categories` ties a plan to credential [categories](./models-and-routing.md#categories):
+
+| Value | The plan's users are served by |
+| --- | --- |
+| absent or `null` | Any active credential. |
+| a list, such as `["pro"]` | Only credentials in those categories. |
+| `[]` | Nothing: every call is refused with `403` and the code `plan_restriction_no_credential`. |
+
+This is how a free plan stays on free keys while paying users get the paid
+ones, with the same model aliases for everyone. The Credentials page shows,
+on each key, the plans that can use it.
+
+## Assign a plan
+
+On a user's page, **reassign** moves them to another plan. Through the API:
+
+```bash
+curl -X PUT http://127.0.0.1:8002/admin/quota/users/USER_ID \
+  -H "Authorization: Bearer $TIDE_GATEWAY_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"plan_id": "pro"}'
+```
+
+The user's page also shows their live counters for every window, and
+**reset counters** clears them, along with a block.
+
+## When a user reaches a limit
+
+The call is refused before it reaches a provider, so it costs nothing. The
+answer is `429 Too Many Requests` with a `Retry-After` header in seconds, and a
+body that says which limit was reached and until when:
+
+```json
+{
+  "error": {
+    "code": "quota_exceeded",
+    "type": "quota_exceeded",
+    "message": "Plan quota reached. Upgrade your plan to continue."
+  },
+  "detail": {
+    "metric": "requests",
+    "window": "per_minute",
+    "limit": 2,
+    "actual": 7,
+    "retry_after": "2026-12-21T23:07:00Z"
+  }
+}
+```
+
+Show `message` to the user as it is, or use `metric`, `window` and
+`retry_after` to write your own.
+
+## A cap on the whole gateway
+
+Plans limit each user. To cap the spend of the whole gateway, whoever spends
+it, set `TIDE_GATEWAY_GLOBAL_COST_CAP_USD` (and `TIDE_GATEWAY_GLOBAL_COST_PERIOD`
+to `daily`; the default is `monthly`). The Overview's **Spend cap** tab shows
+how close you are.

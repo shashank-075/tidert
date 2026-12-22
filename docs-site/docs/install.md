@@ -48,7 +48,8 @@ On this machine only:
 | Gateway dashboard | `http://127.0.0.1:8080`, signed in with `TIDE_GATEWAY_ADMIN_KEY` from `deploy/quickstart/.env` |
 
 In the dashboard, add a provider and its key, then a model: the runtime's
-agents reach it through the gateway. `docker compose down` stops everything;
+agents reach it through the gateway. [Get started with the gateway](./gateway/get-started.md)
+walks through it step by step. `docker compose down` stops everything;
 the data stays in Docker volumes.
 
 ## From source
