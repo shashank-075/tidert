@@ -4048,7 +4048,7 @@ Check, in order:
 
 ========================================================================
 # Give an agent a knowledge base
-Source: https://tidert.dev/docs/howtos/build-a-rag-bot
+Source: https://tidert.dev/docs/howtos/howtos-rag
 ========================================================================
 
 An agent with a knowledge base answers questions from your documents. The agent
@@ -6417,7 +6417,7 @@ See [Execution Primitives](04c-primitives.md).
 
 ========================================================================
 # Built-in Tools
-Source: https://tidert.dev/docs/language/04b-builtin-tools
+Source: https://tidert.dev/docs/language/builtin-tools
 ========================================================================
 
 # Built-in Tools
@@ -6547,7 +6547,7 @@ Database: `connect`, `query`, `disconnect`. HTTP: `request`,
 
 ========================================================================
 # Execution Primitives
-Source: https://tidert.dev/docs/language/04c-primitives
+Source: https://tidert.dev/docs/language/primitives
 ========================================================================
 
 # Execution Primitives
@@ -6605,7 +6605,7 @@ See [scheduler](../reference/modules/scheduler.md).
 
 ========================================================================
 # MCP - Model Context Protocol
-Source: https://tidert.dev/docs/language/04d-mcp
+Source: https://tidert.dev/docs/language/mcp
 ========================================================================
 
 # MCP - Model Context Protocol
@@ -15503,7 +15503,7 @@ namespaces / Docker).
 
 ========================================================================
 # 2. Conversation with memory
-Source: https://tidert.dev/docs/tutorial/conversation-with-memory
+Source: https://tidert.dev/docs/tutorial/tutorial-02-memory
 ========================================================================
 
 In step 1 you deployed a stateless echo bot. In this step you give
@@ -15649,7 +15649,7 @@ the agent the ability to read your files.
 
 ========================================================================
 # 3. Add a tool
-Source: https://tidert.dev/docs/tutorial/add-a-tool
+Source: https://tidert.dev/docs/tutorial/tutorial-03-tool
 ========================================================================
 
 In step 2 the agent had memory but no way to look at the world.
@@ -15823,7 +15823,7 @@ puts the rag module to work over a folder of markdowns.
 
 ========================================================================
 # 4. Multi-agent team
-Source: https://tidert.dev/docs/tutorial/multi-agent
+Source: https://tidert.dev/docs/tutorial/tutorial-04-multi-agent
 ========================================================================
 
 In step 3 a single agent did everything: think, call tools, reply.
@@ -16056,7 +16056,7 @@ next experiment.
 
 ========================================================================
 # 5. Background mode
-Source: https://tidert.dev/docs/tutorial/background-mode
+Source: https://tidert.dev/docs/tutorial/tutorial-05-background
 ========================================================================
 
 The first four tutorials all ran in `runtime.mode: conversation` -
@@ -16278,7 +16278,7 @@ Next: [Deploying](07-deploying.md).
 
 ========================================================================
 # 7. Deploying
-Source: https://tidert.dev/docs/tutorial/deploying
+Source: https://tidert.dev/docs/tutorial/tutorial-07-deploying
 ========================================================================
 
 The first six tutorials all stayed in dev mode: `default_policy:
@@ -16496,7 +16496,7 @@ the runtime's behaviour surprises you.
 
 ========================================================================
 # Advanced 1 - Sub-agent isolation
-Source: https://tidert.dev/docs/tutorial/advanced-01-sub-agent-isolation
+Source: https://tidert.dev/docs/tutorial/advanced-01-isolation
 ========================================================================
 
 In tutorial 4 you spawned specialists in parallel. Each specialist
@@ -16731,7 +16731,7 @@ is not in its world.
 
 ========================================================================
 # Advanced 2 - Bundle namespaces and skills
-Source: https://tidert.dev/docs/tutorial/advanced-02-bundle-skills
+Source: https://tidert.dev/docs/tutorial/advanced-02-bundle
 ========================================================================
 
 The previous tutorials kept the entire app in one YAML. That's
@@ -17295,7 +17295,7 @@ augmentation all live here.
 
 ========================================================================
 # Advanced 6 - Brain fallback for billing failover
-Source: https://tidert.dev/docs/tutorial/advanced-06-brain-fallback
+Source: https://tidert.dev/docs/tutorial/advanced-06-fallback
 ========================================================================
 
 The most common reason a production agent app stops working
@@ -17487,7 +17487,7 @@ rate limit; the retry loop won't help on a drained billing account.
 
 ========================================================================
 # Advanced 7 - Hooks pipe (tool chaining)
-Source: https://tidert.dev/docs/tutorial/advanced-07-hooks-pipe
+Source: https://tidert.dev/docs/tutorial/advanced-07-pipe
 ========================================================================
 
 Capabilities decide which tools an agent may call; middleware
@@ -17951,7 +17951,7 @@ based on the error message.
 
 ========================================================================
 # Advanced 9 - The background_run primitive
-Source: https://tidert.dev/docs/tutorial/advanced-09-background-run
+Source: https://tidert.dev/docs/tutorial/advanced-09-bgrun
 ========================================================================
 
 A normal tool call **blocks** the agent loop. The model fires
@@ -18141,7 +18141,7 @@ runtime:
 
 ========================================================================
 # Advanced 10 - Parallel tool execution with run_parallel
-Source: https://tidert.dev/docs/tutorial/advanced-10-run-parallel
+Source: https://tidert.dev/docs/tutorial/advanced-10-parallel
 ========================================================================
 
 [Tutorial 4](04-multi-agent.md) showed how to spawn parallel
@@ -18345,7 +18345,7 @@ the smallest and the cheapest.
 
 ========================================================================
 # Advanced 11 - Session forking
-Source: https://tidert.dev/docs/tutorial/advanced-11-session-fork
+Source: https://tidert.dev/docs/tutorial/advanced-11-fork
 ========================================================================
 
 A TideRT session is a **stateful conversation thread**: turn
@@ -18504,7 +18504,7 @@ For test scaffolding or manual cleanup,
 
 ========================================================================
 # Advanced 12 - MCP server integration
-Source: https://tidert.dev/docs/tutorial/advanced-12-mcp-server
+Source: https://tidert.dev/docs/tutorial/advanced-12-mcp
 ========================================================================
 
 The **Model Context Protocol** (MCP) is Anthropic's open spec
@@ -18704,7 +18704,7 @@ servers you can't audit*.
 
 ========================================================================
 # Advanced 13 - Locking down the toolset (3 mechanisms)
-Source: https://tidert.dev/docs/tutorial/advanced-13-locking-down-tools
+Source: https://tidert.dev/docs/tutorial/advanced-13-locking-down
 ========================================================================
 
 You almost never want every loaded module's full action set
@@ -21020,7 +21020,7 @@ Reach for the others when:
 
 ========================================================================
 # Security 4 - Hidden actions vs deny
-Source: https://tidert.dev/docs/tutorial/security-04-hidden-vs-deny
+Source: https://tidert.dev/docs/tutorial/security-04-hidden
 ========================================================================
 
 [Security 1](security-01-approval.md) covered `approve` and
