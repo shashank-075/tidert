@@ -1,0 +1,256 @@
+---
+title: "TideRT App Language Reference"
+description: "TideRT apps are declared in a single YAML file. The compiler parses that YAML and the daemon runs it."
+sidebar_label: "Overview"
+---
+
+There is **one canonical schema (v2)**. The usual surface is
+**eight top-level blocks**, plus additional first-class blocks
+when you need them (`context`, `documents`, `docs`, `templates`, `requirements`). Every field has exactly one home; two flat root
+keys (`modules:`, `capabilities:`) are still accepted as aliases -
+see [The two root-level aliases](#the-two-root-level-aliases) below
+for the full, exact list. Anything else at the root is an
+unknown-key compile error.
+
+The optional `schema_version: 1` declaration at the top of the file
+future-proofs against breaking changes.
+
+## The usual 8 blocks
+
+| Block | Required | What it holds | Doc |
+|-------|----------|---------------|-----|
+| `app:` | **Yes** | Identity - `app_id`, `name`, `version`, `icon`, `color`, `tags`, `quick_prompts`. | [App Configuration](/docs/language/app-config) |
+| `runtime:` | No (defaults) | Lifecycle - `mode`, `entry_agent`, `max_turns`, `timeout`, `hooks`, `middleware`, `context`, `workdir`, `modes` / `default_mode`. | [App Configuration](/docs/language/app-config), [Modes](/docs/language/modes), [Middleware](/docs/language/middleware), [Tool Hooks](/docs/language/tool-hooks), [Context Management](/docs/language/context-management) |
+| `agents:` | At least 1 in practice | List of agents. Each has `id`, `role`, `brain`, `system_prompt`, `modules`, `pool`, `delegate_to`. | [Agents](/docs/language/agents), [Multi-Agent](/docs/language/multi-agent) |
+| `tools:` | No | What the agent can call: `modules` (dict), `capabilities` (grant / deny), `channels` (dict). | [Tools](/docs/language/tools), [Built-in Tools](/docs/language/builtin-tools), [MCP Servers](/docs/language/mcp), [Channels](/docs/language/channels), [Security](/docs/language/security) |
+| `security:` | No | `credentials_schema` and `guard` - the two sub-keys. Path confinement (the "sandbox") isn't declared under `security:` at all; it's automatic, tuned per module via `tools.modules.<id>.constraints`. | [Workdir Sandbox](/docs/reference/runtime/workdir-sandbox), [credentials.md](/docs/reference/runtime/credentials) |
+| `ui:` | No | Client display: `theme`, `features`, `widgets`, `workspace` (renderer), `slash_commands`, `quick_prompts`, `greeting`. Mostly client-side; the daemon still reads a few UI fields (for example activity / tool-call inject hints). Live app preview is the `preview` / `previewshot` modules plus HTTP `/preview/serve/...`. | [Client Manifest](/docs/language/client-manifest) |
+| `dev:` | No | Developer affordances: `skills`, `variables`, `include` (fragmentation). | [Skills System](/docs/language/skills), [Bundle namespaces](/docs/language/bundle-namespaces) |
+| `flow:` | No | Optional declarative orchestration graph for multi-agent apps. Top-level since v2 because it changes how agents coordinate (explicit scenography vs implicit `Agent()` calls). | [Flows](/docs/language/flows) |
+
+Also accepted on the root (see [App Configuration → Top-level blocks](/docs/language/app-config#top-level-blocks-appdefinition)):
+`context:`, `documents:`, `docs:`, `templates:`, `requirements:`.
+
+The `ui.workspace` block (renderer) is a different concept from
+`runtime.workdir` (filesystem path) - don't confuse the two.
+
+## Quick example
+
+This example uses a local Ollama model so no external credentials
+are required. Replace the brain block to use any other provider
+(`provider: openai`, `provider: anthropic`, `provider: deepseek`,
+etc.); see [Agents](/docs/language/agents) for the full list.
+
+```yaml title="app.yaml"
+app:
+  app_id: my-assistant
+  name: My Assistant
+
+runtime:
+  mode: conversation
+
+agents:
+  - id: assistant
+    role: assistant
+    brain:
+      provider: ollama
+      model: qwen25-7b-gpu:latest
+      backend: openai_compat
+      config:
+        base_url: http://localhost:11434/v1
+        api_key: ollama
+    system_prompt: |
+      You are a helpful assistant. Reply concisely.
+
+tools:
+  modules:
+    memory: {}
+  capabilities:
+    default_policy: auto
+    grant:
+      - module: memory
+        actions: [remember]
+
+ui:
+  greeting: "Hello! How can I help?"
+```
+
+Deploy and chat with it:
+
+```bash
+tided -config config.yaml                  # daemon if not running (subcommand `run` is optional)
+tide install my-assistant.yaml             # deploy + arm channel providers
+tide chat my-assistant                     # talk to it
+```
+
+## The two root-level aliases
+
+Only two legacy flat keys are still accepted directly on the YAML
+root - everything else needs its canonical home under `tools:` /
+`security:` / `ui:` / `dev:` / `runtime:` or it's an unknown-key
+compile error, full stop:
+
+| Root key | Folds into | Merge behavior |
+|----------|------------|-----------------|
+| `modules:` | `tools.modules` | Per-entry: a name already declared under `tools.modules` wins over the root-level one. |
+| `capabilities:` | `tools.capabilities` | Whole-block: only applies if `tools.capabilities` isn't set at all. |
+
+Separately, `workspace` used as a *module id* (under `tools.modules`
+or a root-level `modules:`) is always rewritten to `filesystem` -
+see [Built-in Tools](/docs/language/builtin-tools#file-tools-filesystem).
+That's a module-name alias, not a shape migration.
+
+## Documentation by topic
+
+### Getting started
+
+- [Getting Started](/docs/language/getting-started) - install, first app, run loop
+- [App Configuration](/docs/language/app-config) - exhaustive reference for the 8 blocks
+- [Examples](/docs/language/examples) - complete real-world apps
+
+### Agents and tools
+
+- [Agents](/docs/language/agents) - agent definition, brain, providers, fallback
+- [Multi-Agent](/docs/language/multi-agent) - coordinator + specialists, `agent_spawn`, isolation
+- [Tools](/docs/language/tools) - adaptive tool injection, discovery, semantic search
+- [Built-in Tools](/docs/language/builtin-tools) - delegation, memory, todo, messaging
+- [Execution Primitives](/docs/language/primitives) - parallel execution, watch loops, scheduler
+- [MCP Servers](/docs/language/mcp) - connect external MCP servers, OAuth2
+- [Web Module](/docs/language/web) - search + fetch + parse
+- [LSP Diagnostics](/docs/language/lsp) - real-time code diagnostics
+
+### Memory and context
+
+- [Cognitive Memory](/docs/language/memory) - working memory, tasks, notes, facts
+- [Context Management](/docs/language/context-management) - compaction, summary brain, hooks
+- [Knowledge bases](/docs/language/rag) - hybrid retrieval, citations, multiple vector-store backends
+
+### Runtime control
+
+- [Flows](/docs/language/flows) - declarative orchestration graph
+- [Middleware Pipeline](/docs/language/middleware) - secret masking, content filter, response filtering
+- [Tool Hooks](/docs/language/tool-hooks) - pre/post hooks around tool calls
+- [Skills System](/docs/language/skills) - `/commit`, `/review`, custom commands
+- [Channels (background mode / bidirectional I/O)](/docs/language/channels) - cron, webhook, telegram, discord, whatsapp, rss, connector
+- [Background Sessions](/docs/language/background-sessions) - mono / multi session modes
+- [Macros](/docs/language/macros) - reusable YAML fragments
+- [Composition](/docs/language/composition) - referencing other apps
+- [Rules](/docs/language/rules) - modular project instructions
+
+### Security
+
+- [Capabilities](/docs/language/security) - `default_policy`, grant / deny, approve gates
+- [Guard](/docs/language/guard) - a decision model checks the calls you choose
+- [Modes](/docs/language/modes) - Plan/Build-style overlays; user- or agent-switched (`change_mode`)
+- [Auth](/docs/language/auth) - JWT, per-user installs
+
+### UI and client
+
+- [Client Manifest](/docs/language/client-manifest) - `features`, `theme`, `slash_commands`
+- Widgets - declarative UI primitives
+- [filesystem](/docs/reference/modules/filesystem) / [workspace](/docs/reference/modules/workspace) - file I/O, Git tracking
+- [Bundle namespaces](/docs/language/bundle-namespaces) - `{{prompt.X}}`, `{{include:}}`, `app-reload`
+
+### Shipping apps
+
+- [Production checklist](/docs/language/production) - harden app YAML for real use
+- [Multi-tenant installs](/docs/language/multi-tenant) - system-wide vs per-user apps
+- [Bundle namespaces](/docs/language/bundle-namespaces) - prompts, skills, assets
+- [External APIs](/docs/language/api-integration) - `http` module from an app
+- [Expressions](/docs/language/expressions) - `{{env.X}}`, `{{secret.X}}`, …
+
+## Modules
+
+See [YAML building blocks](/docs/concepts/yaml-surface) for the
+inventory. Per-module pages:
+[reference/modules/](/docs/reference/modules/).
+
+Common modules: `bash`, `browser`, `database`, `filesystem`,
+`http`, `lsp`, `mcp`, `connector`, `rag`, `scheduler`, `web`,
+`workspace`, `appdb`, `decide`, `vcs`, `whatsapp`, plus `memory`, `agent_spawn`,
+`context_builder`, and `channels`. Widgets live under
+`ui.widgets`.
+
+## From YAML to a running chat
+
+```mermaid
+flowchart LR
+    yaml["Write app.yaml"] --> install["tide install"]
+    install --> chat["tide chat / UI"]
+```
+
+1. Author the YAML (and optional bundle files).
+2. Install into your TideRT instance - the daemon compiles it
+   server-side and reports diagnostics if anything's wrong.
+3. Chat, or let a background channel provider wake the app.
+
+### Tool delivery - direct, compact, or discovery
+
+Control how many tool schemas the model sees up front with
+`runtime.tool_injection` (or let TideRT pick from tool count):
+
+- **direct** - full schemas up front (small apps).
+- **compact_direct** - short descriptions; full schema via `get_tool`.
+- **discovery** - meta-tools (`search_tools`, `get_tool`,
+  `execute_tool`, `run_parallel`, `background_run`, …) first;
+  domain tools on demand.
+
+See [Discovery tutorial](/docs/tutorial/advanced-03-discovery).
+
+### LLM compatibility
+
+Three backends are supported via `agents[].brain.backend`:
+`openai_compat` (default), `anthropic`, and `github_copilot`.
+
+- `openai_compat` - any OpenAI-compatible `/v1` endpoint
+  (OpenAI, DeepSeek, Groq, Mistral, Together, Ollama, vLLM, LM Studio,
+  OpenRouter, Cerebras, Perplexity, Fireworks, xAI, Gemini, ...).
+- `anthropic` - Anthropic SDK (also accepts the `claude-code` API-key
+  alias for Claude Code OAuth tokens, see
+  [llm_provider module](/docs/reference/modules/llm_provider)).
+- `github_copilot` - uses your GitHub Copilot subscription.
+
+Tool schemas always go out through the API's native `tools=`
+parameter, whatever the backend. Some models - small local ones
+especially - answer with a tool call shaped as plain text instead
+of a structured `tool_calls` reply anyway; when that happens, a
+multi-format recovery parser tries to salvage a call out of the
+text before giving up. See
+[Tools → When a model answers in plain text instead of calling a tool](/docs/language/tools#when-a-model-answers-in-plain-text-instead-of-calling-a-tool).
+
+```bash
+# Auth
+tide login
+tide logout
+tide whoami
+
+# App lifecycle
+tide install <app.yaml>
+tide list
+tide uninstall <app-id>
+tide enable <app-id>
+tide disable <app-id>
+tide app-reload <app-id>
+tide app-info <app-id>
+tide app-status <app-id>
+
+# Secrets
+tide secret list <app-id>
+tide secret get <app-id> <key>
+tide secret set <app-id> <key>
+tide secret delete <app-id> <key>
+
+# Chat
+tide chat <app-id>
+tide chat <app-id> -s <sid>
+tide sessions <app-id>
+
+# Daemon reachability (CLI client)
+tide status
+tide doctor
+tide daemon-stats
+```
+
+Full flag lists: `tide --help`. For installing `tided` as a
+system service (`install` / `start` / `stop` / ...), see
+[Install](/docs/install) and [Production Deployment](/docs/language/production).

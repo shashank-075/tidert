@@ -1,0 +1,11 @@
+# https://www.robotstxt.org/
+# Allow crawlers full access.
+
+User-agent: *
+Allow: /
+
+# Block low-value or transient routes
+Disallow: /404
+Disallow: /search
+Disallow: /*?_=*
+

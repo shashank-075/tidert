@@ -1,0 +1,125 @@
+---
+title: "Module reference"
+---
+
+Each agent-facing module has a page below. To enable a module in an
+app, add it under `tools.modules.<id>` in the YAML; the
+[language reference](/docs/language/tools) documents the shape
+of that block.
+
+`context_builder` is auto-loaded on every app and is not declared
+explicitly for ordinary apps.
+
+<Callout type="idea" title="The live source of truth">
+
+These pages are the *why and when*. For the exact tools and parameters of any
+module, ask the running system: **`catalog.list_modules`** and
+**`catalog.describe_module <id>`** read the real registry the compiler validates
+against, so they can never be out of date. A builder agent should look modules
+up there rather than trusting any hand-written list.
+
+</Callout>
+
+## By category
+
+### Core I/O
+
+| Module | One-liner |
+|--------|-----------|
+| [filesystem](/docs/reference/modules/filesystem) | read, write, edit, multi_edit, glob, grep, delete. |
+| [bash](/docs/reference/modules/bash) | Run shell commands from the session workdir. |
+| [http](/docs/reference/modules/http) | HTTP requests. |
+| [web](/docs/reference/modules/web) | Web search + fetch (extract is a `fetch` parameter, not a separate tool). |
+| [browser](/docs/reference/modules/browser) | Drive a real browser session (open / act / read). |
+| [database](/docs/reference/modules/database) | Connect to a database (postgres, mysql, mongodb, redis). |
+| [appdb](/docs/reference/modules/appdb) | SQL on a SQLite database the runtime keeps in the session's folder. |
+| [image](/docs/reference/modules/image) | Read, crop, resize, retouch, split and combine the images of the workspace. |
+
+### Intelligence and orchestration
+
+| Module | One-liner |
+|--------|-----------|
+| [memory](/docs/reference/modules/memory) | Cognitive memory: goal, todos, facts (system catalog module). |
+| [agent_spawn](/docs/reference/modules/agent_spawn) | Spawn sub-agents (modes via one `Agent` tool). |
+| [context_builder](/docs/reference/modules/context_builder) | Auto-loaded. Tool index, discovery meta-tools, prompt assembly. |
+| [decide](/docs/reference/modules/decide) | Calibrated yes/no, choice and score decisions from a small model. |
+| [scheduler](/docs/reference/modules/scheduler) | Recurring session wake-up (`schedule` → tide-background). |
+| [llm_provider](/docs/reference/modules/llm_provider) | Brain / LLM call configuration. |
+
+### Knowledge and retrieval
+
+| Module | One-liner |
+|--------|-----------|
+| [rag](/docs/reference/modules/rag) | Hybrid retrieval over knowledge bases (BM25 + semantic, fused via RRF). |
+| [database](/docs/reference/modules/database) | Connect to an external SQL/NoSQL database (see Core I/O). |
+
+### Discovery and deployment
+
+| Module | One-liner |
+|--------|-----------|
+| [catalog](/docs/reference/modules/catalog) | Discover the real modules/tools with exact params (`list_modules`, `describe_module`). |
+
+### Workspace and source control
+
+| Module | One-liner |
+|--------|-----------|
+| [workspace](/docs/reference/modules/workspace) | Git-backed change tracking (baseline / diff / approve). File I/O: see filesystem. |
+| [vcs](/docs/reference/modules/vcs) | Git and GitHub: branch, commit, push, pull request. |
+
+
+### Integration
+
+| Module | One-liner |
+|--------|-----------|
+| [mcp](/docs/reference/modules/mcp) | Connect to external MCP servers. |
+| [channels](/docs/reference/modules/channels) | Bidirectional I/O: webhook, cron, rss, telegram, discord, whatsapp, connector. |
+| [connector](/docs/reference/modules/connector) | Native connectors (Gmail, Slack, GitHub, …) as agent tools. |
+| [whatsapp](/docs/reference/modules/whatsapp) | Send a WhatsApp message from the connected number. |
+| [lsp](/docs/reference/modules/lsp) | Language Server Protocol diagnostics (`notify_change`, `diagnostics`). |
+
+**Registered in `tided`:** `appdb`, `bash`, `browser`, `catalog`,
+`connector`, `database`, `decide`, `filesystem`, `http`, `image`, `lsp`, `mcp`,
+`rag`, `scheduler`, `vcs`, `web`, `whatsapp`, `workspace`. (The authoritative, always-current
+list is `catalog.list_modules`.)
+
+**System catalog modules (built into the runtime directly, not a
+separate registered module):** `memory`, `agent_spawn`,
+`context_builder`, `channels` (manifest for background).
+
+**Not a module:** [eventemitter](/docs/reference/modules/eventemitter) is the helper that `bash`,
+`http` and the browser publish events with; it has no tools and is not
+declared.
+
+## YAML aliases
+
+| Written in YAML | Becomes at compile time |
+|-----------------|-------------------------|
+| `tools.modules.workspace` (legacy file I/O intent) | `filesystem` |
+
+The Git change-tracking module is still registered as `workspace`
+in the runtime; do not confuse it with the filesystem alias.
+`bash` has no separate `shell` alias - it's the module's own id.
+
+## Tool naming
+
+Modules expose actions via a fully-qualified name (FQN) like
+`bash.run` or `filesystem.write`. The LLM always calls the
+sanitised FQN (`bash__run`, `filesystem__write` - dots become
+double underscores for provider function-name compatibility);
+there's no short-name variant in the function-calling schema
+itself.
+
+The short names you see in a tool call bubble (`Bash`, `Write`,
+`Edit`, `Grep`, `Glob`, `Agent`, `Remember`, ...) are a **chat
+client display transform**, computed client-side from the FQN's
+last segment - the daemon never sends a short name, and the model
+never sees one. When restricting per-agent module access
+([Agents - Tool surface](/docs/language/agents#tool-surface)),
+list the action names in their FQN suffix form
+(`{ bash: [run] }`, not `{ bash: [Bash] }`).
+
+## How modules are exposed
+
+Modules are the runtime's built-in capability set. Each module
+exposes its own surface (config, params, constraints) that you wire
+up from YAML.

@@ -1,14 +1,17 @@
-# TideRT documentation site
+# TideRT documentation
 
-The site is built with [Docusaurus](https://docusaurus.io/) from the pages in
-`docs/`, and published on GitHub Pages by `.github/workflows/docs.yml` on every
-push to `main`.
+The pages are the Markdown files in `docs/`: edit them here. The runtime's
+tests compile the app YAML they hold.
+
+The site at https://tidert.dev is built from them by [`docs-web/`](../docs-web),
+a [Fumadocs](https://fumadocs.dev) site, and published on GitHub Pages by
+`.github/workflows/docs.yml` on every push to `main`. After changing a page:
 
 ```bash
+cd ../docs-web
 npm ci
-npm start        # local preview with live reload
-npm run build    # static site in build/
+npm run content   # docs-site/docs -> docs-web/content/docs
+npm run llms      # public/llms.txt and public/llms-full.txt
 ```
 
-`DOCS_URL` sets the public address of the site (default
-`https://tidert.dev/`); links, the sitemap and `llms.txt` follow it.
+and commit what they changed; the workflow fails when either is out of date.

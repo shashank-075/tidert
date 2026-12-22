@@ -1,0 +1,48 @@
+---
+title: "How-tos"
+---
+
+Task-oriented recipes. Each page is structured as
+**problem -> minimal YAML -> deploy + verify**, with the live test
+command included. Where a recipe touches a module, the page links
+to the full module reference instead of repeating it.
+
+## Standalone how-tos
+
+| Recipe                                           | Page                                                |
+|--------------------------------------------------|-----------------------------------------------------|
+| Let installers customize a module's own settings | [Let installers customize modules](/docs/howtos/let-installers-customize-modules) |
+| Give an agent a knowledge base of your documents | [Give an agent a knowledge base](/docs/howtos/howtos-rag) |
+| Attach files to a chat session (paperclip menu)  | [Attach files to chat](/docs/howtos/attach-files-to-chat)     |
+| Replay a conversation on a new runtime or model | [Replay a conversation](/docs/howtos/replay-a-conversation) |
+| Install an MCP server (app or per user)          | [Install an MCP server](/docs/howtos/install-an-mcp-server)   |
+| Sign your users in with Supabase, Auth0, Clerk…  | [Use your existing users](/docs/howtos/use-your-existing-users) |
+
+## Linked recipes
+
+Topics where the canonical reference page is already exhaustive;
+the howto would just be a copy. Follow the links instead.
+
+| Recipe                                          | Where to look                                                                                    |
+|-------------------------------------------------|--------------------------------------------------------------------------------------------------|
+| Add a new LLM provider                          | [Agents - Provider examples](/docs/language/agents)                         |
+| Secure shell access (allowed/blocked commands)  | [bash module](/docs/reference/modules/bash)           |
+| Debug an app (logs, tracing)                    | [Observability](/docs/tutorial/security-07-audit)                                                |
+| Use the credentials vault                       | [Credentials](/docs/reference/runtime/credentials)                                               |
+| Migrate from legacy v1 YAML                     | [Language - root-level aliases](/docs/language/#the-two-root-level-aliases)               |
+| Deploy to production                            | [Production deployment](/docs/language/production), [Deployment](/docs/deployment/)           |
+| Build a multi-agent team                        | [Tutorial - Multi-agent team](/docs/tutorial/tutorial-04-multi-agent)                                     |
+
+## When to write a howto
+
+Write a howto when:
+
+- The task crosses 3+ pages of the reference and you want a single
+  copy-pasteable answer.
+- The task has a non-obvious gotcha (an order-of-operations,
+  a credential scope, a sandbox interaction).
+- A user asks the same question twice on the issue tracker.
+
+A howto is **NOT** the place for new conceptual material. If the
+recipe needs a paragraph of "why", that paragraph belongs in
+[Concepts](/docs/concepts/) and the howto links to it.

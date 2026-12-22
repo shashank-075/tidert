@@ -6,5 +6,7 @@ description = "Fake values in tests and documentation examples"
 paths = [
   '''_test\.go$''',
   '''docs/tutorial/advanced-05-middleware\.md$''',
+  '''docs/\(runtime\)/tutorial/advanced-05-middleware\.mdx$''',
   '''docs-site/static/llms(-full)?\.txt$''',
+  '''docs-web/public/llms(-full)?\.txt$''',
 ]

@@ -1,0 +1,14 @@
+{
+  "title": "How-tos",
+  "pages": [
+    "index",
+    "howtos-rag",
+    "attach-files-to-chat",
+    "replay-a-conversation",
+    "install-an-mcp-server",
+    "use-your-existing-users",
+    "write-a-module",
+    "agents-talk-to-each-other",
+    "..."
+  ]
+}

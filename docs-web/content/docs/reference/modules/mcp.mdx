@@ -1,0 +1,63 @@
+---
+title: "mcp Module"
+description: "Connect MCP servers; their tools become virtual agent tools."
+sidebar_label: "mcp"
+---
+
+Module available in app YAML. Connects to external MCP servers (stdio / SSE /
+HTTP). Remote tools appear as virtual TideRT tools
+(`mcp_<server>__<tool>` naming).
+
+| Property | Value |
+|----------|-------|
+| Module id | `mcp` |
+| Fixed RegisterTool list | none (dynamic virtual tools) |
+| Config | `servers` map |
+
+## Enable
+
+```yaml
+tools:
+  modules:
+    mcp:
+      config:
+        servers:
+          example:
+            transport: stdio
+            command: npx
+            args: ["-y", "some-mcp-server"]
+  capabilities:
+    grant:
+      - module: mcp
+```
+
+A user can also install a server once for themselves and apps then
+reference it by its id; see
+[Install an MCP server](/docs/howtos/install-an-mcp-server).
+
+## Remote servers
+
+`stdio` spawns a local process (`command`/`args`/`env`). `sse` and
+`streamable_http` instead connect to a server already running somewhere
+else, over `url` + `headers`:
+
+```yaml
+tools:
+  modules:
+    mcp:
+      config:
+        servers:
+          hosted:
+            transport: streamable_http
+            url: "https://example.com/mcp"
+            headers:
+              Authorization: "Bearer {{secret.HOSTED_MCP_TOKEN}}"
+```
+
+Full field-by-field coverage, including the inline OAuth `auth:` block,
+is on the [MCP language page](/docs/language/mcp#remote-servers-sse--streamable-http).
+
+## Related
+
+- [MCP language page](/docs/language/mcp)
+- [Howto: install an MCP server](/docs/howtos/install-an-mcp-server)

@@ -4,11 +4,13 @@ on:
   push:
     branches: [main]
     paths:
-      - docs-site/**
+      - docs-site/docs/**
+      - docs-web/**
       - .github/workflows/docs.yml
   pull_request:
     paths:
-      - docs-site/**
+      - docs-site/docs/**
+      - docs-web/**
       - .github/workflows/docs.yml
   workflow_dispatch:
 
@@ -24,21 +26,27 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: docs-site
+        working-directory: docs-web
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: docs-site/package-lock.json
+          cache-dependency-path: docs-web/package-lock.json
       - run: npm ci
-      - run: npm run build
+      - name: Pages are up to date with docs-site/docs
+        run: |
+          npm run content
+          git diff --exit-code -- content
       - name: llms.txt is up to date
-        run: git diff --exit-code -- static/llms.txt static/llms-full.txt
+        run: |
+          npm run llms
+          git diff --exit-code -- public/llms.txt public/llms-full.txt
+      - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: docs-site/build
+          path: docs-web/out
 
   deploy:
     if: github.event_name != 'pull_request'

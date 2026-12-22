@@ -1,0 +1,266 @@
+---
+title: "Advanced 2 - Bundle namespaces and skills"
+description: "The previous tutorials kept the entire app in one YAML. That's fine until the system prompt grows past a few paragraphs, or you want reusable workflows triggered by slash commands."
+sidebar_label: "Advanced 2: Bundles"
+---
+
+A TideRT **bundle** is a directory: the `app.yaml` plus
+structured siblings (prompts, skills, fragments,
+assets, widgets). The compiler resolves cross-references at compile
+time using template namespaces like `{{prompt.X}}` and
+`{{skill.X}}`, and the slash command system exposes user-invokable
+recipes the agent loads on demand.
+
+## Bundle layout
+
+```text
+bundle-bot/
+├── app.yaml           # the canonical 8-block YAML
+├── prompts/
+│   └── system.md      # referenced as {{prompt.system}}
+├── skills/
+│   └── review.md      # exposed as the `/review` slash command
+├── fragments/         # optional, {{include:fragments/X.yaml}}
+└── assets/            # optional, {{asset.X}} for client URLs
+```
+
+The compiler walks the bundle once. Anywhere a `{{prompt.X}}` or
+`{{skill.X}}` placeholder appears in the YAML, it gets substituted
+with the file's content **before** the compiler validates the schema.
+The runtime never sees the placeholder, only the resolved string.
+
+## prompts/system.md
+
+```markdown
+You are a careful code-review assistant.
+Reply concisely. Cite specific lines when you reference code.
+When the user invokes /review, follow the procedure described
+in the review skill that is loaded into your system context.
+When in doubt, ask one clarifying question.
+```
+
+A 1.5 KB system prompt would be unreadable inline; this is one
+file, four lines, easy to evolve. Locale variants
+(`system.fr.md`, `system.es.md`) are picked automatically when
+the daemon's compile-time locale is set, falling back to the
+default on miss.
+
+## skills/review.md
+
+```markdown
+# /review skill
+
+When invoked, perform this procedure in order:
+1. Identify the language and the obvious purpose of the snippet.
+2. Flag any clear correctness bug (off-by-one, null deref, missing await).
+3. Flag any security concern (SQL injection, path traversal, command injection).
+4. Suggest one concrete improvement.
+5. Output a single overall rating: A, B, or C.
+
+Always end your reply with one line:
+RATING: <A|B|C>
+```
+
+A skill is a free-form markdown procedure. The user invokes it
+with `/review`; the daemon resolves the slash command, prepends
+the file content to the agent's system context for that turn,
+and the agent follows the steps.
+
+## app.yaml
+
+```yaml title="app.yaml"
+app:
+  app_id: bundle-bot
+  name: Bundle Bot
+  version: "1.0"
+
+runtime:
+  mode: conversation
+  workdir_mode: auto
+  max_turns: 4
+  timeout: 60
+
+agents:
+  - id: main
+    role: assistant
+    brain:
+      provider: deepseek
+      model: deepseek-chat
+      backend: openai_compat
+      credential:
+        ref: deepseek_main
+        scope: per_user
+        provider: deepseek
+      config:
+        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        base_url: https://api.deepseek.com/v1
+      temperature: 0
+      max_tokens: 400
+    system_prompt: |
+      You are a careful code-review assistant.
+      Reply concisely. Cite specific lines when you reference code.
+      When the user invokes /review, follow the procedure in the
+      review skill. When in doubt, ask one clarifying question.
+
+tools:
+  modules:
+    memory: {}
+  capabilities:
+    default_policy: auto
+
+dev:
+  skills:
+    - command: /review
+      description: "Run a code review on the snippet"
+      path: skills/review.md
+```
+
+A compileable full bundle (with `{{prompt.system}}` + the files
+above) lives at `examples/bundle-bot/` in the repo root (kept
+outside `docs-site/docs/` so Docusaurus does not treat skill
+markdown as MDX pages). Check it without installing it:
+
+```bash
+tided lint runtime/examples/bundle-bot
+```
+
+`tide install runtime/examples/bundle-bot` runs the same checks.
+
+Three things happen at compile time:
+
+- `{{prompt.system}}` is replaced with the verbatim content of
+  `prompts/system.md`. The system prompt the LLM sees is the
+  expanded version, not the placeholder.
+- The `dev.skills` list registers `/review` with the bundled
+  procedure. The agent opens it with `use_skill('/review')` when the
+  task fits.
+- The compiler walks for any other `{{namespace.X}}` references;
+  the alias pass and validate the resolved YAML.
+
+## Live transcript
+
+The user types a slash command followed by a code snippet. Real
+transcript.
+
+```text
+> /review
+
+  function parseAge(s) {
+    return parseInt(s);
+  }
+
+Here's my review of the snippet:
+
+**1. Language & Purpose:** JavaScript - a small function
+`parseAge` that attempts to parse a string into an integer
+(presumably an age).
+
+**2. Correctness Bug:** `parseInt(s)` will happily return `NaN`
+if `s` is not a valid number (e.g., `"abc"`, `null`, `undefined`).
+The function silently returns `NaN` with no indication of
+failure. For an age, this is likely a bug - callers won't know
+the parse failed.
+
+**3. Security Concern:** None directly - `parseInt` is safe from
+injection. However, if the result is used in a database query
+or comparison without validation, a `NaN` could cause unexpected
+behavior.
+
+**4. Concrete Improvement:** Validate the input and return a
+sensible default or throw an error:
+
+    function parseAge(s) {
+      const age = parseInt(s, 10);
+      if (isNaN(age) || age < 0 || age > 150) return null;
+      return age;
+    }
+
+Key changes:
+- Always pass radix `10` to `parseInt` (avoids legacy octal behavior).
+- Check for `NaN` and out-of-range values.
+- Return `null` (or throw) on failure instead of `NaN`.
+
+**RATING: B**
+```
+
+The agent followed every step from `skills/review.md` in order,
+ended with the canonical `RATING: B` line, and stayed within the
+terse-but-cite-lines guidance from `prompts/system.md`. Both
+files were resolved at compile time; neither shows up as a
+placeholder in the runtime prompt.
+
+## The five namespaces
+
+| Pattern              | Folder        | Resolves to                                                                |
+|----------------------|---------------|----------------------------------------------------------------------------|
+| `{{prompt.X}}`       | `prompts/X.md`    | File content (raw markdown)                                            |
+| `{{skill.X}}`        | `skills/X.md`     | File content (also exposed as a slash command via `dev.skills`)        |
+| `{{asset.X}}`        | `assets/X`        | URL served for that asset in the TideRT UI                |
+| `{{asset_b64.X}}`    | `assets/X`        | `data:<mime>;base64,...` data URI (small files only)                     |
+| `{{include:path}}`   | `<bundle>/path`   | Parsed YAML fragment inlined into the parent structure                 |
+
+`{{asset.X}}` is the right choice for icons, logos, screenshots
+the client renders. `{{asset_b64.X}}` inlines the whole file as
+base64 with no size cap - keep it for genuinely small files, since
+anything large bloats the compiled YAML; use `{{asset.X}}` (URL
+form) once a file grows past icon-sized.
+
+## Locale-aware prompts
+
+The compiler reads the `TIDE_LOCALE` environment variable.
+When set, the resolver prefers `prompts/system.<locale>.md` over
+`prompts/system.md`. Drop a French translation in `system.fr.md`,
+compile with `TIDE_LOCALE=fr`, and the same YAML serves both
+audiences without templating logic in the prompt.
+
+## Auto-loaded directories
+
+The compiler scans two well-known directories without an
+explicit `include:` reference:
+
+- `agents/*.yaml` are merged into the top-level `agents:` list.
+  One specialist per file keeps multi-agent apps readable.
+- `hooks/*.yaml` are merged into `runtime.hooks` the same way.
+
+`widgets/*.yaml` is **not** auto-loaded - there is no directory
+convention for widgets. Declare inline widgets directly under
+`ui.widgets.inline` in `app.yaml`, or pull one in with
+`{{include:path}}`.
+
+This is documented in detail in
+[Bundle namespaces](/docs/language/bundle-namespaces).
+
+## Editing the bundle while the daemon runs
+
+The daemon caches an app's compiled definition in memory after the
+first load - editing a bundle file on disk doesn't get picked up by
+itself. Run `tide app-reload <app-id>` after saving changes to
+`prompts/`, `skills/`, or the manifest itself; the next agent turn
+after that reflects the new content.
+
+This is still a much shorter loop than a full reinstall: no
+redeploy, no new install step - just re-lint if you touched the
+YAML, then reload.
+
+## When to use a bundle
+
+- The system prompt is **longer than 30 lines** and you want to
+  edit it as a markdown file with version control.
+- You ship **slash commands** as user-facing recipes
+  (`/commit`, `/review`, `/scaffold`).
+- You distribute the app as a **package** the user installs;
+  packaging assumes the bundle directory layout already.
+- You **localise** the app and want translations in their own
+  files instead of an in-YAML lookup table.
+
+For one-off scripts or examples in docs, the inline form is
+cleaner. For anything you maintain over time, the bundle is the
+canonical shape.
+
+## Going further
+
+- Full bundle documentation:
+  [Bundle namespaces](/docs/language/bundle-namespaces).
+- Skill system surface (slash command syntax, frontmatter
+  metadata, version checks, knowledge-base-backed help):
+  [Skills](/docs/language/skills).
