@@ -1,0 +1,76 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/tidert/tidert/runtime/internal/application/background/channelhost"
+	"github.com/tidert/tidert/runtime/internal/application/background/channels"
+	"github.com/tidert/tidert/runtime/internal/application/background/daemonclient"
+	"github.com/tidert/tidert/runtime/internal/application/background/discovery"
+	"github.com/tidert/tidert/runtime/internal/application/background/service"
+	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/channelstore"
+	"github.com/tidert/tidert/runtime/pkg/channel"
+)
+
+// channelPlugins returns nil when the channel_plugins gate is off: nothing is created and no route is added.
+func channelPlugins(cfg service.Config, db *gorm.DB, client *daemonclient.Client, log *slog.Logger) (service.Channels, error) {
+	if on, _ := strconv.ParseBool(os.Getenv(channels.PluginsEnv)); !on {
+		return nil, nil
+	}
+	store, err := channelstore.New(db)
+	if err != nil {
+		return nil, fmt.Errorf("channel plugins: %w", err)
+	}
+	secret := func(app, key string) (string, error) {
+		return client.AppChannelSecret(context.Background(), app, key)
+	}
+	wanted := func() ([]channelhost.Wanted, error) {
+		apps, err := discovery.ScanApps(cfg.AppsDir)
+		if err != nil {
+			return nil, err
+		}
+		var out []channelhost.Wanted
+		for _, p := range discovery.PluginProviders(apps, os.Getenv, secret) {
+			id := p.AppID + "." + p.Name
+			users := p.Conversation.Users
+			spec := channelhost.InstanceSpec{ID: id, App: p.AppID, Channel: p.Channel, Users: channelhost.Users{
+				Mode: channelhost.UsersMode(users.Mode), Allow: users.Allow,
+				UnknownText: users.UnknownText, LinkedText: users.LinkedText, BadCodeText: users.BadCodeText,
+			}}
+			if cfg.PublicURL != "" {
+				spec.Instance.WebhookURL = strings.TrimRight(cfg.PublicURL, "/") + "/channels/" + id
+			}
+			out = append(out, channelhost.Wanted{Spec: spec, Values: p.Config, Key: p.Conversation.Key, Err: p.Err})
+		}
+		return out, nil
+	}
+	people := channelhost.NewDirectory(store)
+	manager := channelhost.NewManager(people, wanted, time.Duration(max(cfg.RescanSec, 1))*time.Second)
+	host := channelhost.NewHost(store, channel.Catalog{Dirs: channelDirs()}, people, channelhost.NewAPI(cfg.DaemonURL, manager.Key),
+		channelhost.Settings{Turns: cfg.ChannelTurns, Sends: cfg.ChannelSends, Plugin: channelhost.Options{Log: log}})
+	log.Info("background: channel plugins are on (experimental)", "dirs", channelDirs())
+	return manager.Serve(host), nil
+}
+
+// channelDirs is where plugins are looked for: the user's own first, then the ones shipped beside the binary.
+func channelDirs() []string {
+	var dirs []string
+	if dir := os.Getenv("TIDE_BG_CHANNELS_DIR"); dir != "" {
+		dirs = append(dirs, dir)
+	} else if dir := daemonStateDir(); dir != "" {
+		dirs = append(dirs, filepath.Join(dir, "channels"))
+	}
+	if exe, err := os.Executable(); err == nil {
+		dirs = append(dirs, filepath.Join(filepath.Dir(exe), "channels"))
+	}
+	return dirs
+}

@@ -35,8 +35,14 @@ tools:
 
 func compileProvider(t *testing.T, body string) []string {
 	t.Helper()
+	return compileProviderIn(t, "background", body)
+}
+
+func compileProviderIn(t *testing.T, mode, body string) []string {
+	t.Helper()
+	head := strings.Replace(providerHead, "mode: background", "mode: "+mode, 1)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "app.yaml"), []byte(providerHead+body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "app.yaml"), []byte(head+body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res, err := newCompilerForFixtures(t).Compile(dir)

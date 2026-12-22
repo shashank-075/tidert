@@ -28,6 +28,12 @@ type Config struct {
 
 	OpsToken string
 
+	// PublicURL is the address platforms reach this service at. ChannelTurns and ChannelSends bound what the channel
+	// plugins do at once; 0 keeps the host's defaults.
+	PublicURL    string
+	ChannelTurns int
+	ChannelSends int
+
 	PauseAfterFailures int
 	TestTriggerTTL     time.Duration
 }
@@ -51,6 +57,10 @@ func FromEnv() Config {
 		AppsDir:    env("TIDE_BG_APPS_DIR", defaultAppsDir()),
 		RescanSec:  envInt("TIDE_BG_RESCAN_SEC", 60),
 		OpsToken:   opsToken,
+
+		PublicURL:    env("TIDE_BG_PUBLIC_URL", ""),
+		ChannelTurns: envInt("TIDE_BG_CHANNEL_TURNS", 0),
+		ChannelSends: envInt("TIDE_BG_CHANNEL_SENDS", 0),
 
 		PauseAfterFailures: envInt("TIDE_BG_PAUSE_AFTER_FAILURES", 5),
 		TestTriggerTTL:     time.Duration(envInt("TIDE_BG_TEST_TRIGGER_TTL_SEC", 3600)) * time.Second,

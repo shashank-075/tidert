@@ -1,0 +1,62 @@
+// Package channelqueue is what a channel host needs of its storage: messages in order, and plugin state.
+package channelqueue
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+// ErrLeaseLost means another worker owns the item now: this one's work on it must not be recorded.
+var ErrLeaseLost = errors.New("channel queue: lease lost")
+
+type Direction string
+
+const (
+	Inbound  Direction = "in"
+	Outbound Direction = "out"
+)
+
+// Item is a leased message. Items of one chat and one direction are handled in order.
+type Item struct {
+	ID         uint64
+	Direction  Direction
+	Instance   string
+	Chat       string
+	Key        string
+	Payload    []byte
+	Attempts   int
+	ClaimToken string
+}
+
+type NewItem struct {
+	Direction Direction
+	Instance  string
+	Chat      string
+	// Key is the platform's event id, or the idempotency key of a send: the same one is stored once per instance.
+	Key     string
+	Payload []byte
+}
+
+// Store is shared by every instance of the runtime.
+type Store interface {
+	// Add stores items all together or not at all, and skips the ones already stored. It returns how many are new.
+	Add(ctx context.Context, items ...NewItem) (int, error)
+	// Claim leases up to limit items of these channel instances, one per chat.
+	Claim(ctx context.Context, direction Direction, instances []string, limit int, lease time.Duration) ([]Item, error)
+	// Extend keeps the leases of the items at work, in one write, and returns those another worker has taken over.
+	Extend(ctx context.Context, items []Item, lease time.Duration) (lost []Item, err error)
+	// Finish ends an item and stores what it produced in the same transaction: an answer is never recorded twice,
+	// and a message is never marked handled without its answer.
+	Finish(ctx context.Context, it Item, produced ...NewItem) error
+	// Retry gives an item back, to be claimed again after a delay. Its chat waits for it.
+	Retry(ctx context.Context, it Item, after time.Duration, reason string) error
+	// Fail gives up on an item and frees its chat, storing what the person must be told in the same transaction.
+	Fail(ctx context.Context, it Item, reason string, produced ...NewItem) error
+	// Purge deletes up to limit items that ended before a time, and returns how many.
+	Purge(ctx context.Context, before time.Time, limit int) (int, error)
+
+	PluginState(ctx context.Context, instance, key string) (json.RawMessage, error)
+	SetPluginState(ctx context.Context, instance, key string, value json.RawMessage) error
+}

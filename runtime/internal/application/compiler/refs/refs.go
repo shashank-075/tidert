@@ -569,6 +569,10 @@ func (c *checker) checkChannelProviders() {
 			continue
 		}
 		base := "tools.modules.channels.config.providers." + name
+		if channel, _ := p["channel"].(string); channel != "" {
+			c.checkChannelPlugin(base, name, p)
+			continue
+		}
 		adapter, _ := p["adapter"].(string)
 		switch {
 		case strings.TrimSpace(adapter) == "":

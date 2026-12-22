@@ -24,12 +24,30 @@ type ModuleConfig struct {
 }
 
 type ProviderConfig struct {
-	Adapter       string               `yaml:"adapter"`
+	Adapter string `yaml:"adapter"`
+	// Channel names a channel plugin ("whatsapp@1") instead of a built-in adapter.
+	Channel       string               `yaml:"channel"`
+	Conversation  ConversationConfig   `yaml:"conversation"`
 	Config        map[string]any       `yaml:"config"`
 	Activation    ActivationConfig     `yaml:"activation"`
 	Enabled       *bool                `yaml:"enabled"`
 	MaxConcurrent int                  `yaml:"max_concurrent"`
 	Credential    schema.CredentialRef `yaml:"credential" json:"credential"`
+}
+
+// ConversationConfig is how the people who write on a channel plugin talk to the app.
+type ConversationConfig struct {
+	// Key is the project key the channel acts with, for the user who writes and nobody else.
+	Key   string      `yaml:"key"`
+	Users UsersConfig `yaml:"users"`
+}
+
+type UsersConfig struct {
+	Mode        string   `yaml:"mode"`
+	Allow       []string `yaml:"allow"`
+	UnknownText string   `yaml:"unknown_text"`
+	LinkedText  string   `yaml:"linked_text"`
+	BadCodeText string   `yaml:"bad_code_text"`
 }
 
 type ActivationConfig struct {

@@ -20,7 +20,7 @@ import (
 const echoSource = "../../../../pkg/channel/examples/echo"
 
 // installEcho builds the example plugin into root/echo/version.
-func installEcho(t *testing.T, root, version string) string {
+func installEcho(t testing.TB, root, version string) string {
 	t.Helper()
 	dir := filepath.Join(root, "echo", version)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -46,6 +46,7 @@ func installEcho(t *testing.T, root, version string) string {
 }
 
 func TestAPluginAnswersAWebhookSendsAndComesBackAfterACrash(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	sent := make(chan string, 4)
@@ -121,6 +122,7 @@ func TestAPluginAnswersAWebhookSendsAndComesBackAfterACrash(t *testing.T) {
 }
 
 func TestAUsersPluginReplacesTheShippedOne(t *testing.T) {
+	t.Parallel()
 	user, shipped := t.TempDir(), t.TempDir()
 	write := func(root, name, version, protocol string) {
 		t.Helper()
@@ -154,6 +156,7 @@ func TestAUsersPluginReplacesTheShippedOne(t *testing.T) {
 }
 
 func TestAPluginOfAnotherMajorProtocolIsRefused(t *testing.T) {
+	t.Parallel()
 	_, err := channel.Negotiate(channel.Supported(), channel.Version{Major: channel.Protocol.Major + 1})
 	if err == nil {
 		t.Fatal("accepted")

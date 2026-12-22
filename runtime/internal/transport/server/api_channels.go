@@ -66,6 +66,7 @@ func (d *Daemon) appChannelSecrets(w http.ResponseWriter, r *http.Request) {
 		adapter, _ := pm["adapter"].(string)
 		keys := map[string]struct{}{}
 		collectSecretKeys(pm["config"], keys)
+		collectSecretKeys(pm["conversation"], keys)
 
 		fields := make([]channelSecretField, 0, len(keys))
 		for k := range keys {
@@ -117,17 +118,18 @@ func (d *Daemon) validOpsCaller(r *http.Request) bool {
 	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
-func (d *Daemon) declaredChannelSecretAdapter(ctx context.Context, appID, key string) (string, bool) {
+// declaredChannelSecret says which adapter reads a secret, and whether a channel plugin does.
+func (d *Daemon) declaredChannelSecret(ctx context.Context, appID, key string) (adapter string, plugin, declared bool) {
 	if d.appMgr == nil || appID == "" || key == "" {
-		return "", false
+		return "", false, false
 	}
 	def, err := d.appMgr.GetManifest(ctx, appID)
 	if err != nil || def == nil || def.Tools == nil {
-		return "", false
+		return "", false, false
 	}
 	block, ok := def.Tools.Modules["channels"]
 	if !ok {
-		return "", false
+		return "", false, false
 	}
 	providers, _ := block.Config["providers"].(map[string]any)
 	for _, raw := range providers {
@@ -137,12 +139,14 @@ func (d *Daemon) declaredChannelSecretAdapter(ctx context.Context, appID, key st
 		}
 		keys := map[string]struct{}{}
 		collectSecretKeys(pm["config"], keys)
+		collectSecretKeys(pm["conversation"], keys)
 		if _, found := keys[key]; found {
 			adapter, _ := pm["adapter"].(string)
-			return adapter, true
+			channel, _ := pm["channel"].(string)
+			return adapter, channel != "", true
 		}
 	}
-	return "", false
+	return "", false, false
 }
 
 func (d *Daemon) appChannelSecretValue(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +171,7 @@ func (d *Daemon) appChannelSecretValue(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
 		return
 	}
-	adapter, declared := d.declaredChannelSecretAdapter(r.Context(), appID, key)
+	adapter, plugin, declared := d.declaredChannelSecret(r.Context(), appID, key)
 	if !declared {
 		writeError(w, http.StatusNotFound, "not_found", "channel secret key is not declared by this app")
 		return
@@ -175,6 +179,12 @@ func (d *Daemon) appChannelSecretValue(w http.ResponseWriter, r *http.Request) {
 	if !isService && adapter != "webhook" {
 		writeError(w, http.StatusForbidden, "forbidden", "external channel credentials are write-only")
 		return
+	}
+	if isService && plugin {
+		// One instance serves everyone who writes to it, with the secrets of the app's owner.
+		if ra, err := d.appMgr.Get(r.Context(), appID); err == nil && ra != nil && ra.Meta != nil && ra.Meta.OwnerUserID != "" {
+			uid = ra.Meta.OwnerUserID
+		}
 	}
 	v, _ := d.ensureSecretStore().get(uid, appID, key)
 	if v == secretSentinel {

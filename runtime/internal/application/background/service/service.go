@@ -29,6 +29,15 @@ type Setup struct {
 	Inbound   Inbound
 	Rearm     func(context.Context, CreateTriggerRequest) (store.Trigger, error)
 	Disarm    func(context.Context, store.Trigger) (bool, error)
+	Channels  Channels
+}
+
+// Channels serves the channel plugins; nil when they are off.
+type Channels interface {
+	Run(ctx context.Context)
+	ServeWebhook(w http.ResponseWriter, r *http.Request, instance, path string)
+	Refresh()
+	NewCode(ctx context.Context, instance, userID string, lasts time.Duration) (string, error)
 }
 
 type Service struct {
@@ -42,6 +51,7 @@ type Service struct {
 	inbound Inbound
 	rearm   func(context.Context, CreateTriggerRequest) (store.Trigger, error)
 	disarm  func(context.Context, store.Trigger) (bool, error)
+	plugins Channels
 }
 
 func New(cfg Config, build func(*store.Store) (Setup, error), log *slog.Logger) (*Service, error) {
@@ -81,6 +91,7 @@ func New(cfg Config, build func(*store.Store) (Setup, error), log *slog.Logger) 
 		inbound: setup.Inbound,
 		rearm:   setup.Rearm,
 		disarm:  setup.Disarm,
+		plugins: setup.Channels,
 	}
 	s.httpd = &http.Server{Addr: cfg.HTTPAddr, Handler: s.mux(), ReadHeaderTimeout: 5 * time.Second}
 	return s, nil
@@ -127,6 +138,9 @@ func (s *Service) mux() http.Handler {
 		})
 	})
 
+	if s.plugins != nil {
+		s.channelRoutes(m)
+	}
 	m.Handle("/ops/", http.StripPrefix("/ops", opsRoutes(s.store, OpsConfig{Token: s.cfg.OpsToken, Rearm: s.rearm, Disarm: s.disarm})))
 
 	if s.inbound != nil {
@@ -156,7 +170,16 @@ func (s *Service) Run(ctx context.Context) error {
 		}()
 	}
 
+	pluginsDone := make(chan struct{})
+	safego.Go("service.channels", func() {
+		defer close(pluginsDone)
+		if s.plugins != nil {
+			s.plugins.Run(ctx)
+		}
+	})
+
 	s.pool.Run(ctx)
+	<-pluginsDone
 
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

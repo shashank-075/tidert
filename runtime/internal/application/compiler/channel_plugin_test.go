@@ -1,0 +1,26 @@
+package compiler_test
+
+import "testing"
+
+func TestChannelPluginProviders(t *testing.T) {
+	const plugin = "            channel: echo@1\n            conversation:\n              key: \"{{secret.KEY}}\"\n"
+	for name, tc := range map[string]struct{ mode, body, want string }{
+		"in a conversation app":     {"conversation", plugin + "              users: {mode: linked}\n", ""},
+		"without a project key":     {"conversation", "            channel: echo@1\n", "no project key"},
+		"with an unknown user mode": {"conversation", plugin + "              users: {mode: anyone}\n", "not a users mode"},
+		"beside an adapter":         {"conversation", plugin + "            adapter: telegram\n", "keep one"},
+		"in a one_shot app":         {"one_shot", plugin, "only valid in mode: background"},
+		"an adapter in a conversation app is still refused": {"conversation",
+			"            adapter: telegram\n            config: {token: shh}\n            activation: {agent: main}\n", "only valid in mode: background"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			msgs := compileProviderIn(t, tc.mode, tc.body)
+			if tc.want == "" && len(msgs) > 0 {
+				t.Fatalf("it must compile: %v", msgs)
+			}
+			if tc.want != "" && !hasMsg(msgs, tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, msgs)
+			}
+		})
+	}
+}

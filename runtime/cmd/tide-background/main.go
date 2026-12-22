@@ -728,7 +728,12 @@ func runBackground(ctx context.Context) error {
 		if cfg.TestTriggerTTL > 0 {
 			go expireTestTriggers(ctx, st, cfg.TestTriggerTTL, stopTrigger, log)
 		}
+		plugins, perr := channelPlugins(cfg, st.DB(), client, log)
+		if perr != nil {
+			return service.Setup{}, perr
+		}
 		return service.Setup{
+			Channels:  plugins,
 			Processor: proc,
 			Inbound:   &inbound{mgr: mgr},
 			Rearm:     rearmFunc(client, st, mgr, ca, cona, wa, ra, ta, wsa, da, umgr),

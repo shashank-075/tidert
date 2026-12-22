@@ -36,6 +36,18 @@ func hasArmedChannelTrigger(def *schema.AppDefinition) bool {
 	return false
 }
 
+// onlyChannelPlugins is true when every provider names a channel plugin.
+func onlyChannelPlugins(config map[string]any) bool {
+	providers, _ := config["providers"].(map[string]any)
+	for _, raw := range providers {
+		p, _ := raw.(map[string]any)
+		if channel, _ := p["channel"].(string); channel == "" {
+			return false
+		}
+	}
+	return len(providers) > 0
+}
+
 // Deprecated: prefer hasArmedChannelTrigger. Kept for any external callers.
 func hasChannelTrigger(def *schema.AppDefinition) bool {
 	return hasArmedChannelTrigger(def)
@@ -75,8 +87,9 @@ func (v *validator) checkMode() {
 	// app back to conversation/one_shot (the builder didn't strip it either,
 	// until this rule + the matching client-side fix), those triggers would
 	// arm for real against an app that no longer looks background at all.
+	// A channel plugin is the exception: people converse through it.
 	if m != "background" && v.def.Tools != nil {
-		if _, ok := v.def.Tools.Modules["channels"]; ok {
+		if mod, ok := v.def.Tools.Modules["channels"]; ok && (m != "conversation" || !onlyChannelPlugins(mod.Config)) {
 			v.errf(diagnostic.CodeModeFieldMisuse, "tools.modules.channels",
 				"tools.modules.channels is only valid in mode: background (current mode: %s) - tide-background arms every provider found here regardless of mode", m)
 		}

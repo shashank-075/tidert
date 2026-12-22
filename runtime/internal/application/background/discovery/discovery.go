@@ -81,6 +81,48 @@ func ScanApps(dir string) ([]AppChannels, error) {
 	return out, nil
 }
 
+// PluginProvider is a provider that names a channel plugin, with its placeholders resolved.
+type PluginProvider struct {
+	AppID        string
+	Name         string
+	Channel      string
+	Config       map[string]any
+	Conversation channels.ConversationConfig
+	// Err is set when a secret could not be read, unlike one that is not set.
+	Err error
+}
+
+// PluginProviders lists the providers served by channel plugins.
+func PluginProviders(apps []AppChannels, env func(string) string, secret func(appID, key string) (string, error)) []PluginProvider {
+	var out []PluginProvider
+	for _, app := range apps {
+		var failed error
+		resolve := func(name string) string {
+			if key, ok := strings.CutPrefix(name, "TIDE_BG_SECRET_"); ok {
+				v, err := secret(app.AppID, key)
+				if err != nil {
+					failed = err
+				}
+				if v != "" {
+					return v
+				}
+			}
+			return env(name)
+		}
+		for _, name := range sortedKeys(app.Config.Providers) {
+			pc := app.Config.Providers[name]
+			if pc.Channel == "" || !pc.IsEnabled() {
+				continue
+			}
+			failed = nil
+			config, _ := resolveAuth(pc.Config, resolve).(map[string]any)
+			pc.Conversation.Key = cfgStr(map[string]any{"key": pc.Conversation.Key}, "key", resolve)
+			out = append(out, PluginProvider{AppID: app.AppID, Name: name, Channel: pc.Channel, Config: config, Conversation: pc.Conversation, Err: failed})
+		}
+	}
+	return out
+}
+
 type Plan struct {
 	Triggers  []processor.TriggerSpec
 	Webhooks  []webhook.Provider
@@ -113,7 +155,7 @@ func BuildPlan(apps []AppChannels, env func(string) string, secret func(appID, k
 		}
 		for _, name := range sortedKeys(app.Config.Providers) {
 			pc := app.Config.Providers[name]
-			if !pc.IsEnabled() {
+			if !pc.IsEnabled() || pc.Channel != "" {
 				continue
 			}
 			spec := processor.TriggerSpec{
