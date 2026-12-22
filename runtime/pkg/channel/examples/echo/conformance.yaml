@@ -1,0 +1,22 @@
+config:
+  api_base: "{{platform}}"
+  webhook_secret: test-secret
+reply: '{"id": "m-1"}'
+webhooks:
+  - name: a message is read
+    headers: { X-Echo-Secret: test-secret }
+    body: '{"id": "e1", "from": "u1", "text": "hello"}'
+    status: 200
+    events: 1
+  - name: a forged post is refused
+    headers: { X-Echo-Secret: wrong }
+    body: '{"id": "e2", "from": "u1", "text": "hello"}'
+    status: 401
+    events: 0
+  - name: a post that is not a message is refused
+    headers: { X-Echo-Secret: test-secret }
+    body: 'not json'
+    status: 400
+    events: 0
+sends:
+  - { chat: u1, text: hi, path: /messages }

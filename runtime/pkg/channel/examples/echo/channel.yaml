@@ -1,0 +1,11 @@
+name: echo
+version: 1.0.0
+protocol: "1"
+description: An example channel. A platform is any HTTP server; see README.md.
+command: ["./echo"]
+config:
+  type: object
+  required: [api_base, webhook_secret]
+  properties:
+    api_base: { type: string }
+    webhook_secret: { type: string, secret: true }

@@ -1,0 +1,95 @@
+package channel
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+const ManifestFile = "channel.yaml"
+
+// Manifest is channel.yaml: what a plugin is and how to start it.
+type Manifest struct {
+	Name        string         `yaml:"name"`
+	Version     string         `yaml:"version"`
+	Protocol    string         `yaml:"protocol"`
+	Description string         `yaml:"description"`
+	Command     []string       `yaml:"command"`
+	Config      map[string]any `yaml:"config"`
+	Dir         string         `yaml:"-"`
+}
+
+var (
+	namePattern    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
+	releasePattern = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
+)
+
+// LoadManifest reads and checks dir/channel.yaml.
+func LoadManifest(dir string) (Manifest, error) {
+	var m Manifest
+	path := filepath.Join(dir, ManifestFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return m, err
+	}
+	if err := yaml.Unmarshal(raw, &m); err != nil {
+		return m, fmt.Errorf("%s: %w", path, err)
+	}
+	m.Dir = dir
+	switch {
+	case !namePattern.MatchString(m.Name):
+		return m, fmt.Errorf("%s: name %q: want lower-case letters, digits, _ or -", path, m.Name)
+	case !releasePattern.MatchString(m.Version):
+		return m, fmt.Errorf("%s: version %q: want 1.2.3", path, m.Version)
+	case len(m.Command) == 0 || strings.TrimSpace(m.Command[0]) == "":
+		return m, fmt.Errorf("%s: command is required", path)
+	}
+	if _, err := ParseVersion(m.Protocol); err != nil {
+		return m, fmt.Errorf("%s: %w", path, err)
+	}
+	return m, nil
+}
+
+// SplitConfig checks an instance's settings against the manifest's schema and puts the secret ones apart.
+func (m Manifest) SplitConfig(values map[string]any) (config map[string]any, secrets map[string]string, err error) {
+	properties, _ := m.Config["properties"].(map[string]any)
+	required, _ := m.Config["required"].([]any)
+
+	var missing []string
+	for _, r := range required {
+		name, _ := r.(string)
+		if v, ok := values[name]; !ok || v == nil || v == "" {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		return nil, nil, Errorf(CodeConfig, "channel %s needs: %s", m.Name, strings.Join(missing, ", "))
+	}
+
+	config, secrets = map[string]any{}, map[string]string{}
+	var unknown []string
+	for name, value := range values {
+		property, declared := properties[name].(map[string]any)
+		if !declared && len(properties) > 0 {
+			unknown = append(unknown, name)
+			continue
+		}
+		if secret, _ := property["secret"].(bool); secret {
+			secrets[name] = fmt.Sprint(value)
+			continue
+		}
+		config[name] = value
+	}
+	if len(unknown) > 0 {
+		slices.Sort(unknown)
+		return nil, nil, Errorf(CodeConfig, "channel %s has no setting %s", m.Name, strings.Join(unknown, ", "))
+	}
+	return config, secrets, nil
+}
