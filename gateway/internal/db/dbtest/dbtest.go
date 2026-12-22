@@ -40,6 +40,10 @@ func DSN(t *testing.T) string {
 func Open(t *testing.T) (*db.Pool, context.Context) {
 	t.Helper()
 	ctx := context.Background()
+	if os.Getenv("TIDE_GATEWAY_DB_MAX_CONNS") == "" {
+		// Packages tested at the same time share one server, whose limit is 100 connections.
+		_ = os.Setenv("TIDE_GATEWAY_DB_MAX_CONNS", "25")
+	}
 	pool, err := db.New(ctx, DSN(t))
 	if err != nil {
 		t.Fatalf("pool: %v", err)
