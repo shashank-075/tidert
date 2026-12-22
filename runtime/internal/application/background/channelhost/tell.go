@@ -1,0 +1,164 @@
+package channelhost
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	cq "github.com/tidert/tidert/runtime/internal/application/background/channelqueue"
+	"github.com/tidert/tidert/runtime/pkg/channel"
+)
+
+var (
+	ErrNoLink         = errors.New("this sender is not linked")
+	ErrSeveralSenders = errors.New("this user has several senders on this channel")
+	ErrFileRefused    = errors.New("this channel does not send this file")
+	ErrNoMessage      = errors.New("no such message on this channel")
+)
+
+type TellState string
+
+const (
+	TellQueued TellState = "queued"
+	TellSent   TellState = "sent"
+	TellFailed TellState = "failed"
+)
+
+// Told is a message the app sent, and where it is.
+type Told struct {
+	ID     string
+	Sender string
+	State  TellState
+	Reason string
+}
+
+func tellKey(id string, part int) string { return fmt.Sprintf("app:%s:%d", id, part) }
+
+// Tell sends a text, then files, to a linked person who may not be writing. The same id is sent once.
+func (h *Host) Tell(ctx context.Context, link cq.Link, id, text string, files []Attachment) error {
+	_, plugin, ok := h.instance(link.Instance)
+	if !ok {
+		return channel.Temporary(0, "instance %s is not open here", link.Instance)
+	}
+	caps, err := plugin.Capabilities(ctx)
+	if err != nil {
+		return err
+	}
+	chat := cmp.Or(link.Chat, link.Sender)
+	var outs []outbound
+	for _, m := range splitMessages(text, caps.Text.MaxLength) {
+		outs = append(outs, outbound{Message: m})
+	}
+	told := text
+	for _, f := range files {
+		if caps.Files == nil || (caps.Files.MaxBytes > 0 && f.Size > caps.Files.MaxBytes) {
+			return ErrFileRefused
+		}
+		outs = append(outs, outbound{Message: channel.Message{Type: channel.MessageFile}, File: &heldFile{Attachment: f, User: link.UserID}})
+		told = strings.TrimLeft(told+"\n[File] "+f.Name, "\n")
+	}
+	items := make([]cq.NewItem, len(outs))
+	for i, out := range outs {
+		out.Target, out.ID = channel.Target{ChatID: chat}, id
+		if i == 0 {
+			out.Parts = len(outs)
+		}
+		payload, err := json.Marshal(out)
+		if err != nil {
+			return err
+		}
+		items[i] = cq.NewItem{Direction: cq.Outbound, Instance: link.Instance, Chat: chat, Sender: link.Sender, Key: tellKey(id, i), Payload: payload}
+	}
+	if _, err := h.people.Tell(ctx, link, told, h.set.ToldBytes, items...); err != nil {
+		return err
+	}
+	h.nudge(cq.Outbound)
+	return nil
+}
+
+// told reads where a message of the app is.
+func (h *Host) told(ctx context.Context, instance, id string) (*Told, error) {
+	first, err := h.queue.Outcomes(ctx, instance, []string{tellKey(id, 0)})
+	if err != nil {
+		return nil, err
+	}
+	if len(first) == 0 {
+		return nil, ErrNoMessage
+	}
+	var out outbound
+	if err := json.Unmarshal(first[0].Payload, &out); err != nil {
+		return nil, err
+	}
+	all := first
+	if out.Parts > 1 {
+		keys := make([]string, out.Parts)
+		for i := range keys {
+			keys[i] = tellKey(id, i)
+		}
+		if all, err = h.queue.Outcomes(ctx, instance, keys); err != nil {
+			return nil, err
+		}
+	}
+	t := &Told{ID: id, Sender: first[0].Sender, State: TellSent}
+	for _, o := range all {
+		switch {
+		case o.Failed:
+			t.State, t.Reason = TellFailed, o.Reason
+			return t, nil
+		case !o.Done:
+			t.State = TellQueued
+		}
+	}
+	return t, nil
+}
+
+// withTold puts what the app sent before the message, so the agent understands an answer to it.
+func withTold(told []byte, text string) string {
+	var texts []string
+	if json.Unmarshal(told, &texts) != nil || len(texts) == 0 {
+		return text
+	}
+	return "[Sent to the person by the app since their last message]\n" + strings.Join(texts, "\n") + "\n[Their message]\n" + text
+}
+
+// Tell sends a text to a sender, or to the only sender of a user.
+func (m *Manager) Tell(ctx context.Context, project, instance, sender, userID, id, text string, files []Attachment) (*Told, error) {
+	if err := m.owned(ctx, project, instance); err != nil {
+		return nil, err
+	}
+	var link *cq.Link
+	if sender != "" {
+		var err error
+		if link, err = m.people.links.Link(ctx, instance, sender); err != nil {
+			return nil, err
+		}
+	} else {
+		links, err := m.people.links.ListLinks(ctx, instance, userID, "", 2)
+		if err != nil {
+			return nil, err
+		}
+		if len(links) > 1 {
+			return nil, ErrSeveralSenders
+		}
+		if len(links) == 1 {
+			link = &links[0]
+		}
+	}
+	if link == nil {
+		return nil, ErrNoLink
+	}
+	if err := m.host.Tell(ctx, *link, id, text, files); err != nil {
+		return nil, err
+	}
+	return m.host.told(ctx, instance, id)
+}
+
+func (m *Manager) Told(ctx context.Context, project, instance, id string) (*Told, error) {
+	if err := m.owned(ctx, project, instance); err != nil {
+		return nil, err
+	}
+	return m.host.told(ctx, instance, id)
+}

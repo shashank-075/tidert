@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -225,6 +226,167 @@ func TestChannelPlugin_TheAgentKnowsWhatTheAppSaysOfTheSender(t *testing.T) {
 	waitFor(t, "the answer to kim", func() bool { return g.platform.count("Echo: ciao") == 1 })
 	if !g.llm.sawTogether("ciao", "lives-in-rome") || g.llm.sawTogether("ciao", "moved-to-paris") {
 		t.Errorf("kim's agent did not get kim's context, or got sam's")
+	}
+}
+
+func TestChannelPlugin_TheAppWritesFirst(t *testing.T) {
+	g := startChannels(t, "mode: linked")
+	owner := call{key: g.key}
+	const at = "/v1/channels/support.chat"
+	send := func(c call, body map[string]any) (int, map[string]any) { return g.do(c, "POST", at+"/messages", body) }
+	reminder := map[string]any{"user": "sam", "text": "Your show starts at 20h", "client_message_id": "r/1"}
+	if code, out := send(owner, reminder); code != http.StatusNotFound {
+		t.Fatalf("a message to a person nobody linked: %d %v", code, out)
+	}
+	g.do(owner, "PUT", at+"/links/33612", map[string]any{"user": "sam"})
+	if code, _ := send(call{key: g.runtime.key("support")}, reminder); code != http.StatusNotFound {
+		t.Fatalf("another project wrote to sam: %d", code)
+	}
+	for range 2 {
+		if code, out := send(owner, reminder); code != http.StatusOK || str(out["id"]) != "r/1" || str(out["sender"]) != "33612" {
+			t.Fatalf("send: %d %v", code, out)
+		}
+	}
+	waitFor(t, "the reminder", func() bool { return g.platform.count("33612: Your show starts at 20h") == 1 })
+	waitFor(t, "its status", func() bool {
+		_, out := g.do(owner, "GET", at+"/messages/r%2F1", nil)
+		return str(out["status"]) == "sent"
+	})
+	g.write("1", "33612", "what is the address")
+	waitFor(t, "the answer", func() bool { return g.platform.count("what is the address") == 1 })
+	if !g.llm.sawTogether("what is the address", "Your show starts at 20h") {
+		t.Errorf("the agent does not know what the app sent")
+	}
+	g.write("2", "33612", "thanks")
+	waitFor(t, "the second answer", func() bool { return g.platform.count("Echo: thanks") == 1 })
+	if g.platform.count("Your show starts at 20h") != 2 { // the reminder, and the echo of the first message
+		t.Errorf("the reminder was sent again, or read twice: %q", g.platform.all())
+	}
+	if code, out := g.do(owner, "GET", at+"/messages/none", nil); code != http.StatusNotFound {
+		t.Errorf("a message nobody sent: %v", out)
+	}
+	g.do(owner, "PUT", at+"/links/44700", map[string]any{"user": "sam"})
+	if code, _ := send(owner, map[string]any{"user": "sam", "text": "x"}); code != http.StatusConflict {
+		t.Errorf("a user with two phones: %d", code)
+	}
+	if code, _ := send(owner, map[string]any{"sender": "44700", "text": "on this phone"}); code != http.StatusOK {
+		t.Errorf("one phone of two: %d", code)
+	}
+	waitFor(t, "the message to the second phone", func() bool { return g.platform.count("44700: on this phone") == 1 })
+}
+
+func TestChannelPlugin_TheAppSendsAFileAndHearsWhatHappens(t *testing.T) {
+	var mu sync.Mutex
+	var heard []map[string]any
+	down, bad := true, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		m := hmac.New(sha256.New, []byte("events-secret"))
+		_, _ = fmt.Fprintf(m, "%s.%s.%s", r.Header.Get("Webhook-Id"), r.Header.Get("Webhook-Timestamp"), body)
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Header.Get("Webhook-Signature") != "v1,"+base64.StdEncoding.EncodeToString(m.Sum(nil)) {
+			bad++
+		}
+		if down {
+			down = false
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		var e map[string]any
+		_ = json.Unmarshal(body, &e)
+		heard = append(heard, e)
+	}))
+	t.Cleanup(srv.Close)
+	g := startChannels(t, fmt.Sprintf("mode: linked}\n              events: {url: %q, secret: events-secret", srv.URL))
+	owner := call{key: g.key}
+	const at = "/v1/channels/support.chat"
+
+	g.write("1", "33612", "hello")
+	code := g.linkCode("sam")
+	g.write("2", "33612", code)
+	waitFor(t, "the link", func() bool { return g.platform.count("Your account is linked") == 1 })
+	g.write("3", "33612", "who plays")
+	waitFor(t, "the answer", func() bool { return g.platform.count("Echo: who plays") == 1 })
+
+	upload := func(key string) string {
+		req, _ := http.NewRequest(http.MethodPost, g.url+"/v1/files?name=rider.txt", strings.NewReader("two towels"))
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "text/plain")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var f struct{ Hash string }
+		_ = json.NewDecoder(res.Body).Decode(&f)
+		return f.Hash
+	}
+	hash := upload(g.key)
+	file := map[string]any{"user": "sam", "text": "Here is the rider", "client_message_id": "rider-1", "attachments": []map[string]any{{"hash": hash, "mime": "text/plain", "name": "rider.txt"}}}
+	if code, out := g.do(owner, "POST", at+"/messages", file); code != http.StatusOK {
+		t.Fatalf("send the file: %d %v", code, out)
+	}
+	waitFor(t, "the file", func() bool { return g.platform.count("33612: <rider.txt> two towels") == 1 })
+	if code, _ := g.do(call{key: g.key, user: "sam"}, "GET", "/v1/files/"+hash+"?grant=9999999999.00", nil); code != http.StatusNotFound {
+		t.Errorf("a forged grant opened the file: %d", code)
+	}
+	g.write("4", "33612", "got it")
+	waitFor(t, "the answer after the file", func() bool { return g.platform.count("got it") == 1 })
+	if !g.llm.sawTogether("got it", "Here is the rider", "rider.txt") {
+		t.Errorf("the agent does not know that the app sent a file")
+	}
+
+	want := []string{
+		"message.received: hello", "message.sent: I don't know this account yet. Send me the link code shown in the app.",
+		"message.received: the code", "link.created: ", "message.sent: Your account is linked. You can write to me here.",
+		"message.received: who plays", "message.sent: Echo: who plays",
+		"message.sent: Here is the rider (rider-1)", "message.sent: rider.txt (rider-1)", "message.received: got it",
+	}
+	told := func() (all []string, users map[string]string) {
+		mu.Lock()
+		defer mu.Unlock()
+		users = map[string]string{}
+		for _, e := range heard {
+			m, _ := e["message"].(map[string]any)
+			text := str(m["text"]) + str(m["file"])
+			if str(m["text"]) == code {
+				text = "the code"
+			}
+			if id := str(m["client_message_id"]); id != "" {
+				text += " (" + id + ")"
+			}
+			all = append(all, str(e["type"])+": "+text)
+			users[text] = str(e["user"])
+		}
+		return all, users
+	}
+	waitFor(t, "every event", func() bool { all, _ := told(); return len(all) == len(want)+1 }) // and the last answer
+	all, users := told()
+	for _, pair := range [][2]int{{0, 1}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {7, 8}} {
+		if first, then := want[pair[0]], want[pair[1]]; slices.Index(all, first) > slices.Index(all, then) {
+			t.Errorf("heard %q before %q: %q", then, first, all)
+		}
+	}
+	for _, w := range want {
+		if !slices.Contains(all, w) {
+			t.Errorf("not heard: %s in %q", w, all)
+		}
+	}
+	if users["who plays"] != "sam" || users["got it"] != "sam" || users["rider.txt (rider-1)"] != "sam" {
+		t.Errorf("the events do not name the user: %v", users)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if bad != 0 {
+		t.Errorf("%d events were not signed as they should be", bad)
+	}
+	ids := map[string]bool{}
+	for _, e := range heard {
+		if ids[str(e["id"])] {
+			t.Errorf("the event %v was sent again after it was taken", e)
+		}
+		ids[str(e["id"])] = true
 	}
 }
 

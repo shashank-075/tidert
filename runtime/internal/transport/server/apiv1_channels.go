@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	bgchannels "github.com/tidert/tidert/runtime/internal/application/background/channels"
 	"github.com/tidert/tidert/runtime/internal/application/publicapi"
@@ -59,24 +60,27 @@ func (d *Daemon) channelPluginsOn() bool {
 	return d.cfg != nil && d.cfg.Background.OpsURL != "" && bgchannels.Plugins.Enabled()
 }
 
-func (d *Daemon) v1ChannelOp(w http.ResponseWriter, r *http.Request, p *v1Principal, method, path string, q url.Values, about map[string]any) {
+func (d *Daemon) v1ChannelOp(w http.ResponseWriter, r *http.Request, p *v1Principal, method, path string, q url.Values, sent any) {
 	if !d.channelPluginsOn() {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "channel_not_found", Message: "channel plugins are not turned on in this runtime"})
 		return
 	}
-	if !v1Context(w, r, about) {
-		return
+	var payload []byte
+	if sent != nil {
+		payload, _ = json.Marshal(sent)
 	}
-	var sent []byte
-	if about != nil {
-		sent, _ = json.Marshal(about)
-	}
-	status, body, err := d.channelOps(r.Context(), method, p.Project.ID, url.PathEscape(chi.URLParam(r, "channel"))+"/"+path, q, sent)
+	status, body, err := d.channelOps(r.Context(), method, p.Project.ID, url.PathEscape(chi.URLParam(r, "channel"))+"/"+path, q, payload)
 	switch {
 	case err == nil && status == http.StatusOK:
 		v1OK(w, http.StatusOK, json.RawMessage(body))
 	case err == nil && status == http.StatusNotFound && strings.Contains(string(body), "not linked"):
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "link_not_found", Message: "this sender is not linked to a user"})
+	case err == nil && status == http.StatusNotFound && strings.Contains(string(body), "no such message"):
+		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "message_not_found", Message: "no message with this id was sent on this channel, or it is too old"})
+	case err == nil && status == http.StatusUnprocessableEntity:
+		v1Invalid(w, r, "attachments", "this channel sends no file, or not one of this size")
+	case err == nil && status == http.StatusConflict:
+		v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "several_senders", Message: "this user has several senders on this channel: name one with sender"})
 	case err == nil && status == http.StatusNotFound:
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "channel_not_found", Message: "no channel with this id acts for this project; its id is <agent>.<provider>"})
 	default:
@@ -87,13 +91,19 @@ func (d *Daemon) v1ChannelOp(w http.ResponseWriter, r *http.Request, p *v1Princi
 	}
 }
 
-func v1Sender(w http.ResponseWriter, r *http.Request) (string, bool) {
-	sender := chi.URLParam(r, "sender")
+// v1PathValue reads a value of the path that may hold escaped characters.
+func v1PathValue(r *http.Request, name string) string {
+	v := chi.URLParam(r, name)
 	if r.URL.RawPath != "" {
-		if plain, err := url.PathUnescape(sender); err == nil {
-			sender = plain
+		if plain, err := url.PathUnescape(v); err == nil {
+			return plain
 		}
 	}
+	return v
+}
+
+func v1Sender(w http.ResponseWriter, r *http.Request) (string, bool) {
+	sender := v1PathValue(r, "sender")
 	if sender == "" || len(sender) > v1MaxSender {
 		v1Invalid(w, r, "sender", "1 to 191 characters: the id the platform gives to the person")
 		return "", false
@@ -109,6 +119,14 @@ func v1LinkedUser(w http.ResponseWriter, r *http.Request, user string) bool {
 	return true
 }
 
+// v1About is the context to send, or nothing when the caller gave none.
+func v1About(c map[string]any) any {
+	if c == nil {
+		return nil
+	}
+	return c
+}
+
 func (d *Daemon) v1PutChannelLink(w http.ResponseWriter, r *http.Request) {
 	p := v1ProjectOnly(w, r)
 	if p == nil {
@@ -122,10 +140,10 @@ func (d *Daemon) v1PutChannelLink(w http.ResponseWriter, r *http.Request) {
 		User    string         `json:"user"`
 		Context map[string]any `json:"context"`
 	}
-	if !v1Decode(w, r, &in) || !v1LinkedUser(w, r, in.User) {
+	if !v1Decode(w, r, &in) || !v1LinkedUser(w, r, in.User) || !v1Context(w, r, in.Context) {
 		return
 	}
-	d.v1ChannelOp(w, r, p, http.MethodPut, "link", url.Values{"sender": {sender}, "user": {in.User}}, in.Context)
+	d.v1ChannelOp(w, r, p, http.MethodPut, "link", url.Values{"sender": {sender}, "user": {in.User}}, v1About(in.Context))
 }
 
 func (d *Daemon) v1ChannelLink(w http.ResponseWriter, r *http.Request) {
@@ -166,14 +184,73 @@ func (d *Daemon) v1ChannelLinkCode(w http.ResponseWriter, r *http.Request) {
 		TTL     int            `json:"ttl"`
 		Context map[string]any `json:"context"`
 	}
-	if !v1Decode(w, r, &in) || !v1LinkedUser(w, r, in.User) {
+	if !v1Decode(w, r, &in) || !v1LinkedUser(w, r, in.User) || !v1Context(w, r, in.Context) {
 		return
 	}
 	if in.TTL < 0 || in.TTL > int(v1MaxLinkCodeLife.Seconds()) {
 		v1Invalid(w, r, "ttl", "at most 86400 seconds")
 		return
 	}
-	d.v1ChannelOp(w, r, p, http.MethodPost, "link-codes", url.Values{"user": {in.User}, "ttl": {strconv.Itoa(in.TTL)}}, in.Context)
+	d.v1ChannelOp(w, r, p, http.MethodPost, "link-codes", url.Values{"user": {in.User}, "ttl": {strconv.Itoa(in.TTL)}}, v1About(in.Context))
+}
+
+// v1TellOnChannel sends a message the person did not ask for: a reminder, a result.
+func (d *Daemon) v1TellOnChannel(w http.ResponseWriter, r *http.Request) {
+	p := v1ProjectOnly(w, r)
+	if p == nil {
+		return
+	}
+	var in struct {
+		User   string         `json:"user"`
+		Sender string         `json:"sender"`
+		Text   string         `json:"text"`
+		ID     string         `json:"client_message_id"`
+		Files  []v1Attachment `json:"attachments"`
+	}
+	if !v1Decode(w, r, &in) {
+		return
+	}
+	switch {
+	case (in.User == "") == (in.Sender == ""):
+		v1Invalid(w, r, "user", "give a user or a sender, not both")
+		return
+	case in.User != "" && !v1LinkedUser(w, r, in.User):
+		return
+	case len(in.Sender) > v1MaxSender:
+		v1Invalid(w, r, "sender", "at most 191 characters")
+		return
+	case strings.TrimSpace(in.Text) == "" && len(in.Files) == 0:
+		v1Invalid(w, r, "text", "give a text, attachments, or both")
+		return
+	case len(in.Text) > v1MaxContent:
+		v1Invalid(w, r, "text", "at most 100000 characters")
+		return
+	case in.ID != "" && !v1ClientIDRe.MatchString(in.ID):
+		v1Invalid(w, r, "client_message_id", "1 to 128 visible ASCII characters")
+		return
+	}
+	refs, ok := d.v1Attachments(w, r, in.Files)
+	if !ok {
+		return
+	}
+	files := make([]map[string]any, len(refs))
+	for i, f := range refs {
+		if f.Name == "" {
+			v1Invalid(w, r, "attachments", "each file needs a name: the person sees it")
+			return
+		}
+		files[i] = map[string]any{"hash": f.Hash, "mime": f.Mime, "size": f.Size, "name": f.Name, "grant": d.fileGrant(p.Project.ID, f.Hash, time.Now().Add(fileGrantLasts))}
+	}
+	if in.ID == "" {
+		in.ID = "msg_" + uuid.NewString()
+	}
+	d.v1ChannelOp(w, r, p, http.MethodPost, "messages", url.Values{"user": {in.User}, "sender": {in.Sender}, "id": {in.ID}}, map[string]any{"text": in.Text, "files": files})
+}
+
+func (d *Daemon) v1ChannelMessage(w http.ResponseWriter, r *http.Request) {
+	if p := v1ProjectOnly(w, r); p != nil {
+		d.v1ChannelOp(w, r, p, http.MethodGet, "messages", url.Values{"id": {v1PathValue(r, "message")}}, nil)
+	}
 }
 
 // forgetChannelUser removes the links of a deleted user: a message from their phone must not bring the user back.

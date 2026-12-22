@@ -134,8 +134,10 @@ id the platform gives, written as the channel receives it.
 | `GET /v1/channels/{channel}/links` | List links in the order of their senders (`user`, `limit` 1 to 100, `cursor` = `next_cursor`). |
 | `DELETE /v1/channels/{channel}/links/{sender}` | Remove a link. |
 | `POST /v1/channels/{channel}/link-codes` | Create a `code` for a `user`, with an optional `context` (`ttl` in seconds, 900 by default, 86400 at most). Whoever sends it on the channel, once, is linked to that user. Use it when you do not know the sender's id. |
+| `POST /v1/channels/{channel}/messages` | Send a `text`, `attachments` or both to a linked `user` or `sender` who is not writing. `client_message_id` makes a retry safe. |
+| `GET /v1/channels/{channel}/messages/{id}` | Read its `status`: `queued`, `sent` or `failed`, with the `error`. |
 
-Only the project whose key the channel acts with can read or change its links: any other gets
+Only the project whose key the channel acts with can read or change its links, or send on it: any other gets
 `404 channel_not_found`. Deleting a user removes their links.
 
 ## Plans

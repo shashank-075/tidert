@@ -120,6 +120,9 @@ func PluginProviders(apps []AppChannels, env func(string) string, secret func(ap
 			resolver := &pc.Conversation.Users.Resolver
 			resolver.URL = cfgStr(map[string]any{"url": resolver.URL}, "url", resolve)
 			resolver.Secret = cfgStr(map[string]any{"secret": resolver.Secret}, "secret", resolve)
+			events := &pc.Conversation.Events
+			events.URL = cfgStr(map[string]any{"url": events.URL}, "url", resolve)
+			events.Secret = cfgStr(map[string]any{"secret": events.Secret}, "secret", resolve)
 			out = append(out, PluginProvider{AppID: app.AppID, Name: name, Channel: pc.Channel, Config: config, Conversation: pc.Conversation, Err: failed})
 		}
 	}

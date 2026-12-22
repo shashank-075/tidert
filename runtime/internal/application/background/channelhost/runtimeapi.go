@@ -232,22 +232,26 @@ func (a *API) call(ctx context.Context, method, instance string, person Person, 
 }
 
 // Download writes a file of the person's conversation to path.
-func (a *API) Download(ctx context.Context, instance string, person Person, hash, path string) error {
-	from := "/v1/files/" + url.PathEscape(hash) + "?" + url.Values{"conversation": {person.Conversation}}.Encode()
+func (a *API) Download(ctx context.Context, instance string, person Person, f Attachment, path string) error {
+	where := url.Values{"conversation": {person.Conversation}}
+	if f.Grant != "" {
+		where = url.Values{"grant": {f.Grant}}
+	}
+	from := "/v1/files/" + url.PathEscape(f.Hash) + "?" + where.Encode()
 	resp, err := a.do(ctx, http.MethodGet, instance, person, from, "", nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	f, err := os.Create(path)
+	to, err := os.Create(path)
 	if err != nil {
 		return channel.Temporary(0, "no room for the file: %v", err)
 	}
-	if _, err = io.Copy(f, resp.Body); err != nil {
-		_ = f.Close()
+	if _, err = io.Copy(to, resp.Body); err != nil {
+		_ = to.Close()
 		return channel.Temporary(0, "the file was cut: %v", err)
 	}
-	return f.Close()
+	return to.Close()
 }
 
 // do returns the runtime's answer when it accepted the request. The caller closes its body.

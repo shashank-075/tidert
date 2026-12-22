@@ -25,6 +25,14 @@ func (c *checker) checkChannelPlugin(base, name string, p map[string]any) {
 	if _, _, err := (bgchannels.BatchConfig{Idle: idle, Max: most}).Durations(); err != nil {
 		c.emit(diagnostic.CodeBadEnum, base+".conversation.batch", fmt.Sprintf("provider %q: %v", name, err), "")
 	}
+	if events, _ := conversation["events"].(map[string]any); events != nil {
+		for _, field := range []string{"url", "secret"} {
+			if v, _ := events[field].(string); strings.TrimSpace(v) == "" {
+				c.emit(diagnostic.CodeMissingRequired, base+".conversation.events."+field,
+					fmt.Sprintf("provider %q: events need events.%s", name, field), "")
+			}
+		}
+	}
 	users, _ := conversation["users"].(map[string]any)
 	if mode, _ := users["mode"].(string); mode == "resolver" {
 		resolver, _ := users["resolver"].(map[string]any)

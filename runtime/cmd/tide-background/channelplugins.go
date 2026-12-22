@@ -64,6 +64,10 @@ func channelPlugins(cfg service.Config, db *gorm.DB, client *daemonclient.Client
 			if err != nil && p.Err == nil {
 				p.Err = err
 			}
+			spec.Events = channelhost.EventSink{URL: p.Conversation.Events.URL, Secret: p.Conversation.Events.Secret}
+			if p.Err == nil && spec.Events.URL != "" && spec.Events.Secret == "" {
+				p.Err = errors.New("the secret of the events address is not set")
+			}
 			spec.Batch = channelhost.Batch{Idle: idle, Max: most}
 			if cfg.PublicURL != "" {
 				spec.Instance.WebhookURL = strings.TrimRight(cfg.PublicURL, "/") + "/channels/" + id

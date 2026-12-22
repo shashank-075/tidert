@@ -159,7 +159,7 @@ func TestAPersonKeepsOneConversationUntilItIsDeleted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		answer, err := h.turn(ctx, spec, "+33", Turn{Instance: spec.ID, App: spec.App, Person: *v.Person, MessageID: id, Text: text})
+		answer, err := h.turn(ctx, spec, said("+33", text), Turn{Instance: spec.ID, App: spec.App, Person: *v.Person, MessageID: id, Text: text})
 		return answer.Text, err
 	}
 	if _, err := say("m1", "one"); !channel.IsRetryable(err) {

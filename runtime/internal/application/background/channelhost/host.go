@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -36,7 +35,9 @@ type Person struct {
 // Verdict is what to do with a message: run a turn as Person, or only send Replies.
 type Verdict struct {
 	// Moved says that the link of the message is no longer the person's.
-	Moved   bool
+	Moved bool
+	// Linked says that the message has just linked its sender.
+	Linked  bool
 	Person  *Person
 	Replies []string
 }
@@ -45,8 +46,12 @@ type Verdict struct {
 type People interface {
 	// link is the sender's, or nil when they have none.
 	Identify(ctx context.Context, instance InstanceSpec, ev channel.Event, link *cq.Link) (Verdict, error)
-	// KeepConversation records the conversation opened for a sender, for their next messages.
-	KeepConversation(ctx context.Context, instance InstanceSpec, sender string, person Person, conversation string) error
+	// KeepConversation records the conversation of a person and their chat, for their next messages.
+	KeepConversation(ctx context.Context, instance InstanceSpec, sender, chat string, person Person) error
+	// Tell stores messages of the app for a person, once, and what the agent must know of them.
+	Tell(ctx context.Context, link cq.Link, text string, limit int, items ...cq.NewItem) (bool, error)
+	// ClearTold forgets what the app told a sender, once the agent has read it.
+	ClearTold(ctx context.Context, instance, sender string, read []byte) error
 	KeepLink(ctx context.Context, link cq.Link) error
 	// KeepAsk keeps what the conversation waits for from the sender. nil: nothing.
 	KeepAsk(ctx context.Context, instance, sender string, ask []byte) error
@@ -75,7 +80,7 @@ type Runtime interface {
 	Upload(ctx context.Context, instance string, person Person, path, name, mime string) (Attachment, error)
 	Transcribe(ctx context.Context, instance, app string, person Person, path, name, mime string) (string, error)
 	// Download writes a file of a conversation to path.
-	Download(ctx context.Context, instance string, person Person, hash, path string) error
+	Download(ctx context.Context, instance string, person Person, file Attachment, path string) error
 }
 
 type InstanceSpec struct {
@@ -84,6 +89,7 @@ type InstanceSpec struct {
 	Channel  string
 	Users    Users
 	Batch    Batch
+	Events   EventSink
 	Instance channel.Instance
 }
 
@@ -138,6 +144,8 @@ type Settings struct {
 	Lease       time.Duration
 	Poll        time.Duration
 	MaxAttempts int
+	// ToldBytes is how much of what the app sent the agent reads with the person's next message.
+	ToldBytes int
 	// MaxWebhookBytes bounds a platform's post. 0 means no limit.
 	MaxWebhookBytes int64
 	// FailureText is what a person reads when their message could not be answered.
@@ -165,6 +173,9 @@ func (s Settings) withDefaults() Settings {
 	}
 	if s.Poll <= 0 {
 		s.Poll = 500 * time.Millisecond
+	}
+	if s.ToldBytes <= 0 {
+		s.ToldBytes = 16 << 10
 	}
 	if s.MaxAttempts <= 0 {
 		s.MaxAttempts = 8
@@ -210,7 +221,7 @@ type work struct {
 
 func NewHost(queue cq.Store, catalog channel.Catalog, people People, runtime Runtime, set Settings) *Host {
 	return &Host{queue: queue, catalog: catalog, people: people, runtime: runtime, set: set.withDefaults(),
-		instances: map[string]InstanceSpec{}, plugins: map[string]*Supervisor{}, wake: map[cq.Direction]chan struct{}{cq.Inbound: make(chan struct{}, 1), cq.Outbound: make(chan struct{}, 1)}}
+		instances: map[string]InstanceSpec{}, plugins: map[string]*Supervisor{}, wake: map[cq.Direction]chan struct{}{cq.Inbound: make(chan struct{}, 1), cq.Outbound: make(chan struct{}, 1), cq.Event: make(chan struct{}, 1)}}
 }
 
 // Open starts serving an instance. Its values are the app's settings, checked against the plugin's manifest.
@@ -255,10 +266,18 @@ func (h *Host) CloseInstance(ctx context.Context, id string) error {
 	return plugin.CloseInstance(ctx, id)
 }
 
-func (h *Host) open() []string {
+// open lists the instances that have items of a direction.
+func (h *Host) open(direction cq.Direction) []string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return slices.Sorted(maps.Keys(h.instances))
+	var out []string
+	for id, spec := range h.instances {
+		if direction != cq.Event || spec.Events.URL != "" {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (h *Host) instance(id string) (InstanceSpec, *Supervisor, bool) {
@@ -306,6 +325,7 @@ func (h *Host) answerPlugin(owner string) channel.HostFunc {
 }
 
 func (h *Host) store(ctx context.Context, instance string, events []channel.Event) error {
+	spec, _, _ := h.instance(instance)
 	items := make([]cq.NewItem, 0, len(events))
 	for _, ev := range events {
 		if ev.ID == "" || ev.Chat.ID == "" || ev.Sender.ID == "" {
@@ -316,11 +336,15 @@ func (h *Host) store(ctx context.Context, instance string, events []channel.Even
 			return err
 		}
 		items = append(items, cq.NewItem{Direction: cq.Inbound, Instance: instance, Chat: laneOf(ev), Sender: ev.Sender.ID, Key: ev.ID, Payload: payload})
+		items = append(items, h.received(spec, ev)...)
 	}
 	if _, err := h.queue.Add(ctx, items...); err != nil {
 		return channel.Temporary(0, "the events could not be stored")
 	}
 	h.nudge(cq.Inbound)
+	if spec.Events.URL != "" {
+		h.nudge(cq.Event)
+	}
 	return nil
 }
 
@@ -389,6 +413,7 @@ func (h *Host) ServeWebhook(w http.ResponseWriter, r *http.Request, instanceID, 
 func (h *Host) Run(ctx context.Context) {
 	working, workDone := context.WithCancel(context.WithoutCancel(ctx))
 	var loops, upkeep sync.WaitGroup
+	loops.Go(func() { h.always(ctx, "channel.event", func() { h.work(ctx, cq.Event, h.set.Sends) }) })
 	loops.Go(func() { h.always(ctx, "channel.in", func() { h.work(ctx, cq.Inbound, h.set.Turns) }) })
 	loops.Go(func() { h.always(ctx, "channel.out", func() { h.work(ctx, cq.Outbound, h.set.Sends) }) })
 	upkeep.Go(func() { h.always(working, "channel.leases", func() { h.keepLeases(working) }) })
@@ -429,7 +454,7 @@ func (h *Host) work(ctx context.Context, direction cq.Direction, limit int) {
 	for ctx.Err() == nil {
 		batch := min(limit-len(slots), claimBatch)
 		var items []cq.Item
-		if open := h.open(); batch > 0 && len(open) > 0 {
+		if open := h.open(direction); batch > 0 && len(open) > 0 {
 			var err error
 			if items, err = h.queue.Claim(ctx, direction, open, batch, h.set.Lease); err != nil && ctx.Err() == nil {
 				h.set.Plugin.Log.Warn("channel: queue not read", "err", err.Error())
@@ -527,6 +552,9 @@ func (h *Host) handle(ctx context.Context, it cq.Item) {
 		if it.Direction == cq.Inbound {
 			apology = h.replies(it, 0, h.set.FailureText)
 		}
+		if it.Direction == cq.Outbound {
+			apology = h.sent(it, err)
+		}
 		err = h.queue.Fail(ctx, it, err.Error(), apology...)
 	}
 	if err != nil {
@@ -534,6 +562,9 @@ func (h *Host) handle(ctx context.Context, it cq.Item) {
 	}
 	if it.Direction == cq.Inbound {
 		h.nudge(cq.Outbound)
+	}
+	if spec, _, _ := h.instance(it.Instance); it.Direction != cq.Event && spec.Events.URL != "" {
+		h.nudge(cq.Event)
 	}
 }
 
@@ -544,8 +575,14 @@ func (h *Host) process(ctx context.Context, it cq.Item) (produced []cq.NewItem, 
 	if it.Attempts > h.set.MaxAttempts {
 		return nil, fmt.Errorf("no worker finished it in %d attempts", h.set.MaxAttempts)
 	}
-	if it.Direction == cq.Outbound {
-		return nil, h.deliver(ctx, it)
+	switch it.Direction {
+	case cq.Event:
+		return nil, h.tellApp(ctx, it)
+	case cq.Outbound:
+		if err := h.deliver(ctx, it); err != nil {
+			return nil, err
+		}
+		return h.sent(it, nil), nil
 	}
 	return h.answer(ctx, it)
 }
@@ -590,7 +627,11 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 		it.Link = nil
 	}
 	if verdict.Person == nil {
-		return h.replies(it, caps.Text.MaxLength, verdict.Replies...), nil
+		out := h.replies(it, caps.Text.MaxLength, verdict.Replies...)
+		if verdict.Linked {
+			out = append(out, h.linked(spec, it)...)
+		}
+		return out, nil
 	}
 	person := *verdict.Person
 	if person.App != "" {
@@ -632,7 +673,16 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	turn := Turn{Instance: spec.ID, App: spec.App, Person: person, MessageID: fmt.Sprintf("channel-%d", it.ID), Text: text, Files: files}
 	reply, err := h.decide(ctx, ev, open, turn)
 	if errors.Is(err, errNoDecision) {
-		reply, err = h.turn(ctx, spec, ev.Sender.ID, turn)
+		var told []byte
+		if it.Link != nil {
+			told = it.Link.Told
+		}
+		turn.Text = withTold(told, turn.Text)
+		if reply, err = h.turn(ctx, spec, ev, turn); err == nil && len(told) > 0 {
+			if err := h.people.ClearTold(ctx, spec.ID, ev.Sender.ID, told); err != nil {
+				h.set.Plugin.Log.Warn("channel: the agent will read again what the app told", "instance", spec.ID, "err", err.Error())
+			}
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -684,7 +734,7 @@ func (h *Host) decide(ctx context.Context, ev channel.Event, open *openAsk, turn
 	return closed, nil
 }
 
-func (h *Host) turn(ctx context.Context, spec InstanceSpec, sender string, turn Turn) (Answer, error) {
+func (h *Host) turn(ctx context.Context, spec InstanceSpec, ev channel.Event, turn Turn) (Answer, error) {
 	if turn.Person.Conversation != "" {
 		reply, err := h.runtime.Run(ctx, turn)
 		if !errors.Is(err, ErrNoConversation) {
@@ -696,10 +746,10 @@ func (h *Host) turn(ctx context.Context, spec InstanceSpec, sender string, turn 
 		return Answer{}, err
 	}
 	// Kept before the turn: a retry must find the conversation where the message already is.
-	if err := h.people.KeepConversation(ctx, spec, sender, turn.Person, conversation); err != nil {
+	turn.Person.Conversation = conversation
+	if err := h.people.KeepConversation(ctx, spec, ev.Sender.ID, ev.Chat.ID, turn.Person); err != nil {
 		return Answer{}, channel.Temporary(0, "the conversation could not be kept")
 	}
-	turn.Person.Conversation = conversation
 	return h.runtime.Run(ctx, turn)
 }
 
@@ -738,6 +788,10 @@ type outbound struct {
 	Message channel.Message `json:"message"`
 	// File is read from the runtime when the message goes out.
 	File *heldFile `json:"file,omitempty"`
+	// ID is the app's id of a message it sends.
+	ID string `json:"id,omitempty"`
+	// Parts is on the first message of a text the app sends: how many messages carry it.
+	Parts int `json:"parts,omitempty"`
 }
 
 // replies are the messages that answer an inbound item. Their keys depend on the item only.

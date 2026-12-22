@@ -186,7 +186,7 @@ func (h *Host) messages(it cq.Item, kind string, messages ...channel.Message) []
 		if err != nil {
 			continue
 		}
-		out = append(out, cq.NewItem{Direction: cq.Outbound, Instance: it.Instance, Chat: chat, Key: fmt.Sprintf("reply:%d:%s:%d", it.ID, kind, i), Payload: payload})
+		out = append(out, cq.NewItem{Direction: cq.Outbound, Instance: it.Instance, Chat: chat, Sender: it.Sender, Key: fmt.Sprintf("reply:%d:%s:%d", it.ID, kind, i), Payload: payload})
 	}
 	return out
 }

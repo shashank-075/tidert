@@ -2,6 +2,7 @@ package channelstore
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"gorm.io/gorm"
@@ -17,6 +18,8 @@ type linkRow struct {
 	Conversation string `gorm:"size:191;not null;default:''"`
 	App          string `gorm:"size:191;not null;default:''"`
 	Context      []byte
+	Chat         string `gorm:"size:191;not null;default:''"`
+	Told         []byte
 	Ask          []byte
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
@@ -25,7 +28,7 @@ type linkRow struct {
 func (linkRow) TableName() string { return "channel_links" }
 
 func (l linkRow) link() *cq.Link {
-	return &cq.Link{Instance: l.Instance, Sender: l.Sender, UserID: l.UserID, Conversation: l.Conversation, App: l.App, Context: l.Context, Ask: l.Ask}
+	return &cq.Link{Instance: l.Instance, Sender: l.Sender, UserID: l.UserID, Conversation: l.Conversation, App: l.App, Context: l.Context, Chat: l.Chat, Told: l.Told, Ask: l.Ask}
 }
 
 type codeRow struct {
@@ -56,8 +59,8 @@ func (s *Store) SaveLink(ctx context.Context, link cq.Link) error {
 func saveLink(tx *gorm.DB, link cq.Link) error {
 	return tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "instance"}, {Name: "sender"}},
-		DoUpdates: clause.AssignmentColumns([]string{"user_id", "conversation", "app", "context", "ask", "updated_at"}),
-	}).Create(&linkRow{Instance: link.Instance, Sender: link.Sender, UserID: link.UserID, Conversation: link.Conversation, App: link.App, Context: link.Context, Ask: link.Ask}).Error
+		DoUpdates: clause.AssignmentColumns([]string{"user_id", "conversation", "app", "context", "chat", "told", "ask", "updated_at"}),
+	}).Create(&linkRow{Instance: link.Instance, Sender: link.Sender, UserID: link.UserID, Conversation: link.Conversation, App: link.App, Context: link.Context, Chat: link.Chat, Told: link.Told, Ask: link.Ask}).Error
 }
 
 func (s *Store) Assign(ctx context.Context, instance, sender, userID string, about []byte) error {
@@ -76,6 +79,7 @@ func (s *Store) Assign(ctx context.Context, instance, sender, userID string, abo
 			"conversation": ofSameUser("conversation", "''"),
 			"app":          ofSameUser("app", "''"),
 			"ask":          ofSameUser("ask", "NULL"),
+			"told":         ofSameUser("told", "NULL"),
 			"context":      context,
 		}),
 	}).Create(&linkRow{Instance: instance, Sender: sender, UserID: userID, Context: about}).Error
@@ -90,14 +94,55 @@ func (s *Store) ForgetUser(ctx context.Context, instances []string, userID strin
 	})
 }
 
-func (s *Store) SetConversation(ctx context.Context, link cq.Link, conversation string) error {
+func (s *Store) SetConversation(ctx context.Context, link cq.Link) error {
 	return s.db.WithContext(ctx).Model(&linkRow{}).
 		Where("instance = ? AND sender = ? AND user_id = ?", link.Instance, link.Sender, link.UserID).
-		Update("conversation", conversation).Error
+		Updates(map[string]any{"conversation": link.Conversation, "chat": link.Chat}).Error
 }
 
 func (s *Store) SetAsk(ctx context.Context, instance, sender string, ask []byte) error {
 	return s.db.WithContext(ctx).Model(&linkRow{}).Where("instance = ? AND sender = ?", instance, sender).Update("ask", ask).Error
+}
+
+func (s *Store) Tell(ctx context.Context, link cq.Link, text string, limit int, items ...cq.NewItem) (bool, error) {
+	fresh := false
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		n, err := add(tx, items)
+		if err != nil || n == 0 {
+			return err
+		}
+		fresh = true
+		of := tx.Model(&linkRow{}).Where("instance = ? AND sender = ? AND user_id = ?", link.Instance, link.Sender, link.UserID)
+		read := of.Session(&gorm.Session{})
+		if tx.Name() == "postgres" {
+			read = read.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		var rows []linkRow
+		if err := read.Find(&rows).Error; err != nil || len(rows) == 0 {
+			return err
+		}
+		var told []string
+		if len(rows[0].Told) > 0 {
+			if err := json.Unmarshal(rows[0].Told, &told); err != nil {
+				return err
+			}
+		}
+		told = append(told, text)
+		raw, err := json.Marshal(told)
+		for err == nil && len(raw) > limit && len(told) > 1 {
+			told = told[1:]
+			raw, err = json.Marshal(told)
+		}
+		if err != nil {
+			return err
+		}
+		return of.Session(&gorm.Session{}).Update("told", raw).Error
+	})
+	return fresh, err
+}
+
+func (s *Store) ClearTold(ctx context.Context, instance, sender string, read []byte) error {
+	return s.db.WithContext(ctx).Model(&linkRow{}).Where("instance = ? AND sender = ? AND told = ?", instance, sender, read).Update("told", nil).Error
 }
 
 func (s *Store) DeleteLink(ctx context.Context, instance, sender string) error {

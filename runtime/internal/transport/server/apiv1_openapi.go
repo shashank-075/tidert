@@ -384,6 +384,12 @@ func v1OpenAPIPaths() map[string]map[string]any {
 			"get":    op("Read the user of a sender (sk_ only)"),
 			"delete": op("Unlink a sender (sk_ only)"),
 		},
+		"/v1/channels/{channel}/messages": {
+			"post": op("Send a message to a linked person who is not writing (sk_ only)"),
+		},
+		"/v1/channels/{channel}/messages/{message}": {
+			"get": op("Read whether a message was sent (sk_ only)"),
+		},
 		"/v1/channels/{channel}/link-codes": {
 			"post": op("Create a code that links whoever sends it on the channel to a user (sk_ only)"),
 		},

@@ -22,6 +22,8 @@ type Attachment struct {
 	MIME string `json:"mime"`
 	Size int64  `json:"size"`
 	Name string `json:"name"`
+	// Grant lets the host read a file the app gave for a message. Without it the file is one of the conversation's.
+	Grant string `json:"grant,omitempty"`
 }
 
 // read turns the parts of a message into the text and the files of a turn. A voice note becomes its transcription. A part
@@ -131,7 +133,7 @@ func (h *Host) fileReplies(it cq.Item, a Answer) []cq.NewItem {
 		if err != nil {
 			continue
 		}
-		out = append(out, cq.NewItem{Direction: cq.Outbound, Instance: it.Instance, Chat: chat, Key: fmt.Sprintf("reply:%d:file:%d", it.ID, i), Payload: payload})
+		out = append(out, cq.NewItem{Direction: cq.Outbound, Instance: it.Instance, Chat: chat, Sender: it.Sender, Key: fmt.Sprintf("reply:%d:file:%d", it.ID, i), Payload: payload})
 	}
 	return out
 }
@@ -156,15 +158,18 @@ func (h *Host) deliverFile(ctx context.Context, it cq.Item, plugin *Supervisor, 
 		defer func() { _ = os.RemoveAll(dir) }()
 		path := filepath.Join(dir, "file")
 		person := Person{UserID: f.User, Conversation: f.Conversation, App: f.App, Sender: f.Sender}
-		if person.Token, err = h.Renew(ctx, it.Instance, person); err != nil {
-			return err
+		if f.Grant == "" {
+			if person.Token, err = h.Renew(ctx, it.Instance, person); err != nil {
+				return err
+			}
 		}
-		if err := h.runtime.Download(ctx, it.Instance, person, f.Hash, path); err != nil {
+		if err := h.runtime.Download(ctx, it.Instance, person, f.Attachment, path); err != nil {
 			return err
 		}
 		return send(channel.Message{Type: channel.MessageFile, File: &channel.OutboundFile{Path: path, Name: f.Name, MIME: f.MIME}}, it.Key)
 	}()
-	if err == nil || ctx.Err() != nil || (channel.IsRetryable(err) && it.Attempts < h.set.MaxAttempts) {
+	// The app learns that its own file was not sent. The person did not ask for it.
+	if err == nil || ctx.Err() != nil || f.Grant != "" || (channel.IsRetryable(err) && it.Attempts < h.set.MaxAttempts) {
 		return err
 	}
 	h.set.Plugin.Log.Error("channel: a file could not be sent", "instance", it.Instance, "item", it.ID, "err", err.Error())

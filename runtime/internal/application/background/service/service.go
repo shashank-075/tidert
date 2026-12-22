@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/tidert/tidert/runtime/internal/application/background/channelhost"
 	cq "github.com/tidert/tidert/runtime/internal/application/background/channelqueue"
 	"log/slog"
 	"net/http"
@@ -44,6 +45,8 @@ type Channels interface {
 	Link(ctx context.Context, project, instance, sender string) (*cq.Link, error)
 	Links(ctx context.Context, project, instance, userID, after string, limit int) ([]cq.Link, error)
 	DeleteLink(ctx context.Context, project, instance, sender string) error
+	Tell(ctx context.Context, project, instance, sender, userID, id, text string, files []channelhost.Attachment) (*channelhost.Told, error)
+	Told(ctx context.Context, project, instance, id string) (*channelhost.Told, error)
 	ForgetUser(ctx context.Context, project, userID string) error
 }
 

@@ -109,6 +109,7 @@ type claimed struct {
 	Conversation *string
 	App          *string
 	Context      []byte
+	Told         []byte
 	Ask          []byte
 }
 
@@ -127,7 +128,7 @@ func (s *Store) Claim(ctx context.Context, direction cq.Direction, instances []s
 			sel = sel.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "channel_items"}, Options: "SKIP LOCKED"})
 		}
 		var found []claimed
-		err := sel.Select("channel_items.id, link.user_id, link.conversation, link.app, link.context, link.ask").Scan(&found).Error
+		err := sel.Select("channel_items.id, link.user_id, link.conversation, link.app, link.context, link.told, link.ask").Scan(&found).Error
 		if err != nil || len(found) == 0 {
 			return err
 		}
@@ -147,7 +148,7 @@ func (s *Store) Claim(ctx context.Context, direction cq.Direction, instances []s
 	for i, r := range rows {
 		out[i] = r.item()
 		if l := links[r.ID]; l.UserID != nil {
-			out[i].Link = &cq.Link{Instance: r.Instance, Sender: r.Sender, UserID: *l.UserID, Conversation: *l.Conversation, App: *l.App, Context: l.Context, Ask: l.Ask}
+			out[i].Link = &cq.Link{Instance: r.Instance, Sender: r.Sender, UserID: *l.UserID, Conversation: *l.Conversation, App: *l.App, Context: l.Context, Told: l.Told, Ask: l.Ask}
 		}
 	}
 	return out, nil
@@ -182,6 +183,23 @@ func (s *Store) Extend(ctx context.Context, items []cq.Item, lease time.Duration
 		}
 	}
 	return lost, nil
+}
+
+func (s *Store) Outcomes(ctx context.Context, instance string, keys []string) ([]cq.Outcome, error) {
+	full, short := make([]string, len(keys)), map[string]string{}
+	for i, k := range keys {
+		full[i] = newRow(cq.NewItem{Direction: cq.Outbound, Instance: instance, Key: k}, time.Time{}).Key
+		short[full[i]] = k
+	}
+	var rows []row
+	if err := s.db.WithContext(ctx).Where("key IN ?", full).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]cq.Outcome, len(rows))
+	for i, r := range rows {
+		out[i] = cq.Outcome{Key: short[r.Key], Sender: r.Sender, Payload: r.Payload, Done: r.State == itemDone, Failed: r.State == itemFailed, Reason: r.LastError}
+	}
+	return out, nil
 }
 
 func (s *Store) Purge(ctx context.Context, before time.Time, limit int) (int, error) {

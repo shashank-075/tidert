@@ -39,9 +39,16 @@ type ProviderConfig struct {
 // ConversationConfig is how the people who write on a channel plugin talk to the app.
 type ConversationConfig struct {
 	// Key is the project key the channel acts with, for the user who writes and nobody else.
-	Key   string      `yaml:"key"`
-	Users UsersConfig `yaml:"users"`
-	Batch BatchConfig `yaml:"batch"`
+	Key    string       `yaml:"key"`
+	Users  UsersConfig  `yaml:"users"`
+	Batch  BatchConfig  `yaml:"batch"`
+	Events EventsConfig `yaml:"events"`
+}
+
+// EventsConfig is the app's own server, told what happens on the channel.
+type EventsConfig struct {
+	URL    string `yaml:"url"`
+	Secret string `yaml:"secret"`
 }
 
 // BatchConfig makes one turn of messages sent in quick succession. Idle is the silence that ends a batch; without it

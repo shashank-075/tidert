@@ -509,6 +509,15 @@ func (d *Daemon) v1GetFile(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "file_not_found", Message: "no file with this hash in this conversation"})
 		return
 	}
+	if grant := r.URL.Query().Get("grant"); grant != "" {
+		p := v1PrincipalOf(r.Context())
+		if d.blobStore == nil || p.Kind != v1Project || !d.fileGranted(grant, p.Project.ID, hash, time.Now()) {
+			v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "file_not_found", Message: "this grant does not open this file, or it has ended"})
+			return
+		}
+		d.v1ServeFile(w, r, sessionstore.BlobRef{Hash: hash})
+		return
+	}
 	convParam := strings.TrimSpace(r.URL.Query().Get("conversation"))
 	if convParam == "" {
 		v1Invalid(w, r, "conversation", "name the conversation that holds this attachment")
@@ -556,13 +565,17 @@ func (d *Daemon) v1GetFile(w http.ResponseWriter, r *http.Request) {
 		v1Fail(w, r, notFound)
 		return
 	}
-	rc, err := d.blobStore.Get(r.Context(), hash)
+	d.v1ServeFile(w, r, *matched)
+}
+
+func (d *Daemon) v1ServeFile(w http.ResponseWriter, r *http.Request, f sessionstore.BlobRef) {
+	rc, err := d.blobStore.Get(r.Context(), f.Hash)
 	if err != nil {
-		v1Fail(w, r, notFound)
+		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "file_not_found", Message: "this file is no longer kept"})
 		return
 	}
 	defer rc.Close()
-	ct := matched.Mime
+	ct := f.Mime
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
@@ -570,8 +583,8 @@ func (d *Daemon) v1GetFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", ct)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	if matched.Name != "" {
-		h.Set("Content-Disposition", "attachment; filename=\""+strings.ReplaceAll(v1FileName(matched.Name), "\"", "")+"\"")
+	if f.Name != "" {
+		h.Set("Content-Disposition", "attachment; filename=\""+strings.ReplaceAll(v1FileName(f.Name), "\"", "")+"\"")
 	} else {
 		h.Set("Content-Disposition", "attachment")
 	}

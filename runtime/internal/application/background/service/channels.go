@@ -32,16 +32,22 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 		"GET " + instance + "/links":                    s.listLinks,
 		"PUT " + instance + "/link":                     s.setLink,
 		"GET " + instance + "/link":                     s.getLink,
+		"POST " + instance + "/messages":                s.tell,
+		"GET " + instance + "/messages":                 s.told,
 		"DELETE " + instance + "/link":                  s.deleteLink,
 		"DELETE /ops/projects/{project}/channels/users": s.forgetUser,
 	} {
 		m.Handle(pattern, withOpsAuth(s.cfg.OpsToken, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			out, err := serve(r)
 			switch {
-			case errors.Is(err, errNoLink), errors.Is(err, channelhost.ErrNoInstance):
+			case errors.Is(err, channelhost.ErrNoLink), errors.Is(err, channelhost.ErrNoInstance), errors.Is(err, channelhost.ErrNoMessage):
 				http.Error(w, err.Error(), http.StatusNotFound)
+			case errors.Is(err, channelhost.ErrFileRefused):
+				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			case errors.Is(err, channelhost.ErrSeveralSenders):
+				http.Error(w, err.Error(), http.StatusConflict)
 			case err != nil:
-				s.log.Warn("background: channel links", "err", err.Error())
+				s.log.Warn("background: channels", "err", err.Error())
 				http.Error(w, "try again", http.StatusServiceUnavailable)
 			default:
 				writeJSON(w, out)
@@ -49,8 +55,6 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 		})))
 	}
 }
-
-var errNoLink = errors.New("this sender is not linked")
 
 type link struct {
 	Sender       string          `json:"sender"`
@@ -102,7 +106,7 @@ func found(l *cq.Link, err error) (any, error) {
 		return nil, err
 	}
 	if l == nil {
-		return nil, errNoLink
+		return nil, channelhost.ErrNoLink
 	}
 	return linkOf(*l), nil
 }
@@ -133,4 +137,34 @@ func (s *Service) deleteLink(r *http.Request) (any, error) {
 
 func (s *Service) forgetUser(r *http.Request) (any, error) {
 	return map[string]any{"deleted": true}, s.plugins.ForgetUser(r.Context(), r.PathValue("project"), r.URL.Query().Get("user"))
+}
+
+type toldMessage struct {
+	ID     string                `json:"id"`
+	Sender string                `json:"sender"`
+	Status channelhost.TellState `json:"status"`
+	Error  string                `json:"error,omitempty"`
+}
+
+func showTold(t *channelhost.Told, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return toldMessage{ID: t.ID, Sender: t.Sender, Status: t.State, Error: t.Reason}, nil
+}
+
+func (s *Service) tell(r *http.Request) (any, error) {
+	var in struct {
+		Text  string                   `json:"text"`
+		Files []channelhost.Attachment `json:"files"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
+		return nil, err
+	}
+	q := r.URL.Query()
+	return showTold(s.plugins.Tell(r.Context(), r.PathValue("project"), r.PathValue("instance"), q.Get("sender"), q.Get("user"), q.Get("id"), in.Text, in.Files))
+}
+
+func (s *Service) told(r *http.Request) (any, error) {
+	return showTold(s.plugins.Told(r.Context(), r.PathValue("project"), r.PathValue("instance"), r.URL.Query().Get("id")))
 }

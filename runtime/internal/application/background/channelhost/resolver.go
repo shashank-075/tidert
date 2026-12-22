@@ -94,7 +94,7 @@ const (
 	mediaPath     = "_media/"
 )
 
-var resolverClient = &http.Client{
+var appClient = &http.Client{
 	Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment, DialContext: safehttp.DialContext(), ForceAttemptHTTP2: true,
 		MaxIdleConnsPerHost: 256, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
@@ -140,7 +140,7 @@ func (h *Host) resolve(ctx context.Context, spec InstanceSpec, it cq.Item, ev ch
 		return Verdict{Person: &person}, nil
 	}
 	// Another user, app or conversation: what the former one was asked is not theirs to answer.
-	if err := h.people.KeepLink(ctx, cq.Link{Instance: spec.ID, Sender: ev.Sender.ID, UserID: person.UserID, App: app, Conversation: person.Conversation}); err != nil {
+	if err := h.people.KeepLink(ctx, cq.Link{Instance: spec.ID, Sender: ev.Sender.ID, UserID: person.UserID, App: app, Conversation: person.Conversation, Chat: ev.Chat.ID}); err != nil {
 		return Verdict{}, channel.Temporary(0, "the link could not be stored")
 	}
 	return Verdict{Person: &person, Moved: true}, nil
@@ -170,38 +170,46 @@ func callResolver(ctx context.Context, r Resolver, ask resolveRequest) (resoluti
 	if err != nil {
 		return got, err
 	}
-	timeout := r.Timeout
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.URL, bytes.NewReader(body))
+	raw, err := postSigned(ctx, "resolver", r.URL, r.Secret, ask.ID, r.Timeout, body)
 	if err != nil {
-		return got, errors.New("the address of the resolver is not valid")
-	}
-	req.Header.Set("Content-Type", "application/json")
-	sign(req.Header, r.Secret, ask.ID, time.Now(), body)
-	resp, err := resolverClient.Do(req)
-	if err != nil {
-		return got, channel.Temporary(0, "the resolver does not answer: %v", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResolution+1))
-	switch {
-	case err != nil:
-		return got, channel.Temporary(0, "the resolver's answer was cut: %v", err)
-	case resp.StatusCode != http.StatusOK:
-		// Any refusal may be a deploy or a setting being fixed: the message waits.
-		after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return got, channel.Temporary(time.Duration(after)*time.Second, "the resolver answered %d", resp.StatusCode)
-	case len(raw) > maxResolution:
-		return got, errors.New("the resolver's answer is larger than 1 MB")
+		return got, err
 	}
 	if err := json.Unmarshal(raw, &got); err != nil {
 		return got, errors.New("the resolver's answer is not the expected JSON")
 	}
 	return got, nil
+}
+
+// postSigned calls the app's server and returns its answer. what names the call in errors.
+func postSigned(ctx context.Context, what, to, secret, id string, timeout time.Duration, body []byte) ([]byte, error) {
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("the address of the %s is not valid", what)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	sign(req.Header, secret, id, time.Now(), body)
+	resp, err := appClient.Do(req)
+	if err != nil {
+		return nil, channel.Temporary(0, "the %s does not answer: %v", what, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResolution+1))
+	switch {
+	case err != nil:
+		return nil, channel.Temporary(0, "the answer of the %s was cut: %v", what, err)
+	case resp.StatusCode < 200 || resp.StatusCode > 299:
+		// Any refusal may be a deploy or a setting being fixed: the call is made again.
+		after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		return nil, channel.Temporary(time.Duration(after)*time.Second, "the %s answered %d", what, resp.StatusCode)
+	case len(raw) > maxResolution:
+		return nil, fmt.Errorf("the answer of the %s is larger than 1 MB", what)
+	}
+	return raw, nil
 }
 
 func signingKey(secret string) []byte {

@@ -16,6 +16,8 @@ type Direction string
 const (
 	Inbound  Direction = "in"
 	Outbound Direction = "out"
+	// Event is for the app's server: what happened in a chat.
+	Event Direction = "event"
 )
 
 // Item is a leased message. Items of one chat and one direction are handled in order.
@@ -33,6 +35,16 @@ type Item struct {
 	Sender string
 	// Link is the sender's, read with the claim: nil when they have none.
 	Link *Link
+}
+
+// Outcome is where a send is.
+type Outcome struct {
+	Key     string
+	Sender  string
+	Payload []byte
+	Done    bool
+	Failed  bool
+	Reason  string
 }
 
 type NewItem struct {
@@ -67,6 +79,8 @@ type Store interface {
 	Retry(ctx context.Context, it Item, after time.Duration, reason string) error
 	// Fail gives up on an item and frees its chat, storing what the person must be told in the same transaction.
 	Fail(ctx context.Context, it Item, reason string, produced ...NewItem) error
+	// Outcomes reads what became of outbound items, by key.
+	Outcomes(ctx context.Context, instance string, keys []string) ([]Outcome, error)
 	// Purge deletes up to limit items that ended before a time, and returns how many.
 	Purge(ctx context.Context, before time.Time, limit int) (int, error)
 
