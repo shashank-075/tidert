@@ -103,6 +103,17 @@ your own identity provider, so that its users' tokens are accepted too.
 Because the user comes from the token, every call an agent makes is counted
 against the right person's plan, with no key per user.
 
+Which person depends on how the user reached the runtime:
+
+| The user reached the runtime with | The call counts against |
+| --- | --- |
+| Their own token (token exchange, `tide login`) | That user (`shop:alice`) |
+| Your product's API key and `Runtime-User` | The key's owner, for all the users of that key |
+
+Calls made for users of an API key also carry `TIDE_GATEWAY_SERVICE_SECRET`,
+which the runtime and the gateway must both set to the same value; the
+gateway refuses them with `403` (`embed_scope`) otherwise.
+
 ## The admin key
 
 `TIDE_GATEWAY_ADMIN_KEY` signs you into the dashboard and authorizes the admin

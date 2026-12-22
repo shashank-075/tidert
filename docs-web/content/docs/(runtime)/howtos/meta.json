@@ -2,6 +2,8 @@
   "title": "How-tos",
   "pages": [
     "index",
+    "deploy-to-production",
+    "build-a-coding-assistant",
     "howtos-rag",
     "attach-files-to-chat",
     "replay-a-conversation",

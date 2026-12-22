@@ -57,7 +57,9 @@ tided -config ~/.tide/config.yaml key create --agent my-shop-42be --origin https
 The secret is printed once; only its SHA-256 hash is stored. A key created
 while the runtime runs works at once. Pass
 `Runtime-User` with your own identifier for the end user (`user_482`, a UUID,
-or an email address) to run a request as that user:
+or an email address) to run a request as that user. Each end user has their
+own conversations; behind a gateway, their model calls count against the
+key owner's plan ([who pays](/docs/gateway/access#runtime-tokens)):
 
 ```bash
 curl https://agents.example.com/v1/conversations \

@@ -34,6 +34,31 @@ Your product then reaches it in one of two ways, both described in
   (`auth.issuers`), and your server exchanges a user's token for a
   runtime token (`auth.token_exchange`).
 
+At the gateway, calls made through an API key count against the key's
+owner; calls made with a user's own token count against that user's plan.
+[Deploy to production](../howtos/deploy-to-production.md#8-let-your-customers-in)
+compares the two.
+
+An issuer under `auth.issuers` cannot also be `auth.issuer`: the runtime
+then refuses to start with `auth.issuers[0] (<id>).issuer is already auth.issuer`.
+
+## Administrators
+
+Some actions are reserved to administrators, such as installing an app from
+a file (`tide install` answers `admin_only` otherwise). A token makes its
+holder an administrator when it carries the role `admin`:
+
+```json
+{ "sub": "ops-1", "roles": ["admin"] }
+```
+
+`"permissions": ["admin"]` (or `"perms"`) works too, as does the permission
+`"*"`. The runtime reads these claims from the tokens of `auth.issuer`. For
+an issuer listed under `auth.issuers`, it reads them only when that entry
+sets `trust_claims: true`. Add the claim for your operators in your
+identity provider (an Auth0 Action, a Supabase custom access token hook, a
+Keycloak mapper).
+
 ## The CLI on a secured runtime
 
 Give the CLI a token from the identity provider the runtime trusts:

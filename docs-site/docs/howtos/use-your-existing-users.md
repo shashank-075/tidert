@@ -27,7 +27,7 @@ for the others.
 
 ## 1. Trust your Supabase project
 
-In the daemon's `runtime.yaml`, replace `<ref>` with your project's
+In the runtime's config file (`~/.tide/config.yaml` from the installer, `/etc/tide/config.yaml` on a server), replace `<ref>` with your project's
 reference (the part before `.supabase.co`):
 
 ```yaml
@@ -40,7 +40,7 @@ auth:
       audience: authenticated
       subject_prefix: "supabase:"
       allowed_for: [token_exchange]
-      apps: [my-assistant]
+      apps: [my-assistant]   # this issuer must not also be auth.issuer
   token_exchange:
     enabled: true
     clients:
