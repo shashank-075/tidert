@@ -87,7 +87,7 @@ fit, then merged.
 ```yaml title="app.yaml"
 runtime:
   context:
-    max_tokens: 200000          # 0 = auto from the provider when possible
+    max_tokens: 200000          # the size you allow; 0 = the gateway's catalog, or the provider's refusal
     output_reserved: 4096       # room left for the model reply
     strategy: summarize         # truncate | summarize
     keep_recent: 6              # default: recent messages kept verbatim

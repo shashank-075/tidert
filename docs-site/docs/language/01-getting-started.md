@@ -65,6 +65,8 @@ app:
 
 runtime:
   mode: conversation
+  context:
+    max_tokens: 32000
 
 agents:
   - id: assistant
@@ -91,6 +93,14 @@ tools:
 ui:
   greeting: "Hello! I'm your assistant. Ask me anything."
 ```
+
+`runtime.context.max_tokens` is the size you let a conversation reach: as
+it gets close, the runtime summarizes the oldest messages so the model keeps
+working. Pick it for your model and your budget, not the model's maximum;
+a local server may run a model with a smaller window than the model allows,
+so use that one. Without it, and without a [gateway](../gateway/gateway-index.md), the runtime
+does not compact. [Context management](06-context-management.md) has the
+other settings.
 
 ## Running the app
 

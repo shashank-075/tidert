@@ -121,6 +121,11 @@ What each part does:
   task list, and `agent_spawn` starts sub-agents. Every one of them only
   sees the conversation's working directory
   ([Workdir sandbox](/docs/reference/runtime/workdir-sandbox)).
+- **The context size.** `runtime.context.max_tokens` is how long a
+  conversation may grow before the runtime summarizes its oldest messages
+  (`auto_compact`); choose it for your model and budget. Without it, and
+  without a [gateway](/docs/gateway/gateway-index), long sessions are not compacted. See
+  [Context management](/docs/language/context-management).
 - **Approvals.** Deleting a file, pushing or opening a pull request waits
   for your yes (`capabilities.approve`); everything else runs on its own
   (`default_policy: auto`).
