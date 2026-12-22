@@ -12,7 +12,6 @@ app:
 
 runtime:
   mode: conversation
-  max_turns: 12
   # Two tools: the model sees them all on every turn.
   tool_injection: direct
 

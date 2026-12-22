@@ -8,6 +8,9 @@ language. This page is the **structural** companion to
 accepted shape, and every type, in canonical form. For per-field
 semantics and worked examples, follow the per-block links.
 
+Every field, with what it accepts and what it does, is in the
+[app.yaml reference](/docs/language/app-yaml-reference).
+
 > **Notation.** The blocks below use a record-style sugar built on
 > top of EBNF: `{ ... }` enumerates the *fields* of an object (not
 > "repetition" as in strict EBNF), and `[ ... ]` marks a field as
@@ -18,7 +21,7 @@ semantics and worked examples, follow the per-block links.
 
 ```ebnf
 AppDefinition  ::= {
-                     [ schema_version: 1 | 2 ],
+                     [ schema_version: 1 ],                 # 2 is its former number: accepted with a warning
                      app: AppMeta,
                      [ runtime: RuntimeBlock ],
                      [ agents: [AgentDefinition, ...] ],
@@ -50,9 +53,9 @@ or to a default-instance model.
 
 ```ebnf
 AppMeta  ::= {
-               app_id: string,                        # required
-               name: string,                          # required
-               version: string,                       # default "1.0"
+               app_id: string,
+               name: string,
+               [ version: string ],                   # MAJOR.MINOR.PATCH
                description: string,                   # default ""
                author: string,                        # default ""
                tags: [string, ...],                   # default []
@@ -72,11 +75,11 @@ field semantics.
 ```ebnf
 RuntimeBlock ::= {
                    [ mode: ("one_shot" | "conversation"
-                            | "background") ],               # default "conversation"
+                            | "background" | "voice") ],     # default "conversation"; "pipeline" is refused
                    [ entry_agent: string ],
-                   [ max_turns: int >= 1 ],                   # default 100 (engine-wide tool-iteration cap, not a runtime.max_turns-specific default)
-                   [ timeout: float > 0 ],                    # default unset (no per-turn context timeout applied)
-                   [ session_mode: ("mono" | "multi") ],      # default "mono"
+                   [ max_turns: int >= 1 ],                   # applied only when runtime.modes is declared
+                   [ timeout: float > 0 ],                    # applied only when runtime.modes is declared
+                   [ session_mode: ("mono" | "multi") ],      # no effect
                    [ max_sessions_per_user: int >= 0 ],       # default 0 (unlimited)
                    [ session_titles: bool ],                  # default true (one model call titles each conversation)
                    [ max_concurrent_activations: int >= 1 ],  # default 0 (unlimited)
@@ -84,15 +87,15 @@ RuntimeBlock ::= {
                    [ workdir_mode: ("none" | "required"
                                    | "fixed" | "auto") ],     # default "auto"
 
-                   [ direct_modules: [string, ...] ],         # default []
+                   [ direct_modules: [string, ...] ],         # no effect
                    [ tool_injection: ("direct" | "compact_direct"
-                                     | "discovery" | null) ], # default null (auto)
+                                     | "discovery" | "focused") ], # default: chosen by the runtime
                    [ context: ContextConfig ],                # default-instance
                    [ hooks: [HookConfig, ...] ],              # default []
                    [ middleware: [dict, ...] ],               # default []
                    [ input: InputConfig ],                    # mode=one_shot only
                    [ output: OutputConfig ],                  # mode=one_shot only
-                   [ payload_schema: PayloadSchemaConfig ]    # mode=background only
+                   [ payload_schema: PayloadSchemaConfig ]    # no effect
                  }
 ContextConfig ::= {
                     [ max_tokens: int [0, 2_000_000] ],       # default 0 (auto)
@@ -129,7 +132,7 @@ AgentDefinition ::= {
                     }
 AgentBrain ::= {
                  [ provider_id: string ],                       # reference mode
-                 [ provider: string ],                          # free-form, not validated - see Agents
+                 [ provider: string ],                          # a known provider name, checked - see the app.yaml reference
                  [ model: string ],
                  [ models: [string, ...] ],                     # extra models a live session may switch to
                  [ kind: string ],                               # "image" | "video" for a media-generation brain
@@ -146,7 +149,7 @@ AgentBrain ::= {
                  [ fallback: AgentBrain ],                      # recursive
                  [ vision: bool ],
                  [ image_detail: ("auto" | "low" | "high") ],   # default "auto"
-                 [ max_images_per_turn: int [0, 100] ]          # default 5
+                 [ max_images_per_turn: int [0, 100] ]          # default: no limit (0)
                }
 ```
 
@@ -169,17 +172,19 @@ ModuleBlock ::= {
                 }
 SetupStep ::= { action: string, [ params: dict ] }
 CapabilitiesConfig ::= {
-                         [ default_policy: ("auto" | "approve" | "block") ],   # default "approve"
+                         [ default_policy: ("auto" | "approve" | "block") ],   # default "approve"; no capabilities block at all: every call runs
                          [ max_risk_level: ("low" | "medium" | "high") ],      # default "medium"
                          [ grant: [CapabilityGrant, ...] ],
                          [ approve: [CapabilityGrant, ...] ],
                          [ deny: [CapabilityGrant, ...] ],
-                         [ approval_timeout: int [30, 3600] ],                 # default 300
+                         [ approval_timeout: int [30, 3600] ],                 # default 3600
                          [ approval_on_message: "wait" | "answer" ],           # default wait
                          [ hidden_modules: [string, ...] ],
-                         [ hidden_actions: [CapabilityGrant, ...] ]
+                         [ hidden_actions: [CapabilityGrant, ...] ],
+                         [ max_data_classification: string ],
+                         [ rate_limits: { string: int } ]
                        }
-CapabilityGrant ::= { module: string, [ actions: [string, ...] ], [ reason: string ] }
+CapabilityGrant ::= { module: string, [ tools: [string, ...] ], [ actions: [string, ...] ], [ reason: string ] }
 ```
 
 See [App Configuration -> tools](/docs/language/app-config#tools).
@@ -232,8 +237,9 @@ FlowConfig ::= {
                  [ max_iterations: int >= 0 ],                  # required > 0 if cyclic
                  nodes: [FlowNode, ...]                         # required, len >= 1
                }
-FlowNode  ::= { id: string, type: ("agent" | "tool" | "parallel"
-                | "approval" | "decision" | "terminal"), ... }
+FlowNode  ::= { id: string, type: ("agent" | "tool" | "transform"
+                | "parallel" | "approval" | "decision" | "decide"
+                | "terminal"), ... }
               # one shape, discriminated by `type`; the fields that
               # apply depend on which type is set
 ```

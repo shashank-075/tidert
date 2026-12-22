@@ -34,8 +34,6 @@ app:
 runtime:
   mode: conversation
   workdir_mode: auto
-  max_turns: 8
-  timeout: 180
 
 agents:
   - id: coordinator

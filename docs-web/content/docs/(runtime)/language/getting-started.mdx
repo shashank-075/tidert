@@ -183,7 +183,8 @@ the LLM. The LLM replies with text, tool calls, or both. Each tool
 call is routed through the context builder
 (`context_builder.execute_tool`); the result streams back into
 the next iteration. The loop ends when the LLM stops emitting tool
-calls, or when `runtime.max_turns` is hit, whichever comes first.
+calls, or when the agent's `max_tool_iterations` (default 500) is
+reached, whichever comes first.
 
 ## Execution modes
 

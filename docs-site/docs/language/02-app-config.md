@@ -5,8 +5,8 @@ id: app-config
 # App Configuration
 
 Canonical app YAML for TideRT. Unknown keys are rejected when the
-compiler schema enforces them. Field lists below match the compiler's
-schema exactly.
+compiler schema enforces them. The [app.yaml reference](app-yaml-reference.md)
+lists every field, what it accepts and what it does.
 
 > Tool names in examples must match registered modules. Prefer
 > `database.query`, `http.request`, `scheduler.schedule`. See
@@ -16,7 +16,7 @@ schema exactly.
 
 | Block | Required | Role |
 |-------|----------|------|
-| `schema_version` | no | Forward-compat int (default 2) |
+| `schema_version` | no | Version of the format: `1`, the default. `2`, its former number, is accepted with a warning; any other value stops the install. |
 | `app` | yes | Identity (`app_id`, `name`, ...) |
 | `runtime` | no | Modes, workdir, hooks, injection |
 | `agents` | no | Agent list |
@@ -36,7 +36,9 @@ schema exactly.
 
 Typical fields: `app_id`, `name`, `short_name`, `version`,
 `description`, `author`, `tags`, `icon`, `color`, `category`,
-`quick_prompts`, `attachments`, `features`, `theme`, `mode`, `hidden`.
+`quick_prompts`, `attachments`, `features`, `theme`, `mode`, `hidden`,
+`identity`, `i18n`. `attachments_mode` and `features` are accepted but have
+no effect; the [reference](app-yaml-reference.md#app) says what each one does.
 
 | Field | Notes |
 |-------|-------|
@@ -46,23 +48,23 @@ Typical fields: `app_id`, `name`, `short_name`, `version`,
 
 | Field | Notes |
 |-------|-------|
-| `mode` | Conversation / background / etc. |
+| `mode` | `conversation` (default), `one_shot`, `background` or `voice`. `pipeline` is refused: chain steps with a top-level `flow:`. |
 | `entry_agent` | Default agent id |
-| `max_turns`, `timeout` | Turn budget |
+| `max_turns`, `timeout` | Most tool steps and longest time in one turn, **applied only when the app declares `modes`**. Without modes they have no effect: cap tool steps with `agents[].max_tool_iterations` (default 500). |
 | `workdir`, `workdir_mode` | Session workspace |
 | `modes`, `default_mode` | Named mode overlays (`ModeDef`) |
-| `input`, `output` | Activation I/O shape |
+| `input`, `output` | Shape of a `one_shot` app's input and output; refused in other modes |
 | `max_sessions_per_user` | How many conversations one person may keep open at once |
 | `max_concurrent_activations` | How many runs of this app happen at once; it can only tighten the server's own limit, never raise it |
-| `payload_schema` | Structured activation |
+| `payload_schema` | Accepted; no effect in this version |
 | `context` | Context window policy |
-| `direct_modules` | Force modules into direct injection |
-| `tool_injection` | `direct` / `compact_direct` / `discovery` |
+| `direct_modules` | Accepted; no effect in this version: with `discovery`, a listed module is still found through `search_tools` |
+| `tool_injection` | `direct` / `compact_direct` / `discovery` / `focused` - see the [reference](app-yaml-reference.md#runtime) |
 | `hooks`, `middleware` | Lifecycle hooks. Background wake-ups (cron/webhook/telegram/...) are armed under `tools.modules.channels`, not here - see below. |
-| `max_stop_retries` | Stop retry budget |
-| `workbench*` | Workbench / reflection flags |
-| `flow` | Accepted by the schema, but not read anywhere - the flow engine only looks at the top-level `flow:` block. Declare flows there, not here. |
-| `mid_turn_messages` | Mid-turn message policy |
+| `max_stop_retries` | How many times a `stop` hook may refuse the end of a turn and send the agent back to work. Default `1` |
+| `workbench`, `workbench_max_chars`, `workbench_reflection`, `workbench_error_memory`, `watchers`, `default_channel`, `session_mode` | Accepted; no effect in this version |
+| `flow` | Refused: the install stops with an error. The flow engine reads only the top-level `flow:` block. |
+| `mid_turn_messages` | `queue` (default): a message sent during a turn waits for the next one. `inject`: the running turn reads it |
 | `session_titles` | `false` turns off the automatic title of this app's conversations, which costs one model call per conversation. Default `true`. With it off, the client names its conversations itself |
 | `locked` | Publisher-fixed settings applied on every install (`byok` today) - see [Locked settings](../reference/runtime/locked.md) |
 | `sub_agents` | The limits of this app's sub-agents, all optional - see below |

@@ -31,10 +31,7 @@ app:
 runtime:
   mode: conversation
   workdir_mode: auto
-  max_turns: 4
-  timeout: 60
   tool_injection: direct
-  direct_modules: [bash, memory]
   hooks:
     # Pre-tool: inject a default timeout into every bash call.
     # transform_params runs ONLY on pre_tool_use (tool_start) events,

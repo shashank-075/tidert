@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "grammar",
+    "app-yaml-reference",
     "app-config",
     "agents",
     "tools",

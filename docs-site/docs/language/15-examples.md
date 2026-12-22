@@ -105,8 +105,6 @@ app:
 
 runtime:
   mode: conversation
-  max_turns: 40
-  timeout: 1200
 
 agents:
   - id: assistant
@@ -153,8 +151,6 @@ app:
 
 runtime:
   mode: conversation
-  max_turns: 10
-  timeout: 300
 
 agents:
   - id: assistant
@@ -200,8 +196,6 @@ app:
 
 runtime:
   mode: conversation
-  max_turns: 50
-  timeout: 120
   hooks:
     - id: pressure_log
       "on": turn_start
@@ -346,7 +340,6 @@ app:
 runtime:
   mode: conversation
   entry_agent: coordinator
-  max_turns: 30
   workdir: "{{env.PWD}}"
 
 agents:
@@ -407,8 +400,6 @@ app:
 
 runtime:
   mode: background
-  max_turns: 10
-  timeout: 60
   workdir: "{{env.PWD}}"
 
 agents:
@@ -479,8 +470,6 @@ app:
 
 runtime:
   mode: conversation
-  max_turns: 200
-  timeout: 1200
   workdir: "{{env.PWD}}"
 
 agents:
@@ -560,8 +549,6 @@ app:
 runtime:
   mode: background
   entry_agent: monitor
-  max_turns: 200
-  timeout: 3600
   workdir: "{{env.PWD}}"
 
 agents:
@@ -635,7 +622,6 @@ app:
 
 runtime:
   mode: conversation
-  max_turns: 200
 
 agents:
   - id: assistant
@@ -804,8 +790,6 @@ app:
 
 runtime:
   mode: conversation
-  max_turns: 200
-  timeout: 1200
   workdir: "{{env.PWD}}"
 
 agents:

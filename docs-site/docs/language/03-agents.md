@@ -29,9 +29,9 @@ agents:
 | `id` | Required. Referenced by `runtime.entry_agent`, `delegate_to`, `agent_spawn.agent`, and `tools.modules.channels...activation.agent`. |
 | `role` | Open text - any label works (`developer`, `researcher`, ...). `assistant`, `worker`, `coordinator`, `specialist` (`schema.KnownRoles`) are just the common ones the builder suggests. Only the exact value `coordinator` changes runtime behavior (see below); every other value, known or custom, is a label for the reader, not a switch the daemon branches on. |
 | `brain` | Required (`Brain` - see below). |
-| `max_tool_iterations` | Optional cap on tool calls within one turn for this agent. |
+| `max_tool_iterations` | Most tool steps in one turn for this agent. Default `500`. |
 | `system_prompt` / `prompt` | The agent's instructions. Either key works (`prompt` is an alias). |
-| `plan_first` | Optional bool - ask the agent to plan before acting. |
+| `plan_first` | On by default: the agent says in a sentence what it is about to do before it calls tools. `false` removes that instruction; `true` changes nothing. |
 | `specialty` | One-line description of what this agent is for. Only meaningful on a specialist that's also named in a coordinator's `delegate_to` - that's the text the coordinator actually sees. A specialty on an agent nobody delegates to is inert. |
 | `delegate_to` | List of specialist agent ids. Required on the **coordinator** for `agent_spawn` to know its team exists - see [Multi-agent → `delegate_to`](12-multi-agent.md#delegate_to---required-for-the-coordinator-to-know-its-team). |
 | `capabilities` | Skill names to auto-load into this agent's prompt - see [Skills](21-skills.md). |
@@ -48,7 +48,7 @@ nested under anything.
 
 | Field | Notes |
 |-------|-------|
-| `provider` / `provider_id` | Free-form string (`openai`, `deepseek`, `anthropic`, ...) - **not validated against a catalog**, a typo compiles clean and just means the wrong (or no) provider at runtime. The compiler only checks whether a non-local `provider` has some form of auth set (`credential`, `provider_id`, or `config.api_key`) - not that the name itself is real. |
+| `provider` / `provider_id` | `provider` must be a provider the runtime knows (`openai`, `anthropic`, `deepseek`, `ollama`, ... - the full list is in the [reference](app-yaml-reference.md#agentsbrain)); another name stops the install. `provider_id` names a provider registered on the server instead. A provider that is not local also needs `credential`, `provider_id` or `config.api_key`, or the app does not compile. |
 | `model` | The model id the provider/backend expects. |
 | `backend` | One of `openai_compat`, `anthropic`, `github_copilot` (`schema.AllBackends`) - which wire protocol the runtime LLM stack speaks to reach it. Most providers (including local/gateway routing) go through `openai_compat`. |
 | `config` | Backend-specific connection settings - `api_key`, `base_url`, and anything else the backend reads. |

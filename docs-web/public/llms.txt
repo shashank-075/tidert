@@ -69,7 +69,8 @@
 - [TideRT App Language Reference](https://tidert.dev/docs/language): TideRT apps are declared in a single YAML file. The compiler parses that YAML and the daemon runs it.
 - [Agents](https://tidert.dev/docs/language/agents): Each entry under agents: is a schema.Agent.
 - [Calling external APIs from an app](https://tidert.dev/docs/language/api-integration): When your agent needs to talk to a third-party HTTP API, enable the http module in YAML.
-- [App Configuration](https://tidert.dev/docs/language/app-config): Canonical app YAML for TideRT. Unknown keys are rejected when the compiler schema enforces them. Field lists below match the compiler's schema exactly.
+- [App Configuration](https://tidert.dev/docs/language/app-config): Canonical app YAML for TideRT.
+- [app.yaml reference](https://tidert.dev/docs/language/app-yaml-reference): Every field of app.yaml, what it accepts and what it does, block by block.
 - [Authentication](https://tidert.dev/docs/language/auth): With auth.enabled off (the default), the runtime checks no identity: it listens on 127.0.0.1 and every local call acts as the machine's user.
 - [Background sessions](https://tidert.dev/docs/language/background-sessions): Background apps activate without a live chat turn.
 - [Built-in Tools](https://tidert.dev/docs/language/builtin-tools): Authoritative for the daemon - every tool listed here is real and callable exactly as shown, not a guess at what might exist.

@@ -58,8 +58,6 @@ app:
 runtime:
   mode: conversation
   workdir_mode: auto
-  max_turns: 4
-  timeout: 60
   middleware:
     - mask_secrets:
         patterns: [api_key, password, token, secret, bearer]

@@ -36,8 +36,6 @@ app:
 runtime:
   mode: conversation
   workdir_mode: none
-  max_turns: 3
-  timeout: 60
   tool_injection: direct
 
 agents:

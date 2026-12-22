@@ -32,7 +32,7 @@ tools:
     deny:
       - { module: workspace,  actions: [delete] }
       - { module: web,        actions: [download] }
-    approval_timeout: 300             # seconds, [30, 3600]
+    approval_timeout: 300             # seconds, [30, 3600]; 3600 when unset
     hidden_modules: []                # ids hidden from the agent index
     hidden_actions: []                # specific actions hidden
 ```
@@ -45,12 +45,12 @@ compile error.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `default_policy` | `auto \| approve \| block` | `approve` | Action when no explicit grant matches. |
-| `max_risk_level` | `low \| medium \| high` | `medium` | Cap on the risk level an action may declare. |
+| `default_policy` | `auto \| approve \| block` | `approve` | What a call that no `grant`, `approve` or `deny` entry matches does. `auto`: it runs. `approve`: it waits for a person. `block`: the tool is not offered to the agent. The compiler also accepts `grant`, `deny` and `hidden`, but in this version they block every such call, like `block`. Without a `capabilities` block at all, every call runs. |
+| `max_risk_level` | `low \| medium \| high` | `medium` | Tools whose declared risk is above it are not offered to the agent. With `low`, `filesystem` offers only `read`, `glob` and `grep`. |
 | `grant` | list[CapabilityGrant] | `[]` | Explicit allows. |
 | `approve` | list[CapabilityGrant] | `[]` | Each call pauses for user approval. |
 | `deny` | list[CapabilityGrant] | `[]` | Hard block. |
-| `approval_timeout` | int [30, 3600] | `300` | Seconds before an unanswered approval auto-denies. |
+| `approval_timeout` | int [30, 3600] | `3600` | Seconds before an unanswered approval auto-denies. |
 | `approval_on_message` | `wait` \| `answer` | `wait` | What a message the user writes does to a card that waits. `wait`: the message is held until they decide. `answer`: the card closes, the action is not run, and the agent reads the message at once. |
 | `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from setup steps / hooks / channels. |
 | `hidden_actions` | list[CapabilityGrant] | `[]` | Specific actions hidden but executable internally. |
@@ -120,7 +120,7 @@ gate 0:
 | `meta_tool_bypass` | `search_tools`, `get_tool`, `execute_tool`, `run_parallel`, `background_run`, `use_skill`, `call_app`, `ask_user`, `agent` | Meta-tools dispatched by the runtime itself. The gates apply to the **target** tool reached via `execute_tool`, not to the dispatcher call. |
 
 If you need to restrict memory or agent-spawn behavior, do it via
-`runtime.direct_modules` / module absence, module-level constraints,
+module absence, module-level constraints,
 or the module's own config - not `tools.capabilities.deny`, which
 has no effect on these two.
 
@@ -135,7 +135,8 @@ At gate 4, resolution order:
 3. **Explicit grant** in `tools.capabilities.grant` →
    `auto` (allowed, no friction).
 4. **App-level `default_policy`** - final fallback when nothing
-   above matched (`approve` by default).
+   above matched (`approve` when the app declares `tools.capabilities`
+   without it; with no `capabilities` block at all, every call runs).
 
 There is no per-grant override of the app-level default - a
 `CapabilityGrant` only has `module`, `tools`/`actions`, and `reason`;

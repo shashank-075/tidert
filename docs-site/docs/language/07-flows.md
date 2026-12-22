@@ -126,7 +126,7 @@ nothing walks the graph to flag orphans.
 
 ## Node types
 
-Six discriminated variants. Each inherits four common fields:
+Eight discriminated variants. Each inherits four common fields:
 
 | Common field | Description |
 |--------------|-------------|
@@ -234,12 +234,68 @@ one of the choices.
     - { when: "default", to: standard_queue }
 ```
 
+### `transform` - reshape data, no LLM, no tool
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `type: transform` | yes | Discriminator. |
+| `params` | yes (min 1 field) | The fields to build. Each value is rendered through `{{...}}`. A transform with no field stops the install. |
+
+The result is the JSON object of those fields. Later nodes read it as
+`{{<node_id>.output}}`, and a template that names a field the
+transform does not build stops the install.
+
+```yaml
+- id: shape
+  type: transform
+  params:
+    summary: "{{triage.output}}"
+    source: "inbox"
+  routes:
+    - { default: true, to: file_it }
+```
+
+### `decide` - answer questions with the decision model
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `type: decide` | yes | Discriminator. |
+| `params.questions` | yes | The questions, by name, in the shape of the [`decide` module](../reference/modules/decide.md): `type` (`noul` or `choice`), `instructions`, and `criteria` for a `choice`. |
+| `params.state` | no | What the model reads. Rendered through `{{...}}`. Empty: the previous step's text. |
+| `params.model` | no | A decision model for this node instead of the server's `workers.llm.decision_model`. |
+
+The node asks the gateway's `/v1/decisions` once. Each answer becomes a
+field routes can test: a `choice` gives the option id, a `noul` the
+probability of a yes, and `<name>_confidence` comes with it when the
+model gives one. `decided` is `true` when the model answered.
+
+When the model cannot answer, or the questions or the state are
+missing, the node still completes, with `decided: false` and the
+reason in `decide_error`, so only a `default` route matches: the flow
+never stops on a decision.
+
+```yaml
+- id: triage
+  type: decide
+  params:
+    state: "{{event.message}}"
+    questions:
+      kind:
+        type: choice
+        instructions: What is this message?
+        criteria: {client: a customer request, spam: junk}
+      urgent: {type: noul, instructions: Is it urgent?}
+  routes:
+    - { when: "kind == 'client'", to: answer_client }
+    - { default: true, to: archive }
+```
+
 ### `terminal` - end of a flow path
 
 | Field | Required | Description |
 |-------|----------|-------------|
 | `type: terminal` | yes | Discriminator. |
-| `output` | no | Final output payload returned by this path (default `{}`). Rendered through `{{...}}` - see [Flow context](#flow-context---what-nodes-can-read). Empty falls back to the previous step's text. |
+| `params.output` | no | Final output returned by this path. Rendered through `{{...}}` - see [Flow context](#flow-context---what-nodes-can-read). Empty falls back to the previous step's text. An `output:` written directly on the node is refused when the app compiles. |
 
 Terminal nodes typically have empty `routes` (the flow stops). If
 they do declare routes they continue as a sub-flow continuation

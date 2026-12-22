@@ -37,10 +37,7 @@ app:
 runtime:
   mode: conversation
   workdir_mode: none
-  max_turns: 12
-  timeout: 240
   tool_injection: direct
-  direct_modules: [agent_spawn, memory]
 
 agents:
   - id: coordinator

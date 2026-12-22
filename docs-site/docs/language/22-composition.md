@@ -84,21 +84,24 @@ compose deployed one-shot apps via `call_app` from a coordinator.
 
 ```yaml title="app.yaml (preferred)"
 runtime:
-  mode: background   # or conversation / one_shot
-  entry_agent: coordinator
+  mode: conversation
+  entry_agent: extractor
 
 flow:
+  id: chain
   entry: extract
   nodes:
-    extract:
+    - id: extract
       type: agent
       agent: extractor
-      routes: { default: classify }
-    classify:
+      routes:
+        - { default: true, to: classify }
+    - id: classify
       type: agent
       agent: classifier
-      routes: { default: done }
-    done:
+      routes:
+        - { default: true, to: done }
+    - id: done
       type: terminal
 ```
 

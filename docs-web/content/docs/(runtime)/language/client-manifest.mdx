@@ -8,8 +8,12 @@ that interface how it wants to be shown, and where a few settings change
 what the runtime itself does.
 
 The runtime checks `ui:` when it compiles the app (an unknown key is an
-error) and exposes it on `GET /v1/agents/{agent}` (`interface`) as well as
-`GET /api/apps/{app_id}/manifest`.
+error). The whole block, as written, comes back from
+`GET /api/apps/{app_id}/manifest` to the app's owner and to an
+administrator. `GET /v1/agents/{agent}` returns only part of it, under
+`interface`: `client_tools`, `quick_prompts`, `slash_commands` and a few
+`features`. Apart from the fields in the next table, the runtime does
+nothing with `ui:`: each field is a setting your interface may read.
 
 ## What the runtime does with it
 

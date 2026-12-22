@@ -126,8 +126,8 @@ Limits that apply to every app. An app sets its own under its
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `runtime.max_turns` | `200` | Model rounds one turn may take before it stops. |
-| `runtime.max_consecutive_failures` | `8` | Tool calls failing in a row before the turn stops. |
+| `runtime.max_turns` | `200` | Read and shown by `GET /api/daemon/config`, but not applied in this version: a turn takes up to 500 tool steps, or an agent's own `max_tool_iterations`. |
+| `runtime.max_consecutive_failures` | `8` | Read and shown by `GET /api/daemon/config`, but not applied in this version: failing tool calls do not stop a turn by themselves. |
 | `runtime.tool_timeout` | `1h` | Longest one tool call may run. |
 | `runtime.turn_idle_timeout` | `1h15m` | A turn with no model round and no tool result for this long is stopped. Raise it for agents running long builds or scans. |
 | `runtime.max_concurrent_turns_global` | `4096` | Turns running at the same time on this runtime. Over it, a turn waits for a slot. `0` = no cap. |
@@ -358,8 +358,8 @@ at least one plan; administrators have none.
 | `quotas.plans.<name>.knowledge_max_doc_bytes` | | Size of one document. |
 | `quotas.plans.<name>.knowledge_max_total_bytes` | | Size of all documents. |
 | `quotas.plans.<name>.knowledge_max_website_pages` | | Pages read when a website is added. |
-| `quotas.plans.<name>.bundle_max_file_bytes` | | Size of one file in an app bundle. |
-| `quotas.plans.<name>.bundle_max_total_bytes` | | Size of an app bundle. |
+| `quotas.plans.<name>.bundle_max_file_bytes` | | Read but not applied in this version. |
+| `quotas.plans.<name>.bundle_max_total_bytes` | | Read but not applied in this version. |
 
 For each limit, `-1` or `0` means no limit.
 

@@ -92,4 +92,5 @@ const (
 	CodeMissingMountFile    Code = "TRT-W0011"
 	CodeUndeclaredVariable  Code = "TRT-W0012"
 	CodeToolNotGranted      Code = "TRT-W0013"
+	CodeInertField          Code = "TRT-W0015"
 )

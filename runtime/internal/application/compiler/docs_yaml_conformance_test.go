@@ -14,17 +14,23 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/compiler/catalog"
 	"github.com/tidert/tidert/runtime/pkg/module"
 
+	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/appdb"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/bash"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/browser"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/catalog"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/database"
+	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/decide"
+	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/eventemitter"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/filesystem"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/http"
+	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/imagetool"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/lsp"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/mcp"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/rag"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/scheduler"
+	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/vcs"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/web"
+	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/whatsapp"
 	_ "github.com/tidert/tidert/runtime/internal/infrastructure/modules/workspace"
 )
 
@@ -86,7 +92,7 @@ func TestBundleBotFixtureCompiles(t *testing.T) {
 var yamlFenceRe = regexp.MustCompile("(?s)```ya?ml[^\\n]*\\n(.*?)```")
 
 func TestDocsSiteAppYAMLFencesCompile(t *testing.T) {
-	docsRoot := filepath.Join("..", "..", "..", "docs-site", "docs")
+	docsRoot := filepath.Join("..", "..", "..", "..", "docs-site", "docs")
 	if _, err := os.Stat(docsRoot); err != nil {
 		t.Skip("docs-site/docs not present")
 	}

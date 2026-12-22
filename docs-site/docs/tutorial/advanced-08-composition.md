@@ -37,8 +37,8 @@ The runtime:
    **deployed** and in **`one_shot` mode**.
 2. Spawns a fresh session for the target with the input as
    the user message.
-3. Runs the target to completion (or until its `timeout` /
-   `max_turns` cap).
+3. Runs the target to completion (or until its agent reaches
+   `max_tool_iterations`).
 4. Returns the target's `runtime.output` as the call_app
    result.
 
@@ -59,8 +59,6 @@ app:
 runtime:
   mode: one_shot                        # required for call_app targets
   workdir_mode: none
-  max_turns: 2
-  timeout: 60
   input:
     type: text
     description: "English text to translate"
@@ -111,8 +109,6 @@ app:
 runtime:
   mode: conversation
   workdir_mode: auto
-  max_turns: 4
-  timeout: 60
 
 agents:
   - id: main
@@ -181,7 +177,7 @@ Two consequences:
 - The translator does **not** see the composer's conversation
   history. It only sees the `input` it was passed.
 - The translator's tool calls don't count against the composer's
-  `max_turns`. The composer used 1 turn (the CallApp); the
+  `max_tool_iterations`. The composer used 1 turn (the CallApp); the
   translator used 1 turn internally. They don't sum.
 
 This isolation is the whole point. The composer can call the

@@ -32,8 +32,6 @@ app:
 
 runtime:
   mode: conversation
-  max_turns: 10
-  timeout: 60
 
 agents:
   - id: main

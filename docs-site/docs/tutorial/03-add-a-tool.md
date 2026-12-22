@@ -45,8 +45,6 @@ app:
 runtime:
   mode: conversation
   workdir_mode: auto
-  max_turns: 6
-  timeout: 90
 
 agents:
   - id: main
