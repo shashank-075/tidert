@@ -11317,6 +11317,21 @@ Source: https://tidert.dev/docs/language/getting-started
    ollama pull qwen2.5:7b
    ```
 
+   Ollama serves a model with a 4096-token window unless you ask for more,
+   and when a conversation grows past it, Ollama drops its beginning
+   without an error: the agent forgets your first messages and, soon after,
+   its own instructions. Give the model a larger window once, under a name
+   of its own:
+
+   ```bash
+   printf 'FROM qwen2.5:7b\nPARAMETER num_ctx 16384\n' > Modelfile
+   ollama create qwen2.5:7b-16k -f Modelfile
+   ```
+
+   `ollama ps` shows the window in use (`CONTEXT 16384`) once the model has
+   answered once. On a GPU with 8 GB, this model and window fit entirely on
+   the GPU (`PROCESSOR 100% GPU`).
+
    To use a cloud provider instead (DeepSeek, OpenAI, Anthropic, Groq...),
    see [Using different providers](#using-different-providers).
 
@@ -11334,14 +11349,14 @@ app:
 runtime:
   mode: conversation
   context:
-    max_tokens: 32000
+    max_tokens: 16384
 
 agents:
   - id: assistant
     role: assistant
     brain:
       provider: ollama
-      model: qwen2.5:7b
+      model: qwen2.5:7b-16k
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
@@ -11364,9 +11379,11 @@ ui:
 
 `runtime.context.max_tokens` is the size you let a conversation reach: as
 it gets close, the runtime summarizes the oldest messages so the model keeps
-working. Pick it for your model and your budget, not the model's maximum;
-a local server may run a model with a smaller window than the model allows,
-so use that one. Without it, and without a [gateway](/docs/gateway/gateway-index), the runtime
+working. Pick it for your model and your budget, not the model's maximum,
+and never above the window the server really runs: here `16384`, the
+`num_ctx` given to Ollama. Set higher than the server's window, the runtime
+never summarizes and the server cuts the conversation itself. A single
+message too long for the window is refused with `context_overflow`. Without it, and without a [gateway](/docs/gateway/gateway-index), the runtime
 does not compact. [Context management](/docs/language/context-management) has the
 other settings.
 
@@ -11425,9 +11442,8 @@ installs, and its first turn fails. `tide app-status` shows a missing
 
 The compiler also checks identifiers against the catalog:
 `brain.backend` must be one of the known backends (a typo produces
-a "did you mean" suggestion) - `brain.provider` itself is a
-free-form string, not catalog-checked, so a typo there compiles
-clean and just means the wrong provider at runtime; every
+a "did you mean" suggestion), and `brain.provider` must be a provider
+the runtime knows; every
 key under `tools.modules` must match a registered module; every
 `setup[].action` must exist on its module, with its `params`
 validated against the action's param schema. Capabilities
