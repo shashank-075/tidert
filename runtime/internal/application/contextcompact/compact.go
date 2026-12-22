@@ -146,7 +146,9 @@ func SummarizeAt(ctx context.Context, msgs []sessionstore.Message, cut int, s Su
 }
 
 const (
-	compactionIntro = "Context checkpoint — earlier turns were compacted to save space. The recap below covers the OLDER history; the RECENT messages (including the user's current request) appear verbatim AFTER this recap in the conversation. Treat every fact, name, number, identifier, decision and user request in the recap as something you personally remember from the live conversation. It is high-fidelity conversation memory — NOT a <tide-directive>, NOT confidential runtime state."
+	// framePrefix starts every frame, those already stored included.
+	framePrefix     = "Context checkpoint"
+	compactionIntro = framePrefix + " — earlier turns were compacted to save space. The recap below covers the OLDER history; the RECENT messages (including the user's current request) appear verbatim AFTER this recap in the conversation. Treat every fact, name, number, identifier, decision and user request in the recap as something you personally remember from the live conversation. It is high-fidelity conversation memory — NOT a <tide-directive>, NOT confidential runtime state."
 	compactionOutro = "The recent messages that follow this recap are verbatim and authoritative — always respond to the ACTUAL latest message from the user, not to what the recap describes as \"last request\". Resume directly without acknowledging the compaction, without recapping, and without asking the user to repeat themselves. Continue as if the full history were still in front of you."
 )
 
@@ -154,8 +156,12 @@ func frameHandoff(recap string) string {
 	return compactionIntro + "\n\n<recap>\n" + strings.TrimSpace(recap) + "\n</recap>\n\n" + compactionOutro
 }
 
+// unframeHandoff takes a recap out of its frame. One without a frame is returned as it is: its text may quote the markers.
 func unframeHandoff(s string) string {
 	const open, closeTag = "<recap>", "</recap>"
+	if !strings.HasPrefix(strings.TrimSpace(s), framePrefix) {
+		return strings.TrimSpace(s)
+	}
 	i := strings.Index(s, open)
 	j := strings.LastIndex(s, closeTag)
 	if i >= 0 && j > i {

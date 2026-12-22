@@ -75,3 +75,14 @@ func TestHandoff_PriorSummaryFedForCumulativeMerge(t *testing.T) {
 		t.Errorf("summarizer saw %d messages, want 9 (8 dropped + prior recap)", s.seen)
 	}
 }
+
+func TestARecapThatQuotesItsOwnMarkersIsKeptWhole(t *testing.T) {
+	const recap = "PROGRESS:\nthe code says open, closeTag = \"<recap>\", \"</recap>\"\n<recap>\nquoted\n</recap>\nKEY FACTS:\n- the gate code is 4417-B"
+	framed := FrameSummary(recap)
+	if got := unframeHandoff(framed); got != recap {
+		t.Fatalf("unframed: %q", got)
+	}
+	if got := unframeHandoff(WithoutNotes(framed)); got != recap {
+		t.Fatalf("a recap already out of its frame lost what surrounds the quote: %q", got)
+	}
+}
