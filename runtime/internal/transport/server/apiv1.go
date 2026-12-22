@@ -223,6 +223,11 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Post("/users/{user}/launch", d.v1LaunchUser)
 		r.Post("/users/{user}/token", d.v1MintUserToken)
 		r.Put("/users/{user}/plan", d.v1SetUserPlan)
+		r.Get("/channels/{channel}/links", d.v1ChannelLinks)
+		r.Put("/channels/{channel}/links/{sender}", d.v1PutChannelLink)
+		r.Get("/channels/{channel}/links/{sender}", d.v1ChannelLink)
+		r.Delete("/channels/{channel}/links/{sender}", d.v1ChannelLink)
+		r.Post("/channels/{channel}/link-codes", d.v1ChannelLinkCode)
 		r.Get("/plans", d.v1ListPlans)
 		r.Put("/plans/{plan}", d.v1PutPlan)
 		r.Delete("/plans/{plan}", d.v1DeletePlan)
@@ -354,8 +359,8 @@ func (d *Daemon) v1ProjectPrincipal(r *http.Request, tok string) (*v1Principal, 
 	if ext == "" {
 		return p, nil
 	}
-	if strings.HasPrefix(r.URL.Path, "/v1/users") {
-		return nil, &v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: v1UserHeader + " is not used here: the user is in the path", Fields: map[string]string{v1UserHeader: "not allowed"}}
+	if strings.HasPrefix(r.URL.Path, "/v1/users") || strings.HasPrefix(r.URL.Path, "/v1/channels") {
+		return nil, &v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: v1UserHeader + " is not used here: the request names the user", Fields: map[string]string{v1UserHeader: "not allowed"}}
 	}
 	if !publicapi.ValidExternalID(ext) {
 		return nil, &v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: v1UserHeader + ": 1 to 128 characters among letters, digits and . _ : @ + -", Fields: map[string]string{v1UserHeader: "invalid"}}

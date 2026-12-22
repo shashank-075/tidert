@@ -376,6 +376,17 @@ func v1OpenAPIPaths() map[string]map[string]any {
 		"/v1/users/{user}/usage": {
 			"get": op("Read plan counters and limits of an end user (sk_ only)"),
 		},
+		"/v1/channels/{channel}/links": {
+			"get": op("List which user each sender of a channel is (sk_ only)"),
+		},
+		"/v1/channels/{channel}/links/{sender}": {
+			"put":    op("Say which user a sender of a channel is (sk_ only)"),
+			"get":    op("Read the user of a sender (sk_ only)"),
+			"delete": op("Unlink a sender (sk_ only)"),
+		},
+		"/v1/channels/{channel}/link-codes": {
+			"post": op("Create a code that links whoever sends it on the channel to a user (sk_ only)"),
+		},
 		"/v1/plans": {
 			"get": op("List project plans (sk_ only)"),
 		},

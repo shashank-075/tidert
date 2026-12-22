@@ -130,6 +130,8 @@ const sidebars = {
         "howtos/install-an-mcp-server",
         "howtos/use-your-existing-users",
         "howtos/write-a-module",
+        "howtos/connect-a-channel",
+        "howtos/write-a-channel",
         "howtos/agents-talk-to-each-other",
       ],
     },

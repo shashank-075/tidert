@@ -12,4 +12,4 @@ var Plugins = feature.Register("channel_plugins", feature.Spec{
 const PluginsEnv = "TIDE_FEATURES__CHANNEL_PLUGINS"
 
 // UserModes are the values of conversation.users.mode.
-var UserModes = []string{"linked", "allowlist", "open"}
+var UserModes = []string{"linked", "allowlist", "open", "resolver"}

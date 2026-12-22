@@ -57,6 +57,8 @@ func (fakePeople) KeepConversation(context.Context, InstanceSpec, string, Person
 	return nil
 }
 
+func (fakePeople) KeepLink(context.Context, cq.Link) error { return nil }
+
 func (fakePeople) KeepAsk(context.Context, string, string, []byte) error { return nil }
 
 // noMedia is a runtime that takes no file.

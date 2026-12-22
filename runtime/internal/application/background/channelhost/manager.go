@@ -29,6 +29,9 @@ type Manager struct {
 	every  time.Duration
 	again  chan struct{}
 
+	// project names the project whose key an instance acts with.
+	project func(ctx context.Context, instance string) (string, error)
+
 	mu     sync.RWMutex
 	opened map[string]Wanted
 	keys   map[string]string
@@ -38,9 +41,9 @@ func NewManager(people *Directory, wanted func() ([]Wanted, error), every time.D
 	return &Manager{people: people, wanted: wanted, every: every, again: make(chan struct{}, 1), opened: map[string]Wanted{}, keys: map[string]string{}}
 }
 
-// Serve gives the manager its host, whose runtime takes its keys from Key.
-func (m *Manager) Serve(host *Host) *Manager {
-	m.host = host
+// Serve gives the manager its host and its API, which takes its keys from Key.
+func (m *Manager) Serve(host *Host, api *API) *Manager {
+	m.host, m.project = host, api.Project
 	host.wanted = func(id string) bool {
 		m.mu.RLock()
 		defer m.mu.RUnlock()
@@ -150,11 +153,4 @@ func (m *Manager) Refresh() {
 
 func (m *Manager) ServeWebhook(w http.ResponseWriter, r *http.Request, instance, path string) {
 	m.host.ServeWebhook(w, r, instance, path)
-}
-
-func (m *Manager) NewCode(ctx context.Context, instance, userID string, lasts time.Duration) (string, error) {
-	if _, _, ok := m.host.instance(instance); !ok {
-		return "", errors.New("no channel instance " + instance)
-	}
-	return m.people.NewCode(ctx, instance, userID, lasts)
 }

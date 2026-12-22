@@ -21,7 +21,7 @@ func TestInstancesFollowWhatTheAppsAskFor(t *testing.T) {
 	var wanted []Wanted
 	m := NewManager(people, func() ([]Wanted, error) { return wanted, nil }, time.Hour)
 	host := NewHost(store, channel.Catalog{Dirs: []string{root}}, people, &fakeRuntime{}, Settings{})
-	m.Serve(host)
+	m.Serve(host, NewAPI("", m.Key))
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	post := func(instance, secret string) int {

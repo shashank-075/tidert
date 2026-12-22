@@ -102,11 +102,7 @@ func (d *Daemon) refreshChannelPlugins(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	tok := strings.TrimSpace(d.cfg.Background.OpsToken)
-	if tok == "" {
-		tok = strings.TrimSpace(os.Getenv("TIDE_BG_OPS_TOKEN"))
-	}
-	if tok != "" {
+	if tok := d.backgroundOpsToken(); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)

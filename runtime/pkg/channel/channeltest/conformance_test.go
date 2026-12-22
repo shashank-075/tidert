@@ -36,3 +36,10 @@ func TestTheExampleChannelConforms(t *testing.T) {
 	}
 	Run(t, dir)
 }
+
+func TestAChannelWithNoSDKConforms(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil || runtime.GOOS == "windows" {
+		t.Skip("needs python3")
+	}
+	Run(t, "../examples/chatbox")
+}

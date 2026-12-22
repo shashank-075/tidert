@@ -26,7 +26,19 @@ func (c *checker) checkChannelPlugin(base, name string, p map[string]any) {
 		c.emit(diagnostic.CodeBadEnum, base+".conversation.batch", fmt.Sprintf("provider %q: %v", name, err), "")
 	}
 	users, _ := conversation["users"].(map[string]any)
-	if mode, _ := users["mode"].(string); mode != "" && !slices.Contains(bgchannels.UserModes, mode) {
+	if mode, _ := users["mode"].(string); mode == "resolver" {
+		resolver, _ := users["resolver"].(map[string]any)
+		for _, field := range []string{"url", "secret"} {
+			if v, _ := resolver[field].(string); strings.TrimSpace(v) == "" {
+				c.emit(diagnostic.CodeMissingRequired, base+".conversation.users.resolver."+field,
+					fmt.Sprintf("provider %q: users mode resolver needs resolver.%s", name, field), "")
+			}
+		}
+		timeout, _ := resolver["timeout"].(string)
+		if _, err := (bgchannels.ResolverConfig{Timeout: timeout}).Wait(); err != nil {
+			c.emit(diagnostic.CodeBadEnum, base+".conversation.users.resolver.timeout", fmt.Sprintf("provider %q: %v", name, err), "")
+		}
+	} else if mode != "" && !slices.Contains(bgchannels.UserModes, mode) {
 		c.emit(diagnostic.CodeBadEnum, base+".conversation.users.mode",
 			fmt.Sprintf("provider %q: %q is not a users mode (%s)", name, mode, strings.Join(bgchannels.UserModes, ", ")), "")
 	}

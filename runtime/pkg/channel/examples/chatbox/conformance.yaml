@@ -1,0 +1,22 @@
+config:
+  api_base: "{{platform}}"
+  webhook_token: test-token
+reply: '{"id": "m-1"}'
+webhooks:
+  - name: a message is read
+    headers: { X-Chatbox-Token: test-token }
+    body: '{"message_id": "e1", "user": "u1", "body": "hello"}'
+    status: 200
+    events: 1
+  - name: a forged post is refused
+    headers: { X-Chatbox-Token: wrong }
+    body: '{"message_id": "e2", "user": "u1", "body": "hello"}'
+    status: 401
+    events: 0
+  - name: a post that is not a message is refused
+    headers: { X-Chatbox-Token: test-token }
+    body: 'not json'
+    status: 400
+    events: 0
+sends:
+  - { chat: u1, text: hi, path: /messages }

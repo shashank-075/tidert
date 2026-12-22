@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -127,6 +128,15 @@ func (m *model) saw(text string) bool {
 		}
 	}
 	return false
+}
+
+// sawTogether reports whether one request held every text.
+func (m *model) sawTogether(texts ...string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.inputs, func(in string) bool {
+		return !slices.ContainsFunc(texts, func(t string) bool { return !strings.Contains(in, t) })
+	})
 }
 
 // inputWith returns the last request whose messages hold text.

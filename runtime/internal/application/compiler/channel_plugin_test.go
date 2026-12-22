@@ -8,6 +8,8 @@ func TestChannelPluginProviders(t *testing.T) {
 		"in a conversation app":     {"conversation", plugin + "              users: {mode: linked}\n", ""},
 		"without a project key":     {"conversation", "            channel: echo@1\n", "no project key"},
 		"with an unknown user mode": {"conversation", plugin + "              users: {mode: anyone}\n", "not a users mode"},
+		"with a resolver":           {"conversation", plugin + "              users: {mode: resolver, resolver: {url: \"https://example.com/r\", secret: s}}\n", ""},
+		"with a resolver unsigned":  {"conversation", plugin + "              users: {mode: resolver, resolver: {url: \"https://example.com/r\"}}\n", "needs resolver.secret"},
 		"with a batch":              {"conversation", plugin + "              batch: {idle: 1500ms, max: 8s}\n", ""},
 		"with a bad batch":          {"conversation", plugin + "              batch: {idle: soon}\n", "not a duration"},
 		"beside an adapter":         {"conversation", plugin + "            adapter: telegram\n", "keep one"},

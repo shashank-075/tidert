@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,10 +23,20 @@ type Person struct {
 	UserID       string
 	Conversation string
 	Context      map[string]any
+	// App is the app that answers. Empty: the instance's.
+	App string
+	// Append is added to the message for the agent.
+	Append string
+	// Token is the user's own, used instead of the project key. It is never stored.
+	Token string
+	// Sender is the id a new token is asked with.
+	Sender string
 }
 
 // Verdict is what to do with a message: run a turn as Person, or only send Replies.
 type Verdict struct {
+	// Moved says that the link of the message is no longer the person's.
+	Moved   bool
 	Person  *Person
 	Replies []string
 }
@@ -36,6 +47,7 @@ type People interface {
 	Identify(ctx context.Context, instance InstanceSpec, ev channel.Event, link *cq.Link) (Verdict, error)
 	// KeepConversation records the conversation opened for a sender, for their next messages.
 	KeepConversation(ctx context.Context, instance InstanceSpec, sender string, person Person, conversation string) error
+	KeepLink(ctx context.Context, link cq.Link) error
 	// KeepAsk keeps what the conversation waits for from the sender. nil: nothing.
 	KeepAsk(ctx context.Context, instance, sender string, ask []byte) error
 }
@@ -84,6 +96,8 @@ type Answer struct {
 	// User and Conversation say where the files are read from.
 	User         string
 	Conversation string
+	App          string
+	Sender       string
 }
 
 // Texts are the words of the host itself.
@@ -330,6 +344,11 @@ func (h *Host) ServeWebhook(w http.ResponseWriter, r *http.Request, instanceID, 
 		http.NotFound(w, r)
 		return
 	}
+	if strings.HasPrefix(path, mediaPath) {
+		spec, _, _ := h.instance(instanceID)
+		h.serveMedia(w, r, spec, plugin)
+		return
+	}
 	reader := r.Body
 	if h.set.MaxWebhookBytes > 0 {
 		reader = http.MaxBytesReader(w, r.Body, h.set.MaxWebhookBytes)
@@ -556,14 +575,27 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	verdict, err := h.people.Identify(ctx, spec, ev, it.Link)
+	resolver := spec.Users.Mode == UsersResolver
+	if resolver {
+		// The app's server decides on a whole batch, not on each of its messages.
+		if ev, err = h.gather(ctx, spec.Batch, it, ev); err != nil {
+			return nil, err
+		}
+	}
+	verdict, err := h.identify(ctx, spec, it, ev)
 	if err != nil {
 		return nil, err
+	}
+	if verdict.Moved {
+		it.Link = nil
 	}
 	if verdict.Person == nil {
 		return h.replies(it, caps.Text.MaxLength, verdict.Replies...), nil
 	}
 	person := *verdict.Person
+	if person.App != "" {
+		spec.App = person.App
+	}
 	if isStop(ev) {
 		// What the person sent before is given up too: the turn at work, and the messages that wait behind it.
 		if err := h.queue.Drop(ctx, ev.Chat.ID, it); err != nil {
@@ -580,8 +612,10 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 		stop := h.typing(ctx, plugin, it.Instance, ev.Chat.ID)
 		defer stop()
 	}
-	if ev, err = h.gather(ctx, spec.Batch, it, ev); err != nil {
-		return nil, err
+	if !resolver {
+		if ev, err = h.gather(ctx, spec.Batch, it, ev); err != nil {
+			return nil, err
+		}
 	}
 	var limit int64
 	if caps.Files != nil {
@@ -590,6 +624,9 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	text, files, err := h.read(ctx, spec, plugin, limit, person, ev)
 	if err != nil || (text == "" && len(files) == 0 && ev.Type != channel.EventChoice) {
 		return nil, err
+	}
+	if person.Append != "" {
+		text = strings.TrimLeft(text+"\n"+person.Append, "\n")
 	}
 	open := openAskOf(it.Link)
 	turn := Turn{Instance: spec.ID, App: spec.App, Person: person, MessageID: fmt.Sprintf("channel-%d", it.ID), Text: text, Files: files}
@@ -606,6 +643,13 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	}
 	out := append(h.replies(it, caps.Text.MaxLength, reply.Text), h.fileReplies(it, reply)...)
 	return append(out, asks...), nil
+}
+
+func (h *Host) identify(ctx context.Context, spec InstanceSpec, it cq.Item, ev channel.Event) (Verdict, error) {
+	if spec.Users.Mode == UsersResolver {
+		return h.resolve(ctx, spec, it, ev)
+	}
+	return h.people.Identify(ctx, spec, ev, it.Link)
 }
 
 var errNoDecision = errors.New("the message decides nothing")

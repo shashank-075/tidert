@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	cq "github.com/tidert/tidert/runtime/internal/application/background/channelqueue"
 	"log/slog"
 	"net/http"
 	"time"
@@ -37,7 +38,13 @@ type Channels interface {
 	Run(ctx context.Context)
 	ServeWebhook(w http.ResponseWriter, r *http.Request, instance, path string)
 	Refresh()
-	NewCode(ctx context.Context, instance, userID string, lasts time.Duration) (string, error)
+	// The operations on links are for the project that owns the instance.
+	NewCode(ctx context.Context, project, instance, userID string, about []byte, lasts time.Duration) (string, error)
+	SetLink(ctx context.Context, project, instance, sender, userID string, about []byte) (*cq.Link, error)
+	Link(ctx context.Context, project, instance, sender string) (*cq.Link, error)
+	Links(ctx context.Context, project, instance, userID, after string, limit int) ([]cq.Link, error)
+	DeleteLink(ctx context.Context, project, instance, sender string) error
+	ForgetUser(ctx context.Context, project, userID string) error
 }
 
 type Service struct {

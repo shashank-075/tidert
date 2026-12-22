@@ -1,0 +1,202 @@
+---
+id: connect-a-channel
+title: How to connect a messaging channel
+---
+
+# How to connect a messaging channel
+
+People can write to your agent from a messaging platform. In this guide you connect a channel to an app, say who
+each person is, and give the agent what your product knows about them. It takes about 15 minutes.
+
+Experimental: channels as plugins need the `channel_plugins` [feature gate](../versioning.md), and may change.
+
+## How it works
+
+A channel is a small program that knows one platform. It reads the platform's messages and sends answers. The
+runtime does everything else, the same way for every channel:
+
+| The channel | The runtime |
+| --- | --- |
+| Checks and reads what the platform posts | Knows which of your users is writing |
+| Sends a message, a file, buttons | Gives the agent the context of that person |
+| Downloads a file | Keeps one conversation per person, in order |
+| | Stores each message before it confirms it to the platform |
+| | Retries, drops duplicates, splits long texts |
+| | Asks for approvals and questions in the chat |
+
+So links, link codes and context work with every channel: the ones you install and the ones
+[you write](write-a-channel.md). The channel has nothing to do for them.
+
+## 1. Turn channels on
+
+In the runtime's configuration file:
+
+```yaml
+features:
+  channel_plugins: true
+background:
+  manage: true
+  public_url: https://hooks.example.com
+```
+
+`public_url` is the address the platform can reach. It must lead to `tide-background`.
+
+## 2. Install a channel
+
+A channel is a directory. Copy it to `~/.tide/channels/<name>/<version>/`:
+
+```bash
+mkdir -p ~/.tide/channels/chatbox
+cp -r runtime/pkg/channel/examples/chatbox ~/.tide/channels/chatbox/1.0.0
+```
+
+`chatbox` is an example channel in Python, for a platform that posts JSON. An upgrade of the runtime never writes in
+this directory. A channel is code that you run: install one only if you trust it.
+
+## 3. Add it to the app
+
+```yaml
+tools:
+  modules:
+    channels:
+      config:
+        providers:
+          chat:
+            channel: chatbox@1
+            config:
+              api_base: https://platform.example.com
+              webhook_token: "{{secret.CHATBOX_TOKEN}}"
+            conversation:
+              key: "{{secret.PROJECT_KEY}}"
+              users: { mode: linked }
+```
+
+Then set the secrets, for an app named `support`:
+
+```bash
+tide secret set support CHATBOX_TOKEN <the platform's token>
+tide secret set support PROJECT_KEY sk_...
+```
+
+- `channel` is the name and the version: `chatbox@1` takes the highest installed `1.x.y`, read when `tide-background` starts.
+- `config` is what the channel asks for. Its `channel.yaml` lists the settings.
+- `conversation.key` is a [secret project key](../api/api-index.md#1-project-secret-key-sk_). The people who write are users of its project. The channel stays closed
+  until the key is set.
+
+The id of this channel is `support.chat`: the app, a dot, the provider's name. Give the platform this webhook address:
+
+```text
+https://hooks.example.com/channels/support.chat
+```
+
+## 4. Say who is writing
+
+A platform names a person by its own id, such as a phone number. Your server tells the runtime, once, which user that
+is. The runtime keeps it: no request goes to your server when the person writes.
+
+**You know the sender's id.** Link it:
+
+```bash
+curl -X PUT "https://agents.example.com/v1/channels/support.chat/links/33612345678" \
+  -H "Authorization: Bearer $SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "user": "u_123", "context": { "city": "Lyon", "language": "fr" } }'
+```
+
+**You do not know it.** Create a code and show it to the person. They send it on the channel, once, and are linked:
+
+```bash
+curl -X POST "https://agents.example.com/v1/channels/support.chat/link-codes" \
+  -H "Authorization: Bearer $SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "user": "u_123", "context": { "city": "Lyon" }, "ttl": 900 }'
+```
+
+The code works when it is the whole message, or after `/start`.
+
+Write the sender exactly as the channel receives it: `33612345678` and `+33612345678` are two senders. To see the
+right form, link one person with a code and read `GET /v1/channels/support.chat/links`.
+
+Every endpoint is in [Channel links](../api/api-users.md#channel-links).
+
+## 5. Tell the agent about the person
+
+There are two places, for two kinds of information:
+
+| | `context` of the link | `claims` of the user |
+| --- | --- | --- |
+| For | City, language, team, current project | Role, plan, organization |
+| Holds | Any JSON object, up to 16 KB | Up to 1,000 bytes |
+| Seen by the agent | With each message of this sender | Everywhere the user talks to the agent |
+| Set with | The link or the link code | [`PUT /v1/users/{id}`](../api/api-users.md) |
+
+- To change the context, send the same link again with the new one. It replaces the former one from the next message,
+  and the conversation goes on. `{}` clears it. Without `context`, it stays as it is.
+- When a sender is linked to another user, the conversation and the context of the former one are not passed on.
+- When you delete a user, their links are removed.
+
+Neither of them protects your data. `"role": "manager"` in a context tells the agent something, and does not stop it
+from calling a tool. A tool that acts on data must check the rights of the user it is called for.
+
+## Who may write
+
+| `users.mode` | What happens to a new sender |
+| --- | --- |
+| `linked` (default) | They must be linked, by your server or with a code. |
+| `allowlist` | They are answered if their id is in `users.allow`. |
+| `open` | Anyone is answered, each as a guest user of their own. |
+| `resolver` | Your server decides on each message. |
+
+An allowed sender or a guest can be linked too.
+
+The runtime's own answers can be replaced: `unknown_text` (a sender who is not linked), `linked_text` (the code
+worked) and `bad_code_text` (it did not).
+
+### Decide on each message
+
+Links are enough for most products. Use `resolver` when your server must see each message first, for example to answer
+some of them without the agent. It adds the time of one request to each message.
+
+```yaml
+users:
+  mode: resolver
+  resolver:
+    url: https://app.example.com/channel/resolve
+    secret: "{{secret.RESOLVER_SECRET}}"
+```
+
+The runtime posts the sender, the user it knows for them and the message, signed as the
+[Standard Webhooks](https://www.standardwebhooks.com) specification says. Your server answers one of these:
+
+```json
+{ "action": "run", "user": "u_123", "context": { "city": "Lyon" } }
+```
+
+```json
+{ "action": "reply", "replies": ["Your plan has ended."] }
+```
+
+```json
+{ "action": "ignore" }
+```
+
+If your server does not answer, the message is kept and tried again, 8 attempts in all. The agent is not called in the
+meantime.
+
+## In the conversation
+
+- **Several messages in a row.** By default each one gets an answer. With `conversation.batch: { idle: 2s, max: 10s }`, the
+  runtime waits for 2 seconds of silence, 10 at most, and answers them together.
+- **Stopping.** `/stop` stops the answer being written and drops the messages that wait behind it.
+- **Approvals and questions.** They are asked in the chat, with buttons when the platform has them, else by number.
+- **Files.** A file that a tool gives for the user is sent in the chat, if the channel can send files.
+- **Groups.** Messages from groups are not answered.
+
+## If something does not work
+
+| What you see | What to check |
+| --- | --- |
+| The webhook address answers `404` | The channel is not in the app, or `channel_plugins` is off. |
+| It answers `503` | The channel is asked for and not open: a secret is missing, or it did not start. The log of `tide-background` says why. |
+| `404 channel_not_found` from the API | The id is not `<app>.<provider>`, or your key is not from the project of `conversation.key`. |
+| "I don't know this account yet" | The sender is not linked. Compare its form with the ids in `GET /v1/channels/{channel}/links`. |

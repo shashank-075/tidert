@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tidert/tidert/runtime/internal/platform/brand"
@@ -23,11 +24,17 @@ var ErrNoConversation = errors.New("the conversation no longer exists")
 // ErrAskClosed says that nothing waits for this decision any more.
 var ErrAskClosed = errors.New("nothing waits for this decision")
 
+var errTokenExpired = channel.Temporary(0, "the token of the user is no longer accepted")
+
 // API runs turns through the runtime's public API, with the rights of a project key acting for one named user.
 type API struct {
 	base string
 	key  func(instance string) string
 	http *http.Client
+	// projects holds the id of the project of each key.
+	projects sync.Map
+	// Renew returns a new token for a person whose own has expired.
+	Renew func(ctx context.Context, instance string, person Person) (string, error)
 	// Texts are the words of an approval.
 	Texts Texts
 	// ResumeText precedes a message whose turn was cut by a restart of the runtime, when the agent gets it again.
@@ -102,7 +109,7 @@ func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path s
 	if body == nil {
 		message(turn.MessageID, turn.Text)
 	}
-	resumes := 0
+	resumes, renewed := 0, false
 	var given []Attachment // by the turns a restart cut
 	for {
 		var out struct {
@@ -117,7 +124,17 @@ func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path s
 				Message string `json:"message"`
 			} `json:"error"`
 		}
-		if err := a.post(ctx, turn.Instance, turn.Person, path, body, &out); err != nil {
+		err := a.post(ctx, turn.Instance, turn.Person, path, body, &out)
+		if errors.Is(err, errTokenExpired) && !renewed && a.Renew != nil {
+			// A turn may last longer than the token it started with.
+			if turn.Person.Token, err = a.Renew(ctx, turn.Instance, turn.Person); err != nil {
+				return Answer{}, err
+			}
+			renewed = true
+			continue
+		}
+		renewed = false
+		if err != nil {
 			return Answer{}, err
 		}
 		var said []string
@@ -126,7 +143,7 @@ func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path s
 				said = append(said, text)
 			}
 		}
-		answer := Answer{Text: strings.Join(said, "\n\n"), Files: append(given, out.Files...), User: turn.Person.UserID, Conversation: turn.Person.Conversation}
+		answer := Answer{Text: strings.Join(said, "\n\n"), Files: append(given, out.Files...), User: turn.Person.UserID, Conversation: turn.Person.Conversation, App: turn.Person.App, Sender: turn.Person.Sender}
 		switch out.Status {
 		case "completed":
 			return answer, nil
@@ -195,7 +212,11 @@ func (a *API) sendFile(ctx context.Context, instance string, person Person, to, 
 }
 
 func (a *API) send(ctx context.Context, instance string, person Person, path, contentType string, body io.Reader, out any) error {
-	resp, err := a.do(ctx, http.MethodPost, instance, person, path, contentType, body)
+	return a.call(ctx, http.MethodPost, instance, person, path, contentType, body, out)
+}
+
+func (a *API) call(ctx context.Context, method, instance string, person Person, path, contentType string, body io.Reader, out any) error {
+	resp, err := a.do(ctx, method, instance, person, path, contentType, body)
 	if err != nil {
 		return err
 	}
@@ -238,8 +259,12 @@ func (a *API) do(ctx context.Context, method, instance string, person Person, pa
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	req.Header.Set("Authorization", "Bearer "+a.key(instance))
-	req.Header.Set(brand.UserHeader, person.UserID)
+	if person.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+person.Token)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+a.key(instance))
+		req.Header.Set(brand.UserHeader, person.UserID)
+	}
 	resp, err := a.http.Do(req)
 	if err != nil {
 		return nil, channel.Temporary(0, "the runtime does not answer: %v", err)
@@ -248,6 +273,9 @@ func (a *API) do(ctx context.Context, method, instance string, person Person, pa
 		return resp, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusUnauthorized && person.Token != "" {
+		return nil, errTokenExpired
+	}
 	answer, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, channel.Temporary(0, "the runtime's answer was cut: %v", err)

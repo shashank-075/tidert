@@ -13,7 +13,7 @@ import (
 func TestACodeLinksOneSenderOnce(t *testing.T) {
 	t.Parallel()
 	s, ctx := newStore(t), context.Background()
-	if err := s.SaveCode(ctx, "one", "h", "ana", time.Now().Add(time.Minute)); err != nil {
+	if err := s.SaveCode(ctx, "one", "h", "ana", nil, time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if l, err := s.Redeem(ctx, "other", "h", "x"); l != nil || err != nil {
@@ -36,7 +36,7 @@ func TestACodeLinksOneSenderOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	links, err := s.ListLinks(ctx, "one", "", 10)
+	links, err := s.ListLinks(ctx, "one", "", "", 10)
 	if won != 1 || len(links) != 1 || links[0].UserID != "ana" || err != nil {
 		t.Fatalf("%d senders used the code; links %v, %v", won, links, err)
 	}
@@ -45,7 +45,7 @@ func TestACodeLinksOneSenderOnce(t *testing.T) {
 func TestAnExpiredCodeLinksNobody(t *testing.T) {
 	t.Parallel()
 	s, ctx := newStore(t), context.Background()
-	if err := s.SaveCode(ctx, "one", "h", "ana", time.Now().Add(-time.Second)); err != nil {
+	if err := s.SaveCode(ctx, "one", "h", "ana", nil, time.Now().Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if l, err := s.Redeem(ctx, "one", "h", "x"); l != nil || err != nil {
@@ -74,5 +74,38 @@ func TestAConversationIsNotGivenToTheNextUserOfASender(t *testing.T) {
 	}
 	if l, err := s.Link(ctx, "one", "x"); l != nil || err != nil {
 		t.Fatalf("still linked: %v %v", l, err)
+	}
+}
+
+func TestAnAssignedLinkKeepsWhatIsTheUsers(t *testing.T) {
+	t.Parallel()
+	s, ctx := newStore(t), context.Background()
+	assign := func(user, about string) cq.Link {
+		t.Helper()
+		var raw []byte
+		if about != "" {
+			raw = []byte(about)
+		}
+		if err := s.Assign(ctx, "one", "p", user, raw); err != nil {
+			t.Fatal(err)
+		}
+		l, err := s.Link(ctx, "one", "p")
+		if err != nil || l == nil {
+			t.Fatal(l, err)
+		}
+		return *l
+	}
+	first := assign("ana", `{"city":"Lyon"}`)
+	if err := s.SetConversation(ctx, first, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if l := assign("ana", ""); l.Conversation != "c1" || string(l.Context) != `{"city":"Lyon"}` {
+		t.Fatalf("the same user without a context: %+v", l)
+	}
+	if l := assign("ana", `{"city":"Paris"}`); l.Conversation != "c1" || string(l.Context) != `{"city":"Paris"}` {
+		t.Fatalf("the same user in another city: %+v", l)
+	}
+	if l := assign("bob", ""); l.UserID != "bob" || l.Conversation != "" || l.Context != nil {
+		t.Fatalf("another user inherited: %+v", l)
 	}
 }

@@ -218,17 +218,18 @@ the app's compaction and memory.
 
 | `users.mode` | A new sender |
 |---|---|
-| `linked` (default) | must send a link code, or `/start <code>`. A code is created for a user through `POST /v1/channels/{instance}/link-codes`. |
+| `linked` (default) | must send a link code, or `/start <code>`. A code is created for a user through `POST /v1/channels/{instance}/link-codes`. A product that already knows the sender links them itself, once: `PUT /v1/channels/{instance}/links/{sender}`. |
 | `allowlist` | is answered if listed. |
 | `open` | gets a guest user of their own, with no other right. |
 | `resolver` | is decided by your server, below. |
 
-Links are listed and removed with `GET` and `DELETE /v1/channels/{instance}/links`. A removed or paused
+Links are listed and removed with `GET /v1/channels/{instance}/links` and `DELETE /v1/channels/{instance}/links/{sender}`. Only the project whose key the instance acts with can do so. A removed or paused
 link is no longer answered.
 
 ### 7.1 The resolver: your users, your rules
 
-A product with its own accounts answers one HTTP call:
+Links are enough for most products, and cost no call. A product that must decide on each message answers one HTTP
+call instead:
 
 ```yaml
 conversation:
@@ -237,28 +238,34 @@ conversation:
     resolver: { url: "{{env.APP_URL}}/channel/resolve", secret: "{{secret.RESOLVER_SECRET}}" }
 ```
 
-The host sends the sender, the message and a short-lived URL for each attachment. The answer:
+The host sends the sender, the user and conversation it already knows for them, the message, and an address for
+each attachment, signed and valid for 15 minutes. The answer:
 
 ```json
 {
   "action": "run",
-  "subject_token": "<JWT of the user, from a trusted issuer>",
-  "conversation": "artist-link.42",
+  "user": "artist-42",
+  "token": "<a token the runtime accepts for this user>",
   "context": { "today": "Tuesday, December 22, 2026" },
-  "append": "(The PDF was filed with the show of 3 January.)",
-  "route": { "app": "assistant-artist" }
+  "append": "(The PDF was filed with the show of 3 January.)"
 }
 ```
 
 - `action`: `run` (an agent turn), `reply` (send `replies`, no model call: an unknown number, a subscription
   to pay, a command the product handles itself), or `ignore`.
-- `subject_token` is exchanged as any host token is (token exchange, RFC 8693). Tools are then called as
-  that user.
+- `user` is required with `run`. Without `token`, the turn runs with the project key acting for that user. With
+  it, the turn runs with the token alone, for example the one your server obtained by token exchange
+  (RFC 8693). A token is never stored: the host asks for a new one, with `"type": "token"`, when a turn outlives
+  it or a file is to be sent.
+- `conversation` is optional: the id of a conversation of the runtime. Without it, a sender keeps one
+  conversation per user and app; when either changes, a new one starts.
 - `context` reaches the app as the turn's context. `append` is added to the message.
-- `route` lets one number serve several apps, among those the provider lists.
+- `app` lets one number serve several apps, among those listed in `resolver.apps`.
 
-The request is signed (HMAC-SHA256 of the body and a timestamp). If the resolver does not answer, the message
-stays stored and is retried; nobody is answered with rights that were not granted.
+The request is signed as the Standard Webhooks specification says (HMAC-SHA256 of the id, the timestamp and the
+body). The `id` is the same each time a message is asked about, so a side effect can be done once. If the
+resolver does not answer 200, the message stays stored and is retried; nobody is answered with rights that were
+not granted. With batching, the resolver is asked once for the whole batch.
 
 ### 7.2 What your server hears
 

@@ -45,13 +45,13 @@ func TestLinkingASender(t *testing.T) {
 	d := NewDirectory(newStore(t))
 	spec := InstanceSpec{ID: "one", Users: Users{UnknownText: "unknown", LinkedText: "linked", BadCodeText: "bad"}}
 	code := func(user string) string {
-		c, err := d.NewCode(context.Background(), "one", user, time.Minute)
+		c, err := d.NewCode(context.Background(), "one", user, nil, time.Minute)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return c
 	}
-	ana, ben := code("ana"), code("ben")
+	ana, ben, cleo := code("ana"), code("ben"), code("cleo")
 	for _, step := range []struct {
 		name        string
 		ev          channel.Event
@@ -67,6 +67,8 @@ func TestLinkingASender(t *testing.T) {
 		{"still the same person", said("+33", "hello"), "ana", ""},
 		{"linked to another user", start("+33", ben), "", "linked"},
 		{"the other user", said("+33", "hello"), "ben", ""},
+		{"start typed as text", said("+55", "/start "+cleo), "", "linked"},
+		{"the third person", said("+55", "hello"), "cleo", ""},
 	} {
 		if user, reply := identify(t, d, spec, step.ev); user != step.user || reply != step.reply {
 			t.Fatalf("%s: user %q, reply %q", step.name, user, reply)

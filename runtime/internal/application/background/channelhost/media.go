@@ -118,6 +118,8 @@ func unread(p channel.Part) string {
 type heldFile struct {
 	Attachment
 	User         string `json:"user"`
+	App          string `json:"app,omitempty"`
+	Sender       string `json:"sender,omitempty"`
 	Conversation string `json:"conversation"`
 }
 
@@ -125,7 +127,7 @@ func (h *Host) fileReplies(it cq.Item, a Answer) []cq.NewItem {
 	chat := chatOf(it)
 	var out []cq.NewItem
 	for i, f := range a.Files {
-		payload, err := json.Marshal(outbound{Target: channel.Target{ChatID: chat}, Message: channel.Message{Type: channel.MessageFile}, File: &heldFile{Attachment: f, User: a.User, Conversation: a.Conversation}})
+		payload, err := json.Marshal(outbound{Target: channel.Target{ChatID: chat}, Message: channel.Message{Type: channel.MessageFile}, File: &heldFile{Attachment: f, User: a.User, Conversation: a.Conversation, App: a.App, Sender: a.Sender}})
 		if err != nil {
 			continue
 		}
@@ -153,7 +155,11 @@ func (h *Host) deliverFile(ctx context.Context, it cq.Item, plugin *Supervisor, 
 		}
 		defer func() { _ = os.RemoveAll(dir) }()
 		path := filepath.Join(dir, "file")
-		if err := h.runtime.Download(ctx, it.Instance, Person{UserID: f.User, Conversation: f.Conversation}, f.Hash, path); err != nil {
+		person := Person{UserID: f.User, Conversation: f.Conversation, App: f.App, Sender: f.Sender}
+		if person.Token, err = h.Renew(ctx, it.Instance, person); err != nil {
+			return err
+		}
+		if err := h.runtime.Download(ctx, it.Instance, person, f.Hash, path); err != nil {
 			return err
 		}
 		return send(channel.Message{Type: channel.MessageFile, File: &channel.OutboundFile{Path: path, Name: f.Name, MIME: f.MIME}}, it.Key)

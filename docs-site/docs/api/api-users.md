@@ -104,6 +104,40 @@ curl -X PUT https://agents.example.com/v1/users/user_482 \
 - Custom functions and hooks read them via `ctx.user.claims` alongside
   `ctx.user.external_id`.
 
+## Channel links
+
+Experimental: needs the `channel_plugins` [feature gate](../versioning.md).
+
+[How to connect a messaging channel](../howtos/connect-a-channel.md) shows links in use.
+
+A messaging platform names a person by its own id: a phone number, a chat account. A link says which of your
+users that is. Once it is set, their messages run as that user, with no call to your server.
+
+```bash
+curl -X PUT "https://agents.example.com/v1/channels/support.chat/links/33612345678" \
+  -H "Authorization: Bearer $SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "user": "u_123", "context": { "city": "Lyon", "language": "fr" } }'
+```
+
+`context` is optional: a JSON object of up to 16 KB that the agent gets with each message of this sender, as the
+[`context` of a message](./api-conversations.md). It informs the agent and grants nothing. Put what your app must be
+able to trust everywhere, such as a role, in the user's [verified claims](#verified-claims-claims).
+
+The channel is `<agent>.<provider>`, the provider being its name in the agent's `app.yaml`. The sender is the
+id the platform gives, written as the channel receives it.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `PUT /v1/channels/{channel}/links/{sender}` | Link a sender to a `user`. For the same user, the conversation goes on, and a `context` replaces the one before (`{}` clears it). For another user, the sender starts a new conversation. |
+| `GET /v1/channels/{channel}/links/{sender}` | Read the `user`, the `context` and the `conversation` of a sender. `404 link_not_found` when there is none. |
+| `GET /v1/channels/{channel}/links` | List links in the order of their senders (`user`, `limit` 1 to 100, `cursor` = `next_cursor`). |
+| `DELETE /v1/channels/{channel}/links/{sender}` | Remove a link. |
+| `POST /v1/channels/{channel}/link-codes` | Create a `code` for a `user`, with an optional `context` (`ttl` in seconds, 900 by default, 86400 at most). Whoever sends it on the channel, once, is linked to that user. Use it when you do not know the sender's id. |
+
+Only the project whose key the channel acts with can read or change its links: any other gets
+`404 channel_not_found`. Deleting a user removes their links.
+
 ## Plans
 
 Define plans with your project secret key or in the dashboard

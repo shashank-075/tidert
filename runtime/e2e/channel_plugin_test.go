@@ -5,8 +5,12 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,7 +119,7 @@ func startChannelsWith(t *testing.T, users, modules string) *channelRig {
 	t.Helper()
 	t.Setenv("TIDE_BG_OPS_TOKEN", channelOpsToken)
 	hooks := fmt.Sprintf("http://127.0.0.1:%d", freePort(t))
-	rt := startRuntimeWith(t, "features:\n  channel_plugins: true\nbackground:\n  manage: true\n  ops_url: "+hooks+"\n")
+	rt := startRuntimeWith(t, "features:\n  channel_plugins: true\nbackground:\n  manage: true\n  ops_url: "+hooks+"\n  public_url: "+hooks+"\n")
 	g := &channelRig{runtime: rt, platform: newPlatform(t), hooks: hooks}
 	dir := filepath.Join(rt.home, ".tide", "channels", "echo", "1.0.0")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -182,24 +186,158 @@ func (g *channelRig) write(id, from, text string) {
 
 func (g *channelRig) linkCode(user string) string {
 	g.t.Helper()
-	body, _ := json.Marshal(map[string]string{"user_id": user})
-	req, _ := http.NewRequest(http.MethodPost, g.hooks+"/ops/channels/support.chat/link-codes", bytes.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+channelOpsToken)
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		g.t.Fatal(err)
+	code, out := g.do(call{key: g.key}, "POST", "/v1/channels/support.chat/link-codes", map[string]any{"user": user})
+	if str(out["code"]) == "" {
+		g.t.Fatalf("no code: %d %v", code, out)
 	}
-	defer res.Body.Close()
-	var out struct{ Code string }
-	if err := json.NewDecoder(res.Body).Decode(&out); err != nil || out.Code == "" {
-		g.t.Fatalf("no code: %d %v", res.StatusCode, err)
+	return str(out["code"])
+}
+
+func TestChannelPlugin_TheAgentKnowsWhatTheAppSaysOfTheSender(t *testing.T) {
+	g := startChannels(t, "mode: linked")
+	owner := call{key: g.key}
+	const at = "/v1/channels/support.chat/links/33612"
+	if code, out := g.do(owner, "PUT", "/v1/users/sam", map[string]any{"claims": map[string]any{"role": "tour-manager-role"}}); code >= 300 {
+		t.Fatalf("claims: %d %v", code, out)
 	}
-	return out.Code
+	if code, out := g.do(owner, "PUT", at, map[string]any{"user": "sam", "context": map[string]any{"city": "based-in-lyon"}}); code != http.StatusOK {
+		t.Fatalf("link: %d %v", code, out)
+	}
+	g.write("1", "33612", "hello")
+	waitFor(t, "the first answer", func() bool { return g.platform.count("Echo: hello") == 1 })
+	if !g.llm.sawTogether("hello", "based-in-lyon", "tour-manager-role") {
+		t.Errorf("the agent did not learn the city and the role")
+	}
+	g.do(owner, "PUT", at, map[string]any{"user": "sam", "context": map[string]any{"city": "moved-to-paris"}})
+	g.write("2", "33612", "again")
+	waitFor(t, "the second answer", func() bool { return g.platform.count("Echo: again") == 1 })
+	if !g.llm.sawTogether("again", "moved-to-paris") {
+		t.Errorf("the agent did not learn the new city")
+	}
+	if code, out := g.do(owner, "PUT", at, map[string]any{"user": "sam", "context": map[string]any{"big": strings.Repeat("x", 17<<10)}}); code != http.StatusUnprocessableEntity {
+		t.Errorf("a context of 17 KB: %d %v", code, out)
+	}
+
+	_, code := g.do(owner, "POST", "/v1/channels/support.chat/link-codes", map[string]any{"user": "kim", "context": map[string]any{"city": "lives-in-rome"}})
+	g.write("3", "44700", str(code["code"]))
+	waitFor(t, "the link", func() bool { return g.platform.count("44700:") == 1 })
+	g.write("4", "44700", "ciao")
+	waitFor(t, "the answer to kim", func() bool { return g.platform.count("Echo: ciao") == 1 })
+	if !g.llm.sawTogether("ciao", "lives-in-rome") || g.llm.sawTogether("ciao", "moved-to-paris") {
+		t.Errorf("kim's agent did not get kim's context, or got sam's")
+	}
+}
+
+// A channel its author writes in another language, with no SDK, gets links, codes and context from the host.
+func TestChannelPlugin_AChannelWrittenByAnyoneHasLinksAndContext(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("needs python3")
+	}
+	g := startChannels(t, "mode: linked")
+	if err := os.CopyFS(filepath.Join(g.home, ".tide", "channels", "chatbox", "1.0.0"), os.DirFS("../pkg/channel/examples/chatbox")); err != nil {
+		t.Fatal(err)
+	}
+	key := g.runtime.key("desk")
+	g.install("desk", "", fmt.Sprintf(`tools:
+  modules:
+    channels:
+      config:
+        providers:
+          box:
+            channel: chatbox@1
+            config: {api_base: %q, webhook_token: "{{secret.TOKEN}}"}
+            conversation: {key: "{{secret.KEY}}"}
+`, g.platform.srv.URL))
+	g.run("tide", "secret", "set", "desk", "TOKEN", "t0ken")
+	time.Sleep(500 * time.Millisecond)
+	if code := g.post("/channels/desk.box", map[string]string{"X-Chatbox-Token": "t0ken"}, "{}"); code == http.StatusBadRequest {
+		t.Errorf("the channel opened without the project's key")
+	}
+	g.run("tide", "secret", "set", "desk", "KEY", key)
+	post := func(id, from, text string) int {
+		body, _ := json.Marshal(map[string]string{"message_id": id, "user": from, "body": text})
+		return g.post("/channels/desk.box", map[string]string{"X-Chatbox-Token": "t0ken"}, string(body))
+	}
+	waitFor(t, "the channel to open", func() bool {
+		return g.post("/channels/desk.box", map[string]string{"X-Chatbox-Token": "t0ken"}, "{}") == http.StatusBadRequest
+	})
+	owner := call{key: key}
+	if code, out := g.do(owner, "PUT", "/v1/channels/desk.box/links/ana-1", map[string]any{"user": "ana", "context": map[string]any{"city": "based-in-oslo"}}); code != http.StatusOK {
+		t.Fatalf("link: %d %v", code, out)
+	}
+	post("1", "ana-1", "good morning")
+	waitFor(t, "the answer to ana", func() bool { return g.platform.count("ana-1: Echo: good morning") == 1 })
+	if !g.llm.sawTogether("good morning", "based-in-oslo") {
+		t.Errorf("the agent did not learn the city")
+	}
+
+	_, out := g.do(owner, "POST", "/v1/channels/desk.box/link-codes", map[string]any{"user": "bob", "context": map[string]any{"city": "based-in-rome"}})
+	post("2", "bob-1", "/start "+str(out["code"]))
+	waitFor(t, "bob's link", func() bool { return g.platform.count("bob-1:") == 1 })
+	post("3", "bob-1", "good evening")
+	waitFor(t, "the answer to bob", func() bool { return g.platform.count("bob-1: Echo: good evening") == 1 })
+	if !g.llm.sawTogether("good evening", "based-in-rome") || g.llm.sawTogether("good evening", "based-in-oslo") {
+		t.Errorf("the agent did not get bob's city, or got ana's")
+	}
+	if code, out := g.do(owner, "GET", "/v1/channels/support.chat/links", nil); code != http.StatusNotFound {
+		t.Errorf("one app's key read the links of another project's channel: %d %v", code, out)
+	}
+}
+
+func TestChannelPlugin_TheAppSaysWhoASenderIs(t *testing.T) {
+	g := startChannels(t, "mode: linked, unknown_text: who are you")
+	owner, stranger := call{key: g.key}, call{key: g.runtime.key("support")}
+	const at = "/v1/channels/support.chat/links"
+	link := func(c call, sender, user string) (int, map[string]any) {
+		return g.do(c, "PUT", at+"/"+sender, map[string]any{"user": user})
+	}
+	if code, out := link(stranger, "+33612", "sam"); code != http.StatusNotFound {
+		t.Fatalf("another project linked a phone here: %d %v", code, out)
+	}
+	if code, out := link(call{key: g.key, user: "sam"}, "+33612", "sam"); code < 400 {
+		t.Fatalf("a call made for one user linked a phone: %d %v", code, out)
+	}
+	if code, out := link(owner, "+33612", "sam"); code != http.StatusOK || str(out["user"]) != "sam" || str(out["sender"]) != "+33612" {
+		t.Fatalf("the link: %d %v", code, out)
+	}
+
+	g.write("1", "+33612", "when do I play")
+	waitFor(t, "the answer to sam", func() bool { return g.platform.count("Echo: when do I play") == 1 })
+	_, before := g.do(owner, "GET", at+"/+33612", nil)
+	link(owner, "+33612", "sam")
+	if _, after := g.do(owner, "GET", at+"/+33612", nil); str(before["conversation"]) == "" || after["conversation"] != before["conversation"] {
+		t.Errorf("the same link sent again changed the conversation: %v, %v", before, after)
+	}
+
+	link(owner, "+33612", "kim")
+	g.write("2", "+33612", "and me")
+	waitFor(t, "the answer to kim", func() bool { return g.platform.count("Echo: and me") == 1 })
+	for _, who := range []string{"sam", "kim"} {
+		if _, out := g.do(call{key: g.key, user: who}, "GET", "/v1/conversations", nil); len(asList(out["data"])) != 1 {
+			t.Errorf("%s has %v", who, out)
+		}
+	}
+	link(owner, "+44700", "kim")
+	if _, out := g.do(owner, "GET", at+"?user=kim&limit=1", nil); len(asList(out["data"])) != 1 || str(out["next_cursor"]) == "" {
+		t.Errorf("the first page of kim's links: %v", out)
+	}
+	if _, out := g.do(owner, "GET", at+"?user=sam", nil); len(asList(out["data"])) != 0 {
+		t.Errorf("sam still has %v", out)
+	}
+
+	if code, out := g.do(owner, "DELETE", "/v1/users/kim", nil); code != http.StatusOK {
+		t.Fatalf("delete kim: %d %v", code, out)
+	}
+	if _, out := g.do(owner, "GET", at, nil); len(asList(out["data"])) != 0 {
+		t.Errorf("a deleted user is still linked: %v", out)
+	}
+	g.write("3", "+33612", "still there?")
+	waitFor(t, "the answer to a stranger", func() bool { return g.platform.count("who are you") == 1 })
 }
 
 func TestChannelPlugin_ALinkedPersonTalksToTheirOwnAgent(t *testing.T) {
 	g := startChannels(t, "mode: linked, unknown_text: who are you, linked_text: welcome")
-	if code := g.post("/ops/channels/support.chat/link-codes", nil, `{"user_id":"u1"}`); code != http.StatusUnauthorized {
+	if code := g.post("/ops/projects/p/channels/support.chat/link-codes?user=u1", nil, ""); code != http.StatusUnauthorized {
 		t.Fatalf("a code was given without the ops token: %d", code)
 	}
 
@@ -408,4 +546,134 @@ func waitForLong(t *testing.T, what string, limit time.Duration, cond func() boo
 		}
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+// decider is the app's own server: it checks the signature of each call and answers what the test says.
+type decider struct {
+	mu    sync.Mutex
+	calls []map[string]any
+	bad   int
+	files []string
+	srv   *httptest.Server
+}
+
+func newDecider(t *testing.T, answer func(ask map[string]any, text string) map[string]any) *decider {
+	d := &decider{}
+	d.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		m := hmac.New(sha256.New, []byte("resolver-secret"))
+		_, _ = fmt.Fprintf(m, "%s.%s.%s", r.Header.Get("Webhook-Id"), r.Header.Get("Webhook-Timestamp"), body)
+		var ask map[string]any
+		_ = json.Unmarshal(body, &ask)
+		message, _ := ask["message"].(map[string]any)
+		text, _ := message["text"].(string)
+		var file string
+		for _, a := range asList(message["attachments"]) {
+			if u, _ := a["url"].(string); u != "" {
+				if res, err := http.Get(u); err == nil {
+					raw, _ := io.ReadAll(res.Body)
+					_ = res.Body.Close()
+					forged, err := http.Get(strings.Replace(u, "ref=", "ref=x", 1))
+					if err == nil {
+						_ = forged.Body.Close()
+						file = fmt.Sprintf("%s|%d", raw, forged.StatusCode)
+					}
+				}
+			}
+		}
+		d.mu.Lock()
+		d.calls = append(d.calls, ask)
+		if r.Header.Get("Webhook-Signature") != "v1,"+base64.StdEncoding.EncodeToString(m.Sum(nil)) {
+			d.bad++
+		}
+		if file != "" {
+			d.files = append(d.files, file)
+		}
+		d.mu.Unlock()
+		out := answer(ask, text)
+		if out == nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(d.srv.Close)
+	return d
+}
+
+func (d *decider) seen() (calls []map[string]any, bad int, files []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]map[string]any(nil), d.calls...), d.bad, append([]string(nil), d.files...)
+}
+
+func TestChannelPlugin_TheAppsServerDecides(t *testing.T) {
+	var g *channelRig
+	var mu sync.Mutex
+	down, user, token := true, "artist-1", ""
+	d := newDecider(t, func(_ map[string]any, text string) map[string]any {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.Contains(text, "nobody"):
+			return map[string]any{"action": "ignore"}
+		case strings.Contains(text, "price"):
+			return map[string]any{"action": "reply", "replies": []string{"See our website"}}
+		case strings.Contains(text, "outage") && down:
+			down = false
+			return nil
+		}
+		return map[string]any{"action": "run", "user": user, "token": token, "context": map[string]any{"today": "a snowy tuesday"}, "append": "(filed with the show)"}
+	})
+	g = startChannels(t, fmt.Sprintf("mode: resolver, resolver: {url: %q, secret: resolver-secret}", d.srv.URL))
+
+	g.say(`{"id":"1","from":"p","text":"nobody"}`)
+	g.say(`{"id":"2","from":"p","text":"what price"}`)
+	waitFor(t, "the reply of the app", func() bool { return g.platform.count("See our website") == 1 })
+	if g.llm.callCount() != 0 || len(g.platform.all()) != 1 {
+		t.Fatalf("the model was called, or a message to ignore was answered: %q", g.platform.all())
+	}
+
+	g.say(`{"id":"3","from":"p","text":"after the outage"}`)
+	waitFor(t, "the answer once the server is back", func() bool { return g.platform.count("after the outage") == 1 })
+	if !g.llm.saw("(filed with the show)") || !g.llm.saw("a snowy tuesday") {
+		t.Errorf("the agent did not get what the app added")
+	}
+	g.say(`{"id":"4","from":"p","media":{"type":"file","ref":"plan","mime":"text/plain","name":"plan.txt","size":19}}`)
+	waitFor(t, "the answer to the document", func() bool { return len(g.platform.all()) == 3 })
+
+	conversations := func(who string) int {
+		_, out := g.do(call{key: g.key, user: who}, "GET", "/v1/conversations", nil)
+		return len(asList(out["data"]))
+	}
+	if n := conversations("artist-1"); n != 1 {
+		t.Errorf("artist-1 has %d conversations", n)
+	}
+
+	// The same phone now belongs to someone else, whose token the app gives.
+	_, minted := g.do(call{key: g.key}, "POST", "/v1/users/artist-2/token", map[string]any{})
+	mu.Lock()
+	user = "artist-2"
+	token, _ = minted["token"].(string)
+	missing := token == ""
+	mu.Unlock()
+	if missing {
+		t.Fatalf("no token: %v", minted)
+	}
+	g.say(`{"id":"5","from":"p","text":"who am I"}`)
+	waitFor(t, "the answer to the second user", func() bool { return g.platform.count("who am I") == 1 })
+	if a, b := conversations("artist-1"), conversations("artist-2"); a != 1 || b != 1 {
+		t.Errorf("artist-1 has %d conversations and artist-2 has %d", a, b)
+	}
+
+	calls, bad, files := d.seen()
+	if bad != 0 {
+		t.Errorf("%d calls of %d were not signed", bad, len(calls))
+	}
+	if len(files) != 1 || files[0] != "doors open at 19h45|404" {
+		t.Errorf("the app read %q; a forged address must answer 404", files)
+	}
+	if calls[2]["id"] != calls[3]["id"] {
+		t.Errorf("one message was asked about under two ids: %v, %v", calls[2]["id"], calls[3]["id"])
+	}
 }

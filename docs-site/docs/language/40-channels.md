@@ -18,7 +18,9 @@ below.
 runs on its own — with no one chatting — wakes up: on a schedule, an incoming
 webhook, a new message on a bot, an RSS item. If your app "does X every
 minute/hour/day" or "does X whenever Y happens", it is a background app with a
-channel, not a `conversation`. A conversation app has no channels.
+channel, not a `conversation`. A conversation app has none of the channels
+of this page. To let people talk to one from a messaging platform, see
+[How to connect a messaging channel](../howtos/connect-a-channel.md).
 
 > **`cron` channel vs the `scheduler` module — don't confuse them.** For a
 > standalone app that runs on a timer, use a **`cron` channel** on a

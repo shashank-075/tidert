@@ -69,12 +69,33 @@ func (b BatchConfig) Durations() (idle, max time.Duration, err error) {
 	return idle, max, nil
 }
 
+// ResolverConfig is the app's own server, asked who writes and what to do.
+type ResolverConfig struct {
+	URL     string   `yaml:"url"`
+	Secret  string   `yaml:"secret"`
+	Timeout string   `yaml:"timeout"`
+	Apps    []string `yaml:"apps"`
+}
+
+// Wait reads the timeout. 0 when it is not set.
+func (r ResolverConfig) Wait() (time.Duration, error) {
+	if r.Timeout == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(r.Timeout)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("users.resolver.timeout: %q is not a duration such as 10s", r.Timeout)
+	}
+	return d, nil
+}
+
 type UsersConfig struct {
-	Mode        string   `yaml:"mode"`
-	Allow       []string `yaml:"allow"`
-	UnknownText string   `yaml:"unknown_text"`
-	LinkedText  string   `yaml:"linked_text"`
-	BadCodeText string   `yaml:"bad_code_text"`
+	Resolver    ResolverConfig `yaml:"resolver"`
+	Mode        string         `yaml:"mode"`
+	Allow       []string       `yaml:"allow"`
+	UnknownText string         `yaml:"unknown_text"`
+	LinkedText  string         `yaml:"linked_text"`
+	BadCodeText string         `yaml:"bad_code_text"`
 }
 
 type ActivationConfig struct {

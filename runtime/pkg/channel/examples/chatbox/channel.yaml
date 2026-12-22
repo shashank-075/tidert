@@ -1,0 +1,11 @@
+name: chatbox
+version: 1.0.0
+protocol: "1"
+description: An example channel in Python, with no SDK.
+command: ["python3", "chatbox.py"]
+config:
+  type: object
+  required: [api_base, webhook_token]
+  properties:
+    api_base: { type: string }
+    webhook_token: { type: string, secret: true }
