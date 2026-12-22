@@ -165,6 +165,7 @@ func hydrateFromSnapshot(s *SessionState, snap *SessionSnapshot) {
 	s.Errors = append(s.Errors[:0], snap.Errors...)
 	s.Compactions = append(s.Compactions[:0], snap.Compactions...)
 	s.ContextCompaction = cloneContextCompaction(snap.ContextCompaction)
+	s.ContextCompactions = snap.ContextCompactions
 	s.PreparedSummary = clonePreparedSummary(snap.PreparedSummary)
 	s.SummarySegments = append([]SummarySegment(nil), snap.SummarySegments...)
 	s.Recalls = cloneRecalls(snap.Recalls)

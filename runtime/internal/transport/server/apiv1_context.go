@@ -58,7 +58,7 @@ func (d *Daemon) v1GetContext(w http.ResponseWriter, r *http.Request) {
 		"pressure":     c["pressure"],
 		"compact_at":   c["compact_at"],
 		"window_known": c["window_known"],
-		"compactions":  len(snap.Compactions),
+		"compactions":  v1ContextCompactions(&snap),
 		"breakdown":    nil,
 	}
 	if b, ok := c["breakdown"]; ok {
@@ -83,7 +83,7 @@ func (d *Daemon) v1ContextWindowFor(r *http.Request, snap sessionstore.SessionSn
 	available, _ := c["available"].(int)
 	compactAt, _ := c["compact_at"].(int)
 	windowKnown, _ := c["window_known"].(bool)
-	compactions := len(snap.Compactions)
+	compactions := v1ContextCompactions(&snap)
 	if c["breakdown"] == nil && len(snap.Messages) > 0 && snap.AppID != "" {
 		d.preWarmContext(snap.SessionID, snap.AppID)
 	}

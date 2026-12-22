@@ -1012,6 +1012,7 @@ func (d *Daemon) getState(w http.ResponseWriter, r *http.Request) {
 		snap.Errors = nil
 		snap.Compactions = nil
 		snap.ContextCompaction = nil
+		snap.ContextCompactions = 0
 		snap.PreparedSummary = nil
 		snap.SummarySegments = nil
 		snap.Recalls = nil

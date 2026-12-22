@@ -329,7 +329,7 @@ func v1ContextWindowOf(snap sessionstore.SessionSnapshot) map[string]any {
 		used = snap.ContextProviderTokens
 	}
 	limit := snap.EntryModelWindow
-	compactions := len(snap.Compactions)
+	compactions := v1ContextCompactions(&snap)
 	if used == 0 && limit == 0 && compactions == 0 {
 		return nil
 	}
@@ -421,7 +421,7 @@ func (d *Daemon) v1BuildRichMessages(sid, app string, snap sessionstore.SessionS
 	hideWork := d.appHidesWork(app)
 	folder := d.sessionFolder(sid)
 	running, _, _ := d.v1Progress(sid, 0)
-	clientMsgs := sessionstore.ClientMessages(snap.Messages)
+	clientMsgs := d.v1History(sid, &snap)
 
 	approvalsByCall := map[string][]*sessionstore.ApprovalState{}
 	var standaloneApprovals []*sessionstore.ApprovalState

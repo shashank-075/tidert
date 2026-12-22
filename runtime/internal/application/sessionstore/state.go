@@ -44,7 +44,8 @@ type SessionState struct {
 
 	Tools []ToolSpec
 
-	ContextCompaction *ContextCompactionState
+	ContextCompaction  *ContextCompactionState
+	ContextCompactions int
 
 	CompactionInflight bool
 
@@ -459,6 +460,7 @@ func (s *SessionState) Snapshot() SessionSnapshot {
 		Errors:                   append([]ErrorEntry(nil), s.Errors...),
 		Compactions:              append([]CompactionEntry(nil), s.Compactions...),
 		ContextCompaction:        cloneContextCompaction(s.ContextCompaction),
+		ContextCompactions:       s.ContextCompactions,
 		PreparedSummary:          clonePreparedSummary(s.PreparedSummary),
 		SummarySegments:          append([]SummarySegment(nil), s.SummarySegments...),
 		Recalls:                  cloneRecalls(s.Recalls),

@@ -44,6 +44,7 @@ type SessionSnapshot struct {
 	Errors                  []ErrorEntry              `json:"errors,omitempty"`
 	Compactions             []CompactionEntry         `json:"compactions,omitempty"`
 	ContextCompaction       *ContextCompactionState   `json:"context_compaction,omitempty"`
+	ContextCompactions      int                       `json:"context_compactions,omitempty"`
 	PreparedSummary         *PreparedSummaryState     `json:"prepared_summary,omitempty"`
 	SummarySegments         []SummarySegment          `json:"summary_segments,omitempty"`
 	Recalls                 []RecallBlock             `json:"recalls,omitempty"`

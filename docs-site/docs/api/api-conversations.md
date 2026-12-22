@@ -127,6 +127,10 @@ until that queued turn executes and settles.
 By default, `GET /v1/conversations/{id}/messages` returns flat `{ id, role, content, attachments, from, created_at }`
 entries (`after=<message_id>`, `limit=1..100`).
 
+Both forms list the whole conversation, also after its context was
+summarized: a summary shortens what the model reads, never what your users
+see.
+
 Pass `?include=parts` to retrieve assembled UI turns ready to render without a
 client-side mirror database:
 
@@ -203,7 +207,8 @@ includes aggregated per-turn `usage` (`input_tokens`, `output_tokens`,
 `llm_calls`, plus optional `reasoning_tokens` and `cache_read_tokens`) covering
 all model calls executed during that turn, while `context_window` reports the
 current prompt window occupancy (`used_tokens`, `max_tokens`, `ratio`,
-`compactions`, and `"compacting": true` whenever compaction is in flight). On
+`compactions`, the number of times the conversation's context was
+summarized, and `"compacting": true` whenever compaction is in flight). On
 `approval` parts, `status` uses the same canonical values as
 `approval.resolved` (`"pending"`, `"approved"`, `"denied"`, or `"answered"`),
 and resolved `kind: "question"` parts preserve both `question` (the agent's

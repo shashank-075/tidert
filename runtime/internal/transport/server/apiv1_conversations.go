@@ -1303,7 +1303,7 @@ func (d *Daemon) v1ListMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	var out []v1Message
 	more := false
-	for _, m := range sessionstore.ClientMessages(snap.Messages) {
+	for _, m := range d.v1History(sid, &snap) {
 		if m.Seq <= after || (m.Role != "user" && m.Role != "assistant") || strings.TrimSpace(m.Content) == "" {
 			continue
 		}
