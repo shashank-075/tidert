@@ -1,0 +1,16 @@
+{
+  "title": "How-tos",
+  "pages": [
+    "index",
+    "deploy-to-production",
+    "build-a-coding-assistant",
+    "howtos-rag",
+    "attach-files-to-chat",
+    "replay-a-conversation",
+    "install-an-mcp-server",
+    "use-your-existing-users",
+    "write-a-module",
+    "agents-talk-to-each-other",
+    "..."
+  ]
+}

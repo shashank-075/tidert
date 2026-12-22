@@ -1,0 +1,121 @@
+---
+title: "Access: API keys, runtime tokens and the admin key"
+description: "Three kinds of callers reach the gateway, each with its own credential."
+sidebar_label: "Access"
+---
+
+| Caller | Credential | Who the calls belong to |
+| --- | --- | --- |
+| Your backend, a script, an SDK, a coding tool | A gateway API key, `sk-tide-…` | The key's owner. |
+| The TideRT runtime | A short-lived token signed by the runtime | The user the runtime names in the token. |
+| You, in the dashboard or the admin API | The admin key, `TIDE_GATEWAY_ADMIN_KEY` | `admin`. |
+
+## API keys
+
+API keys are off until `TIDE_GATEWAY_API_KEYS_ENABLED=1`. Without it the
+API Keys page answers `404 page not found`.
+
+![API keys: every key, its owner, prefix, scopes and status](/img/gateway/api-keys.webp)
+
+**API Keys → New key** creates a key that belongs to you. The token is shown
+once, on the next screen; the gateway keeps only its SHA-256 hash, and the
+list shows its prefix.
+
+![The New API key dialog](/img/gateway/dialog-apikey.webp)
+
+A key carries **scopes**. A call outside them is refused with `403` and the
+code `forbidden_scope`:
+
+| Scope | Allows |
+| --- | --- |
+| `chat:write` | `POST /v1/chat/completions` |
+| `models:read` | `GET /v1/models` |
+| `usage:read` | `GET /v1/usage/*`: the key owner's own usage |
+| `audio:write` | Transcription, speech and translation |
+| `images:write` | Image generation and edits |
+| `videos:write` | Video generation |
+| `realtime:write` | `GET /v1/realtime`, voice over WebSocket |
+| `decisions:write` | `POST /v1/decisions` |
+| `evals:run` | `/v1/evals/*`, for a replay runner (enterprise) |
+| `keys:read`, `keys:manage` | List, create, revoke and rotate keys from a program |
+
+`chat:write` and `models:read` are the defaults. A key expires after 365
+days unless you choose otherwise: 0 means never, and 5 years is the most.
+
+The same thing through the API, with the admin key or a signed-in user's token:
+
+```bash
+curl -X POST http://127.0.0.1:8002/v1/api-keys \
+  -H "Authorization: Bearer $TIDE_GATEWAY_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Support assistant (production)", "expires_days": 365}'
+```
+
+The answer holds `token` (shown this once), `id`, `prefix`, `scopes` and
+`expires_at`.
+
+The **All keys** tab lists everyone's keys with their 30-day usage; **Your
+keys** lists only yours. Revoked keys stay listed when you tick **include
+revoked**.
+
+### Use a key
+
+Send it as a bearer token. Any OpenAI client works:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8002/v1", api_key="sk-tide-…")
+reply = client.chat.completions.create(
+    model="default",
+    messages=[{"role": "user", "content": "Hello"}],
+    extra_headers={"X-Runtime-App-Id": "support-assistant"},
+)
+```
+
+The calls count against the plan of the key's owner. Add the
+[attribution headers](/docs/gateway/monitor#attribute-every-call) so that they show under
+the right app and session.
+
+## Runtime tokens
+
+The runtime does not use API keys. For each model call it signs a short-lived
+token (a JWT) naming the user and the audience `runtime-gateway`; the gateway
+checks it against the runtime's published keys. The quickstart sets both
+sides:
+
+```yaml
+runtime:
+  environment:
+    TIDE_AUTH__GATEWAY_TOKENS__ENABLED: "true"
+    TIDE_WORKERS__LLM__GATEWAY_URL: http://127.0.0.1:8002
+gateway:
+  environment:
+    TIDE_GATEWAY_AUTH_ISSUERS: '[{"issuer":"http://127.0.0.1:8000","jwks_url":"http://127.0.0.1:8000/.well-known/jwks.json","audience":"runtime-gateway"}]'
+```
+
+`TIDE_GATEWAY_AUTH_ISSUERS` is a list: add an entry for each runtime, or for
+your own identity provider, so that its users' tokens are accepted too.
+Because the user comes from the token, every call an agent makes is counted
+against the right person's plan, with no key per user.
+
+Which person depends on how the user reached the runtime:
+
+| The user reached the runtime with | The call counts against |
+| --- | --- |
+| Their own token (token exchange, `tide login`) | That user (`shop:alice`) |
+| Your product's API key and `Runtime-User` | The key's owner, for all the users of that key |
+
+Calls made for users of an API key also carry `TIDE_GATEWAY_SERVICE_SECRET`,
+which the runtime and the gateway must both set to the same value; the
+gateway refuses them with `403` (`embed_scope`) otherwise.
+
+## The admin key
+
+`TIDE_GATEWAY_ADMIN_KEY` signs you into the dashboard and authorizes the admin
+API (`/admin/*`). Treat it like a root password: anyone who holds it can read
+usage, change plans and add credentials. The quickstart generates a random one
+in `deploy/quickstart/.env`.
+
+The dashboard runs in the browser, so the gateway must allow its origin:
+`TIDE_GATEWAY_CORS_ALLOW_ORIGINS` lists them, separated by commas.

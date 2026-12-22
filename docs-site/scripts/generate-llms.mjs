@@ -106,7 +106,15 @@ function urlFor(relPath, fm) {
     .replace(/\.mdx?$/, "")
     .split("/")
     .map((s) => s.replace(/^\d+[-_]/, ""));
-  if (segs[segs.length - 1] === "index") segs.pop();
+  const last = segs[segs.length - 1].toLowerCase();
+  if (last === "index" || last === "readme" || last === segs[segs.length - 2]) {
+    segs.pop();
+  } else if (fm.slug) {
+    segs.pop();
+    segs.push(...fm.slug.replace(/\/$/, "").split("/").filter(Boolean));
+  } else if (fm.id) {
+    segs[segs.length - 1] = fm.id;
+  }
   const path = segs.join("/");
   return path ? `${BASE}/${path}` : BASE;
 }

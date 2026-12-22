@@ -1,0 +1,45 @@
+---
+title: "Tutorial"
+description: "A linear path from \"hello world\" to a production-shape multi-agent app. Read in order. Each step builds on the previous one and ends with a verified live test."
+---
+
+## Prerequisites
+
+- A running daemon (`tided -config config.yaml run`)
+- Either a local Ollama instance OR an API key for one of the
+  supported providers
+  ([Agents → Brain](/docs/language/agents#brain))
+
+## Steps
+
+| Step                                                          | What you build                             | What you learn                                            |
+|---------------------------------------------------------------|--------------------------------------------|-----------------------------------------------------------|
+| [1. Getting started](/docs/language/getting-started)       | Hello-world chatbot                        | Install, validate, deploy, chat from the CLI              |
+| [2. Conversation with memory](/docs/tutorial/tutorial-02-memory) | Assistant that remembers facts you tell it | System prompts, the memory module, `Remember`, auto-recall |
+| [3. Add a tool](/docs/tutorial/tutorial-03-tool)                             | Bot that reads files in your workspace     | Modules, capabilities, the filesystem module              |
+| [4. Multi-agent team](/docs/tutorial/tutorial-04-multi-agent)                      | Coordinator + 2 parallel specialists       | The `Agent` tool, role-based delegation, isolation        |
+| [5. Background mode](/docs/tutorial/tutorial-05-background)                   | Cron-driven monitor                        | Triggers, channels, payload schemas                       |
+| [7. Deploying](/docs/tutorial/tutorial-07-deploying)                               | Production-shape app with deny-by-default  | Capabilities, credential schema                           |
+
+Every step is written and tested live: each YAML deploys against
+the daemon, every transcript shown is the verbatim output, every
+tool call count and trigger result was captured by the live event
+stream.
+
+## What you'll have at the end
+
+A multi-agent app that:
+
+- Spawns specialist sub-agents in parallel
+- Persists working memory across conversations
+- Has a workspace pane the agent writes to in real time
+- Connects to one external service via the credentials vault
+- Has a background trigger that wakes it on a cron schedule
+- Runs sandboxed in production
+
+## When to leave the tutorial
+
+The tutorial is opinionated and linear. Once you've finished it,
+work from [Reference](/docs/reference/) and [Language](/docs/language/)
+directly - those are the canonical surfaces. Come back to
+[Concepts](/docs/concepts/) any time the runtime's *why* is unclear.

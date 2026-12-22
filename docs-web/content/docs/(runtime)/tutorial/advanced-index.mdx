@@ -1,0 +1,97 @@
+---
+title: "Advanced tutorials"
+sidebar_label: "Advanced (intro)"
+---
+
+The first seven tutorials covered the basic shape of a TideRT
+app: a YAML, a brain, a few tools, capabilities, deploy, chat.
+The advanced tutorials go one level deeper. Each one isolates a
+single primitive, explains the reasoning behind it, and finishes
+with a real live transcript captured against the daemon.
+
+Read them in any order. They share no narrative thread; pick the
+one that solves a problem you actually have.
+
+| Tutorial                                                                       | What it teaches                                                              |
+|--------------------------------------------------------------------------------|------------------------------------------------------------------------------|
+| [Advanced 1 - Sub-agent isolation](/docs/tutorial/advanced-01-isolation)         | Per-agent module restriction: granular tool surface per specialist           |
+| [Advanced 2 - Bundle namespaces](/docs/tutorial/advanced-02-bundle)                 | Multi-file app bundles, `{{prompt.X}}`, `{{skill.X}}`, slash commands        |
+| [Advanced 3 - Discovery mode for large toolsets](/docs/tutorial/advanced-03-discovery)     | Lazy tool loading via `search_tools` / `get_tool` / `execute_tool` |
+| [Advanced 5 - Middleware pipeline](/docs/tutorial/advanced-05-middleware)                  | LLM-call wrappers: `mask_secrets`, `content_filter`, `rag_inject`            |
+| [Advanced 6 - Brain fallback](/docs/tutorial/advanced-06-fallback)                   | Failover to a backup brain on billing-class errors                           |
+| [Advanced 7 - Hooks pipe (tool chaining)](/docs/tutorial/advanced-07-pipe)           | Auto-route one tool's output into another, no LLM involvement                |
+| [Advanced 8 - App composition with call_app](/docs/tutorial/advanced-08-composition)       | One agent invoking another deployed app as a tool                            |
+| [Advanced 9 - Background tool execution](/docs/tutorial/advanced-09-bgrun)        | Launch long-running shell jobs without freezing the conversation             |
+| [Advanced 10 - Parallel tool execution](/docs/tutorial/advanced-10-parallel)           | Fan out N independent tools concurrently, gather all results in one round    |
+| [Advanced 11 - Session forking](/docs/tutorial/advanced-11-fork)                   | Clone a session to branch a conversation, A/B test, or run what-if scenarios |
+| [Advanced 12 - MCP server integration](/docs/tutorial/advanced-12-mcp)              | Plug any Model Context Protocol server in and expose its tools to the agent  |
+| [Advanced 13 - Locking down the toolset](/docs/tutorial/advanced-13-locking-down)    | Three orthogonal mechanisms to mask or deny tools, or block shell commands   |
+| [Advanced 14 - Security verification](/docs/tutorial/advanced-14-redteam)                  | Path confinement and session isolation, verified directly against a live daemon |
+| [Advanced 15 - Coordinator + specialist sub-agents](/docs/tutorial/advanced-15-parallel-spawn) | Parallel-spawn mode of the `Agent` tool combined with the multi-agent pattern |
+| [Advanced 16 - Self-correction with built-in diagnostics](/docs/tutorial/advanced-16-selfcorrect-builtin) | The `lsp` module's built-in validators (JSON/YAML/HTML/XML/Mermaid) and external language servers |
+| [Advanced 18 - Composing hook primitives](/docs/tutorial/advanced-18-hook-chain)           | Chaining Hooks V2 primitives (`transform_params`, `pipe`, ...) around one tool |
+| [Advanced 19 - Slash commands](/docs/tutorial/advanced-19-slash-commands)                  | Client-side built-in commands vs app-declared `ui.slash_commands:` templates  |
+| [Advanced 20 - Multimodal image input](/docs/tutorial/advanced-20-multimodal-image)        | Sending image attachments to a vision-capable brain                          |
+| [Advanced 21 - Knowledge base query](/docs/tutorial/advanced-21-rag-kb)                | The `rag` module's bootstrap → ingest → query → answer pipeline              |
+| [Advanced 22 - MCP tool integration](/docs/tutorial/advanced-22-mcp)                       | Wiring a public MCP server (Sequential Thinking) via the `mcp` module        |
+
+## What "advanced" means here
+
+These pages assume you know the seven base tutorials, that you've
+deployed an app and chatted with it, and that you can read a YAML
+without consulting the language reference for every field.
+
+Each one introduces a primitive that **changes the shape of an
+app, not just its content**. The basic tutorials let you build a
+chatbot; the advanced ones let you build an agent that survives
+production.
+
+## What each one is for
+
+**Sub-agent isolation** is the right tool when you have one trusted
+coordinator and N less-trusted specialists. The coordinator can do
+anything; specialists see only the slice they need. Useful for
+review pipelines, plug-in agents, and any setup where a
+specialist's prompt could be hostile.
+
+**Bundle namespaces** matter the moment your system prompt grows
+past a paragraph or you want shippable slash commands. The bundle
+shape is also the canonical packaging form - the marketplace
+expects it.
+
+**Discovery mode** is the answer when your app loads many
+modules. Direct injection of every tool schema becomes
+prohibitively expensive past ~50 tools; discovery lets the model
+navigate the catalogue at runtime instead.
+
+## Where these primitives compose
+
+The primitives layer cleanly:
+
+- A **bundle** holds the YAML, a long system prompt, and slash
+  commands.
+- The YAML uses **discovery mode** because the toolbox is large.
+- It uses **sub-agent isolation** so the writer specialist sees
+  filesystem.write but the auditor specialist sees only
+  filesystem.read.
+
+The full integrated shape lives in the in-product Builder and
+Code apps. Read those to see what a polished version looks like.
+
+## Going further
+
+For the runtime knobs not covered in any tutorial:
+- [Hooks v2](/docs/language/tool-hooks) - imperative
+  pre/post-tool callbacks (gate, transform_params,
+  transform_result, pipe).
+- [Middleware](/docs/language/middleware) - LLM-call wrappers
+  for secret masking, content filtering, knowledge-base injection.
+- [Triggers and channels](/docs/language/channels) - seven
+  adapters for webhooks, cron, RSS, Telegram, Discord, WhatsApp,
+  and connectors.
+- [Multi-tenant installs](/docs/language/multi-tenant) -
+  per-user vs system-wide deployment.
+
+For the architecture that makes all of this possible:
+- [Concepts](/docs/concepts) for the why.
+- [Reference](/docs/reference) for the granular surface.

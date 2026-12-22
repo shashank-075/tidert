@@ -18,23 +18,23 @@
 
 ## Tutorials
 
-- [2. Conversation with memory](https://tidert.dev/docs/tutorial/conversation-with-memory): In step 1 you deployed a stateless echo bot.
-- [3. Add a tool](https://tidert.dev/docs/tutorial/add-a-tool): In step 2 the agent had memory but no way to look at the world.
-- [4. Multi-agent team](https://tidert.dev/docs/tutorial/multi-agent): In step 3 a single agent did everything: think, call tools, reply.
-- [5. Background mode](https://tidert.dev/docs/tutorial/background-mode): The first four tutorials all ran in runtime.mode: conversation - the agent only thinks when a user types something.
-- [7. Deploying](https://tidert.dev/docs/tutorial/deploying): The first six tutorials all stayed in dev mode: defaultpolicy: auto, every action available, broad timeouts.
-- [Advanced 1 - Sub-agent isolation](https://tidert.dev/docs/tutorial/advanced-01-sub-agent-isolation): In tutorial 4 you spawned specialists in parallel.
-- [Advanced 2 - Bundle namespaces and skills](https://tidert.dev/docs/tutorial/advanced-02-bundle-skills): The previous tutorials kept the entire app in one YAML.
+- [2. Conversation with memory](https://tidert.dev/docs/tutorial/tutorial-02-memory): In step 1 you deployed a stateless echo bot.
+- [3. Add a tool](https://tidert.dev/docs/tutorial/tutorial-03-tool): In step 2 the agent had memory but no way to look at the world.
+- [4. Multi-agent team](https://tidert.dev/docs/tutorial/tutorial-04-multi-agent): In step 3 a single agent did everything: think, call tools, reply.
+- [5. Background mode](https://tidert.dev/docs/tutorial/tutorial-05-background): The first four tutorials all ran in runtime.mode: conversation - the agent only thinks when a user types something.
+- [7. Deploying](https://tidert.dev/docs/tutorial/tutorial-07-deploying): The first six tutorials all stayed in dev mode: defaultpolicy: auto, every action available, broad timeouts.
+- [Advanced 1 - Sub-agent isolation](https://tidert.dev/docs/tutorial/advanced-01-isolation): In tutorial 4 you spawned specialists in parallel.
+- [Advanced 2 - Bundle namespaces and skills](https://tidert.dev/docs/tutorial/advanced-02-bundle): The previous tutorials kept the entire app in one YAML.
 - [Advanced 3 - Discovery mode for large toolsets](https://tidert.dev/docs/tutorial/advanced-03-discovery): Earlier tutorials assume direct tool injection: every tool's full JSON schema is visible up front.
 - [Advanced 5 - Middleware pipeline](https://tidert.dev/docs/tutorial/advanced-05-middleware): The capabilities gate decides which actions the agent can call.
-- [Advanced 6 - Brain fallback for billing failover](https://tidert.dev/docs/tutorial/advanced-06-brain-fallback): The most common reason a production agent app stops working mid-conversation isn't a bug - it's the LLM provider returning a billing error.
-- [Advanced 7 - Hooks pipe (tool chaining)](https://tidert.dev/docs/tutorial/advanced-07-hooks-pipe): Capabilities decide which tools an agent may call; middleware wraps the LLM call.
+- [Advanced 6 - Brain fallback for billing failover](https://tidert.dev/docs/tutorial/advanced-06-fallback): The most common reason a production agent app stops working mid-conversation isn't a bug - it's the LLM provider returning a billing error.
+- [Advanced 7 - Hooks pipe (tool chaining)](https://tidert.dev/docs/tutorial/advanced-07-pipe): Capabilities decide which tools an agent may call; middleware wraps the LLM call.
 - [Advanced 8 - App composition with call_app](https://tidert.dev/docs/tutorial/advanced-08-composition): A multi-agent app fans work out across specialists inside one app.
-- [Advanced 9 - The background_run primitive](https://tidert.dev/docs/tutorial/advanced-09-background-run): A normal tool call blocks the agent loop.
-- [Advanced 10 - Parallel tool execution with run_parallel](https://tidert.dev/docs/tutorial/advanced-10-run-parallel): Tutorial 4 showed how to spawn parallel sub-agents.
-- [Advanced 11 - Session forking](https://tidert.dev/docs/tutorial/advanced-11-session-fork): A TideRT session is a stateful conversation thread: turn history, memory, working facts, workspace contents.
-- [Advanced 12 - MCP server integration](https://tidert.dev/docs/tutorial/advanced-12-mcp-server): The Model Context Protocol (MCP) is Anthropic's open spec for "tool servers": small subprocesses that expose a typed catalogue of tools, resources, and prompts over a JSON-RPC stream.
-- [Advanced 13 - Locking down the toolset (3 mechanisms)](https://tidert.dev/docs/tutorial/advanced-13-locking-down-tools): You almost never want every loaded module's full action set exposed to the agent.
+- [Advanced 9 - The background_run primitive](https://tidert.dev/docs/tutorial/advanced-09-bgrun): A normal tool call blocks the agent loop.
+- [Advanced 10 - Parallel tool execution with run_parallel](https://tidert.dev/docs/tutorial/advanced-10-parallel): Tutorial 4 showed how to spawn parallel sub-agents.
+- [Advanced 11 - Session forking](https://tidert.dev/docs/tutorial/advanced-11-fork): A TideRT session is a stateful conversation thread: turn history, memory, working facts, workspace contents.
+- [Advanced 12 - MCP server integration](https://tidert.dev/docs/tutorial/advanced-12-mcp): The Model Context Protocol (MCP) is Anthropic's open spec for "tool servers": small subprocesses that expose a typed catalogue of tools, resources, and prompts over a JSON-RPC stream.
+- [Advanced 13 - Locking down the toolset (3 mechanisms)](https://tidert.dev/docs/tutorial/advanced-13-locking-down): You almost never want every loaded module's full action set exposed to the agent.
 - [Advanced 14 - Security verification](https://tidert.dev/docs/tutorial/advanced-14-redteam): TideRT's security boundaries were verified directly against a running daemon - not just read from the source.
 - [Advanced 15 - Coordinator + specialist sub-agents](https://tidert.dev/docs/tutorial/advanced-15-parallel-spawn): A coordinator agent fans a task out to several specialist sub-agents, then synthesises the collected results.
 - [Advanced 16 - Self-correction loop with built-in diagnostics](https://tidert.dev/docs/tutorial/advanced-16-selfcorrect-builtin): The lsp module ships five built-in validators that need no external binary installed on the host: JSON, YAML, HTML, XML, and Mermaid.
@@ -47,7 +47,7 @@
 - [Tutorial](https://tidert.dev/docs/tutorial): A linear path from "hello world" to a production-shape multi-agent app.
 - [Security 1 - Human-in-the-loop approval](https://tidert.dev/docs/tutorial/security-01-approval): A capability grant says "the agent may call this without asking".
 - [Security 2 - The gate chain](https://tidert.dev/docs/tutorial/security-02-gates): Every tool call an LLM makes passes through an in-order chain of security gates before it runs.
-- [Security 4 - Hidden actions vs deny](https://tidert.dev/docs/tutorial/security-04-hidden-vs-deny): Security 1 covered approve and Security 2 covered the gate sequence.
+- [Security 4 - Hidden actions vs deny](https://tidert.dev/docs/tutorial/security-04-hidden): Security 1 covered approve and Security 2 covered the gate sequence.
 - [Security 5 - Credentials vault and scopes](https://tidert.dev/docs/tutorial/security-05-credentials): API keys, OAuth tokens, database connection strings - every real TideRT app needs at least one secret.
 - [Security 6 - defense in depth beyond the app](https://tidert.dev/docs/tutorial/security-06-sandbox): TideRT's security model has two layers, both of which run in-process and are described in full in Security Architecture:
 - [Security 7 - Audit trail in the UI](https://tidert.dev/docs/tutorial/security-07-audit): When a permission gate or a hook rejects a tool call, TideRT keeps a trail you can review from the app session UI: what was attempted, when, and why it was refused.
@@ -60,9 +60,9 @@
 - [App Configuration](https://tidert.dev/docs/language/app-config): Canonical app YAML for TideRT.
 - [Agents](https://tidert.dev/docs/language/agents): Each entry under agents: is a schema.Agent.
 - [Tools](https://tidert.dev/docs/language/tools): TideRT agents call tools through a discovery architecture.
-- [Built-in Tools](https://tidert.dev/docs/language/04b-builtin-tools): Authoritative for the daemon - every tool listed here is real and callable exactly as shown, not a guess at what might exist.
-- [Execution Primitives](https://tidert.dev/docs/language/04c-primitives): | Primitive | Tool | How | |-----------|------|-----| | Parallel | runparallel | Auto (tasks: [{tool, args}]) | | Background / watch loops | backgroundrun | Auto (modes via params) | | Session cron wa
-- [MCP - Model Context Protocol](https://tidert.dev/docs/language/04d-mcp): The mcp module connects external MCP servers.
+- [Built-in Tools](https://tidert.dev/docs/language/builtin-tools): Authoritative for the daemon - every tool listed here is real and callable exactly as shown, not a guess at what might exist.
+- [Execution Primitives](https://tidert.dev/docs/language/primitives): | Primitive | Tool | How | |-----------|------|-----| | Parallel | runparallel | Auto (tasks: [{tool, args}]) | | Background / watch loops | backgroundrun | Auto (modes via params) | | Session cron wa
+- [MCP - Model Context Protocol](https://tidert.dev/docs/language/mcp): The mcp module connects external MCP servers.
 - [Cognitive Memory](https://tidert.dev/docs/language/memory): Session working memory: a goal, a task list, and durable facts.
 - [Context management](https://tidert.dev/docs/language/context-management): Model context windows are finite.
 - [Flows](https://tidert.dev/docs/language/flows): A flow is a declarative orchestration graph for an app: nodes (agents, tools, decisions, gates, ...) chained by conditional edges.
@@ -101,7 +101,7 @@
 
 - [Let agents talk to each other](https://tidert.dev/docs/howtos/agents-talk-to-each-other): An agent can hand a task to the agent of another app, and get the answer back without waiting for it.
 - [Attach files to a chat session](https://tidert.dev/docs/howtos/attach-files-to-chat): The chat composer ships with a paperclip menu that lets the user drag-drop or pick files for the current message.
-- [Give an agent a knowledge base](https://tidert.dev/docs/howtos/build-a-rag-bot): An agent with a knowledge base answers questions from your documents.
+- [Give an agent a knowledge base](https://tidert.dev/docs/howtos/howtos-rag): An agent with a knowledge base answers questions from your documents.
 - [How-tos](https://tidert.dev/docs/howtos): Task-oriented recipes.
 - [How to install an MCP server](https://tidert.dev/docs/howtos/install-an-mcp-server): An MCP server reaches your agents in one of two ways: declared in the app's app.yaml, the same for every user, or installed by one user for themselves, with their own credentials.
 - [Let installers customize a module](https://tidert.dev/docs/howtos/let-installers-customize-modules): Decide, module by module, whether the people who install your app can see and change its settings for their own copy.
@@ -122,8 +122,10 @@
 - [context_builder Module](https://tidert.dev/docs/reference/modules/context_builder): Auto-loaded meta-tools and primitives (search, execute, parallel, background, ask_user, ...).
 - [database Module](https://tidert.dev/docs/reference/modules/database): SQL/NoSQL connections - connect, query, disconnect.
 - [decide Module](https://tidert.dev/docs/reference/modules/decide): Fast, calibrated decisions with probabilities, from a small decision model.
+- [eventemitter](https://tidert.dev/docs/reference/modules/eventemitter): The helper modules use to publish events on the runtime's event bus. No tools, nothing to declare.
 - [filesystem Module](https://tidert.dev/docs/reference/modules/filesystem): Read, write, edit, list and search files under the session workdir.
 - [http Module](https://tidert.dev/docs/reference/modules/http): Call HTTP APIs - verbs, generic request, download, upload.
+- [image Module](https://tidert.dev/docs/reference/modules/image): Read, crop, resize, retouch, split and combine the images of the workspace.
 - [Module reference](https://tidert.dev/docs/reference/modules): Each agent-facing module has a page below.
 - [LLM providers (brain config)](https://tidert.dev/docs/reference/modules/llm_provider): Brain / LLM stack configuration.
 - [lsp Module](https://tidert.dev/docs/reference/modules/lsp): Live code diagnostics via Language Server Protocol.
@@ -153,3 +155,14 @@
 ## Examples
 
 - [Examples](https://tidert.dev/docs/examples): Working YAMLs, each written against the real compiler and module behavior.
+
+## gateway
+
+- [Access: API keys, runtime tokens and the admin key](https://tidert.dev/docs/gateway/access): Three kinds of callers reach the gateway, each with its own credential.
+- [Gateway configuration](https://tidert.dev/docs/gateway/configuration): The gateway reads its configuration from environment variables.
+- [Model gateway](https://tidert.dev/docs/gateway/gateway-index): The TideRT gateway sits between your agents and the model providers.
+- [Get started with the gateway](https://tidert.dev/docs/gateway/get-started): This page takes you from nothing to a first call that you can see, with its cost, in the dashboard.
+- [Providers, models and routing](https://tidert.dev/docs/gateway/models-and-routing): Four pages decide where a call goes: Providers (the upstream APIs), Credentials (their keys), Models (the aliases your clients call, and their prices) and Routing (which key serves which alias, in whi
+- [Monitor calls, sessions and spend](https://tidert.dev/docs/gateway/monitor): The Monitor pages answer three questions: what is happening right now, where did the money go, and what exactly did this agent do.
+- [Alerts, analysis and settings](https://tidert.dev/docs/gateway/operate): An alert is a rule that the gateway checks in the background, and a channel it tells when the rule crosses its threshold, and again when it is back under.
+- [Plans and quotas](https://tidert.dev/docs/gateway/plans-and-quotas): A plan sets how much each of its users may consume, and which provider keys they may consume it from.

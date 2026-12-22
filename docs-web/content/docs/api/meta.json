@@ -1,0 +1,13 @@
+{
+  "title": "API",
+  "description": "Connect your product",
+  "icon": "Plug",
+  "root": true,
+  "pages": [
+    "api-index",
+    "api-your-interface",
+    "api-conversations",
+    "api-agents-and-files",
+    "api-users"
+  ]
+}

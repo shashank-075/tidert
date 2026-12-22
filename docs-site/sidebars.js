@@ -147,6 +147,21 @@ const sidebars = {
     },
     {
       type: "category",
+      label: "Model gateway",
+      collapsed: true,
+      items: [
+        "gateway/gateway-index",
+        "gateway/get-started",
+        "gateway/monitor",
+        "gateway/models-and-routing",
+        "gateway/plans-and-quotas",
+        "gateway/access",
+        "gateway/operate",
+        "gateway/configuration",
+      ],
+    },
+    {
+      type: "category",
       label: "Examples",
       collapsed: true,
       items: [
@@ -189,8 +204,10 @@ const sidebars = {
         "reference/modules/context_builder",
         "reference/modules/database",
         "reference/modules/decide",
+        "reference/modules/eventemitter",
         "reference/modules/filesystem",
         "reference/modules/http",
+        "reference/modules/image",
         "reference/modules/llm_provider",
         "reference/modules/lsp",
         "reference/modules/mcp",

@@ -1,0 +1,18 @@
+---
+title: "Runtime features in YAML"
+description: "Cross-cutting pieces you configure in the app file (hooks, middleware, credentials, …). These pages describe the YAML you write, not the internal process architecture."
+---
+
+| Page | What you configure |
+|------|--------------------|
+| [Credentials](/docs/reference/runtime/credentials) | `security.credentials_schema`, scopes, OAuth-style refs |
+| [Locked settings](/docs/reference/runtime/locked) | `runtime.locked`: publisher-fixed BYOK routing, applied on every install |
+| [Hooks](/docs/reference/runtime/hooks) | `runtime.hooks`: events, conditions, actions |
+| [Middleware](/docs/reference/runtime/middleware) | `runtime.middleware` and per-module middleware |
+| [Workdir / sandbox](/docs/reference/runtime/workdir-sandbox) | Where files and shell run |
+| [User skills](/docs/reference/runtime/user-skills) | Skills and slash-style workflows |
+| [Multimodal](/docs/reference/runtime/multimodal) | Images in chat / agent turns |
+| [Tool chaining](/docs/reference/runtime/tool-chaining) | `pipe` hook action |
+
+Related language pages: [Tool hooks](/docs/language/tool-hooks),
+[Security](/docs/language/security).

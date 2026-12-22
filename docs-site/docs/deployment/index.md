@@ -12,6 +12,9 @@ for the app file.
 
 | Page | What it covers |
 |------|----------------|
+| [Deploy to production](../howtos/deploy-to-production.md) | The runtime and the gateway on a server, step by step |
+| [Runtime configuration reference](runtime-config.md) | Every setting of `config.yaml`, its default and its environment variable |
+| [Gateway configuration](../gateway/configuration.md) | Every environment variable of the gateway |
 | [Production checklist](../language/36-production.md) | Harden `app.yaml` (capabilities, credentials, sandbox) |
 | [Multi-tenant installs](../language/45-multi-tenant.md) | System-wide vs per-user apps |
 
@@ -25,6 +28,9 @@ for the app file.
 
 A production runtime is the same binary with a config that turns
 authentication on, a public address, and durable storage.
+[Deploy to production](../howtos/deploy-to-production.md) does it step by
+step, with PostgreSQL, the gateway, your identity provider and your
+customers.
 
 **With systemd.** `deploy/systemd/` holds a hardened unit (`tided.service`,
 user `tide`, binaries in `/opt/tide`, config in `/etc/tide/config.yaml`) and
@@ -55,8 +61,11 @@ Whichever way:
   the public address;
 - SQLite on a durable disk for one node, or `TIDE_DATABASE__DRIVER=postgres`
   with `TIDE_DATABASE__DSN` for several;
-- the gateway deployed as in `gateway/deploy/README.md`, and
-  `TIDE_WORKERS__LLM__GATEWAY_URL` pointing at it. When several
+- the gateway started as in [Deploy to production](../howtos/deploy-to-production.md#3-start-the-gateway),
+  `TIDE_WORKERS__LLM__GATEWAY_URL` pointing at it, and the same
+  `TIDE_GATEWAY_SERVICE_SECRET` on the runtime and the gateway: without it
+  the gateway refuses the calls made for users who come through an API
+  key. When several
   environments share one gateway, `TIDE_WORKERS__LLM__APP_NAMESPACE`
   (`production`, `staging`) prefixes each app id the gateway sees, on
   model calls and on agent-turn traces alike (`production/assistant`).

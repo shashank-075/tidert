@@ -1,0 +1,30 @@
+{
+  "title": "Modules",
+  "defaultOpen": true,
+  "pages": [
+    "index",
+    "agent_spawn",
+    "appdb",
+    "bash",
+    "browser",
+    "channels",
+    "context_builder",
+    "database",
+    "decide",
+    "eventemitter",
+    "filesystem",
+    "http",
+    "image",
+    "llm_provider",
+    "lsp",
+    "mcp",
+    "memory",
+    "connector",
+    "rag",
+    "scheduler",
+    "vcs",
+    "web",
+    "whatsapp",
+    "workspace"
+  ]
+}

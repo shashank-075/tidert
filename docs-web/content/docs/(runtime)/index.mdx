@@ -1,0 +1,65 @@
+---
+title: TideRT
+description: The open-source backend for AI agents. Describe your agents in a manifest; TideRT runs them behind an API, with durable sessions, your end users, MCP tools, human approvals, channels and a model gateway that tracks the cost of every customer.
+sidebar_label: Overview
+---
+
+<Cards>
+  <Card icon={<Boxes />} title="Runtime" href="/docs/install">
+    Run agents as a service: sessions, tools, memory, multi-agent work, approvals and sandboxing.
+  </Card>
+  <Card icon={<Waypoints />} title="Model gateway" href="/docs/gateway/gateway-index">
+    One API for every provider, failover, quotas per user, and the cost and trace of every call.
+  </Card>
+  <Card icon={<Plug />} title="Developer API" href="/docs/api/api-index">
+    Connect your web, desktop or terminal app over plain HTTP and Server-Sent Events.
+  </Card>
+  <Card icon={<BookOpen />} title="Reference" href="/docs/reference/modules/http">
+    Every module, tool and option of the manifest.
+  </Card>
+</Cards>
+
+## Your first agent in two minutes
+
+```yaml title="hello/app.yaml"
+schema_version: 1
+
+app:
+  app_id: hello
+  name: Hello
+  version: "0.1.0"
+
+runtime:
+  mode: conversation
+
+agents:
+  - id: main
+    role: worker
+    brain:
+      provider: openai
+      backend: openai_compat
+      model: gpt-4.1
+      config:
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
+    system_prompt: You are a helpful assistant. Be concise.
+```
+
+```bash
+tided lint hello
+tide install ./hello
+tide secret set hello OPENAI_API_KEY
+tide chat hello
+```
+
+Any OpenAI-compatible endpoint works the same way: change `base_url`,
+`model` and the key (Ollama: `http://localhost:11434/v1`).
+
+## Where to start
+
+<Cards>
+  <Card title="Install" href="/docs/install">Run the runtime, the gateway and the dashboard with one command.</Card>
+  <Card title="Getting started" href="/docs/language/getting-started">Write a first manifest, step by step.</Card>
+  <Card title="Get started with the gateway" href="/docs/gateway/get-started">Add a provider, a key and a model, and see the first call's cost.</Card>
+  <Card title="Connect your product" href="https://github.com/tidert/tidert/tree/main/runtime/examples/connect-your-product">A small shop with its own users and tools over MCP.</Card>
+</Cards>

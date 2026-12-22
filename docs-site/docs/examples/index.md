@@ -6,8 +6,8 @@ title: Examples
 # Examples
 
 Working YAMLs, each written against the real compiler and module
-behavior. The full collection (with deeper context) lives in
-[language/15-examples.md](../language/15-examples.md); this
+behavior. The full collection, with deeper context, is in
+[Language examples](../language/15-examples.md); this
 section is the curated subset that backs the doc's recipes.
 
 ## Smallest possible app
@@ -24,7 +24,7 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen25-7b-gpu:latest
+      model: qwen2.5:7b
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
@@ -51,7 +51,7 @@ authoring a new YAML.
 
 For production-shape apps (multi-agent, knowledge bases, channels, sandboxed
 MCP, credentialed brains), see
-[language/15-examples.md](../language/15-examples.md). Each example
+[Language examples](../language/15-examples.md). Each example
 there names the modules it requires, the credentials it expects,
 and the deploy command.
 

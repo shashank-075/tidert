@@ -1,0 +1,15 @@
+{
+  "title": "Runtime in YAML",
+  "defaultOpen": true,
+  "pages": [
+    "index",
+    "credentials",
+    "hooks",
+    "middleware",
+    "workdir-sandbox",
+    "user-skills",
+    "multimodal",
+    "tool-chaining",
+    "tool-search"
+  ]
+}

@@ -2803,6 +2803,954 @@ The most reliable check for any YAML in these docs:
 
 
 ========================================================================
+# Access: API keys, runtime tokens and the admin key
+Source: https://tidert.dev/docs/gateway/access
+========================================================================
+
+# Access
+
+Three kinds of callers reach the gateway, each with its own credential.
+
+| Caller | Credential | Who the calls belong to |
+| --- | --- | --- |
+| Your backend, a script, an SDK, a coding tool | A gateway API key, `sk-tide-…` | The key's owner. |
+| The TideRT runtime | A short-lived token signed by the runtime | The user the runtime names in the token. |
+| You, in the dashboard or the admin API | The admin key, `TIDE_GATEWAY_ADMIN_KEY` | `admin`. |
+
+## API keys
+
+API keys are off until `TIDE_GATEWAY_API_KEYS_ENABLED=1`. Without it the
+API Keys page answers `404 page not found`.
+
+![API keys: every key, its owner, prefix, scopes and status](/img/gateway/api-keys.webp)
+
+**API Keys → New key** creates a key that belongs to you. The token is shown
+once, on the next screen; the gateway keeps only its SHA-256 hash, and the
+list shows its prefix.
+
+![The New API key dialog](/img/gateway/dialog-apikey.webp)
+
+A key carries **scopes**. A call outside them is refused with `403` and the
+code `forbidden_scope`:
+
+| Scope | Allows |
+| --- | --- |
+| `chat:write` | `POST /v1/chat/completions` |
+| `models:read` | `GET /v1/models` |
+| `usage:read` | `GET /v1/usage/*`: the key owner's own usage |
+| `audio:write` | Transcription, speech and translation |
+| `images:write` | Image generation and edits |
+| `videos:write` | Video generation |
+| `realtime:write` | `GET /v1/realtime`, voice over WebSocket |
+| `decisions:write` | `POST /v1/decisions` |
+| `evals:run` | `/v1/evals/*`, for a replay runner (enterprise) |
+| `keys:read`, `keys:manage` | List, create, revoke and rotate keys from a program |
+
+`chat:write` and `models:read` are the defaults. A key expires after 365
+days unless you choose otherwise: 0 means never, and 5 years is the most.
+
+The same thing through the API, with the admin key or a signed-in user's token:
+
+```bash
+curl -X POST http://127.0.0.1:8002/v1/api-keys \
+  -H "Authorization: Bearer $TIDE_GATEWAY_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Support assistant (production)", "expires_days": 365}'
+```
+
+The answer holds `token` (shown this once), `id`, `prefix`, `scopes` and
+`expires_at`.
+
+The **All keys** tab lists everyone's keys with their 30-day usage; **Your
+keys** lists only yours. Revoked keys stay listed when you tick **include
+revoked**.
+
+### Use a key
+
+Send it as a bearer token. Any OpenAI client works:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8002/v1", api_key="sk-tide-…")
+reply = client.chat.completions.create(
+    model="default",
+    messages=[{"role": "user", "content": "Hello"}],
+    extra_headers={"X-Runtime-App-Id": "support-assistant"},
+)
+```
+
+The calls count against the plan of the key's owner. Add the
+[attribution headers](./monitor.md#attribute-every-call) so that they show under
+the right app and session.
+
+## Runtime tokens
+
+The runtime does not use API keys. For each model call it signs a short-lived
+token (a JWT) naming the user and the audience `runtime-gateway`; the gateway
+checks it against the runtime's published keys. The quickstart sets both
+sides:
+
+```yaml
+runtime:
+  environment:
+    TIDE_AUTH__GATEWAY_TOKENS__ENABLED: "true"
+    TIDE_WORKERS__LLM__GATEWAY_URL: http://127.0.0.1:8002
+gateway:
+  environment:
+    TIDE_GATEWAY_AUTH_ISSUERS: '[{"issuer":"http://127.0.0.1:8000","jwks_url":"http://127.0.0.1:8000/.well-known/jwks.json","audience":"runtime-gateway"}]'
+```
+
+`TIDE_GATEWAY_AUTH_ISSUERS` is a list: add an entry for each runtime, or for
+your own identity provider, so that its users' tokens are accepted too.
+Because the user comes from the token, every call an agent makes is counted
+against the right person's plan, with no key per user.
+
+## The admin key
+
+`TIDE_GATEWAY_ADMIN_KEY` signs you into the dashboard and authorizes the admin
+API (`/admin/*`). Treat it like a root password: anyone who holds it can read
+usage, change plans and add credentials. The quickstart generates a random one
+in `deploy/quickstart/.env`.
+
+The dashboard runs in the browser, so the gateway must allow its origin:
+`TIDE_GATEWAY_CORS_ALLOW_ORIGINS` lists them, separated by commas.
+
+
+========================================================================
+# Gateway configuration
+Source: https://tidert.dev/docs/gateway/configuration
+========================================================================
+
+# Gateway configuration
+
+The gateway reads its configuration from environment variables. Everything
+else (providers, keys, models, routes, plans, alerts, settings) lives in its
+database and is changed from the dashboard or the admin API, without a restart.
+
+## Required
+
+| Variable | |
+| --- | --- |
+| `TIDE_GATEWAY_DATABASE_URL` | `sqlite:/data/gateway.db` for one machine, or a `postgres://` URL. Run several instances on the same PostgreSQL to scale out. |
+| `TIDE_GATEWAY_MASTER_KEY` | Encrypts every provider key and alert channel. Keep it safe and never change it: stored keys cannot be read without it. |
+| `TIDE_GATEWAY_ADMIN_KEY` | Signs into the dashboard and authorizes `/admin/*`. |
+
+The quickstart's `up.sh` generates the two keys at random.
+
+## Server
+
+| Variable | Default | |
+| --- | --- | --- |
+| `TIDE_GATEWAY_ADDR` | `:8002` | Listen address. |
+| `TIDE_GATEWAY_TLS_CERT_FILE`, `TIDE_GATEWAY_TLS_KEY_FILE` | | Serve HTTPS directly. |
+| `TIDE_GATEWAY_CORS_ALLOW_ORIGINS` | local dashboard ports | Origins allowed to call the gateway from a browser, separated by commas. Add your dashboard's. |
+| `TIDE_GATEWAY_MAX_REQUEST_BYTES` | 20 MB | Largest request body. |
+| `TIDE_GATEWAY_WRITE_S` | 600 | Longest response, in seconds; streams of long answers need it. |
+| `TIDE_GATEWAY_TRUST_PROXY_HEADERS` | off | Set to `1` behind a reverse proxy, so that client IPs come from its headers. |
+| `TIDE_GATEWAY_LOG_LEVEL` | `info` | |
+
+## Features
+
+| Variable | Default | |
+| --- | --- | --- |
+| `TIDE_GATEWAY_TRACES` | off | `true` records every call as a trace. |
+| `TIDE_GATEWAY_TRACES_CONTENT` | off | `true` also records the messages and tool inputs and outputs. |
+| `TIDE_GATEWAY_TRACES_RETENTION_DAYS` | 7 | How long traces are kept. |
+| `TIDE_GATEWAY_API_KEYS_ENABLED` | off | `1` turns on gateway API keys. |
+| `TIDE_GATEWAY_MODELS_PUBLIC` | off | `1` serves `GET /v1/models` without a key. |
+| `TIDE_GATEWAY_DASHBOARD_URL` | | The dashboard's address, for links in alerts. |
+| `TIDE_GATEWAY_ALERTS_INTERVAL_S` | 60 | How often alert rules are checked. |
+
+## Spend
+
+| Variable | Default | |
+| --- | --- | --- |
+| `TIDE_GATEWAY_GLOBAL_COST_CAP_USD` | 0 (none) | A cap on the whole gateway's spend. |
+| `TIDE_GATEWAY_GLOBAL_COST_PERIOD` | `monthly` | Or `daily`. |
+
+## Authentication
+
+| Variable | |
+| --- | --- |
+| `TIDE_GATEWAY_AUTH_ISSUERS` | A JSON list of token issuers to trust, each with `issuer`, `jwks_url` and `audience`. The runtime is one; your identity provider can be another. |
+
+## Network safety
+
+The gateway refuses to call loopback, private and cloud metadata addresses,
+so that a provider URL cannot be used to reach your internal network.
+
+| Variable | |
+| --- | --- |
+| `TIDE_GATEWAY_ALLOW_LOOPBACK` | `1` allows `127.0.0.1` and `localhost`, for a model on the same machine. |
+| `TIDE_GATEWAY_ALLOWED_PRIVATE_HOSTS` | Hosts, IPs or CIDR ranges on your private network that providers may use, separated by commas. |
+
+Metadata hosts and the `.internal` and `.local` domains stay blocked whatever
+you set.
+
+## Monitoring the gateway itself
+
+| Variable | |
+| --- | --- |
+| `TIDE_GATEWAY_METRICS_TOKEN` | Serves Prometheus metrics on `GET /metrics`, behind this bearer token. |
+| `TIDE_GATEWAY_METRICS_PUBLIC` | `1` serves `/metrics` without a token. |
+
+`GET /healthz` answers while the process runs. `GET /readyz` reports whether
+the database is reachable and how many provider keys are healthy:
+
+```json
+{"status": "ready", "db": true, "healthy_credentials": 5, "issues": []}
+```
+
+
+========================================================================
+# Model gateway
+Source: https://tidert.dev/docs/gateway/gateway-index
+========================================================================
+
+# Model gateway
+
+The TideRT gateway sits between your agents and the model providers. Every
+model call goes through it, so it is the one place where you choose which
+models exist, hold the provider keys, decide who may spend how much, and see
+what every call did and cost.
+
+![The gateway dashboard: spend, requests, tokens and active users over the last 30 days](/img/gateway/overview.webp)
+
+## What it does
+
+| Feature | What you get |
+| --- | --- |
+| **One API for every provider** | Clients call an OpenAI-compatible API (`/v1/chat/completions`, `/v1/models`) with a stable alias such as `default` or `fast`. The gateway turns the alias into a real model at a real provider. |
+| **Keys stay in one place** | Provider keys are encrypted at rest and never leave the gateway. The dashboard only ever shows masked values. |
+| **Failover** | An alias can have several routes, possibly at different providers. When the first one fails, the next one answers, and a route that keeps failing is set aside until it recovers. |
+| **Cost per call** | Each call is priced from the tokens it used and the prices you set, then attributed to a user, an app, a session and an agent. |
+| **Plans and quotas** | Plans cap requests, tokens or dollars per minute, hour, day, week or month. A call past the cap is refused with `429` before it reaches a provider. |
+| **Traces** | Every call, and every step an agent reports, can be recorded and opened in the dashboard: the messages, the tool calls, the context size and what each part cost. |
+
+The gateway is a single Go binary (`tide-gateway`) with its own database
+(SQLite for one machine, PostgreSQL for several instances). The dashboard is a
+separate web app that talks to the gateway's admin API.
+
+## How the runtime uses it
+
+The TideRT runtime does not hold provider keys. Its workers send every model
+call to the gateway (`TIDE_WORKERS__LLM__GATEWAY_URL`), signed with a
+short-lived token that the runtime issues and the gateway checks against the
+runtime's public keys (`TIDE_GATEWAY_AUTH_ISSUERS`). The quickstart wires both
+sides for you.
+
+Other clients, such as your own backend, a script or a coding tool, call the
+same API with a gateway API key.
+
+`/v1/messages` (the Anthropic Messages API), `/v1/responses` and
+`/v1/embeddings` are on `main` and ship in the release after v0.5.0.
+
+## In this section
+
+- [Get started](./get-started.md): run the gateway, add a provider, a key and a model, and make the first call.
+- [Monitor](./monitor.md): the Overview, Traces, Sessions, Usage, Users and Apps pages, and the headers that attribute a call.
+- [Providers, models and routing](./models-and-routing.md): credentials, prices, failover and credential tiers.
+- [Plans and quotas](./plans-and-quotas.md): limits per user and what a refused call looks like.
+- [Access](./access.md): API keys and their scopes, runtime tokens, the admin key.
+- [Alerts and analysis](./operate.md): alerts, pivot tables, comparisons, experiments, audit and settings.
+- [Configuration](./configuration.md): every environment variable that matters.
+
+## Open source and enterprise
+
+Everything on these pages is Apache-2.0, except three parts that belong to the
+enterprise edition and are marked as such: Stripe billing and products, margins
+on top of the provider cost, and evaluation runs (the Replays page).
+
+
+========================================================================
+# Get started with the gateway
+Source: https://tidert.dev/docs/gateway/get-started
+========================================================================
+
+# Get started with the gateway
+
+This page takes you from nothing to a first call that you can see, with its
+cost, in the dashboard. It takes about ten minutes.
+
+## 1. Run the gateway and its dashboard
+
+The quickstart starts the runtime, the gateway and the dashboard together:
+
+```bash
+git clone https://github.com/tidert/tidert.git
+cd tidert/deploy/quickstart
+./up.sh
+```
+
+| Service | Address |
+| --- | --- |
+| Gateway API | `http://127.0.0.1:8002` |
+| Dashboard | `http://127.0.0.1:8080` |
+| Admin key, to sign in | `TIDE_GATEWAY_ADMIN_KEY` in `deploy/quickstart/.env` |
+
+Two features are off by default. Turn them on before you go further, or
+the Traces page stays empty and the API Keys page answers `404 page not found`.
+Create `deploy/quickstart/compose.override.yaml`:
+
+```yaml
+services:
+  gateway:
+    environment:
+      TIDE_GATEWAY_TRACES: "true"
+      TIDE_GATEWAY_TRACES_CONTENT: "true"
+      TIDE_GATEWAY_API_KEYS_ENABLED: "1"
+```
+
+then run `docker compose up -d gateway` again. `TIDE_GATEWAY_TRACES_CONTENT`
+also records the messages themselves; leave it out if your prompts must not be
+stored. Traces are kept 7 days (`TIDE_GATEWAY_TRACES_RETENTION_DAYS`).
+
+Open the dashboard and sign in with the admin key.
+
+## 2. Add a provider
+
+A provider is an upstream API: OpenAI, Anthropic, Mistral, a local Ollama, an
+aggregator. Go to **Providers → New provider**.
+
+![The New provider dialog](/img/gateway/dialog-provider.webp)
+
+- **Slug** is the provider's id everywhere else (`openai`, `mistral`).
+- **Auth type** decides which fields its credentials will have: one API key,
+  a key in a custom header, basic auth, several fields, OAuth, cloud accounts
+  (AWS Bedrock, Vertex AI, Azure OpenAI).
+- **Compat dialect** is the API the provider speaks. With `openai` or
+  `anthropic` the calls go to that vendor's own endpoint. For any other
+  OpenAI-compatible API (Mistral, Groq, OpenRouter, vLLM, Ollama…) pick
+  `openai_compat` and fill **Base URL**, which is only used by that dialect.
+
+:::note Local providers
+The gateway refuses to call loopback and private addresses, so that a stored
+URL cannot be used to reach your internal network. To call a model on the same
+machine (Ollama on `127.0.0.1:11434`), set `TIDE_GATEWAY_ALLOW_LOOPBACK=1`. For
+a model on your private network, list its hosts, IPs or CIDR ranges in
+`TIDE_GATEWAY_ALLOWED_PRIVATE_HOSTS`.
+:::
+
+## 3. Add its key
+
+Go to **Credentials → Add credential**, pick the provider, give the key a label
+and a tier, and paste it.
+
+![The New credential dialog, with the pro tier selected](/img/gateway/dialog-credential.webp)
+
+The key is encrypted with the gateway's master key (`TIDE_GATEWAY_MASTER_KEY`)
+before it is stored. From now on the dashboard only shows a masked value.
+
+The **tier** (`free`, `pro`, `enterprise` or your own) is a label that plans can
+filter on: see [Plans and quotas](./plans-and-quotas.md). If you have no plans
+yet, any tier works.
+
+## 4. Add a model
+
+Go to **Models → New model**. The **alias** is the name your clients send; the
+**real model id** is what the gateway sends to the provider. When the provider
+lists its models, the field suggests them.
+
+![The New model alias dialog](/img/gateway/dialog-model.webp)
+
+Prices are in dollars **per 1,000 tokens**. They are what the gateway uses to
+compute the cost of each call. Leave cache prices at 0 if the provider does not
+bill them.
+
+A plain setup needs nothing more: one provider, one credential and one model
+are enough to serve calls. Routes and plans come later.
+
+## 5. Create an API key
+
+Go to **API Keys → New key**, give it a name and keep the default scopes
+(`chat:write` and `models:read`).
+
+![The New API key dialog with its scopes](/img/gateway/dialog-apikey.webp)
+
+The token (`sk-tide-…`) is shown once. Keep it somewhere safe.
+
+## 6. Make a call
+
+```bash
+curl http://127.0.0.1:8002/v1/chat/completions \
+  -H "Authorization: Bearer $TIDE_KEY" \
+  -H "Content-Type: application/json" \
+  -H "X-Runtime-App-Id: support-assistant" \
+  -H "X-Runtime-Session-Id: demo-1" \
+  -d '{"model": "default", "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+The answer is a standard chat completion. Two response headers tell you how it
+was served: `X-Runtime-Provider` (the provider that answered) and
+`X-Runtime-Attempts` (how many routes were tried).
+
+Any OpenAI SDK works the same way: set its base URL to
+`http://127.0.0.1:8002/v1` and its API key to your `sk-tide-…` token.
+
+## 7. See it in the dashboard
+
+Open **Traces**. The call is there with its app (`support-assistant`), its
+session, its user and its cost. With 42 input tokens and 19 output tokens at
+$0.15 and $0.60 per 1k, the trace shows **$0.0177**.
+
+![The Traces page](/img/gateway/traces.webp)
+
+Next: [Monitor](./monitor.md) explains every page you can now use.
+
+
+========================================================================
+# Providers, models and routing
+Source: https://tidert.dev/docs/gateway/models-and-routing
+========================================================================
+
+# Providers, models and routing
+
+Four pages decide where a call goes: **Providers** (the upstream APIs),
+**Credentials** (their keys), **Models** (the aliases your clients call, and
+their prices) and **Routing** (which key serves which alias, in which order).
+Every change takes effect on the next request, without a restart.
+
+## Providers
+
+![Providers](/img/gateway/providers.webp)
+
+A provider has a slug, an auth type and a compat dialect.
+
+| Auth type | Credential fields |
+| --- | --- |
+| `api_key` | One key, sent as a bearer token. OpenAI, Anthropic, DeepSeek and most others. |
+| `api_key_header` | One key, sent in a header you name. |
+| `basic_auth` | User and password. |
+| `multi_field` | Several fields, for providers that need more than one secret. |
+| `oauth2` | An OAuth client. |
+| `aws_bedrock`, `vertex_ai`, `azure_openai` | The cloud account's own fields. |
+| `claude_code`, `github_copilot` | A subscription signed in through its own flow. |
+| `custom` | Free-form fields. |
+
+The **compat dialect** is the API the provider speaks: `openai`, `anthropic`,
+`openai_compat`, `bedrock`, `vertex_ai`, `azure` or `custom`. A **Base URL** is
+only used with `openai_compat`; that is the dialect for any OpenAI-compatible
+endpoint, such as Mistral, Groq, OpenRouter, vLLM or Ollama.
+
+Two billing options sit on the provider:
+
+- **The provider returns each call's cost in its answer** – for aggregators
+  such as OpenRouter or Vercel AI Gateway, the gateway bills what they
+  charged instead of computing it from your prices.
+- **Forward prompt cache markers** – passes the client's `cache_control`
+  markers through, for routers that cache Anthropic prompts.
+
+The base URL of a provider cannot move to another host while it has active
+credentials: revoke or rotate them first, so that a key is never sent to a host
+it was not meant for.
+
+## Credentials
+
+![Credentials: masked values, tier, plans that use each key, and dispatch state](/img/gateway/credentials.webp)
+
+Each credential is encrypted with its own data key, itself encrypted with
+the gateway's master key (`TIDE_GATEWAY_MASTER_KEY`). The dashboard
+receives masked values only; nothing can read a key back once stored.
+
+Each row shows the credential's **tier**, the plans that can use it, whether it
+is idle or serving, and how many calls it has handled. The row actions test the
+key against the provider, rotate it, change its tier, disable it and delete it.
+
+## Models
+
+![Models: aliases, providers, real model ids and prices per 1k tokens](/img/gateway/models.webp)
+
+A model is an **alias** that clients send in the `model` field, bound to a
+provider and a **real model id**. `GET /v1/models` lists the aliases, with
+their description, context window and prices, so that client apps can build a
+model picker.
+
+| Field | Meaning |
+| --- | --- |
+| Kind | `chat`, or an audio, image or video modality, which decides the endpoint it serves. |
+| $/1k input, output | The token prices used to compute each call's cost. |
+| $/1k cache read, cache write | Prices for cached input. Leave 0 when the provider does not bill them. |
+| $ per minute | Audio and video models. |
+| $ per image, $ per web search | Image models and models with built-in search. |
+| Long-prompt prices | Higher prices that apply to the whole request once its input passes a size. |
+| Cost source | Your prices, or what the provider charged when it says so. |
+| Price multiplier | Multiplies the cost before it is billed (1 = the cost). |
+| Margin % | *Enterprise.* Added on top of the cost. Empty uses the gateway default from Settings. |
+| Context window, max output | Shown to clients; also used by the dashboard to plot context use. |
+| Reasoning | Marks models that think before they answer. |
+
+The **Test** button in the dialog sends a short message through the model
+before you save it.
+
+A model with billing history cannot be deleted, because its past calls still
+refer to it: **archive** it instead. It disappears from `/v1/models` and its
+history stays.
+
+## Routing
+
+![Routing: routes per alias in priority order, with their health](/img/gateway/routing.webp)
+
+Without any route, an alias is served by a credential of its own provider.
+Routes let you choose:
+
+- **which credential** serves an alias, and in which order: priority 0 is the
+  primary, then 1, 2 and so on;
+- **another provider** as a fallback (`cross-provider`): the route carries its
+  own provider and real model id, so `default` can be `gpt-6-luna` at OpenAI
+  and fall back to `claude-sonnet-5.5` at Anthropic.
+
+![Adding a route](/img/gateway/dialog-route.webp)
+
+### What happens when a route fails
+
+The gateway tries the routes in priority order and returns the first answer.
+The `X-Runtime-Attempts` response header says how many routes it tried and
+`X-Runtime-Provider` which one answered.
+
+A route that fails too many times in a row is marked **blocked** and skipped.
+How many failures that takes depends on its credential's
+[category](#categories): 3 for `pro` keys, 1 for `free` keys. In the background
+the gateway probes blocked routes with a one-token call and unblocks them when
+they answer again. You can also act by hand:
+
+| Action | Effect |
+| --- | --- |
+| Probe | Checks the route now. |
+| Test | Sends a real message through it. |
+| Unblock now | Puts it back in rotation immediately. |
+| Make primary | Moves it to priority 0. |
+
+With a `pro` primary route pointing at an unreachable host and a working route
+behind it, the first three calls answer with `X-Runtime-Attempts: 3`; from the
+fourth, the dead route is blocked and calls answer in one attempt.
+
+## Categories
+
+![Credential categories: how each tier handles failures](/img/gateway/categories.webp)
+
+A category is a tier of credentials, with its own failure policy:
+
+| Category | Fails before block | Cooldown | Max attempts |
+| --- | --- | --- | --- |
+| `free` | 1 | 30 s | 10 |
+| `pro` | 3 | 30 s | 3 |
+| `enterprise` | 5 | 60 s | 5 |
+
+Free keys are blocked on their first error and the gateway moves on, trying up
+to 10 alternatives, so that a rate-limited free key never reaches the caller.
+Paid keys are given more chances before they are set aside. You can edit these
+values and add your own categories.
+
+Plans use categories to decide which keys their users may consume: see
+[Plans and quotas](./plans-and-quotas.md).
+
+
+========================================================================
+# Monitor calls, sessions and spend
+Source: https://tidert.dev/docs/gateway/monitor
+========================================================================
+
+# Monitor calls, sessions and spend
+
+The **Monitor** pages answer three questions: what is happening right now,
+where did the money go, and what exactly did this agent do. The screenshots
+on this page come from a gateway in production; names, emails and messages
+were replaced before they were taken.
+
+Every page has the same period picker (24 h to all time, or a custom range)
+and a **vs previous** switch that compares each figure with the period before.
+
+## Attribute every call
+
+The gateway always knows **who** called: the owner of the API key, or the
+user named in the runtime's token. Everything else comes from request headers,
+which the TideRT runtime sets for you and which any other client can send:
+
+| Header | What it groups calls by |
+| --- | --- |
+| `X-Runtime-App-Id` | The app or product. Falls back to `X-App-Id`, then `X-Title`. |
+| `X-Runtime-Session-Id` | One conversation. Falls back to `X-Session-Id`. |
+| `X-Runtime-Run-Id` | One run of an agent inside a session. |
+| `X-Runtime-Agent-Id` and `X-Runtime-Agent-Role` | Which agent made the call, in a multi-agent app. |
+| `X-Runtime-End-User` | The end user behind a project identity, when one key serves many people. |
+| `X-Runtime-Version`, `X-Runtime-Experiment`, `X-Runtime-Variant` | A release or an A/B test, compared on the Experiments page. |
+| `traceparent` | Joins the call to an existing W3C trace. |
+
+The older `X-TideRT-` prefix is still accepted for each of them.
+
+## Overview
+
+![Overview: spend, requests, tokens, active users and cache, with the live panel](/img/gateway/overview.webp)
+
+The top row sums the period: spend, requests, tokens (input, output and how
+much was read from the provider's cache) and active users. Below it, four tabs:
+
+- **Live** – calls in flight, calls per minute, spend and latency over the last
+  60 seconds, and the conversations that made a model call in the last
+  5 minutes.
+- **Anomalies** – users whose spend yesterday was far from their usual level
+  over the 14 days before.
+- **Spend cap** – progress towards the gateway-wide cap, when one is set
+  (`TIDE_GATEWAY_GLOBAL_COST_CAP_USD`).
+- **Health** – the gateway's own services and the state of each provider key.
+
+Further down: spend per day, the top users by spend and the spend by app.
+
+![Spend per day, top users and spend by application](/img/gateway/overview-2.webp)
+
+## Traces
+
+![The Traces list, filtered on one model](/img/gateway/traces.webp)
+
+A trace is one turn: the user's message and every model call and tool call it
+caused. The list shows who, which app, how long, how many steps, how many
+errors and what it cost. Filter it by user, app, session, model or errors only,
+or search inside the recorded content.
+
+The **Tools**, **Models**, **Failures** and **Feedback** tabs above the list
+regroup the same calls: which tools fail or flood the context, which models are
+slow, every failed step, and the ratings users gave.
+
+### One trace
+
+![A trace: the waterfall of model and tool calls, with cost and context size](/img/gateway/trace.webp)
+
+The header sums the turn and points out what stands out: failures, a tool
+called many times, the share of input read from cache, the peak context and the
+slowest call. The waterfall shows each step on a time axis, with its cost and
+how much context it added. Click a step to see its input and output (when
+`TIDE_GATEWAY_TRACES_CONTENT=true`).
+
+The **Context** tab plots the context sent on each model call against the
+model's window:
+
+![Context sent on each model call](/img/gateway/trace-context.webp)
+
+The **Cost** tab splits the money by agent, by model, and between fresh input,
+cache reads, cache writes and output:
+
+![Cost split by agent, by model and by token kind](/img/gateway/trace-cost.webp)
+
+**Add this turn to a dataset** saves it for later analysis, and **Export JSON**
+downloads the whole trace.
+
+## Sessions
+
+![Sessions: one row per conversation](/img/gateway/sessions.webp)
+
+A session is a whole conversation: all the traces sent with the same
+`X-Runtime-Session-Id`. The list shows its user, app, turns, agents, tokens,
+cost and errors.
+
+A session page starts with **why it cost what it cost**: the split between the
+answers the user saw and the calls the agent made for itself (summaries, titles),
+what could be saved, and whether the cache worked.
+
+![A session: what the cost is made of, and what could be saved](/img/gateway/session.webp)
+
+Below, the context sent on every call over the whole conversation, the cost of
+each message, and every model call in order:
+
+![Context over the conversation and every model call](/img/gateway/session-2.webp)
+
+## Usage
+
+![Usage: billed amount, provider cost, margin and cost per request](/img/gateway/usage.webp)
+
+Usage is the accounting view, refreshed every minute: what your users were
+billed, what the providers charged, the margin between them, and the cost per
+request. Then timelines and top lists by user, provider and model, latency
+percentiles per provider, errors per provider and an hour-by-weekday heatmap.
+Every table can be exported.
+
+![Tokens by provider and by model, cost timeline and latency per provider](/img/gateway/usage-2.webp)
+
+## Users
+
+![Users: everyone the gateway served, with their plan](/img/gateway/users.webp)
+
+Every person who made a call, with their plan, their wallet and when they were
+first and last seen. A user's page shows their quota counters for every window,
+lets you move them to another plan or reset their counters, and projects their
+spend for the rest of the period.
+
+![One user: plan, live quota counters and prepaid wallet](/img/gateway/user.webp)
+
+## Apps
+
+![Apps: requests, tokens, cost, users, agents and sessions per app](/img/gateway/apps.webp)
+
+One row per `X-Runtime-App-Id`, with its requests, tokens, cost, users, agents,
+sessions and average latency. Open an app to see its own users, agents and
+conversation depth.
+
+
+========================================================================
+# Alerts, analysis and settings
+Source: https://tidert.dev/docs/gateway/operate
+========================================================================
+
+# Alerts, analysis and settings
+
+## Alerts
+
+![Alerts: rules, channels and what was sent](/img/gateway/alerts.webp)
+
+An alert is a **rule** that the gateway checks in the background, and a
+**channel** it tells when the rule crosses its threshold, and again when it is
+back under.
+
+**Channels** are a webhook, a Slack incoming webhook, or a Telegram bot (its
+token from BotFather and the chat id to post in). **Send a test** checks a
+channel right away. Their URLs and tokens are encrypted like provider keys.
+
+**Rules** watch one of four things over a window of minutes:
+
+| Watch | Fires when |
+| --- | --- |
+| Failed steps | Tool calls, model calls and turns that ended on an error reach the threshold. |
+| Spend | What model calls cost reaches the threshold, in dollars. |
+| Problems agents report | An agent reports a problem with its `report_problem` tool. Every new report is sent while the rule fires. |
+| Bad ratings | Your application sends a rating of -1 to `/v1/feedback`. Every new one is sent while the rule fires. |
+
+A rule can be limited to one app and can remind you every few minutes while
+it stays above the threshold.
+
+![The New alert rule dialog](/img/gateway/dialog-rule.webp)
+
+Set `TIDE_GATEWAY_DASHBOARD_URL` to the dashboard's address so that each alert
+links to the traces behind it. Rules are checked every 60 seconds
+(`TIDE_GATEWAY_ALERTS_INTERVAL_S`). **What was sent** keeps every alert with
+the channel's answer.
+
+Failed steps, reports and ratings come from traces, so these rules need
+`TIDE_GATEWAY_TRACES=true`.
+
+Through the API:
+
+```bash
+curl -X POST http://127.0.0.1:8002/admin/alerts/channels \
+  -H "Authorization: Bearer $TIDE_GATEWAY_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Ops webhook", "kind": "webhook", "secret": "https://hooks.example.com/tide-alerts"}'
+
+curl -X POST http://127.0.0.1:8002/admin/alerts/rules \
+  -H "Authorization: Bearer $TIDE_GATEWAY_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Spend above $20 in an hour", "kind": "cost", "threshold": 20,
+       "window_minutes": 60, "channel_id": 1, "repeat_minutes": 60}'
+```
+
+`kind` is `failures`, `cost`, `reports` or `bad_feedback`. For a channel, the
+URL or bot token goes in `secret`; a Telegram channel also takes the chat id
+in `target`.
+
+## Analyze
+
+### Pivot
+
+![Pivot table: tokens by provider and model](/img/gateway/pivot.webp)
+
+Cross any two dimensions (user, app, provider, model, day, served-by…) on any
+measure (cost, requests, tokens, errors, cache hits, failovers). The presets
+on top are the questions people ask most: cost per user and app, requests per
+app and day, tokens per provider and model.
+
+### Compare
+
+![Compare: re-price past traffic on other models](/img/gateway/compare.webp)
+
+Pick an alias and up to 12 other models: the gateway re-prices the alias's
+real traffic over the window at each candidate's prices, so you see what the
+same work would have cost elsewhere.
+
+### Experiments
+
+![Experiments: cost per message by version, and every experiment](/img/gateway/experiments.webp)
+
+Calls sent with `X-Runtime-Version` are plotted as cost per message for each
+release; calls sent with `X-Runtime-Experiment` and `X-Runtime-Variant` are
+grouped by experiment and compared variant by variant.
+
+### Datasets and replays
+
+A **dataset** is a set of past conversations kept as test cases. Add one from
+a trace, a session, a failure or a bad rating with **Add to a dataset**.
+
+A **replay** (enterprise) plays a dataset again on a new version of your
+agent, and shows each message beside what it cost and did the first time.
+
+## Audit
+
+![Audit: the timeline of plan, model and provider changes](/img/gateway/audit.webp)
+
+The timeline of plan, model and provider changes: what was created, modified
+or removed, and when. It can be filtered by kind and exported.
+
+## Diagnostics
+
+![Diagnostics: system info, cache reload and one-shot tests](/img/gateway/diagnostics.webp)
+
+Probes that never touch live traffic: the process's memory and CPU, counts of
+providers, models, credentials, routes and plans, a **reload** that applies a
+change made directly in the database without a restart, and a one-shot test
+call to any alias or route.
+
+## Settings
+
+![Settings, applied on the next request](/img/gateway/settings.webp)
+
+Settings apply on the next request, without a restart, except the ones marked
+**restart required**. Some are marked **not wired**: they are shown but have no
+effect yet. Today that is the response cache, the cross-provider failover
+tuning and the auto-truncation settings. Failover itself works; only its
+tuning knobs are not wired. **Default margin** (enterprise) is the margin
+added to models that have none of their own.
+
+
+========================================================================
+# Plans and quotas
+Source: https://tidert.dev/docs/gateway/plans-and-quotas
+========================================================================
+
+# Plans and quotas
+
+A **plan** sets how much each of its users may consume, and which provider
+keys they may consume it from. Every user has exactly one plan: the one you
+assign, or else the **default plan**.
+
+![Plans: a default free plan and a pro plan](/img/gateway/plans.webp)
+
+## Create a plan
+
+**Plans → New plan**. The ID cannot change later, because user assignments
+refer to it. The limits are written as JSON.
+
+![The New plan dialog](/img/gateway/dialog-plan.webp)
+
+The same plan through the admin API:
+
+```bash
+curl -X POST http://127.0.0.1:8002/admin/quota/plans \
+  -H "Authorization: Bearer $TIDE_GATEWAY_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "free",
+    "name": "Free",
+    "description": "Try the assistant.",
+    "is_default": true,
+    "quota_def": {
+      "requests": {"per_day": 50},
+      "cost_usd": {"per_month": 2}
+    },
+    "allowed_categories": ["free", "pro"]
+  }'
+```
+
+## Writing limits
+
+A limit is a **metric** and a **window**:
+
+```json
+{
+  "requests":     {"per_minute": 60, "per_day": 1000},
+  "tokens_total": {"per_day": 100000},
+  "cost_usd":     {"per_month": 10}
+}
+```
+
+| Metrics | |
+| --- | --- |
+| `requests` | Calls. |
+| `tokens_total`, `tokens_input`, `tokens_output` | Tokens. |
+| `cost_usd` | Dollars, at the price the user is billed. |
+| `messages` | Messages. |
+| `audio_seconds`, `transcriptions` | Speech models. |
+
+| Windows | Resets |
+| --- | --- |
+| `per_minute`, `per_hour` | At the start of each minute or hour. |
+| `per_day` | At midnight UTC. |
+| `per_week` | On Monday, at midnight UTC. |
+| `per_month` | On the 1st, at midnight UTC. |
+| `per_cycle` | Only when a billing cycle renews it. |
+
+Windows follow the calendar: a `per_day` limit starts again at midnight,
+not 24 hours after the first call. The gateway stores the short form above
+in its full form, `{"limit": 50, "reset": "fixed_daily"}`.
+
+A plan can also set:
+
+| Field | Effect |
+| --- | --- |
+| `concurrent_sessions` | How many conversations a user may have open at once. |
+| `prepaid_only` | Calls are only served while the user's prepaid wallet has money. |
+| `models` | Different limits per model alias, for example a tighter cap on an expensive model. |
+
+## Which keys a plan may use
+
+`allowed_categories` ties a plan to credential [categories](./models-and-routing.md#categories):
+
+| Value | The plan's users are served by |
+| --- | --- |
+| absent or `null` | Any active credential. |
+| a list, such as `["pro"]` | Only credentials in those categories. |
+| `[]` | Nothing: every call is refused with `403` and the code `plan_restriction_no_credential`. |
+
+This is how a free plan stays on free keys while paying users get the paid
+ones, with the same model aliases for everyone. The Credentials page shows,
+on each key, the plans that can use it.
+
+## Assign a plan
+
+On a user's page, **reassign** moves them to another plan. Through the API:
+
+```bash
+curl -X PUT http://127.0.0.1:8002/admin/quota/users/USER_ID \
+  -H "Authorization: Bearer $TIDE_GATEWAY_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"plan_id": "pro"}'
+```
+
+The user's page also shows their live counters for every window, and
+**reset counters** clears them, along with a block.
+
+## When a user reaches a limit
+
+The call is refused before it reaches a provider, so it costs nothing. The
+answer is `429 Too Many Requests` with a `Retry-After` header in seconds, and a
+body that says which limit was reached and until when:
+
+```json
+{
+  "error": {
+    "code": "quota_exceeded",
+    "type": "quota_exceeded",
+    "message": "Plan quota reached. Upgrade your plan to continue."
+  },
+  "detail": {
+    "metric": "requests",
+    "window": "per_minute",
+    "limit": 2,
+    "actual": 7,
+    "retry_after": "2026-12-21T23:07:00Z"
+  }
+}
+```
+
+Show `message` to the user as it is, or use `metric`, `window` and
+`retry_after` to write your own.
+
+## A cap on the whole gateway
+
+Plans limit each user. To cap the spend of the whole gateway, whoever spends
+it, set `TIDE_GATEWAY_GLOBAL_COST_CAP_USD` (and `TIDE_GATEWAY_GLOBAL_COST_PERIOD`
+to `daily`; the default is `monthly`). The Overview's **Spend cap** tab shows
+how close you are.
+
+
+========================================================================
 # Let agents talk to each other
 Source: https://tidert.dev/docs/howtos/agents-talk-to-each-other
 ========================================================================
@@ -3100,7 +4048,7 @@ Check, in order:
 
 ========================================================================
 # Give an agent a knowledge base
-Source: https://tidert.dev/docs/howtos/build-a-rag-bot
+Source: https://tidert.dev/docs/howtos/howtos-rag
 ========================================================================
 
 An agent with a knowledge base answers questions from your documents. The agent
@@ -4273,7 +5221,8 @@ On this machine only:
 | Gateway dashboard | `http://127.0.0.1:8080`, signed in with `TIDE_GATEWAY_ADMIN_KEY` from `deploy/quickstart/.env` |
 
 In the dashboard, add a provider and its key, then a model: the runtime's
-agents reach it through the gateway. `docker compose down` stops everything;
+agents reach it through the gateway. [Get started with the gateway](./gateway/get-started.md)
+walks through it step by step. `docker compose down` stops everything;
 the data stays in Docker volumes.
 
 ## From source
@@ -5468,7 +6417,7 @@ See [Execution Primitives](04c-primitives.md).
 
 ========================================================================
 # Built-in Tools
-Source: https://tidert.dev/docs/language/04b-builtin-tools
+Source: https://tidert.dev/docs/language/builtin-tools
 ========================================================================
 
 # Built-in Tools
@@ -5598,7 +6547,7 @@ Database: `connect`, `query`, `disconnect`. HTTP: `request`,
 
 ========================================================================
 # Execution Primitives
-Source: https://tidert.dev/docs/language/04c-primitives
+Source: https://tidert.dev/docs/language/primitives
 ========================================================================
 
 # Execution Primitives
@@ -5656,7 +6605,7 @@ See [scheduler](../reference/modules/scheduler.md).
 
 ========================================================================
 # MCP - Model Context Protocol
-Source: https://tidert.dev/docs/language/04d-mcp
+Source: https://tidert.dev/docs/language/mcp
 ========================================================================
 
 # MCP - Model Context Protocol
@@ -12020,6 +12969,87 @@ Each question has a `type`, `instructions`, and for some types `criteria`:
 
 
 ========================================================================
+# eventemitter
+Source: https://tidert.dev/docs/reference/modules/eventemitter
+========================================================================
+
+# eventemitter
+
+`eventemitter` is not a module an app declares: it has no tools and no
+`tools.modules` entry. It is the small helper
+(`runtime/internal/infrastructure/modules/eventemitter`) that other modules
+call to publish an event on the runtime's event bus when something happens
+during a tool call. What it emits can be read from outside the agent, to
+watch or debug a running app.
+
+## What an event carries
+
+Each event is published with the event name as both its `topic` and its
+`type`, the app id as `source`, the module's own fields as `data`, and the
+caller's identity as `metadata`:
+
+```json
+{
+  "topic": "bash.command.failed",
+  "type": "bash.command.failed",
+  "source": "shell_runner",
+  "data": {"command": "npm test", "exit_code": 1, "duration_ms": 5321},
+  "metadata": {
+    "session_id": "...",
+    "user_id": "...",
+    "agent_id": "main",
+    "module_id": "bash",
+    "timestamp": "2026-12-20T14:05:09Z"
+  }
+}
+```
+
+If no event bus is attached to the call, nothing is published and the tool
+call goes on unchanged; publishing never makes a tool call fail.
+
+## Events emitted today
+
+| Event | Emitted by | `data` |
+|---|---|---|
+| `bash.command.executed` | [bash](bash.md) `run`, exit code 0 | `command`, `exit_code`, `duration_ms` |
+| `bash.command.failed` | bash `run`, non-zero exit code | `command`, `exit_code`, `duration_ms` |
+| `bash.command.timed_out` | bash `run`, timed out | `command`, `duration_ms` |
+| `http.request.success` | [http](http.md), a response was received (any status) | `url`, `method`, `status_code`, `content_type` |
+| `http.request.timeout` | http, the request timed out | `url`, `method`, `timeout` |
+| `http.request.error` | http, the request failed | `url`, `method`, `error` |
+| `<module>.browser.live` | [browser](browser.md) / [web](web.md), live view started or stopped | `active`, `url` (when starting) |
+| `<module>.browser.frame` | browser / web, one screencast frame | `frame` (base64 image), `url` |
+
+The browser events are forwarded to the session's live view (as
+`web.browser.live` and `web.browser.frame`); the others are only kept in the
+recent-events buffer below.
+
+## Reading recent events
+
+The daemon keeps the last 100 events of the last five minutes in memory and
+serves them on `GET /api/events/recent`. `since` (RFC 3339) narrows the list;
+without it, the last 60 seconds are returned. The buffer holds every
+session's events, so when authentication is on only an admin may read it; on
+a local runtime without authentication it is open.
+
+```bash
+curl "http://localhost:8000/api/events/recent?since=2026-12-20T14:00:00Z"
+```
+
+```json
+{"events": [{"topic": "bash.command.executed", "...": "..."}], "count": 1}
+```
+
+The buffer is a debugging surface, not a store: the oldest events are dropped
+when it is full, and nothing is kept across restarts.
+
+## Related
+
+- [bash](bash.md), [http](http.md), [browser](browser.md) - the modules that emit events
+- [Module reference](index.md)
+
+
+========================================================================
 # filesystem Module
 Source: https://tidert.dev/docs/reference/modules/filesystem
 ========================================================================
@@ -12183,6 +13213,117 @@ tools:
 
 
 ========================================================================
+# image Module
+Source: https://tidert.dev/docs/reference/modules/image
+========================================================================
+
+# image
+
+Work on the images of the conversation's workspace: a photo the user sent
+(saved under `attachments/`) or an image an agent made. The module reads an
+image's size and format, applies a list of edits, cuts one image into several
+and puts several into one. Every result is written as a new file in the
+workspace and, by default, shown to the model so it can check what it made.
+
+The module id is `image`; its code is in
+`runtime/internal/infrastructure/modules/imagetool`.
+
+:::tip Exact tools and parameters
+**`catalog.describe_module image`** returns the real tools and every parameter,
+from the live registry, including the full list of edit steps. Use it instead
+of trusting a list here.
+:::
+
+Tools, at a glance: `info`, `edit`, `split`, `combine`.
+
+## When to use which
+
+- Before cropping by pixels → `info`, for the width and height (and whether
+  the image has transparency). `show: true` also shows it.
+- One image, one result → `edit` with `steps`, applied in order: `crop`,
+  `crop_anchor`, `resize`, `fit`, `fill`, `rotate`, `flip`, `pad`, `trim`,
+  `overlay`, `background`, `brightness`, `contrast`, `saturation`, `gamma`,
+  `hue`, `sharpen`, `blur`, `denoise`, `edges`, `grayscale`, `sepia`, `invert`.
+- One image, many results (a shelf photo into one photo per product) →
+  `split` with `regions`; optional `steps` then apply to every part.
+- Many images, one result (side by side, stacked, a grid) → `combine` with
+  `layout: row | column | grid`.
+
+## Gotchas that matter
+
+- **Paths are inside the workspace.** Nothing outside it is read or written,
+  and a conversation without a workspace cannot use the module.
+- **The original is kept.** `edit` saves next to the source as
+  `<name>-edited.<ext>` (then `-edited-2`, ...) unless `output` names a file;
+  `split` names parts `<name>-part1`, `-part2`, ... unless a region gives
+  `output`. `combine` needs `output`. The output's extension chooses the
+  format (`.jpg`, `.png`, `.gif`, `.bmp`, `.tiff`); JPEG `quality` defaults
+  to 90.
+- **Crop in percent** with `"unit": "percent"` when the size is not known
+  yet.
+- **A phone photo is turned the right way up** (its EXIF orientation) before
+  any step.
+- **`split` is all or nothing:** every region is checked and cut before any
+  file is written, so one bad region leaves the workspace unchanged.
+- **Limits:** 40 MB and 50 megapixels per input image, 10,000 pixels a side
+  for a result, 16 images per `info` or `combine` call, 30 regions per
+  `split`. At most six images are shown per call.
+- All four tools are `RiskLow`.
+
+## A working app
+
+Compiles as-is. The brain calls the provider directly with your key; on a runtime connected to a TideRT gateway, use a model the gateway serves instead (see [where the model runs](../../language/03-agents.md#where-the-model-runs-directly-or-through-your-gateway)).
+
+```yaml
+app:
+  app_id: photo_studio
+  name: Photo Studio
+runtime:
+  entry_agent: main
+agents:
+  - id: main
+    system_prompt: |
+      You prepare product photos. The photos the user sends are in
+      attachments/. Read their size with image.info, then make square
+      1000x1000 images on a white background with image.edit (a pad step),
+      or cut a photo of several products into one image each with
+      image.split. Never overwrite the user's originals.
+    brain:
+      provider: openai
+      backend: openai_compat
+      model: gpt-4.1
+      config:
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
+tools:
+  modules:
+    image: {}
+  capabilities:
+    grant:
+      - module: image
+        tools: [info, edit, split, combine]
+```
+
+A call the agent might make, turning a photo into a square product image:
+
+```json
+{
+  "path": "attachments/shoe.jpg",
+  "steps": [
+    {"op": "trim", "tolerance": 10},
+    {"op": "pad", "width": 1000, "height": 1000, "color": "white", "margin": 40}
+  ],
+  "output": "products/shoe-square.jpg"
+}
+```
+
+## Related
+
+- [filesystem](filesystem.md) - list, move and delete the files the module writes
+- [Workdir sandbox](../runtime/workdir-sandbox.md) - where the workspace is and what may be written
+
+
+========================================================================
 # Module reference
 Source: https://tidert.dev/docs/reference/modules
 ========================================================================
@@ -12218,6 +13359,7 @@ up there rather than trusting any hand-written list.
 | [browser](browser.md) | Drive a real browser session (open / act / read). |
 | [database](database.md) | Connect to a database (postgres, mysql, mongodb, redis). |
 | [appdb](appdb.md) | SQL on a SQLite database the runtime keeps in the session's folder. |
+| [image](image.md) | Read, crop, resize, retouch, split and combine the images of the workspace. |
 
 ### Intelligence and orchestration
 
@@ -12262,13 +13404,17 @@ up there rather than trusting any hand-written list.
 | [lsp](lsp.md) | Language Server Protocol diagnostics (`notify_change`, `diagnostics`). |
 
 **Registered in `tided`:** `appdb`, `bash`, `browser`, `catalog`,
-`connector`, `database`, `decide`, `filesystem`, `http`, `lsp`, `mcp`,
+`connector`, `database`, `decide`, `filesystem`, `http`, `image`, `lsp`, `mcp`,
 `rag`, `scheduler`, `vcs`, `web`, `whatsapp`, `workspace`. (The authoritative, always-current
 list is `catalog.list_modules`.)
 
 **System catalog modules (built into the runtime directly, not a
 separate registered module):** `memory`, `agent_spawn`,
 `context_builder`, `channels` (manifest for background).
+
+**Not a module:** [eventemitter](eventemitter.md) is the helper that `bash`,
+`http` and the browser publish events with; it has no tools and is not
+declared.
 
 ## YAML aliases
 
@@ -14357,7 +15503,7 @@ namespaces / Docker).
 
 ========================================================================
 # 2. Conversation with memory
-Source: https://tidert.dev/docs/tutorial/conversation-with-memory
+Source: https://tidert.dev/docs/tutorial/tutorial-02-memory
 ========================================================================
 
 In step 1 you deployed a stateless echo bot. In this step you give
@@ -14503,7 +15649,7 @@ the agent the ability to read your files.
 
 ========================================================================
 # 3. Add a tool
-Source: https://tidert.dev/docs/tutorial/add-a-tool
+Source: https://tidert.dev/docs/tutorial/tutorial-03-tool
 ========================================================================
 
 In step 2 the agent had memory but no way to look at the world.
@@ -14677,7 +15823,7 @@ puts the rag module to work over a folder of markdowns.
 
 ========================================================================
 # 4. Multi-agent team
-Source: https://tidert.dev/docs/tutorial/multi-agent
+Source: https://tidert.dev/docs/tutorial/tutorial-04-multi-agent
 ========================================================================
 
 In step 3 a single agent did everything: think, call tools, reply.
@@ -14910,7 +16056,7 @@ next experiment.
 
 ========================================================================
 # 5. Background mode
-Source: https://tidert.dev/docs/tutorial/background-mode
+Source: https://tidert.dev/docs/tutorial/tutorial-05-background
 ========================================================================
 
 The first four tutorials all ran in `runtime.mode: conversation` -
@@ -15132,7 +16278,7 @@ Next: [Deploying](07-deploying.md).
 
 ========================================================================
 # 7. Deploying
-Source: https://tidert.dev/docs/tutorial/deploying
+Source: https://tidert.dev/docs/tutorial/tutorial-07-deploying
 ========================================================================
 
 The first six tutorials all stayed in dev mode: `default_policy:
@@ -15350,7 +16496,7 @@ the runtime's behaviour surprises you.
 
 ========================================================================
 # Advanced 1 - Sub-agent isolation
-Source: https://tidert.dev/docs/tutorial/advanced-01-sub-agent-isolation
+Source: https://tidert.dev/docs/tutorial/advanced-01-isolation
 ========================================================================
 
 In tutorial 4 you spawned specialists in parallel. Each specialist
@@ -15585,7 +16731,7 @@ is not in its world.
 
 ========================================================================
 # Advanced 2 - Bundle namespaces and skills
-Source: https://tidert.dev/docs/tutorial/advanced-02-bundle-skills
+Source: https://tidert.dev/docs/tutorial/advanced-02-bundle
 ========================================================================
 
 The previous tutorials kept the entire app in one YAML. That's
@@ -16149,7 +17295,7 @@ augmentation all live here.
 
 ========================================================================
 # Advanced 6 - Brain fallback for billing failover
-Source: https://tidert.dev/docs/tutorial/advanced-06-brain-fallback
+Source: https://tidert.dev/docs/tutorial/advanced-06-fallback
 ========================================================================
 
 The most common reason a production agent app stops working
@@ -16341,7 +17487,7 @@ rate limit; the retry loop won't help on a drained billing account.
 
 ========================================================================
 # Advanced 7 - Hooks pipe (tool chaining)
-Source: https://tidert.dev/docs/tutorial/advanced-07-hooks-pipe
+Source: https://tidert.dev/docs/tutorial/advanced-07-pipe
 ========================================================================
 
 Capabilities decide which tools an agent may call; middleware
@@ -16805,7 +17951,7 @@ based on the error message.
 
 ========================================================================
 # Advanced 9 - The background_run primitive
-Source: https://tidert.dev/docs/tutorial/advanced-09-background-run
+Source: https://tidert.dev/docs/tutorial/advanced-09-bgrun
 ========================================================================
 
 A normal tool call **blocks** the agent loop. The model fires
@@ -16995,7 +18141,7 @@ runtime:
 
 ========================================================================
 # Advanced 10 - Parallel tool execution with run_parallel
-Source: https://tidert.dev/docs/tutorial/advanced-10-run-parallel
+Source: https://tidert.dev/docs/tutorial/advanced-10-parallel
 ========================================================================
 
 [Tutorial 4](04-multi-agent.md) showed how to spawn parallel
@@ -17199,7 +18345,7 @@ the smallest and the cheapest.
 
 ========================================================================
 # Advanced 11 - Session forking
-Source: https://tidert.dev/docs/tutorial/advanced-11-session-fork
+Source: https://tidert.dev/docs/tutorial/advanced-11-fork
 ========================================================================
 
 A TideRT session is a **stateful conversation thread**: turn
@@ -17358,7 +18504,7 @@ For test scaffolding or manual cleanup,
 
 ========================================================================
 # Advanced 12 - MCP server integration
-Source: https://tidert.dev/docs/tutorial/advanced-12-mcp-server
+Source: https://tidert.dev/docs/tutorial/advanced-12-mcp
 ========================================================================
 
 The **Model Context Protocol** (MCP) is Anthropic's open spec
@@ -17558,7 +18704,7 @@ servers you can't audit*.
 
 ========================================================================
 # Advanced 13 - Locking down the toolset (3 mechanisms)
-Source: https://tidert.dev/docs/tutorial/advanced-13-locking-down-tools
+Source: https://tidert.dev/docs/tutorial/advanced-13-locking-down
 ========================================================================
 
 You almost never want every loaded module's full action set
@@ -19874,7 +21020,7 @@ Reach for the others when:
 
 ========================================================================
 # Security 4 - Hidden actions vs deny
-Source: https://tidert.dev/docs/tutorial/security-04-hidden-vs-deny
+Source: https://tidert.dev/docs/tutorial/security-04-hidden
 ========================================================================
 
 [Security 1](security-01-approval.md) covered `approve` and

@@ -19,6 +19,7 @@
 /clients/                                       @tidert/cli-sdk
 /runtime/pkg/                                   @tidert/cli-sdk
 /docs-site/                                     @tidert/docs
+/docs-web/                                      @tidert/docs
 /*.md                                           @tidert/docs
 
 # Security: authentication, tokens, the command sandbox, secrets.

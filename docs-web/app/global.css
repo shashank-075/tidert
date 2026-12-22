@@ -1,0 +1,59 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+@theme inline {
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --color-fd-primary: #0068d6;
+  --color-fd-ring: #0068d6;
+}
+
+.dark {
+  --color-fd-primary: #3d97ff;
+  --color-fd-ring: #3d97ff;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+.prose img {
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-fd-border);
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.08);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.prose :where(code, pre, kbd) {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+
+.prose pre {
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.prose :where(table) {
+  font-size: 0.875rem;
+}
+
+.prose img[src*='dialog-'] {
+  display: block;
+  width: 100%;
+  max-width: 440px;
+  margin-inline: auto;
+}

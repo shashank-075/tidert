@@ -1,0 +1,19 @@
+---
+title: "LLM providers (brain config)"
+description: "Brain / LLM stack configuration."
+sidebar_label: "llm_provider"
+---
+
+LLM access is configured per agent via `brain:`.
+
+Typical brain fields: `provider`, `model`, `backend`, `config`
+(`base_url`, `api_key`, ...), and temperature / token limits.
+
+Supported paths include OpenAI-compatible HTTP APIs and Anthropic
+(and related backends the daemon ships). Prefer working examples in
+the repo over outdated provider shortcut tables.
+
+## Related
+
+- [Agents](/docs/language/agents)
+- [App config](/docs/language/app-config)
