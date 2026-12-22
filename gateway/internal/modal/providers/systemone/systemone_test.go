@@ -46,3 +46,21 @@ func TestDecide_ARefusalIsAnUpstreamError(t *testing.T) {
 		t.Fatalf("err = %v, want an upstream 402 the gateway forwards", err)
 	}
 }
+
+func TestDecide_ACloudflareWorkersAIModelIsCalledAtItsURLAndItsEnvelopeIsRead(t *testing.T) {
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_, _ = w.Write([]byte(`{"success":true,"result":{"answers":{"q":{"noul":0.2}},"usage":{"input_tokens":40,"output_tokens":0}}}`))
+	}))
+	defer srv.Close()
+	out, err := New().Decide(context.Background(), "clef", "k", modal.DecideRequest{
+		State: json.RawMessage(`{}`), Questions: json.RawMessage(`{"q":{}}`), BaseURL: srv.URL + "/client/v4/accounts/acc/ai/run/@cf/cloudflare/clef",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/client/v4/accounts/acc/ai/run/@cf/cloudflare/clef" || string(out.Answers) != `{"q":{"noul":0.2}}` || out.InputTokens != 40 {
+		t.Fatalf("path %s out %+v", path, out)
+	}
+}
