@@ -28,7 +28,12 @@ export function Mermaid({ chart }: { chart: string }) {
           fontSize: '14px',
         },
       });
-      const { svg } = await mermaid.render(`m${id}${dark ? 'd' : 'l'}`, chart.replaceAll('\\n', '\n'));
+      const source = chart
+        .replaceAll('\\n', '\n')
+        .split('\n')
+        .filter((line, _, all) => /^\s*classDiagram/.test(all[0] ?? '') || !/^\s*(classDef|class|style)\s/.test(line))
+        .join('\n');
+      const { svg } = await mermaid.render(`m${id}${dark ? 'd' : 'l'}`, source);
       if (alive) setSvg(svg);
     });
     return () => {

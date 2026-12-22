@@ -87,7 +87,7 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen25-7b-gpu:latest
+      model: qwen2.5:7b
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
@@ -127,7 +127,7 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen25-7b-gpu:latest
+      model: qwen2.5:7b
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1

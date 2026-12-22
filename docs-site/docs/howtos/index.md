@@ -12,6 +12,7 @@ to the full module reference instead of repeating it.
 
 | Recipe                                           | Page                                                |
 |--------------------------------------------------|-----------------------------------------------------|
+| Build a coding assistant that edits, runs and commits in your repository | [Build a coding assistant](build-a-coding-assistant.md) |
 | Let installers customize a module's own settings | [Let installers customize modules](let-installers-customize-modules.md) |
 | Give an agent a knowledge base of your documents | [Give an agent a knowledge base](build-a-rag-bot.md) |
 | Attach files to a chat session (paperclip menu)  | [Attach files to chat](attach-files-to-chat.md)     |

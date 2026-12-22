@@ -39,13 +39,23 @@ exact agent definition in one pass.
 
 ### 1. Project secret key (`sk_`)
 
-Create a project key scoped to one or more agents (and optionally restrict browser or Desktop WebView origins, defaulting to `server.cors_origins`):
+The public API is off in the starting config. Turn it on in the runtime's
+config, then restart the runtime:
 
-```bash
-./bin/tided -config runtime.yaml key create --agent my-shop-42be --origin https://app.example.com
+```yaml title="~/.tide/config.yaml"
+public_api:
+  enabled: true
 ```
 
-The secret is printed once; only its SHA-256 hash is stored. Pass
+Create a project key scoped to one or more agents (and optionally restrict browser or Desktop WebView origins, defaulting to `server.cors_origins`). Run it from the directory the runtime runs from (`~/.tide` for the installed service), since the starting config keeps its database in `tide.db` there:
+
+```bash
+cd ~/.tide
+tided -config ~/.tide/config.yaml key create --agent my-shop-42be --origin https://app.example.com
+```
+
+The secret is printed once; only its SHA-256 hash is stored. A key created
+while the runtime runs works at once. Pass
 `Runtime-User` with your own identifier for the end user (`user_482`, a UUID,
 or an email address) to run a request as that user:
 

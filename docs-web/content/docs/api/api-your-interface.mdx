@@ -698,7 +698,12 @@ only an `eut_...` client token to the UI:
 Drop this manifest into `agent-bundle/code-agent/app.yaml` (or install it with
 `tide install ./code-agent`) to enable dynamic `plan` / `build` modes,
 interactive Markdown plan reviews, live task checklists, sub-agents, workspace
-diffs, and IDE client tools:
+diffs, and IDE client tools. Its model comes from the runtime's environment
+(`TIDE_LLM_MODEL`, `TIDE_LLM_API_KEY`, `TIDE_LLM_BASE_URL`): allow these names
+in the runtime's config (`apps.env.allow`), set them where `tided` runs, and
+recompile the app with `tide app-reload code-agent` after a restart. To start
+from the terminal with a key set by `tide secret set`, follow
+[Build a coding assistant](/docs/howtos/build-a-coding-assistant).
 
 ```yaml
 schema_version: 1

@@ -81,7 +81,7 @@
 - [Examples](https://tidert.dev/docs/language/examples): Complete app YAML sketches.
 - [Expressions](https://tidert.dev/docs/language/expressions): TideRT's template syntax for dynamic values in YAML.
 - [Flows](https://tidert.dev/docs/language/flows): A flow is a declarative orchestration graph for an app: nodes (agents, tools, decisions, gates, ...) chained by conditional edges.
-- [Getting Started](https://tidert.dev/docs/language/getting-started): The shortest path from a fresh install to a chat reply is roughly two minutes. You write a YAML, the daemon compiles it, and you talk to it from the terminal.
+- [Getting Started](https://tidert.dev/docs/language/getting-started): From a fresh install to a first reply in a few minutes: you start the runtime, write a YAML, install it, and talk to it from the terminal.
 - [YAML grammar](https://tidert.dev/docs/language/grammar): The formal grammar of the schemaversion: 1 TideRT YAML language.
 - [Guard](https://tidert.dev/docs/language/guard): A decision model checks the tool calls you choose, right before they run, and stops the ones the user did not ask for.
 - [LSP - Real-Time Code Diagnostics](https://tidert.dev/docs/language/lsp): The lsp module runs language servers (pyright, gopls, typescript-language-server, ruff, ...) and exposes diagnostics to the agent, plus a third tool for the special case of an agent editing a TideRT a
@@ -113,6 +113,7 @@
 - [How-tos](https://tidert.dev/docs/howtos): Task-oriented recipes.
 - [Let agents talk to each other](https://tidert.dev/docs/howtos/agents-talk-to-each-other): An agent can hand a task to the agent of another app, and get the answer back without waiting for it.
 - [Attach files to a chat session](https://tidert.dev/docs/howtos/attach-files-to-chat): The chat composer ships with a paperclip menu that lets the user drag-drop or pick files for the current message.
+- [Build a coding assistant](https://tidert.dev/docs/howtos/build-a-coding-assistant): A coding agent that reads your repository, plans, edits files, runs commands and commits, from the terminal or from your own IDE.
 - [Give an agent a knowledge base](https://tidert.dev/docs/howtos/howtos-rag): An agent with a knowledge base answers questions from your documents. The agent indexes the folder once, then on each question retrieves the relevant chunks and uses them as context for the reply. Citations make it easy to verify what the agent claims.
 - [How to install an MCP server](https://tidert.dev/docs/howtos/install-an-mcp-server): An MCP server reaches your agents in one of two ways: declared in the app's app.yaml, the same for every user, or installed by one user for themselves, with their own credentials.
 - [Let installers customize a module](https://tidert.dev/docs/howtos/let-installers-customize-modules): Decide, module by module, whether the people who install your app can see and change its settings for their own copy.

@@ -22,8 +22,15 @@ Both check each archive against the release's checksums, install `tide`, `tided`
 and `tide-gateway` (in `~/.local/bin`, or `%LOCALAPPDATA%\tide\bin` added to
 your `PATH` on Windows), write a starting config (`~/.tide/config.yaml`,
 or `%APPDATA%\tide\config.yaml` on Windows) and register `tided` as a service
-(on Windows, from an administrator terminal). Set `TIDE_VERSION=v0.1.0` to pick
-a version. Start it by hand with `tided -config <config> run`.
+(on Windows, from an administrator terminal). Set `TIDE_VERSION=v0.5.0` to pick
+a version, `TIDE_SKIP_SERVICE=1` to skip the service.
+
+Start the service with `tided -config ~/.tide/config.yaml start`, or run the
+runtime in a terminal with `cd ~/.tide && tided -config ~/.tide/config.yaml run`.
+`tide status` checks that it answers on `http://127.0.0.1:8000`. The starting
+config keeps its database in `tide.db`, relative to the directory `tided` runs
+from (`~/.tide` for the service): run every `tided` command from there, or set
+`database.dsn` to an absolute path. Then follow [Getting started](/docs/language/getting-started).
 
 ## With Docker: runtime, gateway and dashboard
 
@@ -72,9 +79,11 @@ same file serves your laptop and your servers.
 ## Write an agent
 
 An agent is an `app.yaml`: its model, its instructions, its tools and the
-actions that need a person's approval. Start with the
-[Tutorial](/docs/tutorial/), then install it with `tide install` and
-talk to it with `tide chat`.
+actions that need a person's approval. [Getting started](/docs/language/getting-started)
+installs a first one and talks to it with `tide chat`;
+[Build a coding assistant](/docs/howtos/build-a-coding-assistant) builds an
+agent that works in your repository; the [Tutorial](/docs/tutorial/) goes
+from there to a production-shape app.
 
 ## Related
 

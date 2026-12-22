@@ -4,27 +4,63 @@ id: getting-started
 
 # Getting Started
 
-The shortest path from a fresh install to a chat reply is roughly
-two minutes. You write a YAML, the daemon compiles it, and you talk
-to it from the terminal.
+From a fresh install to a first reply in a few minutes: you start the
+runtime, write a YAML, install it, and talk to it from the terminal.
 
-You'll need TideRT itself (download from the releases page or build
-from source), and a way for the agent to call an LLM. That last part
-can be a cloud API key (DeepSeek, OpenAI, Anthropic, Groq...) or a local
-model server such as Ollama, LM Studio, or vLLM. The example below
-picks the local route, so a running Ollama is enough.
+## Before you start
+
+1. [Install TideRT](../install.md). The installer puts `tided` (the
+   runtime) and `tide` (the command line) in `~/.local/bin` and writes a
+   starting config to `~/.tide/config.yaml`.
+2. Start the runtime. The installer registered it as a service for your
+   user; start it with:
+
+   ```bash
+   tided -config ~/.tide/config.yaml start
+   ```
+
+   or, to watch its logs, run it in a terminal from `~/.tide` and leave it
+   running:
+
+   ```bash
+   cd ~/.tide && tided -config ~/.tide/config.yaml run
+   ```
+
+   The starting config keeps its database in `tide.db`, relative to the
+   directory `tided` runs from, which is `~/.tide` for the service. Run
+   every `tided` command (`run`, `key create`) from `~/.tide`, or set
+   `database.dsn` to an absolute path.
+3. Check that it answers:
+
+   ```bash
+   tide status
+   ```
+
+   ```text
+   daemon is running at http://127.0.0.1:8000
+   ```
+
+   `tide` talks to `http://127.0.0.1:8000`; set `TIDE_URL` to reach a
+   runtime elsewhere.
+4. Pick a model. The example below runs one on your machine with
+   [Ollama](https://ollama.com), so nothing leaves it:
+
+   ```bash
+   ollama pull qwen2.5:7b
+   ```
+
+   To use a cloud provider instead (DeepSeek, OpenAI, Anthropic, Groq...),
+   see [Using different providers](#using-different-providers).
 
 ## Your first app
 
-Save the following as `hello.yaml`. The `brain` block points at a
-local Ollama model so nothing leaves the machine; if you'd rather
-use a cloud provider, the [providers](#using-different-providers)
-section further down has drop-in replacements.
+Save the following as `hello.yaml`:
 
-```yaml title="app.yaml"
+```yaml title="hello.yaml"
 app:
   app_id: hello
   name: "Hello App"
+  version: "1.0.0"
   description: "My first TideRT app"
 
 runtime:
@@ -35,7 +71,7 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen25-7b-gpu:latest
+      model: qwen2.5:7b
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
@@ -56,32 +92,45 @@ ui:
   greeting: "Hello! I'm your assistant. Ask me anything."
 ```
 
-If you'd rather use a cloud provider, drop in one of the `brain`
-blocks from [Using different providers](#using-different-providers)
-and export the matching API key.
-
 ## Running the app
 
-`tide install` compiles, validates and installs apps.  
-`tide install hello.yaml` pushes the YAML
-through `compiler` and reports errors before any bootstrap
-happens. A green checkmark means the app
-definition is structurally sound; runtime issues (a service that's
-down, a file that isn't where you expected) can still happen, but
-the YAML itself is correct. `install` also deploys the app and arms
-any background channel providers the YAML declares.
+`tide install` sends the YAML to the runtime, which compiles it, reports
+any error, and installs the app:
 
-To talk to the app from the terminal:
+```bash
+tide install hello.yaml
+```
+
+```text
+installed hello (Hello App) v1.0.0
+```
+
+`tide app-status` tells whether the app can answer:
+
+```bash
+tide app-status hello
+```
+
+```text
+App ID:  hello
+Status:  ready
+Checks:
+  ✓ compiled
+  ✓ enabled
+  ✓ model_keys
+```
+
+Talk to it from the terminal:
 
 ```bash
 tide chat hello
 ```
 
-`chat` is interactive - type your message once the TUI opens.
-If a tool call needs approval (`tools.capabilities.approve`),
-the TUI shows an approval widget (`[y/a] approve` / deny) rather
-than blocking silently, so it's still the simplest way to test a
-deployed app end-to-end.
+`chat` is interactive: type your message once it opens. If a tool call
+needs approval (`tools.capabilities.approve`), it shows an approval
+prompt (`[y/a] approve` / deny) rather than blocking silently, so it is
+the simplest way to test an app end to end. After you edit `hello.yaml`,
+run `tide install hello.yaml` again to upgrade it.
 
 ## What validation checks
 
@@ -89,9 +138,12 @@ Compile-time validation is fairly thorough, which is why so many
 classes of bug never reach runtime. The YAML must parse as a mapping
 at the root, then every block is validated with
 unknown keys rejected, so types, required fields, literal sets, and value
-ranges are all enforced. Each `{{...}}` reference has to resolve, and
-a missing `{{env.X}}` is a compile error (use the `??` fallback
-operator if you want an optional value).
+ranges are all enforced.
+
+A model key is not checked at install: an app whose key is missing
+installs, and its first turn fails. `tide app-status` shows a missing
+`{{secret.X}}` key, with the command that sets it (see
+[Using different providers](#using-different-providers)).
 
 The compiler also checks identifiers against the catalog:
 `brain.backend` must be one of the known backends (a typo produces
@@ -104,8 +156,8 @@ validated against the action's param schema. Capabilities
 (`tools.capabilities.grant`, `approve`, `deny`, `hidden_actions`)
 and the `agents[].modules` shape are checked the same way.
 
-When `tide install` returns clean, the structural part is
-done.
+When `tide install` returns clean and `tide app-status` says `ready`,
+the app can answer.
 
 ## How it works
 
@@ -148,10 +200,8 @@ instead. See [Composition](22-composition.md).
 ## Using different providers
 
 The `brain` block is the only thing that changes when you swap
-providers; everything else in the YAML stays put. The cloud
-providers all read their key from an environment variable through
-the `{{env.X}}` template, except the Claude Code alias which
-delegates to `~/.claude/.credentials.json`.
+providers; everything else in the YAML stays put. A cloud provider reads
+its key from the app's secrets through `{{secret.X}}`:
 
 ```yaml
 # DeepSeek
@@ -160,7 +210,7 @@ brain:
   model: deepseek-chat
   backend: openai_compat
   config:
-    api_key: "{{env.DEEPSEEK_API_KEY}}"
+    api_key: "{{secret.DEEPSEEK_API_KEY}}"
 
 # OpenAI
 brain:
@@ -168,7 +218,7 @@ brain:
   model: gpt-4o
   backend: openai_compat
   config:
-    api_key: "{{env.OPENAI_API_KEY}}"
+    api_key: "{{secret.OPENAI_API_KEY}}"
 
 # Anthropic (native backend)
 brain:
@@ -176,7 +226,7 @@ brain:
   model: claude-sonnet-4-5
   backend: anthropic
   config:
-    api_key: "{{env.ANTHROPIC_API_KEY}}"
+    api_key: "{{secret.ANTHROPIC_API_KEY}}"
 
 # Anthropic via Claude Code OAuth
 brain:
@@ -192,9 +242,40 @@ brain:
   model: llama-3.3-70b-versatile
   backend: openai_compat
   config:
-    api_key: "{{env.GROQ_API_KEY}}"
+    api_key: "{{secret.GROQ_API_KEY}}"
     base_url: "https://api.groq.com/openai/v1"
 ```
+
+Install the app, then give it its key. `tide secret set` asks for the
+value, so the key stays out of your shell history:
+
+```bash
+tide install hello.yaml
+tide secret set hello DEEPSEEK_API_KEY
+```
+
+Until the key is set, `tide app-status hello` says so and prints that
+command:
+
+```text
+  ✗ model_keys
+Set the model key: tide secret set hello DEEPSEEK_API_KEY
+```
+
+The secret belongs to the app and stays when you upgrade it.
+`{{env.X}}` reads the runtime's own environment instead, but only for the
+names its config lets apps read:
+
+```yaml title="~/.tide/config.yaml"
+apps:
+  env:
+    allow: [DEEPSEEK_API_KEY]
+```
+
+Set the variable where `tided` runs and restart it. An app keeps the
+values it was compiled with: after the restart, recompile it with
+`tide app-reload hello`. A name the config does not allow, or that is not
+set, is left empty, and the app's first turn fails.
 
 `provider` is a free-form label, not validated against a catalog -
 see [Agents → Brain](03-agents.md#brain) for exactly what is and
@@ -229,7 +310,10 @@ to salvage a call out of the text before giving up - see
 The commands you'll actually use early on:
 
 ```bash
-tide install <app.yaml>                  # install an app
+tide status                              # is the runtime answering?
+tide install <app.yaml>                  # install or upgrade an app
+tide app-status <app-id>                 # can it answer? what is missing?
+tide secret set <app-id> <NAME>          # give an app a key
 tide list                                # list installed apps
 tide uninstall <app-id>                  # remove an app
 
@@ -237,6 +321,9 @@ tide chat <app-id>                       # interactive TUI chat
 tide sessions <app-id>                   # list recent sessions
 ```
 ## Next steps
+
+To build something real, [Build a coding assistant](../howtos/build-a-coding-assistant.md)
+takes the same steps to an agent that works in your repository.
 
 Once `hello.yaml` is running, the natural next page is
 [App Configuration](02-app-config.md) for the full reference of
