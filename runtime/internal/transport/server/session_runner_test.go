@@ -532,3 +532,44 @@ func TestEvictedSessionLeavesNothingBehind(t *testing.T) {
 		t.Fatalf("an evicted session still holds: %v", left)
 	}
 }
+
+func TestSessionRunner_WhileIdleHoldsTurnsBack(t *testing.T) {
+	var running, ran atomic.Int32
+	release := make(chan struct{})
+	r := newSessionRunner(func(_ context.Context, in harness.TurnInput) error {
+		running.Add(1)
+		defer running.Add(-1)
+		ran.Add(1)
+		if in.UserID == "slow" {
+			<-release
+		}
+		return nil
+	}, time.Minute, testLogger())
+	const sid = "s1"
+	persisted := func() (uint64, error) { return 7, nil }
+
+	if !r.WhileIdle(sid, func() {
+		if queued, _, _, err := r.SubmitUserTurn(harness.TurnInput{AppID: "a", SessionID: sid, UserID: "u"}, persisted); !queued || err != nil {
+			t.Errorf("a message during the hold: queued %v, %v", queued, err)
+		}
+		if ran.Load() != 0 {
+			t.Error("a turn ran during the hold")
+		}
+	}) {
+		t.Fatal("an idle session was not held")
+	}
+	waitUntil(t, func() bool { return ran.Load() > 0 && runnerIdle(r, sid) }, "the queued message to run after the hold")
+	if n := ran.Load(); n != 1 {
+		t.Fatalf("one message ran %d turns", n)
+	}
+
+	if !r.WhileIdle(sid, func() { r.WakeSession("a", sid, "slow") }) {
+		t.Fatal("an idle session was not held")
+	}
+	waitUntil(t, func() bool { return running.Load() == 1 }, "the wake to run after the hold")
+	if r.WhileIdle(sid, func() { t.Error("called during a turn") }) {
+		t.Error("a running session was held")
+	}
+	close(release)
+	waitUntil(t, func() bool { return runnerIdle(r, sid) }, "the end")
+}

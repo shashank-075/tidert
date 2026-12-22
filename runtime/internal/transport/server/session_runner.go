@@ -344,6 +344,54 @@ func (r *sessionRunner) WakeTurn(in harness.TurnInput) {
 	safego.Go("server.loop", func() { r.loop(st, in) })
 }
 
+// WhileIdle calls f when the session has no turn, and keeps one from starting until f returns. A message that arrives
+// meanwhile is queued and runs after. It reports whether f was called.
+func (r *sessionRunner) WhileIdle(sessionID string, f func()) bool {
+	if r == nil || sessionID == "" {
+		return false
+	}
+	st := r.lockState(sessionID)
+	if st.running {
+		st.mu.Unlock()
+		return false
+	}
+	st.running = true
+	st.mu.Unlock()
+	defer r.resume(st)
+	f()
+	return true
+}
+
+// resume runs what arrived while the session was held, and frees it when nothing did.
+func (r *sessionRunner) resume(st *sessionRunState) {
+	for {
+		st.mu.Lock()
+		switch {
+		case len(st.queue) > 0:
+			next := st.queue[0]
+			st.queue = st.queue[1:]
+			st.mu.Unlock()
+			if next.persist != nil {
+				if _, err := next.persist(); err != nil {
+					r.logger.Error("session_runner: queued message persist failed, skipping", "session_id", next.in.SessionID, "err", err.Error())
+					continue
+				}
+			}
+			r.onDequeued(next.in)
+			safego.Go("server.loop", func() { r.loop(st, next.in) })
+		case st.wakePending:
+			in := st.wakeInput
+			st.wakePending, st.wakeInput = false, harness.TurnInput{}
+			st.mu.Unlock()
+			safego.Go("server.loop", func() { r.loop(st, in) })
+		default:
+			st.running = false
+			st.mu.Unlock()
+		}
+		return
+	}
+}
+
 func (r *sessionRunner) SubmitUserTurn(in harness.TurnInput, persist func() (uint64, error)) (queued bool, depth int, seq uint64, err error) {
 	if r == nil || in.SessionID == "" || in.AppID == "" || persist == nil {
 		return false, 0, 0, errors.New("submit: missing runner, ids, or persist")

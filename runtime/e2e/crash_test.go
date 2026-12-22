@@ -166,3 +166,41 @@ func lastEventSeq(t *testing.T, rt *runtime, c call, id string) int {
 	}
 	return evs[len(evs)-1].seq
 }
+
+// A caller that lost its connection to a crash sends its message again, under the same id: it learns that the turn was cut
+// instead of reading an empty success.
+func TestCrash_AMessageSentAgainSaysItsTurnWasCut(t *testing.T) {
+	rt := startRuntime(t)
+	rt.install("chat", "", "")
+	c := call{key: rt.key("chat"), user: "u1"}
+	_, conv := rt.do(c, "POST", "/v1/conversations", map[string]any{"agent": "chat", "message": "first", "wait": 20})
+	path := "/v1/conversations/" + str(conv["id"]) + "/messages"
+	message := map[string]any{"content": "cut me", "client_message_id": "m-1"}
+
+	rt.llm.setDelay(30 * time.Second)
+	rt.do(c, "POST", path, message)
+	waitFor(t, "the turn to reach the model", func() bool { return rt.llm.saw("cut me") })
+	message["wait"] = 1
+	if _, live := rt.do(c, "POST", path, message); str(live["status"]) != "running" {
+		t.Fatalf("a message sent again while its turn runs leaves the turn alone: %v", live)
+	}
+	rt.crash()
+	rt.llm.setDelay(0)
+	rt.launch()
+
+	message["wait"] = 20
+	for range 2 {
+		_, again := rt.do(c, "POST", path, message)
+		failure, _ := again["error"].(map[string]any)
+		if str(again["status"]) != "failed" || str(failure["code"]) != "daemon_restarted" || failure["retryable"] != true {
+			t.Fatalf("the caller is not told that the turn was cut: %v", again)
+		}
+	}
+	_, next := rt.do(c, "POST", path, map[string]any{"content": "still there?", "client_message_id": "m-2", "wait": 20})
+	if str(next["status"]) != "completed" || str(next["reply"]) != "Echo: still there?" {
+		t.Fatalf("the conversation goes on: %v", next)
+	}
+	if _, answered := rt.do(c, "POST", path, map[string]any{"content": "still there?", "client_message_id": "m-2", "wait": 20}); str(answered["status"]) != "completed" || str(answered["reply"]) != "Echo: still there?" {
+		t.Fatalf("a message already answered, sent again, gives its answer: %v", answered)
+	}
+}

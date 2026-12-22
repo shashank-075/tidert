@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -1063,8 +1064,13 @@ func (d *Daemon) v1PostWithOpts(r *http.Request, sid, agent, content string, opt
 	var sent struct {
 		Seq    uint64 `json:"seq"`
 		Status string `json:"status"`
+		// Idempotent says the message was already recorded: it was sent before.
+		Idempotent bool `json:"idempotent"`
 	}
 	_ = x.decode(&sent)
+	if sent.Idempotent {
+		d.v1CloseCutTurn(r.Context(), agent, sid, userIDOf(r.Context()), sent.Seq)
+	}
 	msgView := map[string]any{"id": strconv.FormatUint(sent.Seq, 10), "role": "user", "queued": sent.Status == "queued"}
 	if opts.ClientMessageID != "" {
 		msgView["client_message_id"] = opts.ClientMessageID
@@ -1082,6 +1088,41 @@ func (d *Daemon) v1PostWithOpts(r *http.Request, sid, agent, content string, opt
 		out["status"] = "running"
 	}
 	return out, nil
+}
+
+// v1CloseCutTurn records that a restart cut the turn of the message at seq, so that a caller who sends it again reads that
+// rather than a success with no answer. Nothing else closes that turn before the next one starts.
+func (d *Daemon) v1CloseCutTurn(ctx context.Context, appID, sid, userID string, seq uint64) {
+	ctx, cancel := appendCtx(ctx)
+	defer cancel()
+	d.sessionRunner.WhileIdle(sid, func() {
+		st, err := d.sessionStore.State(sid)
+		if err != nil || st == nil {
+			return
+		}
+		st.RLock()
+		cut := st.CurrentTurnID != ""
+		// The process died between recording the message and starting its turn.
+		neverStarted := !cut && st.LastSeq == seq
+		for _, a := range st.Approvals {
+			if a.Status == "pending" || a.Status == "" {
+				cut = false // the decision resumes the turn
+			}
+		}
+		st.RUnlock()
+		switch rec, ok := d.engine.(harness.TurnRecoverer); {
+		case cut && ok:
+			err = rec.RecoverInterruptedTurn(ctx, sid)
+		case neverStarted:
+			_, err = d.sessionStore.AppendDurable(ctx, sessionstore.Event{
+				Type: sessionstore.EventError, SessionID: sid, AppID: appID, UserID: userID,
+				Error: &sessionstore.ErrorPayload{Code: "daemon_restarted", Source: "turn.recovery", Message: "the message was recorded and its turn never started"},
+			})
+		}
+		if err != nil {
+			d.logger.Warn("v1: a turn cut by a restart was not closed", "session_id", sid, "err", err.Error())
+		}
+	})
 }
 
 type v1Recorder struct {
