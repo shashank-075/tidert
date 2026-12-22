@@ -91,7 +91,8 @@ Until the runtime runs, the gateway logs `Failed to refresh HTTP JWK Set ...
 ## 4. Start the runtime
 
 The runtime reads its config file, and every setting can also come from the
-environment as `TIDE_<SECTION>__<KEY>` (double underscore between levels).
+environment as `TIDE_<SECTION>__<KEY>` (double underscore between levels);
+[the reference](/docs/deployment/runtime-config) lists them all.
 The [systemd unit](/docs/deployment#in-production) reads them
 from `/etc/tide/tide.env`; a container reads them from its environment.
 
@@ -335,6 +336,13 @@ curl -s "https://gateway.example.com/admin/traces?limit=1" -H "$A"
 - Plans and quotas per customer: [Plans and quotas](/docs/gateway/plans-and-quotas).
 
 ## 10. Grow
+
+Every setting used above, and all the others, are in the
+[Runtime configuration reference](/docs/deployment/runtime-config) and
+[Gateway configuration](/docs/gateway/configuration). Images, voice, video,
+decisions and realtime need the gateway's second process,
+[`gateway-modal`](/docs/gateway/configuration#images-voice-video-decisions-and-realtime-gateway-modal).
+
 
 - **Several runtimes.** Point them at the same PostgreSQL
   (`TIDE_DATABASE__DRIVER=postgres`) behind your load balancer.

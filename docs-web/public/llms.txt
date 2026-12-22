@@ -19,7 +19,7 @@
 ## Model gateway
 
 - [Access: API keys, runtime tokens and the admin key](https://tidert.dev/docs/gateway/access): Three kinds of callers reach the gateway, each with its own credential.
-- [Gateway configuration](https://tidert.dev/docs/gateway/configuration): The gateway reads its configuration from environment variables. Everything else (providers, keys, models, routes, plans, alerts, settings) lives in its database and is changed from the dashboard or the admin API, without a restart.
+- [Gateway configuration](https://tidert.dev/docs/gateway/configuration): The gateway reads its configuration from environment variables, read once at start. Everything else (providers, keys, models, routes, plans, alerts, settings) lives in its database and is changed from the dashboard or the admin API, without a restart.
 - [Model gateway](https://tidert.dev/docs/gateway/gateway-index): The TideRT gateway sits between your agents and the model providers. Every model call goes through it, so it is the one place where you choose which models exist, hold the provider keys, decide who may spend how much, and see what every call did and cost.
 - [Get started with the gateway](https://tidert.dev/docs/gateway/get-started): This page takes you from nothing to a first call that you can see, with its cost, in the dashboard. It takes about ten minutes.
 - [Providers, models and routing](https://tidert.dev/docs/gateway/models-and-routing): Four pages decide where a call goes: Providers (the upstream APIs), Credentials (their keys), Models (the aliases your clients call, and their prices) and Routing (which key serves which alias, in whi
@@ -164,6 +164,7 @@
 ## Deployment
 
 - [Deployment](https://tidert.dev/docs/deployment): How to ship TideRT apps: local installs and production hardening tips for the app file.
+- [Runtime configuration reference](https://tidert.dev/docs/deployment/runtime-config): Every setting of the runtime's config file, with its default, what it changes, and the environment variable that sets it.
 
 ## Examples
 

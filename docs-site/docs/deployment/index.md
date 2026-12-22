@@ -12,6 +12,9 @@ for the app file.
 
 | Page | What it covers |
 |------|----------------|
+| [Deploy to production](../howtos/deploy-to-production.md) | The runtime and the gateway on a server, step by step |
+| [Runtime configuration reference](runtime-config.md) | Every setting of `config.yaml`, its default and its environment variable |
+| [Gateway configuration](../gateway/configuration.md) | Every environment variable of the gateway |
 | [Production checklist](../language/36-production.md) | Harden `app.yaml` (capabilities, credentials, sandbox) |
 | [Multi-tenant installs](../language/45-multi-tenant.md) | System-wide vs per-user apps |
 
