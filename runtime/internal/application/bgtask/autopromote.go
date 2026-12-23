@@ -43,31 +43,31 @@ func (p *PromotingDispatcher) Dispatch(ctx context.Context, call harness.ToolInv
 	if !p.eligible(ctx, name, forced) {
 		return p.inner.Dispatch(ctx, call)
 	}
-	taskID, err := p.mgr.Launch(ctx, harness.LaunchRequest{
+	t, err := p.mgr.launch(ctx, harness.LaunchRequest{
 		SessionID: call.SessionID,
 		AppID:     call.AppID,
 		UserID:    call.UserID,
 		AgentID:   call.AgentID,
 		Tool:      name,
 		Args:      call.Args,
-	})
+	}, !forced)
 	if err != nil {
 		return p.inner.Dispatch(context.WithoutCancel(ctx), call)
 	}
 	// An explicit background=true detaches on the spot - there's nothing to
 	// wait out a threshold for, the caller already asked to not be blocked.
 	if forced {
-		return p.promotedOutcome(taskID, true)
+		return p.promotedOutcome(t.id, true)
 	}
-	st, werr := p.mgr.Wait(ctx, call.SessionID, taskID, p.threshold.Seconds())
+	st, werr := p.mgr.await(ctx, t, p.threshold.Seconds())
 	switch {
 	case werr == nil:
 		return outcomeFromStatus(st)
 	case errors.Is(werr, context.DeadlineExceeded) && st.State == stateRunning:
-		return p.promotedOutcome(taskID, false)
+		return p.promotedOutcome(t.id, false)
 	default:
 		if st.State == stateRunning {
-			return p.promotedOutcome(taskID, false)
+			return p.promotedOutcome(t.id, false)
 		}
 		return outcomeFromStatus(st)
 	}
