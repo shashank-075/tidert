@@ -22,12 +22,12 @@ runtime/examples/internal-ops-ollama/
    ```
 2. **TideRT binaries** built in `runtime/bin/` (from `runtime/`):
    - Linux / macOS: `make build`
-   - Windows (PowerShell, Go 1.25+):
+   - Windows (PowerShell, Go 1.27.5+):
      ```powershell
      New-Item -ItemType Directory -Force bin | Out-Null
      go build -C cmd/tided -trimpath -o "$PWD\bin\tided.exe" .
      go build -C ..\clients\cli -trimpath -o "$PWD\bin\tide.exe" ./cmd/tide
-     foreach ($w in @("tide-worker", "tide-worker-llm", "tide-worker-embeddings", "tide-worker-tokenizer", "tide-background")) {
+     foreach ($w in @("tide-worker", "tide-worker-llm", "tide-worker-embeddings", "tide-background")) {
          go build -trimpath -o "bin\$w.exe" "./cmd/$w"
      }
      ```
