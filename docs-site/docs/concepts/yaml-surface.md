@@ -45,7 +45,7 @@ When discovery / context injection is on, agents can use tools such as:
 
 `search_tools`, `get_tool`, `execute_tool`, `run_parallel`,
 `background_run` (including watch loops), and when enabled
-`ask_user`, `call_app`, `use_skill`, memory helpers, `agent`.
+`ask_user`, `use_skill`, memory helpers, `agent`.
 
 Details: [Built-in tools](../language/04b-builtin-tools.md),
 [Primitives](../language/04c-primitives.md).

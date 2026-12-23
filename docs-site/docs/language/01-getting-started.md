@@ -221,7 +221,7 @@ providers documented in [Channels](40-channels.md). The
 
 A fourth value, `pipeline`, exists in the schema but the compiler
 rejects it outright (`mode: pipeline is not executed by the
-daemon`) - to chain apps together, use a `flow:` graph or `call_app`
+daemon`) - to chain steps together, use a `flow:` graph
 instead. See [Composition](22-composition.md).
 
 ## Using different providers

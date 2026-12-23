@@ -21,7 +21,6 @@ one that solves a problem you actually have.
 | [Advanced 5 - Middleware pipeline](advanced-05-middleware.md)                  | LLM-call wrappers: `mask_secrets`, `content_filter`, `rag_inject`            |
 | [Advanced 6 - Brain fallback](advanced-06-brain-fallback.md)                   | Failover to a backup brain on billing-class errors                           |
 | [Advanced 7 - Hooks pipe (tool chaining)](advanced-07-hooks-pipe.md)           | Auto-route one tool's output into another, no LLM involvement                |
-| [Advanced 8 - App composition with call_app](advanced-08-composition.md)       | One agent invoking another deployed app as a tool                            |
 | [Advanced 9 - Background tool execution](advanced-09-background-run.md)        | Launch long-running shell jobs without freezing the conversation             |
 | [Advanced 10 - Parallel tool execution](advanced-10-run-parallel.md)           | Fan out N independent tools concurrently, gather all results in one round    |
 | [Advanced 11 - Session forking](advanced-11-session-fork.md)                   | Clone a session to branch a conversation, A/B test, or run what-if scenarios |

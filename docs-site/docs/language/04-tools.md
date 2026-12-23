@@ -58,7 +58,7 @@ search.
 | `run_parallel` | `tasks: [{tool, args}]` |
 | `background_run` | Includes optional `watch` loops |
 
-Also injected when enabled: `ask_user`, `call_app`, `use_skill`,
+Also injected when enabled: `ask_user`, `use_skill`,
 memory tools, `agent` + `kv`.
 
 **Conditionally direct** (load + grant / role rules):
@@ -194,7 +194,7 @@ To find and use tools, you have these meta-tools:
 - search_tools: Search over the visible tool index
 - get_tool: Full schema for one tool
 - execute_tool: Execute a tool with parameters
-- run_parallel / background_run / use_skill / call_app / ask_user
+- run_parallel / background_run / use_skill / ask_user
 
 Workflow:
 1. Discover what is available (search)
@@ -250,7 +250,6 @@ module action.
 | Parallel | `run_parallel` | always (when tools enabled) |
 | Background / watch loops | `background_run` | always (when tools enabled) |
 | Skills | `use_skill` | skills enabled |
-| App-as-tool | `call_app` | call_app enabled |
 | Human-in-the-loop | `ask_user` | ask_user enabled |
 | Session cron wake-up | `scheduler.schedule` | module + grant |
 | Shared KV | `kv` | with agent spawn |

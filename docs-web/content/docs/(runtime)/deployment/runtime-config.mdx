@@ -136,7 +136,7 @@ Limits that apply to every app. An app sets its own under its
 | `runtime.max_concurrent_llm_calls` | `0` | Model calls in flight on the whole runtime. `0` = no cap. Set it to stay under a provider's rate limit. |
 | `runtime.max_agent_depth` | | Deepest chain of sub-agents. Tightens each app's `runtime.sub_agents`. |
 | `runtime.max_agents_per_session` | | Sub-agents one conversation may start in all. |
-| `runtime.max_call_app_depth` | `4` | Deepest chain of apps calling apps. |
+| `runtime.max_call_app_depth` | `4` | Read and shown by `GET /api/daemon/config`, but not applied in this version: an app does not call another app. |
 | `runtime.agent_message_max_hops` | `8` | Longest chain of `ask_agent` messages (A asks B, B asks C…), so two agents cannot keep asking each other. |
 | `runtime.agent_message_timeout` | `30m` | How long an `ask_agent` may stay unanswered before the asker is told it timed out. `0` = never. |
 | `runtime.streaming` | `true` | Stream model output as it is written. |

@@ -38,7 +38,6 @@ const sidebars = {
         "tutorial/advanced-05-middleware",
         "tutorial/advanced-06-fallback",
         "tutorial/advanced-07-pipe",
-        "tutorial/advanced-08-composition",
         "tutorial/advanced-09-bgrun",
         "tutorial/advanced-10-parallel",
         "tutorial/advanced-11-fork",

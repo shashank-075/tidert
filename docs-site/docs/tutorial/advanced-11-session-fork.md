@@ -129,10 +129,6 @@ Forks pair well with several other primitives.
 experimentation: `tide chat <app> -s <fork_id>` picks up the
 conversation from the fork point.
 
-**With composition**, a coordinator app can fork a target app's
-session before each `call_app` invocation, giving each call its
-own clean branch off a warm baseline.
-
 ## Persistence
 
 Forks are **persisted to the database** alongside their

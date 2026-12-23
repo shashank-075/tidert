@@ -117,7 +117,7 @@ gate 0:
 |--------|-----------------|-----|
 | `system_module_bypass` | `context_builder`, `llm_provider`, `index` | Internal infrastructure, not user-facing tools. |
 | `runtime_internal_bypass` | `memory`, `agent_spawn` | Runtime-internal subsystems, intercepted by the dispatcher before capability checks apply. |
-| `meta_tool_bypass` | `search_tools`, `get_tool`, `execute_tool`, `run_parallel`, `background_run`, `use_skill`, `call_app`, `ask_user`, `agent` | Meta-tools dispatched by the runtime itself. The gates apply to the **target** tool reached via `execute_tool`, not to the dispatcher call. |
+| `meta_tool_bypass` | `search_tools`, `get_tool`, `execute_tool`, `run_parallel`, `background_run`, `use_skill`, `ask_user`, `agent` | Meta-tools dispatched by the runtime itself. The gates apply to the **target** tool reached via `execute_tool`, not to the dispatcher call. |
 
 If you need to restrict memory or agent-spawn behavior, do it via
 module absence, module-level constraints,

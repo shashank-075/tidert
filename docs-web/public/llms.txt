@@ -36,7 +36,6 @@
 - [Advanced 5 - Middleware pipeline](https://tidert.dev/docs/tutorial/advanced-05-middleware): The capabilities gate decides which actions the agent can call.
 - [Advanced 6 - Brain fallback for billing failover](https://tidert.dev/docs/tutorial/advanced-06-fallback): The most common reason a production agent app stops working mid-conversation isn't a bug - it's the LLM provider returning a billing error. The user's credit ran out, the team's monthly cap was reached, the API key was suspended. The turn fails and the session dies.
 - [Advanced 7 - Hooks pipe (tool chaining)](https://tidert.dev/docs/tutorial/advanced-07-pipe): Capabilities decide which tools an agent may call; middleware wraps the LLM call.
-- [Advanced 8 - App composition with call_app](https://tidert.dev/docs/tutorial/advanced-08-composition): A multi-agent app fans work out across specialists inside one app.
 - [Advanced 9 - The background_run primitive](https://tidert.dev/docs/tutorial/advanced-09-bgrun): A normal tool call blocks the agent loop.
 - [Advanced 10 - Parallel tool execution with run_parallel](https://tidert.dev/docs/tutorial/advanced-10-parallel): Tutorial 4 showed how to spawn parallel sub-agents.
 - [Advanced 11 - Session forking](https://tidert.dev/docs/tutorial/advanced-11-fork): A TideRT session is a stateful conversation thread: turn history, memory, working facts, workspace contents.
@@ -77,7 +76,7 @@
 - [Bundle namespaces - compile-time filesystem injection](https://tidert.dev/docs/language/bundle-namespaces): An app isn't just one YAML file - it's a bundle directory: the YAML plus a structured set of supporting files (prompts, skills, assets, and YAML fragments).
 - [Channels](https://tidert.dev/docs/language/channels): Channels connect a background app to inbound / outbound I/O - Telegram, Discord, WhatsApp, a webhook, an RSS feed, a cron schedule, or a connector event.
 - [Client Manifest (ui:)](https://tidert.dev/docs/language/client-manifest): TideRT does not draw your screens: your product does, through the API.
-- [App Composition](https://tidert.dev/docs/language/composition): Three ways to combine TideRT apps. Each serves a different shape of workflow.
+- [App Composition](https://tidert.dev/docs/language/composition): Two ways to combine agents and steps in TideRT. Each serves a different shape of workflow.
 - [Context management](https://tidert.dev/docs/language/context-management): Model context windows are finite.
 - [Examples](https://tidert.dev/docs/language/examples): Complete app YAML sketches.
 - [Expressions](https://tidert.dev/docs/language/expressions): TideRT's template syntax for dynamic values in YAML.

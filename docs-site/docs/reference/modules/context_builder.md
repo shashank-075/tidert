@@ -28,7 +28,6 @@ Injection depends on tool_injection mode:
 | Tool | When |
 |------|------|
 | `ask_user` | Ask-user enabled for the app/agent |
-| `call_app` | Call-app enabled |
 | `use_skill` | Skills enabled |
 | Memory tools | Memory enabled |
 | `agent` + `kv` | Agent spawn enabled |

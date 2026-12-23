@@ -137,7 +137,7 @@ func (v *validator) checkMode() {
 
 	if m == "pipeline" {
 		v.errf(diagnostic.CodeModeFieldMisuse, "runtime.mode",
-			"mode: pipeline is not executed by the daemon; use conversation/one_shot/background with a flow: graph (or call_app) instead")
+			"mode: pipeline is not executed by the daemon; use conversation/one_shot/background with a flow: graph instead")
 		return
 	}
 
