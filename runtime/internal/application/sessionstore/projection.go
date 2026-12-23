@@ -151,6 +151,11 @@ func applyLocked(s *SessionState, ev *Event) {
 		}
 		tc.Status = orDefault(ev.Tool.Status, "completed")
 		tc.Output = ev.Tool.Output
+		if tc.Output == nil {
+			if text := partsText(ev.Tool.Parts); text != "" {
+				tc.Output = text
+			}
+		}
 		tc.Error = ev.Tool.Error
 		tc.CompletedAt = ev.TsUnixNano
 		tc.CompletedSeq = ev.Seq
@@ -890,6 +895,16 @@ func formatOutput(v any) string {
 		return s
 	}
 	return fmt.Sprintf("%v", v)
+}
+
+func partsText(parts []MessagePart) string {
+	var texts []string
+	for _, p := range parts {
+		if p.Type == PartTypeText && p.Text != "" {
+			texts = append(texts, p.Text)
+		}
+	}
+	return strings.Join(texts, "\n")
 }
 
 func reindexQueue(s *SessionState) {
