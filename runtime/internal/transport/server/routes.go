@@ -53,6 +53,7 @@ func (d *Daemon) MountAPI() {
 	r.With(d.panicRecoverer).Post("/api/public/telegram/{line_id}", d.telegramInbound)
 	d.mountVerticalsPublic(r)
 	d.mountTokenExchange(r)
+	d.mountChannelWebhooks(r)
 	r.With(d.panicRecoverer).Get("/api/public/meta/app", d.metaAppVerify)
 	r.With(d.panicRecoverer).Post("/api/public/meta/app", d.metaAppInbound)
 	r.With(d.panicRecoverer).Get("/api/public/meta/callback", d.metaCallback)

@@ -36,10 +36,11 @@ features:
   channel_plugins: true
 background:
   manage: true
-  public_url: https://hooks.example.com
+  public_url: https://agents.example.com
 ```
 
-`public_url` is the address the platform can reach. It must lead to `tide-background`.
+`public_url` is the address the platform can reach: the runtime's own public address. The runtime passes `/channels/` on to
+`tide-background`, whose own port stays private. The platform's posts and the files your server fetches go through it.
 
 ## 2. Install a channel
 
@@ -88,7 +89,7 @@ tide secret set support PROJECT_KEY sk_...
 The id of this channel is `support.chat`: the app, a dot, the provider's name. Give the platform this webhook address:
 
 ```text
-https://hooks.example.com/channels/support.chat
+https://agents.example.com/channels/support.chat
 ```
 
 ## 4. Say who is writing
