@@ -47,3 +47,34 @@ func TestBus_AnErasedSessionRefusesEveryWriteUntilItIsStartedAgain(t *testing.T)
 		t.Fatalf("an erase that did not go through still blocks writes: %v", err)
 	}
 }
+
+func TestBus_AReadDuringTheEraseDoesNotBringTheSessionBack(t *testing.T) {
+	bus := newFirstMsgBus(t)
+	ctx := context.Background()
+	sid := "erase-3"
+	start := Event{Type: EventSessionStarted, SessionID: sid, AppID: "app", UserID: "u"}
+	if _, err := bus.AppendDurable(ctx, start); err != nil {
+		t.Fatal(err)
+	}
+	bus.Erase(sid)
+	bus.Drop(sid)
+
+	// The files are still on disk: they are removed after the memory.
+	state, err := bus.State(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.FirstSeq != 0 {
+		t.Fatalf("an erased session was read back: first seq %d", state.FirstSeq)
+	}
+	if _, ok := bus.LoadedState(sid); ok {
+		t.Fatal("the read kept the erased session in memory")
+	}
+
+	if _, err := bus.AppendDurable(ctx, start); err != nil {
+		t.Fatal(err)
+	}
+	if state, err = bus.State(sid); err != nil || state.FirstSeq == 0 {
+		t.Fatalf("the session started again is not readable: %v", err)
+	}
+}
