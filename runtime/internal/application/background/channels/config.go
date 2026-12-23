@@ -47,6 +47,8 @@ type ConversationConfig struct {
 	Texts  TextsConfig  `yaml:"texts"`
 	// Answers is what a turn sends: all its texts, or the last one only.
 	Answers string `yaml:"answers"`
+	// StopWords stop the agent when a message is only one of them, as /stop does.
+	StopWords []string `yaml:"stop_words"`
 }
 
 const (
@@ -61,6 +63,11 @@ var EventTypes = []string{"message.received", "message.sent", "message.failed", 
 func (c ConversationConfig) Validate() error {
 	if c.Answers != "" && c.Answers != AnswersAll && c.Answers != AnswersLast {
 		return fmt.Errorf("conversation.answers: %q is not one of %s, %s", c.Answers, AnswersAll, AnswersLast)
+	}
+	for _, word := range c.StopWords {
+		if strings.TrimRight(strings.TrimSpace(word), " .!") != word || word == "" {
+			return fmt.Errorf("conversation.stop_words: %q is empty, or has a space or punctuation at its end", word)
+		}
 	}
 	for _, t := range c.Events.Types {
 		if !slices.Contains(EventTypes, t) {

@@ -83,6 +83,9 @@ func hashCode(code string) string {
 
 // codeIn reads the code of "/start <code>", sent as a command or as plain text, or of a message that is only a code.
 func codeIn(ev channel.Event) (code string, asked bool) {
+	if ev.Type == eventAsked {
+		return "", false
+	}
 	text := messageText(ev)
 	if ev.Type == channel.EventCommand && ev.Command != nil {
 		if ev.Command.Name != "start" && ev.Command.Name != "/start" {

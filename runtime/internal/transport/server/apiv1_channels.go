@@ -84,6 +84,8 @@ func (d *Daemon) v1ChannelOp(w http.ResponseWriter, r *http.Request, p *v1Princi
 		v1Invalid(w, r, "template", "this channel has no template messages")
 	case err == nil && status == http.StatusUnprocessableEntity:
 		v1Invalid(w, r, "attachments", "this channel sends no file, or not one of this size")
+	case err == nil && status == http.StatusConflict && strings.Contains(string(body), "answer first"):
+		v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "answer_pending", Message: "the agent waits for this person's answer: ask again once they have given it"})
 	case err == nil && status == http.StatusConflict:
 		v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "several_senders", Message: "this user has several senders on this channel: name one with sender"})
 	case err == nil && status == http.StatusNotFound:
@@ -213,29 +215,15 @@ func (d *Daemon) v1TellOnChannel(w http.ResponseWriter, r *http.Request) {
 		Files    []v1Attachment    `json:"attachments"`
 		Template *channel.Template `json:"template"`
 	}
-	if !v1Decode(w, r, &in) {
+	if !v1Decode(w, r, &in) || !v1Addressee(w, r, in.User, in.Sender) || !v1TemplateNamed(w, r, in.Template) || !v1ClientID(w, r, in.ID) {
 		return
 	}
 	switch {
-	case (in.User == "") == (in.Sender == ""):
-		v1Invalid(w, r, "user", "give a user or a sender, not both")
-		return
-	case in.User != "" && !v1LinkedUser(w, r, in.User):
-		return
-	case len(in.Sender) > v1MaxSender:
-		v1Invalid(w, r, "sender", "at most 191 characters")
-		return
 	case strings.TrimSpace(in.Text) == "" && len(in.Files) == 0 && in.Template == nil:
 		v1Invalid(w, r, "text", "give a text, attachments or a template")
 		return
-	case in.Template != nil && (in.Template.Name == "" || len(in.Template.Name) > 512):
-		v1Invalid(w, r, "template", "it needs a name of at most 512 characters")
-		return
 	case len(in.Text) > v1MaxContent:
 		v1Invalid(w, r, "text", "at most 100000 characters")
-		return
-	case in.ID != "" && !v1ClientIDRe.MatchString(in.ID):
-		v1Invalid(w, r, "client_message_id", "1 to 128 visible ASCII characters")
 		return
 	}
 	refs, ok := d.v1Attachments(w, r, in.Files)
@@ -254,6 +242,68 @@ func (d *Daemon) v1TellOnChannel(w http.ResponseWriter, r *http.Request) {
 		in.ID = "msg_" + uuid.NewString()
 	}
 	d.v1ChannelOp(w, r, p, http.MethodPost, "messages", url.Values{"user": {in.User}, "sender": {in.Sender}, "id": {in.ID}}, map[string]any{"text": in.Text, "files": files, "template": in.Template})
+}
+
+// v1AskOnChannel has the agent work for a person who is not writing: a routine, or the rest of a task.
+func (d *Daemon) v1AskOnChannel(w http.ResponseWriter, r *http.Request) {
+	p := v1ProjectOnly(w, r)
+	if p == nil {
+		return
+	}
+	var in struct {
+		User     string            `json:"user"`
+		Sender   string            `json:"sender"`
+		Text     string            `json:"text"`
+		ID       string            `json:"client_message_id"`
+		Context  map[string]any    `json:"context"`
+		Template *channel.Template `json:"template"`
+	}
+	if !v1Decode(w, r, &in) || !v1Addressee(w, r, in.User, in.Sender) || !v1TemplateNamed(w, r, in.Template) || !v1ClientID(w, r, in.ID) || !v1Context(w, r, in.Context) {
+		return
+	}
+	switch {
+	case strings.TrimSpace(in.Text) == "":
+		v1Invalid(w, r, "text", "say what the agent must do")
+		return
+	case len(in.Text) > v1MaxContent:
+		v1Invalid(w, r, "text", "at most 100000 characters")
+		return
+	}
+	if in.ID == "" {
+		in.ID = "turn_" + uuid.NewString()
+	}
+	d.v1ChannelOp(w, r, p, http.MethodPost, "turns", url.Values{"user": {in.User}, "sender": {in.Sender}, "id": {in.ID}}, map[string]any{"text": in.Text, "context": in.Context, "template": in.Template})
+}
+
+// v1Addressee checks that a request names one person, by their user or their sender.
+func v1Addressee(w http.ResponseWriter, r *http.Request, user, sender string) bool {
+	switch {
+	case (user == "") == (sender == ""):
+		v1Invalid(w, r, "user", "give a user or a sender, not both")
+		return false
+	case user != "":
+		return v1LinkedUser(w, r, user)
+	case len(sender) > v1MaxSender:
+		v1Invalid(w, r, "sender", "at most 191 characters")
+		return false
+	}
+	return true
+}
+
+func v1TemplateNamed(w http.ResponseWriter, r *http.Request, t *channel.Template) bool {
+	if t != nil && (t.Name == "" || len(t.Name) > 512) {
+		v1Invalid(w, r, "template", "it needs a name of at most 512 characters")
+		return false
+	}
+	return true
+}
+
+func v1ClientID(w http.ResponseWriter, r *http.Request, id string) bool {
+	if id != "" && !v1ClientIDRe.MatchString(id) {
+		v1Invalid(w, r, "client_message_id", "1 to 128 visible ASCII characters")
+		return false
+	}
+	return true
 }
 
 func (d *Daemon) v1ChannelMessage(w http.ResponseWriter, r *http.Request) {

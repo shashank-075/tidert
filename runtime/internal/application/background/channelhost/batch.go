@@ -19,9 +19,10 @@ type Batch struct {
 
 // gather waits for the messages that follow it, and merges them into it. The merge is stored before the turn starts: a
 // turn sent again after a crash holds the same messages.
-func (h *Host) gather(ctx context.Context, b Batch, it cq.Item, ev channel.Event) (channel.Event, error) {
+func (h *Host) gather(ctx context.Context, spec InstanceSpec, it cq.Item, ev channel.Event) (channel.Event, error) {
+	b := spec.Batch
 	// A second attempt may already have started its turn with what the item holds.
-	if b.Idle <= 0 || it.Attempts > 1 || !canGather(ev, ev) {
+	if b.Idle <= 0 || it.Attempts > 1 || !spec.canGather(ev, ev) {
 		return ev, nil
 	}
 	for {
@@ -33,7 +34,7 @@ func (h *Host) gather(ctx context.Context, b Batch, it cq.Item, ev channel.Event
 		closed := false
 		for _, n := range next {
 			var follower channel.Event
-			if json.Unmarshal(n.Payload, &follower) != nil || !canGather(ev, follower) {
+			if json.Unmarshal(n.Payload, &follower) != nil || !spec.canGather(ev, follower) {
 				closed = true // a button or a command: what precedes it must be answered first
 				break
 			}
@@ -64,6 +65,6 @@ func (h *Host) gather(ctx context.Context, b Batch, it cq.Item, ev channel.Event
 	}
 }
 
-func canGather(first, ev channel.Event) bool {
-	return ev.Type == channel.EventMessage && ev.Sender.ID == first.Sender.ID && !isStop(ev)
+func (s InstanceSpec) canGather(first, ev channel.Event) bool {
+	return ev.Type == channel.EventMessage && ev.Sender.ID == first.Sender.ID && !s.isStop(ev)
 }

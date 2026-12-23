@@ -13,6 +13,8 @@ func TestChannelPluginProviders(t *testing.T) {
 		"with turn events":           {"conversation", plugin + "              answers: last\n              events: {url: \"https://example.com/e\", secret: s, types: [turn.completed]}\n", ""},
 		"with an unknown event":      {"conversation", plugin + "              events: {url: \"https://example.com/e\", secret: s, types: [turn.done]}\n", "is not one of"},
 		"with unknown answers":       {"conversation", plugin + "              answers: first\n", "is not one of"},
+		"with stop words":            {"conversation", plugin + "              stop_words: [stop, arrête]\n", ""},
+		"with a bad stop word":       {"conversation", plugin + "              stop_words: [\"stop!\"]\n", "punctuation at its end"},
 		"with events":                {"conversation", plugin + "              events: {url: \"https://example.com/e\", secret: s}\n", ""},
 		"with events unsigned":       {"conversation", plugin + "              events: {url: \"https://example.com/e\"}\n", "need events.secret"},
 		"with a resolver unsigned":   {"conversation", plugin + "              users: {mode: resolver, resolver: {url: \"https://example.com/r\"}}\n", "needs resolver.secret"},

@@ -197,11 +197,11 @@ const stopLane = "\nstop"
 // statusLane keeps what a platform says of a message apart from what people write.
 const statusLane = "\nstatus"
 
-func laneOf(ev channel.Event) string {
+func (s InstanceSpec) laneOf(ev channel.Event) string {
 	if ev.Type == channel.EventStatus {
 		return ev.Chat.ID + statusLane
 	}
-	if isStop(ev) {
+	if s.isStop(ev) {
 		return ev.Chat.ID + stopLane
 	}
 	return ev.Chat.ID
@@ -209,11 +209,20 @@ func laneOf(ev channel.Event) string {
 
 func chatOf(it cq.Item) string { return strings.TrimSuffix(it.Chat, stopLane) }
 
-func isStop(ev channel.Event) bool {
+// isStop reads "/stop", and a message that is only one of the app's stop words, whatever its case and closing punctuation.
+func (s InstanceSpec) isStop(ev channel.Event) bool {
 	if ev.Type == channel.EventCommand && ev.Command != nil {
 		return strings.TrimPrefix(ev.Command.Name, "/") == "stop"
 	}
-	return ev.Type == channel.EventMessage && strings.EqualFold(strings.TrimSpace(messageText(ev)), "/stop")
+	if ev.Type != channel.EventMessage {
+		return false
+	}
+	text := strings.TrimSpace(messageText(ev))
+	if strings.EqualFold(text, "/stop") {
+		return true
+	}
+	text = strings.TrimRight(text, " .!")
+	return text != "" && slices.ContainsFunc(s.StopWords, func(word string) bool { return strings.EqualFold(text, word) })
 }
 
 // apiAsk is a pending approval as the public API shows it.

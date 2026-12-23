@@ -101,7 +101,9 @@ type InstanceSpec struct {
 	Texts   Texts
 	// LastOnly sends the last text of a turn, and not what the agent says between its tool calls.
 	LastOnly bool
-	Instance channel.Instance
+	// StopWords are the messages that stop the agent, besides /stop.
+	StopWords []string
+	Instance  channel.Instance
 }
 
 // Answer is what a turn says to the person, and the files it gives them.
@@ -369,11 +371,14 @@ func (h *Host) store(ctx context.Context, instance string, events []channel.Even
 		if ev.ID == "" || ev.Chat.ID == "" || ev.Sender.ID == "" {
 			return channel.Errorf(channel.CodeInvalidParams, "an event needs id, sender.id and chat.id")
 		}
+		if ev.Type == eventAsked {
+			return channel.Errorf(channel.CodeInvalidParams, "a channel gives no event of the type %q", ev.Type)
+		}
 		payload, err := json.Marshal(ev)
 		if err != nil {
 			return err
 		}
-		items = append(items, cq.NewItem{Direction: cq.Inbound, Instance: instance, Chat: laneOf(ev), Sender: ev.Sender.ID, Key: ev.ID, Payload: payload})
+		items = append(items, cq.NewItem{Direction: cq.Inbound, Instance: instance, Chat: spec.laneOf(ev), Sender: ev.Sender.ID, Key: ev.ID, Payload: payload})
 		items = append(items, h.received(spec, ev)...)
 	}
 	if _, err := h.queue.Add(ctx, items...); err != nil {
@@ -579,7 +584,8 @@ func (h *Host) handle(ctx context.Context, it cq.Item) {
 	if ctx.Err() != nil {
 		return
 	}
-	if it.Direction == cq.Inbound {
+	asked := askedOf(it)
+	if it.Direction == cq.Inbound && asked == nil {
 		h.heard(ctx, it)
 	}
 	switch {
@@ -594,7 +600,11 @@ func (h *Host) handle(ctx context.Context, it cq.Item) {
 		var apology []cq.NewItem
 		if it.Direction == cq.Inbound {
 			spec, _, _ := h.instance(it.Instance)
-			apology = append(h.replies(it, 0, spec.Texts.withDefaults().Failed), h.turnFailed(spec, it, err)...)
+			// The person did not ask for an asked turn: only the app hears that it failed.
+			if asked == nil {
+				apology = h.replies(it, 0, spec.Texts.withDefaults().Failed)
+			}
+			apology = append(apology, h.turnFailed(spec, it, err)...)
 		}
 		if it.Direction == cq.Outbound {
 			apology = h.sent(it, err)
@@ -663,7 +673,7 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	resolver := spec.Users.Mode == UsersResolver
 	if resolver {
 		// The app's server decides on a whole batch, not on each of its messages.
-		if ev, err = h.gather(ctx, spec.Batch, it, ev); err != nil {
+		if ev, err = h.gather(ctx, spec, it, ev); err != nil {
 			return nil, err
 		}
 	}
@@ -682,10 +692,14 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 		return out, nil
 	}
 	person := *verdict.Person
+	asked := askedOf(it)
+	if asked != nil {
+		asked.joins(&person)
+	}
 	if person.App != "" {
 		spec.App = person.App
 	}
-	if isStop(ev) {
+	if spec.isStop(ev) {
 		// What the person sent before is given up too: the turn at work, and the messages that wait behind it.
 		if err := h.queue.Drop(ctx, ev.Chat.ID, it); err != nil {
 			return nil, channel.Temporary(0, "the messages that wait could not be stopped")
@@ -702,7 +716,7 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 		defer stop()
 	}
 	if !resolver {
-		if ev, err = h.gather(ctx, spec.Batch, it, ev); err != nil {
+		if ev, err = h.gather(ctx, spec, it, ev); err != nil {
 			return nil, err
 		}
 	}
@@ -722,11 +736,17 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	}
 	open := openAskOf(it.Link)
 	turn := Turn{Instance: spec.ID, App: spec.App, Person: person, MessageID: fmt.Sprintf("channel-%d", it.ID), Text: text, Files: files, Texts: texts, LastOnly: spec.LastOnly}
+	if asked != nil && open != nil {
+		return nil, ErrAskOpen // asked after the turn was stored: running it would answer in the person's place
+	}
 	reply, err := h.decide(ctx, ev, open, turn)
 	if errors.Is(err, errNoDecision) {
 		var told []byte
 		if it.Link != nil {
 			told = it.Link.Told
+		}
+		if asked != nil {
+			told = nil // it is for the person's next message
 		}
 		turn.Text = withTold(told, turn.Text)
 		if reply, err = h.turn(ctx, spec, ev, turn); err == nil && len(told) > 0 {
@@ -743,11 +763,15 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 		return nil, err
 	}
 	turned := h.turnEnded(spec, it, turn.Person.UserID, text, reply)
-	if reply.Text == "" && len(reply.Files) == 0 && len(reply.Asks) == 0 {
+	if asked == nil && reply.Text == "" && len(reply.Files) == 0 && len(reply.Asks) == 0 {
 		reply.Text = texts.NoAnswer
 	}
 	out := append(h.replies(it, caps.Text.MaxLength, reply.Text), h.fileReplies(it, reply)...)
-	return append(append(out, asks...), turned...), nil
+	out = append(out, asks...)
+	if asked != nil {
+		out = asked.marks(out)
+	}
+	return append(out, turned...), nil
 }
 
 // reads returns the event with the parts the agent is given.

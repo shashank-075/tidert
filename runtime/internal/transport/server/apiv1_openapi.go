@@ -387,6 +387,9 @@ func v1OpenAPIPaths() map[string]map[string]any {
 		"/v1/channels/{channel}/messages": {
 			"post": op("Send a message to a linked person who is not writing (sk_ only)"),
 		},
+		"/v1/channels/{channel}/turns": {
+			"post": op("Have the agent work for a linked person who is not writing, and answer them (sk_ only)"),
+		},
 		"/v1/channels/{channel}/messages/{message}": {
 			"get": op("Read whether a message was sent (sk_ only)"),
 		},

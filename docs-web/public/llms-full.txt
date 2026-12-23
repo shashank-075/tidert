@@ -1191,6 +1191,7 @@ writing with the country code works: `+33 6 12 34 56 78` or `33612345678`.
 | `DELETE /v1/channels/{channel}/links/{sender}` | Remove a link. |
 | `POST /v1/channels/{channel}/link-codes` | Create a `code` for a `user`, with an optional `context` (`ttl` in seconds, 900 by default, 86400 at most). Whoever sends it on the channel, once, is linked to that user. Use it when you do not know the sender's id. |
 | `POST /v1/channels/{channel}/messages` | Send a `text`, `attachments` or both to a linked `user` or `sender` who is not writing, with an optional `template` (`name`, `language`, `params`) for when the platform takes no free message. `client_message_id` makes a retry safe. |
+| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` and `template` are optional. The same `client_message_id` runs once. `409 answer_pending` while the agent waits for this person's answer. |
 | `GET /v1/channels/{channel}/messages/{id}` | Read its `status`: `queued`, `waiting` (for the person to write), `sent` or `failed`, with the `error`. |
 
 Only the project whose key the channel acts with can read or change its links, or send on it: any other gets
@@ -5311,6 +5312,30 @@ take only a template, a message that the platform approved before. Give one with
 
 `params` fill the variables of the template, in order. A channel with no templates refuses the request with `422`.
 
+### Have the agent work first
+
+A reminder is a text that you already have. For a routine, or a task to finish once an account is connected, ask the
+agent to work:
+
+```bash
+curl -X POST "https://agents.example.com/v1/channels/support.chat/turns" \
+  -H "Authorization: Bearer $SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "user": "u_123", "text": "Morning routine: list today\'s shows.", "client_message_id": "routine-7-2026-12-24",
+        "context": { "source": "routine" } }'
+```
+
+The agent works in the person's conversation, with their rights, and its answer is sent to them like any other. If it
+ends with no text and no file, nothing is sent.
+
+- The turn waits behind the messages of the person, so it never cuts an answer.
+- `context` is added to what the agent knows of the person, for this turn only.
+- While the agent waits for an approval or an answer, the request is refused with `409 answer_pending`: the turn must not
+  answer in the person's place. Ask again later with the same `client_message_id`.
+- Give a `template` where the platform refuses free messages, as above. The answer then waits for the person to write.
+- If the turn fails, the person is not told. Your server is, with the event `turn.failed`.
+- With a [resolver](#decide-on-each-message), your server is asked about this turn too. The `type` of its message is `turn`.
+
 ## 7. Hear what happens
 
 Your server can receive what happens on the channel, for example to show the conversation to your team:
@@ -5428,7 +5453,9 @@ meantime.
 
 - **Several messages in a row.** By default each one gets an answer. With `conversation.batch: { idle: 2s, max: 10s }`, the
   runtime waits for 2 seconds of silence, 10 at most, and answers them together.
-- **Stopping.** `/stop` stops the answer being written and drops the messages that wait behind it.
+- **Stopping.** `/stop` stops the answer being written and drops the messages that wait behind it. Add your own words with
+  `conversation.stop_words: [stop, arrête]`. A message stops the agent only if it is one of them and nothing else;
+  capitals and a final `.` or `!` do not matter.
 - **Approvals and questions.** They are asked in the chat, with buttons when the platform has them, else by number.
 - **Files.** A file that a tool gives for the user is sent in the chat, if the channel can send files.
 - **Groups.** The agent does not answer messages from groups. `texts.group` is sent instead, if you set it.

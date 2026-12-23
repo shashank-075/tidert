@@ -145,34 +145,39 @@ func withTold(told []byte, text string) string {
 	return "[Sent to the person by the app since their last message]\n" + strings.Join(texts, "\n") + "\n[Their message]\n" + text
 }
 
-// Tell sends a text to a sender, or to the only sender of a user.
-func (m *Manager) Tell(ctx context.Context, project, instance, sender, userID string, t Tell) (*Told, error) {
+// linkOf finds a sender, or the only sender of a user, on an instance of the project.
+func (m *Manager) linkOf(ctx context.Context, project, instance, sender, userID string) (*cq.Link, error) {
 	if err := m.owned(ctx, project, instance); err != nil {
 		return nil, err
 	}
-	var link *cq.Link
 	if sender != "" {
 		sender, err := m.host.senderID(ctx, instance, sender)
 		if err != nil {
 			return nil, err
 		}
-		if link, err = m.people.links.Link(ctx, instance, sender); err != nil {
-			return nil, err
+		link, err := m.people.links.Link(ctx, instance, sender)
+		if err == nil && link == nil {
+			err = ErrNoLink
 		}
-	} else {
-		links, err := m.people.links.ListLinks(ctx, instance, userID, "", 2)
-		if err != nil {
-			return nil, err
-		}
-		if len(links) > 1 {
-			return nil, ErrSeveralSenders
-		}
-		if len(links) == 1 {
-			link = &links[0]
-		}
+		return link, err
 	}
-	if link == nil {
+	links, err := m.people.links.ListLinks(ctx, instance, userID, "", 2)
+	switch {
+	case err != nil:
+		return nil, err
+	case len(links) > 1:
+		return nil, ErrSeveralSenders
+	case len(links) == 0:
 		return nil, ErrNoLink
+	}
+	return &links[0], nil
+}
+
+// Tell sends a text to a sender, or to the only sender of a user.
+func (m *Manager) Tell(ctx context.Context, project, instance, sender, userID string, t Tell) (*Told, error) {
+	link, err := m.linkOf(ctx, project, instance, sender, userID)
+	if err != nil {
+		return nil, err
 	}
 	if err := m.host.Tell(ctx, *link, t); err != nil {
 		return nil, err

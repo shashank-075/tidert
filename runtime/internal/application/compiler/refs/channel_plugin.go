@@ -44,7 +44,13 @@ func (c *checker) checkChannelPlugin(base, name string, p map[string]any) {
 			types = append(types, fmt.Sprint(t))
 		}
 	}
-	if err := (bgchannels.ConversationConfig{Answers: answers, Events: bgchannels.EventsConfig{Types: types}}).Validate(); err != nil {
+	var stopWords []string
+	words, _ := conversation["stop_words"].([]any)
+	for _, w := range words {
+		stopWords = append(stopWords, fmt.Sprint(w))
+	}
+	checked := bgchannels.ConversationConfig{Answers: answers, StopWords: stopWords, Events: bgchannels.EventsConfig{Types: types}}
+	if err := checked.Validate(); err != nil {
 		c.emit(diagnostic.CodeBadEnum, base+".conversation", fmt.Sprintf("provider %q: %v", name, err), "")
 	}
 	if mode == "resolver" {

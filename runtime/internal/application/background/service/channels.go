@@ -34,6 +34,7 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 		"PUT " + instance + "/link":                     s.setLink,
 		"GET " + instance + "/link":                     s.getLink,
 		"POST " + instance + "/messages":                s.tell,
+		"POST " + instance + "/turns":                   s.askTurn,
 		"GET " + instance + "/messages":                 s.told,
 		"DELETE " + instance + "/link":                  s.deleteLink,
 		"DELETE /ops/projects/{project}/channels/users": s.forgetUser,
@@ -47,7 +48,7 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 			case errors.Is(err, channelhost.ErrFileRefused), errors.Is(err, channelhost.ErrTemplateRefused):
 				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			case errors.Is(err, channelhost.ErrSeveralSenders):
+			case errors.Is(err, channelhost.ErrSeveralSenders), errors.Is(err, channelhost.ErrAskOpen):
 				http.Error(w, err.Error(), http.StatusConflict)
 			case err != nil:
 				s.log.Warn("background: channels", "err", err.Error())
@@ -167,6 +168,24 @@ func (s *Service) tell(r *http.Request) (any, error) {
 	}
 	q := r.URL.Query()
 	return showTold(s.plugins.Tell(r.Context(), r.PathValue("project"), r.PathValue("instance"), q.Get("sender"), q.Get("user"), channelhost.Tell{ID: q.Get("id"), Text: in.Text, Files: in.Files, Template: in.Template}))
+}
+
+func (s *Service) askTurn(r *http.Request) (any, error) {
+	var in struct {
+		Text     string            `json:"text"`
+		Context  map[string]any    `json:"context"`
+		Template *channel.Template `json:"template"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
+		return nil, err
+	}
+	q := r.URL.Query()
+	id := q.Get("id")
+	sender, err := s.plugins.Ask(r.Context(), r.PathValue("project"), r.PathValue("instance"), q.Get("sender"), q.Get("user"), channelhost.AskedTurn{ID: id, Text: in.Text, Context: in.Context, Template: in.Template})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"id": id, "sender": sender}, nil
 }
 
 func (s *Service) told(r *http.Request) (any, error) {
