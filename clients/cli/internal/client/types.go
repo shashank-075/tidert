@@ -18,13 +18,14 @@ type App struct {
 }
 
 type InstallResponse struct {
-	AppID      string `json:"app_id"`
-	Name       string `json:"name"`
-	Version    string `json:"version"`
-	Source     string `json:"source"`
-	InstallDir string `json:"install_dir"`
-	Enabled    bool   `json:"enabled"`
-	BYOK       bool   `json:"byok"`
+	AppID      string   `json:"app_id"`
+	Name       string   `json:"name"`
+	Version    string   `json:"version"`
+	Source     string   `json:"source"`
+	InstallDir string   `json:"install_dir"`
+	Enabled    bool     `json:"enabled"`
+	BYOK       bool     `json:"byok"`
+	Warnings   []string `json:"warnings,omitempty"`
 }
 
 type ListAppsResponse struct {

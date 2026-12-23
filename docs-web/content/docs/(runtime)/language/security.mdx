@@ -46,7 +46,7 @@ compile error.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `default_policy` | `auto \| approve \| block` | `approve` | What a call that no `grant`, `approve` or `deny` entry matches does. `auto`: it runs. `approve`: it waits for a person. `block`: the tool is not offered to the agent. The compiler also accepts `grant`, `deny` and `hidden`, but in this version they block every such call, like `block`. Without a `capabilities` block at all, every call runs. |
-| `max_risk_level` | `low \| medium \| high` | `medium` | Tools whose declared risk is above it are not offered to the agent. With `low`, `filesystem` offers only `read`, `glob` and `grep`. |
+| `max_risk_level` | `low \| medium \| high` | `medium` | Tools whose declared risk is above it are not offered to the agent, unless a `grant` or `approve` entry covers them: a `grant` of a whole module covers all its tools. With `low`, `filesystem` offers only `read`, `glob` and `grep`. |
 | `grant` | list[CapabilityGrant] | `[]` | Explicit allows. |
 | `approve` | list[CapabilityGrant] | `[]` | Each call pauses for user approval. |
 | `deny` | list[CapabilityGrant] | `[]` | Hard block. |

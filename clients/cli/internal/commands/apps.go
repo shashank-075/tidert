@@ -77,6 +77,9 @@ func runInstall(ctx context.Context, out io.Writer, source string) error {
 	if err != nil {
 		return fmt.Errorf("install : %w", err)
 	}
+	for _, w := range resp.Warnings {
+		fmt.Fprintf(out, "warning %s\n", w)
+	}
 	fmt.Fprintf(out, "installed %s (%s) v%s\n", resp.AppID, resp.Name, resp.Version)
 	return nil
 }

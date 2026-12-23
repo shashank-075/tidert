@@ -69,8 +69,9 @@ type App struct {
 	// background version-check job maintains (see version_check.go) - never
 	// a live Hub call on this hot path. Empty/false until the first check
 	// has run for this app.
-	LatestVersion   string `json:"latest_version,omitempty"`
-	UpdateAvailable bool   `json:"update_available"`
+	LatestVersion   string   `json:"latest_version,omitempty"`
+	UpdateAvailable bool     `json:"update_available"`
+	Warnings        []string `json:"-"`
 }
 
 type RuntimeApp struct {

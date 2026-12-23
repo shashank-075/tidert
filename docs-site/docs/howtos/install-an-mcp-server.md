@@ -35,6 +35,11 @@ tools:
       - module: mcp
 ```
 
+`grant: module: mcp` lets the agent use every tool of these servers
+without asking, destructive ones included. To make some tools wait for
+a person, list them by their own name; see
+[Choose which MCP tools run](../language/04d-mcp.md#choose-which-mcp-tools-run-wait-or-are-refused).
+
 The runtime starts each local server (`npx` and `uvx` fetch the
 package on first use) and connects on the first agent turn.
 

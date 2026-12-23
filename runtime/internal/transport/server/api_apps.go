@@ -30,13 +30,14 @@ type installRequest struct {
 }
 
 type installResponse struct {
-	AppID      string `json:"app_id"`
-	Name       string `json:"name"`
-	Version    string `json:"version"`
-	Source     string `json:"source"`
-	InstallDir string `json:"install_dir"`
-	Enabled    bool   `json:"enabled"`
-	BYOK       bool   `json:"byok"`
+	AppID      string   `json:"app_id"`
+	Name       string   `json:"name"`
+	Version    string   `json:"version"`
+	Source     string   `json:"source"`
+	InstallDir string   `json:"install_dir"`
+	Enabled    bool     `json:"enabled"`
+	BYOK       bool     `json:"byok"`
+	Warnings   []string `json:"warnings,omitempty"`
 }
 
 func (d *Daemon) installApp(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +93,7 @@ func (d *Daemon) installApp(w http.ResponseWriter, r *http.Request) {
 		// The resolved source, not the requested one: an upgrade may carry none
 		// and be served from the URI recorded at install time.
 		Source: app.Source, InstallDir: filepath.Join(d.cfg.Apps.Root, app.AppID),
-		Enabled: app.Enabled, BYOK: app.BYOK,
+		Enabled: app.Enabled, BYOK: app.BYOK, Warnings: app.Warnings,
 	})
 }
 
@@ -134,7 +135,7 @@ func (d *Daemon) upgradeApp(w http.ResponseWriter, r *http.Request) {
 		// The resolved source, not the requested one: an upgrade may carry none
 		// and be served from the URI recorded at install time.
 		Source: app.Source, InstallDir: filepath.Join(d.cfg.Apps.Root, app.AppID),
-		Enabled: app.Enabled, BYOK: app.BYOK,
+		Enabled: app.Enabled, BYOK: app.BYOK, Warnings: app.Warnings,
 	})
 }
 

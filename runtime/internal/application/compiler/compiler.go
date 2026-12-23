@@ -153,6 +153,7 @@ func (c *Compiler) compileBundle(b *bundle.Bundle) (*Result, error) {
 	mergeAgentInstructionFiles(b, def, bag, engine)
 	checkBundleFileRefs(b, def, bag)
 	checkInertFields(b.Entry, def, bag)
+	checkMCPRuleToolNames(b.Entry, def, bag)
 	normalizeModuleAliases(def)
 	cat, err := c.loadCatalog()
 	if err != nil {

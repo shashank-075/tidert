@@ -82,10 +82,11 @@ Three things to know:
       MY_API_KEY: "{{secret.MY_KEY}}"
   ```
 
-- **Agents call virtual MCP tools** (`mcp_<server>__<tool>`). Grant
-  `module: mcp` (optionally tighten with name patterns later, or
-  via `tools.capabilities.grant`/`deny`/`approve` like any other
-  module).
+- **Agents call virtual MCP tools** (`mcp_<server>__<tool>`). Granting
+  `module: mcp` lets every tool of every server run without asking,
+  destructive ones included. To make one wait for a person, name it by
+  its own name: `approve: [{module: mcp, tools: [refund_order]}]`; see
+  [Choose which MCP tools run](../language/04d-mcp.md#choose-which-mcp-tools-run-wait-or-are-refused).
 
 ## Deploy and run
 

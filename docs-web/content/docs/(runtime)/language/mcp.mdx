@@ -3,9 +3,10 @@ title: "MCP - Model Context Protocol"
 ---
 
 The `mcp` module connects external MCP servers. Their tools become
-**virtual** TideRT tools (naming like `mcp_<server>__<tool>`),
-not a fixed catalog of `mcp.connect` / `mcp.call_tool` agent
-actions.
+**virtual** TideRT tools, not a fixed catalog of `mcp.connect` /
+`mcp.call_tool` agent actions. A tool `refund_order` of the server
+`shop` is offered to the model as `mcp_shop__refund_order`, and the API
+and the event log name it `mcp_shop.refund_order`.
 
 | Property | Value |
 |----------|-------|
@@ -85,6 +86,42 @@ Its backend deposits the user's token, and again before it expires:
 `{"access_token": "…", "expires_in": 3600}`. The token is kept for that user,
 app and server only. Each user has their own connection, and without a valid
 token the tools are not available.
+
+## Choose which MCP tools run, wait or are refused
+
+A rule names an MCP tool under `module: mcp`, by the tool's own name,
+as its server lists it:
+
+```yaml
+tools:
+  capabilities:
+    default_policy: auto
+    grant:
+      - module: mcp
+        tools: [get_order]
+    approve:
+      - module: mcp
+        tools: [refund_order]
+        reason: "Refunds need a person's OK."
+    deny:
+      - module: mcp
+        tools: [delete_customer]
+```
+
+- A name matches that tool on **every** server of the app.
+- The full name, `mcp_shop__refund_order` or `mcp_shop.refund_order`,
+  never matches: `tide install` warns with `TRT-W0016` and the name to
+  write.
+- `module: mcp` without `tools` matches every tool of every server.
+  As a `grant`, it also lets the agent use tools above
+  `max_risk_level`: a tool named `delete_…` then runs without asking.
+  List the tools you grant, and put the ones that change data under
+  `approve` or `deny`.
+
+The runtime reads a tool's risk from its server: a tool marked
+destructive, or named `delete_`, `drop_`, `remove_`… is high risk; one
+marked read-only, or named `get_`, `list_`, `search_`… is low risk;
+any other is medium.
 
 ## How agents call MCP tools
 

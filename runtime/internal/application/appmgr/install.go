@@ -224,7 +224,11 @@ func (m *gormManager) InstallWithOpts(ctx context.Context, source, userJWT strin
 		slog.String("origin", fresh.Origin),
 		slog.Bool("byok", fresh.BYOK),
 	)
-	return metaFromRow(&fresh), nil
+	meta := metaFromRow(&fresh)
+	for _, d := range result.Diagnostics.Warnings() {
+		meta.Warnings = append(meta.Warnings, fmt.Sprintf("[%s] %s", d.Code, d.Message))
+	}
+	return meta, nil
 }
 
 // assertInstallAllowed enforces debug/production collision rules without

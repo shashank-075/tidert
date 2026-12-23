@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"github.com/tidert/tidert/runtime/internal/platform/hostenv"
 	"log/slog"
 	"sync"
 
@@ -102,20 +103,36 @@ func (s appModuleConfigSource) ModuleConfig(appID, userID, moduleID string) map[
 	if s.secrets == nil || len(cfg) == 0 {
 		return cfg
 	}
-	// Resolve {{secret.X}} with THIS turn's user secrets when we have a user —
-	// never getAny, which returns the first user's value for (app,key) and would
-	// hand one user's credential (tool/MCP key) to another user's running agent.
-	// Only fall back to getAny when there is no user context at all.
+	owner := ""
+	if ra.Meta != nil {
+		owner = ra.Meta.OwnerUserID
+	}
 	resolved, ok := resolveSecretPlaceholders(cfg, func(key string) (string, bool) {
-		if userID != "" {
-			return s.secrets.get(userID, appID, key)
-		}
-		return s.secrets.getAny(appID, key)
+		return s.secretFor(userID, owner, appID, key)
 	}).(map[string]any)
 	if !ok {
 		return cfg
 	}
 	return resolved
+}
+
+func (s appModuleConfigSource) secretFor(userID, owner, appID, key string) (string, bool) {
+	usable := func(v string, ok bool) bool { return ok && v != "" && v != secretSentinel }
+	if userID == "" {
+		if v, ok := s.secrets.getAny(appID, key); usable(v, ok) {
+			return v, true
+		}
+	} else {
+		if v, ok := s.secrets.get(userID, appID, key); usable(v, ok) {
+			return v, true
+		}
+		if owner != "" && owner != userID {
+			if v, ok := s.secrets.get(owner, appID, key); usable(v, ok) {
+				return v, true
+			}
+		}
+	}
+	return hostenv.Lookup(key)
 }
 
 type toolPipelineSource struct {

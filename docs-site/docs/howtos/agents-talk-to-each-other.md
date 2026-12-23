@@ -29,7 +29,7 @@ sequenceDiagram
 | | |
 |---|---|
 | Who can talk | The apps of **one owner**, on **one runtime**. A message to another owner's session is refused. |
-| Who can be reached | Any app of that owner, or only the apps in `messaging.allowed_targets`. |
+| Who can be reached | Any app of that owner, or only the apps in `messaging.allowed_targets`. A user of your API reaches only the apps of the key, or of the client token, they came through: create the key with every app the agent asks, `tided -config <file> key create --agent shop --agent stock`. Otherwise the ask fails with `app "stock" is not available in this workspace`. |
 | Approvals | Unchanged: a delegated agent runs its tools under its own grants and approvals. |
 | Loops | A chain of asks (A→B→A→…) stops after `runtime.agent_message_max_hops` hops. |
 | Silence | An ask with no answer after `runtime.agent_message_timeout` comes back to the asker as timed out. |
@@ -75,6 +75,21 @@ A message another agent wrote arrives in the conversation with `from`, in
 Show it as the other agent's message, not the user's. `from.conversation`
 is the conversation it came from: open it to show that agent's work.
 `kind` is `agent_message` for a request and `agent_reply` for an answer.
+Tell them apart by `from`, not by the text: `[@stock replied]` heads an
+answer sent with `reply`. When the asked agent just ends its turn, its
+last message comes back as it is, and a request that fails or times out
+comes back as `[task failed] …` or `[task timed out] …`.
+
+## When an ask goes wrong
+
+`ask_agent` and the other tools of this page are runtime tools: they are
+not in `GET /v1/conversations/{id}/messages?include=parts`. Read them,
+with their errors, on the event stream with `internal=true`:
+
+```bash
+curl "http://127.0.0.1:8000/v1/conversations/$CONV/events?until=now&internal=true" \
+  -H "Authorization: Bearer $KEY" -H "Runtime-User: lea"
+```
 
 ## Runtime settings
 

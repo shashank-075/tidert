@@ -469,10 +469,10 @@ The top-level `context.sections[]` takes the same fields for every agent.
 | Field | Accepts | What it does |
 | --- | --- | --- |
 | `tools.capabilities.default_policy` | `auto`, `approve`, `block` | A call no `grant`, `approve` or `deny` entry matches. `auto`: it runs. `approve`: it waits for a person. `block`: the tool is not offered. Omitted: `approve`. Without a `capabilities` block at all, every call runs. `grant`, `deny` and `hidden` are also accepted but act like `block`. |
-| `tools.capabilities.max_risk_level` | `low`, `medium`, `high` | Tools whose risk is above it are not offered. Default `medium`. |
+| `tools.capabilities.max_risk_level` | `low`, `medium`, `high` | Tools whose risk is above it are not offered, unless a `grant` or `approve` entry covers them; a `grant` of a whole module covers all its tools. Default `medium`. |
 | `tools.capabilities.grant[]` | list | Tools that run without asking. |
 | `tools.capabilities.grant[].module` | a module id | |
-| `tools.capabilities.grant[].tools` | list of tool names | The tools; empty means all of the module. |
+| `tools.capabilities.grant[].tools` | list of tool names | The tools; empty means all of the module. An MCP tool goes under `module: mcp`, by its own name (`refund_order`, not `mcp_shop__refund_order`). |
 | `tools.capabilities.grant[].actions` | list of tool names | Other spelling of `tools`; both are merged. |
 | `tools.capabilities.grant[].reason` | string | Shown when the rule acts. |
 | `tools.capabilities.approve[]` | list | Same fields: each call waits for a person. |

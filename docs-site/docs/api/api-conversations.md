@@ -174,7 +174,7 @@ curl "https://agents.example.com/v1/conversations/34428ad3-.../messages?include=
         {
           "type": "tool",
           "id": "call_1",
-          "name": "mcp_shop__get_invoice",
+          "name": "mcp_shop.get_invoice",
           "server": "shop",
           "tool": "get_invoice",
           "status": "completed",
@@ -186,7 +186,7 @@ curl "https://agents.example.com/v1/conversations/34428ad3-.../messages?include=
           "type": "approval",
           "id": "ap_1",
           "kind": "tool_call",
-          "action": "mcp_shop__refund_invoice",
+          "action": "mcp_shop.refund_invoice",
           "server": "shop",
           "tool": "refund_invoice",
           "status": "approved",
