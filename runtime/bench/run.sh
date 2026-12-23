@@ -120,6 +120,7 @@ if [ "$ONLY" != "langgraph" ]; then
 server:
   host: "127.0.0.1"
   port: $DG_PORT
+  profile: server
   auth_enabled: false
 auth:
   enabled: false

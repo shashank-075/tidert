@@ -35,6 +35,8 @@ versions are pinned in `bench/langgraph/requirements.txt`.
 
 The database server is counted on neither side.
 
+The runtime runs with `server.profile: server`, the sizing a production server gets. Without authentication it would otherwise take the `local` profile, which allows 32 model calls in flight and makes any level above that measure the queue.
+
 The mock counts the model calls and tool calls it receives. The script prints the totals: each turn must cost two model calls and one tool call on both sides.
 
 ## The published series
