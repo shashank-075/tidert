@@ -39,10 +39,12 @@ type appEvent struct {
 }
 
 type sentMessage struct {
-	Type    channel.MessageType `json:"type"`
-	Text    string              `json:"text,omitempty"`
-	File    string              `json:"file,omitempty"`
-	Choices []channel.Choice    `json:"choices,omitempty"`
+	Type channel.MessageType `json:"type"`
+	Text string              `json:"text,omitempty"`
+	File string              `json:"file,omitempty"`
+	// Template is the name of a pre-approved message.
+	Template string           `json:"template,omitempty"`
+	Choices  []channel.Choice `json:"choices,omitempty"`
 	// ID is the client_message_id of a message the app sent.
 	ID string `json:"client_message_id,omitempty"`
 }
@@ -81,6 +83,9 @@ func (h *Host) sent(it cq.Item, failure error) []cq.NewItem {
 	m := sentMessage{Type: out.Message.Type, Text: out.Message.Text, Choices: out.Message.Choices, ID: out.ID}
 	if out.File != nil {
 		m.File = out.File.Name
+	}
+	if out.Message.Template != nil {
+		m.Template = out.Message.Template.Name
 	}
 	e := appEvent{Type: eventSent, At: time.Now().UTC(), Message: m}
 	if failure != nil {

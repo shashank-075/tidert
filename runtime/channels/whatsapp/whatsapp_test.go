@@ -248,6 +248,16 @@ func TestSending(t *testing.T) {
 		t.Errorf("to a person without a number: %+v", c.body)
 	}
 
+	if err := send(t, p, "336", channel.Message{Type: channel.MessageTemplate, Template: &channel.Template{Name: "reminder", Language: "fr", Params: []string{"Lyon", "20:00"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(m.last().body["template"]); string(got) != `{"components":[{"parameters":[{"text":"Lyon","type":"text"},{"text":"20:00","type":"text"}],"type":"body"}],"language":{"code":"fr"},"name":"reminder"}` {
+		t.Errorf("template: %s", got)
+	}
+	if err := send(t, p, "336", channel.Message{Type: channel.MessageTemplate, Template: &channel.Template{Name: "reminder"}}); err == nil || channel.IsRetryable(err) {
+		t.Errorf("a template with no language: %v", err)
+	}
+
 	kind := func(text string, labels ...string) (string, string) {
 		choices := make([]channel.Choice, len(labels))
 		for i, l := range labels {

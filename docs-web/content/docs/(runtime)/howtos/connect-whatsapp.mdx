@@ -106,10 +106,9 @@ The person sees "typing…" and the read mark while the agent works.
 
 ## Limits
 
-- **24 hours.** WhatsApp refuses a free message to someone who has not written for 24 hours. An answer to a message is in
-  time. A message that [your product sends first](/docs/howtos/connect-a-channel#6-write-first) may be refused; message templates are not supported yet.
-- WhatsApp may take a message and fail to deliver it later. The channel logs the reason. The state of the message
-  stays `sent`.
+- **24 hours.** WhatsApp refuses a free message to someone who has not written for 24 hours. For a message that your
+  product sends first, [give a template](/docs/howtos/connect-a-channel#when-the-platform-refuses-free-messages) that Meta
+  approved. Only the variables of its body can be filled, and `language` is required.
 - WhatsApp has no key against duplicates. If it takes a message and the connection is lost before its answer, the
   message is sent again.
 - Groups are not answered.

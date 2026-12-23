@@ -21,6 +21,7 @@ type linkRow struct {
 	Chat         string `gorm:"size:191;not null;default:''"`
 	Told         []byte
 	Ask          []byte
+	HeardAt      *time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -28,7 +29,7 @@ type linkRow struct {
 func (linkRow) TableName() string { return "channel_links" }
 
 func (l linkRow) link() *cq.Link {
-	return &cq.Link{Instance: l.Instance, Sender: l.Sender, UserID: l.UserID, Conversation: l.Conversation, App: l.App, Context: l.Context, Chat: l.Chat, Told: l.Told, Ask: l.Ask}
+	return &cq.Link{Instance: l.Instance, Sender: l.Sender, UserID: l.UserID, Conversation: l.Conversation, App: l.App, Context: l.Context, Chat: l.Chat, Told: l.Told, Ask: l.Ask, Heard: timeOf(l.HeardAt)}
 }
 
 type codeRow struct {

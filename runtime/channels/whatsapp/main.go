@@ -46,7 +46,10 @@ func (p *plugin) Info() channel.Info {
 		Choices:       &channel.ChoiceCapability{Max: maxRows},
 		Typing:        true,
 		TypingSeconds: 25,
-		SenderID:      channel.SenderPhone,
+		Templates:     true,
+		// WhatsApp takes free messages for a day after the person's last one.
+		ReplyWindowSeconds: 24 * 60 * 60,
+		SenderID:           channel.SenderPhone,
 	}}
 }
 

@@ -552,11 +552,16 @@ func (h *Host) handle(ctx context.Context, it cq.Item) {
 	h.atWork.Store(key, &work{item: it, stop: cancel})
 	defer h.atWork.Delete(key)
 
-	produced, err := h.process(ctx, it)
+	produced, err := h.process(ctx, &it)
 	if ctx.Err() != nil {
 		return
 	}
+	if it.Direction == cq.Inbound {
+		h.heard(ctx, it)
+	}
 	switch {
+	case errors.Is(err, errHeld):
+		return
 	case err == nil:
 		err = h.queue.Finish(ctx, it, produced...)
 	case channel.IsRetryable(err) && it.Attempts < h.set.MaxAttempts:
@@ -585,21 +590,21 @@ func (h *Host) handle(ctx context.Context, it cq.Item) {
 
 // process does the work of an item. A panic is an error like another, and an item whose workers keep dying is not
 // tried forever: either would block its chat.
-func (h *Host) process(ctx context.Context, it cq.Item) (produced []cq.NewItem, err error) {
+func (h *Host) process(ctx context.Context, it *cq.Item) (produced []cq.NewItem, err error) {
 	defer safego.RecoverErr("channel.item", &err)
 	if it.Attempts > h.set.MaxAttempts {
 		return nil, fmt.Errorf("no worker finished it in %d attempts", h.set.MaxAttempts)
 	}
 	switch it.Direction {
 	case cq.Event:
-		return nil, h.tellApp(ctx, it)
+		return nil, h.tellApp(ctx, *it)
 	case cq.Outbound:
 		if err := h.deliver(ctx, it); err != nil {
 			return nil, err
 		}
-		return h.sent(it, nil), nil
+		return h.sent(*it, nil), nil
 	}
-	return h.answer(ctx, it)
+	return h.answer(ctx, *it)
 }
 
 func retryDelay(err error, attempts int) time.Duration {
@@ -620,10 +625,10 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 		return nil, channel.Temporary(0, "instance %s is not open here", it.Instance)
 	}
 	// Groups need their own rules on whose rights a tool runs with (RFC 0004, open questions).
-	if ev.Type == channel.EventStatus && ev.Status != nil && ev.Status.State == "failed" {
-		h.set.Plugin.Log.Warn("channel: the platform did not deliver a message", "instance", it.Instance, "message", ev.Status.MessageID, "err", ev.Status.Error)
+	if ev.Type == channel.EventStatus {
+		return h.undelivered(ctx, it, ev.Status)
 	}
-	if ev.Type == channel.EventStatus || ev.Chat.Kind == channel.ChatGroup {
+	if ev.Chat.Kind == channel.ChatGroup {
 		return nil, nil
 	}
 	caps, err := plugin.Capabilities(ctx)
@@ -815,6 +820,8 @@ type outbound struct {
 	ID string `json:"id,omitempty"`
 	// Parts is on the first message of a text the app sends: how many messages carry it.
 	Parts int `json:"parts,omitempty"`
+	// Template is sent in its place, once for all the parts, when the platform takes no free message.
+	Template *channel.Template `json:"template,omitempty"`
 }
 
 // replies are the messages that answer an inbound item. Their keys depend on the item only.
@@ -826,7 +833,7 @@ func (h *Host) replies(it cq.Item, limit int, texts ...string) []cq.NewItem {
 	return h.messages(it, "text", out...)
 }
 
-func (h *Host) deliver(ctx context.Context, it cq.Item) error {
+func (h *Host) deliver(ctx context.Context, it *cq.Item) error {
 	var out outbound
 	if err := json.Unmarshal(it.Payload, &out); err != nil {
 		return err
@@ -836,10 +843,22 @@ func (h *Host) deliver(ctx context.Context, it cq.Item) error {
 		return channel.Temporary(0, "instance %s is not open here", it.Instance)
 	}
 	send := func(m channel.Message, key string) error {
-		return plugin.Call(ctx, channel.MethodSend, channel.SendParams{Instance: it.Instance, Target: out.Target, Message: m, IdempotencyKey: key}, nil)
+		var sent channel.SendResult
+		err := plugin.Call(ctx, channel.MethodSend, channel.SendParams{Instance: it.Instance, Target: out.Target, Message: m, IdempotencyKey: key}, &sent)
+		it.MessageID = sent.MessageID
+		return err
+	}
+	if out.ID != "" && out.Message.Type != channel.MessageTemplate {
+		caps, err := plugin.Capabilities(ctx)
+		if err != nil {
+			return err
+		}
+		if since, closed := closedFor(caps, it.Link); closed {
+			return h.hold(ctx, it, out, since, send)
+		}
 	}
 	if out.File == nil {
 		return send(out.Message, it.Key)
 	}
-	return h.deliverFile(ctx, it, plugin, *out.File, send)
+	return h.deliverFile(ctx, *it, plugin, *out.File, send)
 }

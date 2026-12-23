@@ -147,12 +147,12 @@ func TestAFileOfAnAnswerIsSentOrSaid(t *testing.T) {
 	if len(out) != 3 {
 		t.Fatalf("%d messages for 3 files", len(out))
 	}
-	if err := h.deliver(ctx, cq.Item{Instance: "one", Key: out[0].Key, Payload: out[0].Payload, Attempts: 1}); !channel.IsRetryable(err) {
+	if err := h.deliver(ctx, &cq.Item{Instance: "one", Key: out[0].Key, Payload: out[0].Payload, Attempts: 1}); !channel.IsRetryable(err) {
 		t.Fatalf("a runtime that is busy is asked again later: %v", err)
 	}
 	busy = false
 	for _, item := range out {
-		if err := h.deliver(ctx, cq.Item{Instance: "one", Key: item.Key, Payload: item.Payload, Attempts: 1}); err != nil {
+		if err := h.deliver(ctx, &cq.Item{Instance: "one", Key: item.Key, Payload: item.Payload, Attempts: 1}); err != nil {
 			t.Fatal(err)
 		}
 	}

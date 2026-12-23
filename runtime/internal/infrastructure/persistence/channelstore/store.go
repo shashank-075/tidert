@@ -23,6 +23,8 @@ const (
 	itemLeased  itemState = "leased"
 	itemDone    itemState = "done"
 	itemFailed  itemState = "failed"
+	// itemHeld waits for the person to write. It is out of its lane: the messages behind it go.
+	itemHeld itemState = "held"
 )
 
 // row is one message on its way in or out. The two partial indexes hold the unfinished rows only, so taking a
@@ -30,9 +32,10 @@ const (
 type row struct {
 	ID          uint64       `gorm:"primaryKey;autoIncrement;index:idx_channel_items_open_lane,priority:2"`
 	Direction   cq.Direction `gorm:"size:8;not null;index:idx_channel_items_open_due,priority:1,where:state IN ('pending'\\,'leased')"`
-	Instance    string       `gorm:"size:191;not null"`
+	Instance    string       `gorm:"size:191;not null;index:idx_channel_items_held,priority:1,where:state = 'held';index:idx_channel_items_message,priority:1,where:message_id <> ''"`
 	Chat        string       `gorm:"size:191;not null"`
-	Sender      string       `gorm:"size:191;not null;default:''"`
+	Sender      string       `gorm:"size:191;not null;default:'';index:idx_channel_items_held,priority:2,where:state = 'held'"`
+	MessageID   string       `gorm:"size:400;not null;default:'';index:idx_channel_items_message,priority:2,where:message_id <> ''"`
 	Lane        string       `gorm:"size:400;not null;index:idx_channel_items_open_lane,priority:1,where:state IN ('pending'\\,'leased')"`
 	Key         string       `gorm:"size:400;not null;uniqueIndex"`
 	Payload     []byte       `gorm:"not null"`
@@ -111,6 +114,7 @@ type claimed struct {
 	Context      []byte
 	Told         []byte
 	Ask          []byte
+	HeardAt      *time.Time
 }
 
 func (s *Store) Claim(ctx context.Context, direction cq.Direction, instances []string, limit int, lease time.Duration) ([]cq.Item, error) {
@@ -128,7 +132,7 @@ func (s *Store) Claim(ctx context.Context, direction cq.Direction, instances []s
 			sel = sel.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "channel_items"}, Options: "SKIP LOCKED"})
 		}
 		var found []claimed
-		err := sel.Select("channel_items.id, link.user_id, link.conversation, link.app, link.context, link.told, link.ask").Scan(&found).Error
+		err := sel.Select("channel_items.id, link.user_id, link.conversation, link.app, link.context, link.told, link.ask, link.heard_at").Scan(&found).Error
 		if err != nil || len(found) == 0 {
 			return err
 		}
@@ -148,7 +152,7 @@ func (s *Store) Claim(ctx context.Context, direction cq.Direction, instances []s
 	for i, r := range rows {
 		out[i] = r.item()
 		if l := links[r.ID]; l.UserID != nil {
-			out[i].Link = &cq.Link{Instance: r.Instance, Sender: r.Sender, UserID: *l.UserID, Conversation: *l.Conversation, App: *l.App, Context: l.Context, Told: l.Told, Ask: l.Ask}
+			out[i].Link = &cq.Link{Instance: r.Instance, Sender: r.Sender, UserID: *l.UserID, Conversation: *l.Conversation, App: *l.App, Context: l.Context, Told: l.Told, Ask: l.Ask, Heard: timeOf(l.HeardAt)}
 		}
 	}
 	return out, nil
@@ -197,13 +201,13 @@ func (s *Store) Outcomes(ctx context.Context, instance string, keys []string) ([
 	}
 	out := make([]cq.Outcome, len(rows))
 	for i, r := range rows {
-		out[i] = cq.Outcome{Key: short[r.Key], Sender: r.Sender, Payload: r.Payload, Done: r.State == itemDone, Failed: r.State == itemFailed, Reason: r.LastError}
+		out[i] = cq.Outcome{Key: short[r.Key], Sender: r.Sender, Payload: r.Payload, Done: r.State == itemDone, Failed: r.State == itemFailed, Held: r.State == itemHeld, Reason: r.LastError}
 	}
 	return out, nil
 }
 
 func (s *Store) Purge(ctx context.Context, before time.Time, limit int) (int, error) {
-	old := s.db.Model(&row{}).Select("id").Where("ended_at < ?", before.UTC()).Limit(limit)
+	old := s.db.Model(&row{}).Select("id").Where("ended_at < ? OR (state = 'held' AND created_at < ?)", before.UTC(), before.UTC()).Limit(limit)
 	res := s.db.WithContext(ctx).Where("id IN (?)", old).Delete(&row{})
 	return int(res.RowsAffected), res.Error
 }
@@ -248,7 +252,7 @@ func (s *Store) Drop(ctx context.Context, chat string, before cq.Item) error {
 
 func (s *Store) Finish(ctx context.Context, it cq.Item, produced ...cq.NewItem) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := held(tx, it, map[string]any{"state": itemDone, "ended_at": time.Now().UTC(), "locked_until": nil, "claim_token": "", "last_error": ""}); err != nil {
+		if err := held(tx, it, map[string]any{"state": itemDone, "ended_at": time.Now().UTC(), "locked_until": nil, "claim_token": "", "last_error": "", "message_id": it.MessageID}); err != nil {
 			return err
 		}
 		_, err := add(tx, produced)
@@ -270,6 +274,60 @@ func (s *Store) Fail(ctx context.Context, it cq.Item, reason string, produced ..
 		_, err := add(tx, produced)
 		return err
 	})
+}
+
+func (s *Store) Hold(ctx context.Context, it cq.Item, since time.Time) (bool, error) {
+	kept := false
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Locked against Heard: a person who writes now either is seen here, or finds the item held.
+		link := tx.Where("instance = ? AND sender = ?", it.Instance, it.Sender)
+		if tx.Name() == "postgres" {
+			link = link.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		var rows []linkRow
+		if err := link.Find(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) > 0 && !timeOf(rows[0].HeardAt).Before(since) {
+			return nil
+		}
+		kept = true
+		return held(tx, it, map[string]any{"state": itemHeld, "locked_until": nil, "claim_token": "", "attempts": 0, "message_id": it.MessageID})
+	})
+	return kept && err == nil, err
+}
+
+func (s *Store) Heard(ctx context.Context, instance, sender string, at time.Time) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&linkRow{}).Where("instance = ? AND sender = ?", instance, sender).Update("heard_at", at.UTC())
+		if res.Error != nil || res.RowsAffected == 0 {
+			return res.Error
+		}
+		return tx.Model(&row{}).Where("instance = ? AND sender = ? AND state = 'held'", instance, sender).
+			Updates(map[string]any{"state": itemPending, "run_after": time.Now().UTC()}).Error
+	})
+}
+
+func (s *Store) Undelivered(ctx context.Context, instance, messageID, reason string) (*cq.Item, error) {
+	if messageID == "" {
+		return nil, nil
+	}
+	var rows []row
+	err := s.db.WithContext(ctx).Model(&rows).Clauses(clause.Returning{}).
+		Where("instance = ? AND message_id = ? AND message_id <> '' AND state IN ('done', 'failed', 'held')", instance, messageID).
+		Updates(map[string]any{"state": itemFailed, "last_error": reason, "ended_at": time.Now().UTC()}).Error
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	it := rows[0].item()
+	return &it, nil
+}
+
+func timeOf(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return t.UTC()
 }
 
 func held(tx *gorm.DB, it cq.Item, changes map[string]any) error {

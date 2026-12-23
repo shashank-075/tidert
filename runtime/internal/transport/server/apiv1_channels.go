@@ -18,6 +18,7 @@ import (
 
 	bgchannels "github.com/tidert/tidert/runtime/internal/application/background/channels"
 	"github.com/tidert/tidert/runtime/internal/application/publicapi"
+	"github.com/tidert/tidert/runtime/pkg/channel"
 )
 
 // Who writes on a channel: the links between a platform's senders and the users of a project. Project keys only. The
@@ -79,6 +80,8 @@ func (d *Daemon) v1ChannelOp(w http.ResponseWriter, r *http.Request, p *v1Princi
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "message_not_found", Message: "no message with this id was sent on this channel, or it is too old"})
 	case err == nil && status == http.StatusBadRequest && strings.Contains(string(body), "country code"):
 		v1Invalid(w, r, "sender", strings.TrimSpace(string(body)))
+	case err == nil && status == http.StatusUnprocessableEntity && strings.Contains(string(body), "template"):
+		v1Invalid(w, r, "template", "this channel has no template messages")
 	case err == nil && status == http.StatusUnprocessableEntity:
 		v1Invalid(w, r, "attachments", "this channel sends no file, or not one of this size")
 	case err == nil && status == http.StatusConflict:
@@ -203,11 +206,12 @@ func (d *Daemon) v1TellOnChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		User   string         `json:"user"`
-		Sender string         `json:"sender"`
-		Text   string         `json:"text"`
-		ID     string         `json:"client_message_id"`
-		Files  []v1Attachment `json:"attachments"`
+		User     string            `json:"user"`
+		Sender   string            `json:"sender"`
+		Text     string            `json:"text"`
+		ID       string            `json:"client_message_id"`
+		Files    []v1Attachment    `json:"attachments"`
+		Template *channel.Template `json:"template"`
 	}
 	if !v1Decode(w, r, &in) {
 		return
@@ -221,8 +225,11 @@ func (d *Daemon) v1TellOnChannel(w http.ResponseWriter, r *http.Request) {
 	case len(in.Sender) > v1MaxSender:
 		v1Invalid(w, r, "sender", "at most 191 characters")
 		return
-	case strings.TrimSpace(in.Text) == "" && len(in.Files) == 0:
-		v1Invalid(w, r, "text", "give a text, attachments, or both")
+	case strings.TrimSpace(in.Text) == "" && len(in.Files) == 0 && in.Template == nil:
+		v1Invalid(w, r, "text", "give a text, attachments or a template")
+		return
+	case in.Template != nil && (in.Template.Name == "" || len(in.Template.Name) > 512):
+		v1Invalid(w, r, "template", "it needs a name of at most 512 characters")
 		return
 	case len(in.Text) > v1MaxContent:
 		v1Invalid(w, r, "text", "at most 100000 characters")
@@ -246,7 +253,7 @@ func (d *Daemon) v1TellOnChannel(w http.ResponseWriter, r *http.Request) {
 	if in.ID == "" {
 		in.ID = "msg_" + uuid.NewString()
 	}
-	d.v1ChannelOp(w, r, p, http.MethodPost, "messages", url.Values{"user": {in.User}, "sender": {in.Sender}, "id": {in.ID}}, map[string]any{"text": in.Text, "files": files})
+	d.v1ChannelOp(w, r, p, http.MethodPost, "messages", url.Values{"user": {in.User}, "sender": {in.Sender}, "id": {in.ID}}, map[string]any{"text": in.Text, "files": files, "template": in.Template})
 }
 
 func (d *Daemon) v1ChannelMessage(w http.ResponseWriter, r *http.Request) {

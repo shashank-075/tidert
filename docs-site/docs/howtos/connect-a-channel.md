@@ -155,8 +155,9 @@ reads what you sent with their message, so "what is the address?" makes sense to
 
 - `client_message_id` is yours. The same one sent again is not sent twice, so you can retry safely.
 - A user with several senders on the channel gives `409 several_senders`: use `sender` instead of `user`.
-- `GET /v1/channels/{channel}/messages/{id}` says whether it is `queued`, `sent` or `failed`, and why. `sent` means
-  that the platform took it, not that the person read it.
+- `GET /v1/channels/{channel}/messages/{id}` says whether it is `queued`, `waiting`, `sent` or `failed`, and why. `sent`
+  means that the platform took it, not that the person read it. It becomes `failed` if the platform says later that it
+  could not deliver it.
 
 To send a file, upload it with the same project key, then name it in `attachments`. `text` is then optional:
 
@@ -172,7 +173,23 @@ curl "https://agents.example.com/v1/files?name=rider.pdf" \
 
 A channel that cannot send this file refuses the request with `422`. The agent knows the name of the file, not what is in it.
 
-Some platforms refuse a message to a person who has not written for a while. It is then `failed`.
+### When the platform refuses free messages
+
+Some platforms take a free message only for a time after the person last wrote: 24 hours on WhatsApp. After that, they
+take only a template, a message that the platform approved before. Give one with your message:
+
+```json
+{ "user": "u_123", "text": "Your show starts at 21:00, not 20:00.", "client_message_id": "change-7",
+  "template": { "name": "show_update", "language": "en", "params": ["Sam"] } }
+```
+
+- If the person wrote recently, your message goes out and the template is not used.
+- If not, the template goes out, and your message is `waiting`. It is sent as soon as they write, before the answer to
+  what they wrote. A message that waits for more than 7 days is deleted.
+- Without a template, the message is `failed`.
+- With a template and no text or file, the template is always sent.
+
+`params` fill the variables of the template, in order. A channel with no templates refuses the request with `422`.
 
 ## 7. Hear what happens
 
@@ -190,7 +207,7 @@ conversation:
 | --- | --- |
 | `message.received` | A person wrote. `message` has the `text` and the `attachments`. |
 | `message.sent` | The platform took a message: an answer of the agent, a text of the runtime, or yours. |
-| `message.failed` | A message could not be sent. `error` says why. |
+| `message.failed` | A message could not be sent. `error` says why. It can follow `message.sent`, if the platform took the message and could not deliver it. |
 | `link.created` | A person linked their account with a code. |
 
 ```json

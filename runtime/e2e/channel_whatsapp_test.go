@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // TestChannelWhatsApp talks to an agent through the shipped WhatsApp plugin and a server that plays Meta.
@@ -53,6 +54,21 @@ func TestChannelWhatsApp(t *testing.T) {
 		return ""
 	}
 
+	failures := map[string]string{} // client_message_id → why, as the app's server hears it
+	app := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var e struct {
+			Type, Error string
+			Message     map[string]any
+		}
+		_ = json.NewDecoder(r.Body).Decode(&e)
+		if e.Type == "message.failed" {
+			mu.Lock()
+			defer mu.Unlock()
+			failures[str(e.Message["client_message_id"])] = e.Error
+		}
+	}))
+	t.Cleanup(app.Close)
+
 	t.Setenv("TIDE_BG_OPS_TOKEN", channelOpsToken)
 	hooks := fmt.Sprintf("http://127.0.0.1:%d", freePort(t))
 	rt := startRuntimeWith(t, "features:\n  channel_plugins: true\nbackground:\n  manage: true\n  ops_url: "+hooks+"\n  public_url: "+hooks+"\n")
@@ -75,7 +91,8 @@ func TestChannelWhatsApp(t *testing.T) {
               api_base: %q
             conversation:
               key: "{{secret.KEY}}"
-`, meta.URL))
+              events: {url: %q, secret: events-secret}
+`, meta.URL, app.URL))
 	for name, value := range map[string]string{"TOKEN": "meta-token", "APP": "app-secret", "VERIFY": "verify", "KEY": key} {
 		rt.run("tide", "secret", "set", "support", name, value)
 	}
@@ -89,8 +106,8 @@ func TestChannelWhatsApp(t *testing.T) {
 		raw, _ := io.ReadAll(res.Body)
 		return res.StatusCode == http.StatusOK && string(raw) == "4242"
 	})
-	say := func(id, from, text string) int {
-		body := fmt.Sprintf(`{"entry":[{"changes":[{"value":{"metadata":{"phone_number_id":"1001"},"messages":[{"id":%q,%s,"timestamp":"1798000000","type":"text","text":{"body":%q}}]}}]}]}`, id, from, text)
+	post := func(value string) int {
+		body := `{"entry":[{"changes":[{"value":{"metadata":{"phone_number_id":"1001"},` + value + `}}]}]}`
 		mac := hmac.New(sha256.New, []byte("app-secret"))
 		mac.Write([]byte(body))
 		req, _ := http.NewRequest(http.MethodPost, hooks+at, strings.NewReader(body))
@@ -101,6 +118,9 @@ func TestChannelWhatsApp(t *testing.T) {
 		}
 		defer res.Body.Close()
 		return res.StatusCode
+	}
+	say := func(id, from, text string) int {
+		return post(fmt.Sprintf(`"messages":[{"id":%q,%s,"timestamp":"%d","type":"text","text":{"body":%q}}]`, id, from, time.Now().Unix(), text))
 	}
 
 	owner := call{key: key}
@@ -129,6 +149,58 @@ func TestChannelWhatsApp(t *testing.T) {
 	}
 	say("wamid.3", `"from_user_id":"FR.88"`, "hello")
 	waitFor(t, "the words to a stranger", func() bool { return to("I don't know this account yet") == "FR.88" })
+
+	// Ana never wrote: WhatsApp takes no free message to her.
+	rt.do(owner, "PUT", links+"447700900123", map[string]any{"user": "ana"})
+	const messages = "/v1/channels/support.phone/messages"
+	state := func(id string) (string, string) {
+		_, out := rt.do(owner, "GET", messages+"/"+id, nil)
+		return str(out["status"]), str(out["error"])
+	}
+	rt.do(owner, "POST", messages, map[string]any{"user": "ana", "text": "too late", "client_message_id": "bare"})
+	waitFor(t, "the refusal", func() bool { s, why := state("bare"); return s == "failed" && strings.Contains(why, "send a template") })
+	reminder := map[string]any{"user": "ana", "text": "Your show moved to 21:00", "client_message_id": "r1", "template": map[string]any{"name": "news", "language": "en", "params": []string{"Ana"}}}
+	if code, out := rt.do(owner, "POST", messages, reminder); code != http.StatusOK {
+		t.Fatalf("send with a template: %d %v", code, out)
+	}
+	waitFor(t, "the message to be held", func() bool { s, _ := state("r1"); return s == "waiting" })
+	templates := 0
+	mu.Lock()
+	for _, b := range sent {
+		if tpl, _ := b["template"].(map[string]any); str(tpl["name"]) == "news" && b["to"] == "447700900123" {
+			templates++
+		}
+	}
+	mu.Unlock()
+	if templates != 1 || to("moved to 21:00") != "" {
+		t.Errorf("the template was sent %d times, the message to %q", templates, to("moved to 21:00"))
+	}
+	say("wamid.4", `"from":"447700900123"`, "what news")
+	waitFor(t, "the message, then the answer", func() bool { return to("what news") != "" })
+	if s, _ := state("r1"); s != "sent" || to("moved to 21:00") != "447700900123" {
+		t.Errorf("once she wrote, the message is %s", s)
+	}
+	if !rt.llm.sawTogether("what news", "moved to 21:00") {
+		t.Error("the agent does not know what the app sent")
+	}
+	// WhatsApp says later that it could not deliver it.
+	mu.Lock()
+	id := ""
+	for i, b := range sent {
+		if inner, _ := b["text"].(map[string]any); str(inner["body"]) == "Your show moved to 21:00" {
+			id = fmt.Sprintf("wamid.out%d", i+1)
+		}
+	}
+	mu.Unlock()
+	post(fmt.Sprintf(`"statuses":[{"id":%q,"status":"failed","timestamp":"1798000000","recipient_id":"447700900123","errors":[{"code":131026,"title":"Message undeliverable"}]}]`, id))
+	waitFor(t, "the app to know", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Contains(failures["r1"], "131026") && strings.Contains(failures["bare"], "template")
+	})
+	if s, why := state("r1"); s != "failed" || !strings.Contains(why, "undeliverable") {
+		t.Errorf("an undelivered message is %s: %s", s, why)
+	}
 
 	mu.Lock()
 	defer mu.Unlock()

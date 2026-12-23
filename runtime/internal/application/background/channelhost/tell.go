@@ -13,18 +13,21 @@ import (
 )
 
 var (
-	ErrNoLink         = errors.New("this sender is not linked")
-	ErrSeveralSenders = errors.New("this user has several senders on this channel")
-	ErrFileRefused    = errors.New("this channel does not send this file")
-	ErrNoMessage      = errors.New("no such message on this channel")
+	ErrNoLink          = errors.New("this sender is not linked")
+	ErrSeveralSenders  = errors.New("this user has several senders on this channel")
+	ErrFileRefused     = errors.New("this channel does not send this file")
+	ErrTemplateRefused = errors.New("this channel has no template messages")
+	ErrNoMessage       = errors.New("no such message on this channel")
 )
 
 type TellState string
 
 const (
 	TellQueued TellState = "queued"
-	TellSent   TellState = "sent"
-	TellFailed TellState = "failed"
+	// TellWaiting means that the person was sent the template: the message follows when they write.
+	TellWaiting TellState = "waiting"
+	TellSent    TellState = "sent"
+	TellFailed  TellState = "failed"
 )
 
 // Told is a message the app sent, and where it is.
@@ -37,8 +40,17 @@ type Told struct {
 
 func tellKey(id string, part int) string { return fmt.Sprintf("app:%s:%d", id, part) }
 
-// Tell sends a text, then files, to a linked person who may not be writing. The same id is sent once.
-func (h *Host) Tell(ctx context.Context, link cq.Link, id, text string, files []Attachment) error {
+// Tell is a message of the app: a text, then files. Where the platform takes no free message, the template goes first and
+// the rest waits for the person to write. A template alone is always sent.
+type Tell struct {
+	ID       string
+	Text     string
+	Files    []Attachment
+	Template *channel.Template
+}
+
+// Tell sends a message to a linked person who may not be writing. The same id is sent once.
+func (h *Host) Tell(ctx context.Context, link cq.Link, t Tell) error {
 	_, plugin, ok := h.instance(link.Instance)
 	if !ok {
 		return channel.Temporary(0, "instance %s is not open here", link.Instance)
@@ -47,22 +59,29 @@ func (h *Host) Tell(ctx context.Context, link cq.Link, id, text string, files []
 	if err != nil {
 		return err
 	}
+	if t.Template != nil && !caps.Templates {
+		return ErrTemplateRefused
+	}
 	chat := cmp.Or(link.Chat, link.Sender)
 	var outs []outbound
-	for _, m := range splitMessages(text, caps.Text.MaxLength) {
+	for _, m := range splitMessages(t.Text, caps.Text.MaxLength) {
 		outs = append(outs, outbound{Message: m})
 	}
-	told := text
-	for _, f := range files {
+	told := t.Text
+	for _, f := range t.Files {
 		if caps.Files == nil || (caps.Files.MaxBytes > 0 && f.Size > caps.Files.MaxBytes) {
 			return ErrFileRefused
 		}
 		outs = append(outs, outbound{Message: channel.Message{Type: channel.MessageFile}, File: &heldFile{Attachment: f, User: link.UserID}})
 		told = strings.TrimLeft(told+"\n[File] "+f.Name, "\n")
 	}
+	if len(outs) == 0 && t.Template != nil {
+		outs = append(outs, outbound{Message: channel.Message{Type: channel.MessageTemplate, Template: t.Template}})
+		told = "[Template " + t.Template.Name + "] " + strings.Join(t.Template.Params, ", ")
+	}
 	items := make([]cq.NewItem, len(outs))
 	for i, out := range outs {
-		out.Target, out.ID = channel.Target{ChatID: chat}, id
+		out.Target, out.ID, out.Template = channel.Target{ChatID: chat}, t.ID, t.Template
 		if i == 0 {
 			out.Parts = len(outs)
 		}
@@ -70,7 +89,7 @@ func (h *Host) Tell(ctx context.Context, link cq.Link, id, text string, files []
 		if err != nil {
 			return err
 		}
-		items[i] = cq.NewItem{Direction: cq.Outbound, Instance: link.Instance, Chat: chat, Sender: link.Sender, Key: tellKey(id, i), Payload: payload}
+		items[i] = cq.NewItem{Direction: cq.Outbound, Instance: link.Instance, Chat: chat, Sender: link.Sender, Key: tellKey(t.ID, i), Payload: payload}
 	}
 	if _, err := h.people.Tell(ctx, link, told, h.set.ToldBytes, items...); err != nil {
 		return err
@@ -108,7 +127,9 @@ func (h *Host) told(ctx context.Context, instance, id string) (*Told, error) {
 		case o.Failed:
 			t.State, t.Reason = TellFailed, o.Reason
 			return t, nil
-		case !o.Done:
+		case o.Held:
+			t.State = TellWaiting
+		case !o.Done && t.State != TellWaiting:
 			t.State = TellQueued
 		}
 	}
@@ -125,7 +146,7 @@ func withTold(told []byte, text string) string {
 }
 
 // Tell sends a text to a sender, or to the only sender of a user.
-func (m *Manager) Tell(ctx context.Context, project, instance, sender, userID, id, text string, files []Attachment) (*Told, error) {
+func (m *Manager) Tell(ctx context.Context, project, instance, sender, userID string, t Tell) (*Told, error) {
 	if err := m.owned(ctx, project, instance); err != nil {
 		return nil, err
 	}
@@ -153,10 +174,10 @@ func (m *Manager) Tell(ctx context.Context, project, instance, sender, userID, i
 	if link == nil {
 		return nil, ErrNoLink
 	}
-	if err := m.host.Tell(ctx, *link, id, text, files); err != nil {
+	if err := m.host.Tell(ctx, *link, t); err != nil {
 		return nil, err
 	}
-	return m.host.told(ctx, instance, id)
+	return m.host.told(ctx, instance, t.ID)
 }
 
 func (m *Manager) Told(ctx context.Context, project, instance, id string) (*Told, error) {

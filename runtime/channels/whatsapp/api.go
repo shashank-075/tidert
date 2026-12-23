@@ -45,6 +45,11 @@ func (p *plugin) Send(ctx context.Context, in channel.SendParams) (channel.SendR
 		body = map[string]any{"type": "text", "text": map[string]any{"body": render(m.Text), "preview_url": false}}
 	case m.Type == channel.MessageChoices && len(m.Choices) > 0 && len(m.Choices) <= maxRows:
 		body = map[string]any{"type": "interactive", "interactive": a.choices(render(m.Text), m.Choices)}
+	case m.Type == channel.MessageTemplate && m.Template != nil:
+		if m.Template.Language == "" {
+			return channel.SendResult{}, channel.Errorf(channel.CodeInvalidParams, "a WhatsApp template needs its language, for example en or fr")
+		}
+		body = map[string]any{"type": "template", "template": template(*m.Template)}
 	case m.Type == channel.MessageFile && m.File != nil:
 		if body, err = a.file(ctx, *m.File); err != nil {
 			return channel.SendResult{}, err
@@ -70,6 +75,19 @@ func (p *plugin) Send(ctx context.Context, in channel.SendParams) (channel.SendR
 		return channel.SendResult{}, nil
 	}
 	return channel.SendResult{MessageID: sent.Messages[0].ID}, nil
+}
+
+// template fills the variables of the body, in order.
+func template(t channel.Template) map[string]any {
+	out := map[string]any{"name": t.Name, "language": map[string]any{"code": t.Language}}
+	if len(t.Params) > 0 {
+		params := make([]map[string]any, len(t.Params))
+		for i, p := range t.Params {
+			params[i] = map[string]any{"type": "text", "text": p}
+		}
+		out["components"] = []map[string]any{{"type": "body", "parameters": params}}
+	}
+	return out
 }
 
 func isPhone(id string) bool { return id != "" && strings.Trim(id, "0123456789") == "" }
@@ -345,6 +363,8 @@ func refused(res *http.Response, raw []byte) error {
 	case in.Error.Code == 0, in.Error.Code == 190:
 		// Someone may be replacing the token: the message waits rather than being lost.
 		return channel.Temporary(max(after, time.Minute), "access_token is refused or has expired: %s", in.Error.words())
+	case in.Error.Code == 131047:
+		return channel.Errorf(channel.CodeClosed, "%s", in.Error.words())
 	case passing[in.Error.Code], res.StatusCode >= 500, res.StatusCode == http.StatusTooManyRequests:
 		return channel.Temporary(after, "%s", in.Error.words())
 	}

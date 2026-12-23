@@ -18,6 +18,7 @@ const (
 	CodePlatform    = -32002 // the platform refused or failed
 	CodeUnsupported = -32003 // the channel cannot do that
 	CodeTooLarge    = -32004
+	CodeClosed      = -32005 // the platform takes no free message now: the person has not written for too long
 )
 
 // Error is a failure in words a person can act on. Retryable says whether the same call may succeed later.

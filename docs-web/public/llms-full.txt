@@ -1174,8 +1174,8 @@ writing with the country code works: `+33 6 12 34 56 78` or `33612345678`.
 | `GET /v1/channels/{channel}/links` | List links in the order of their senders (`user`, `limit` 1 to 100, `cursor` = `next_cursor`). |
 | `DELETE /v1/channels/{channel}/links/{sender}` | Remove a link. |
 | `POST /v1/channels/{channel}/link-codes` | Create a `code` for a `user`, with an optional `context` (`ttl` in seconds, 900 by default, 86400 at most). Whoever sends it on the channel, once, is linked to that user. Use it when you do not know the sender's id. |
-| `POST /v1/channels/{channel}/messages` | Send a `text`, `attachments` or both to a linked `user` or `sender` who is not writing. `client_message_id` makes a retry safe. |
-| `GET /v1/channels/{channel}/messages/{id}` | Read its `status`: `queued`, `sent` or `failed`, with the `error`. |
+| `POST /v1/channels/{channel}/messages` | Send a `text`, `attachments` or both to a linked `user` or `sender` who is not writing, with an optional `template` (`name`, `language`, `params`) for when the platform takes no free message. `client_message_id` makes a retry safe. |
+| `GET /v1/channels/{channel}/messages/{id}` | Read its `status`: `queued`, `waiting` (for the person to write), `sent` or `failed`, with the `error`. |
 
 Only the project whose key the channel acts with can read or change its links, or send on it: any other gets
 `404 channel_not_found`. Deleting a user removes their links.
@@ -5243,8 +5243,9 @@ reads what you sent with their message, so "what is the address?" makes sense to
 
 - `client_message_id` is yours. The same one sent again is not sent twice, so you can retry safely.
 - A user with several senders on the channel gives `409 several_senders`: use `sender` instead of `user`.
-- `GET /v1/channels/{channel}/messages/{id}` says whether it is `queued`, `sent` or `failed`, and why. `sent` means
-  that the platform took it, not that the person read it.
+- `GET /v1/channels/{channel}/messages/{id}` says whether it is `queued`, `waiting`, `sent` or `failed`, and why. `sent`
+  means that the platform took it, not that the person read it. It becomes `failed` if the platform says later that it
+  could not deliver it.
 
 To send a file, upload it with the same project key, then name it in `attachments`. `text` is then optional:
 
@@ -5260,7 +5261,23 @@ curl "https://agents.example.com/v1/files?name=rider.pdf" \
 
 A channel that cannot send this file refuses the request with `422`. The agent knows the name of the file, not what is in it.
 
-Some platforms refuse a message to a person who has not written for a while. It is then `failed`.
+### When the platform refuses free messages
+
+Some platforms take a free message only for a time after the person last wrote: 24 hours on WhatsApp. After that, they
+take only a template, a message that the platform approved before. Give one with your message:
+
+```json
+{ "user": "u_123", "text": "Your show starts at 21:00, not 20:00.", "client_message_id": "change-7",
+  "template": { "name": "show_update", "language": "en", "params": ["Sam"] } }
+```
+
+- If the person wrote recently, your message goes out and the template is not used.
+- If not, the template goes out, and your message is `waiting`. It is sent as soon as they write, before the answer to
+  what they wrote. A message that waits for more than 7 days is deleted.
+- Without a template, the message is `failed`.
+- With a template and no text or file, the template is always sent.
+
+`params` fill the variables of the template, in order. A channel with no templates refuses the request with `422`.
 
 ## 7. Hear what happens
 
@@ -5278,7 +5295,7 @@ conversation:
 | --- | --- |
 | `message.received` | A person wrote. `message` has the `text` and the `attachments`. |
 | `message.sent` | The platform took a message: an answer of the agent, a text of the runtime, or yours. |
-| `message.failed` | A message could not be sent. `error` says why. |
+| `message.failed` | A message could not be sent. `error` says why. It can follow `message.sent`, if the platform took the message and could not deliver it. |
 | `link.created` | A person linked their account with a code. |
 
 ```json
@@ -5469,10 +5486,9 @@ The person sees "typing…" and the read mark while the agent works.
 
 ## Limits
 
-- **24 hours.** WhatsApp refuses a free message to someone who has not written for 24 hours. An answer to a message is in
-  time. A message that [your product sends first](/docs/howtos/connect-a-channel#6-write-first) may be refused; message templates are not supported yet.
-- WhatsApp may take a message and fail to deliver it later. The channel logs the reason. The state of the message
-  stays `sent`.
+- **24 hours.** WhatsApp refuses a free message to someone who has not written for 24 hours. For a message that your
+  product sends first, [give a template](/docs/howtos/connect-a-channel#when-the-platform-refuses-free-messages) that Meta
+  approved. Only the variables of its body can be filled, and `language` is required.
 - WhatsApp has no key against duplicates. If it takes a message and the connection is lost before its answer, the
   message is sent again.
 - Groups are not answered.
@@ -6855,6 +6871,13 @@ Keep nothing on disk. Your program can be stopped at any time and started on ano
 | `text` | `text`, in Markdown | always |
 | `file` | `file`: `path`, `name`, `mime`, `caption` | `files` |
 | `choices` | `text`, `choices`: a list of `id` and `label` | `choices` |
+| `template` | `template`: `name`, `language`, `params` | `templates` |
+
+### When a message is not delivered
+
+If the platform reports later that it could not deliver a message, give an event of type `status`, with
+`status: {"message_id": "<the id you returned from send>", "state": "failed", "error": "<why>"}`. The message becomes
+`failed` for the app. The other states, such as delivered and read, are not used.
 
 ### Capabilities
 
@@ -6864,6 +6887,8 @@ Keep nothing on disk. Your program can be stopped at any time and started on ano
 | `inbound` | The types of parts you can give |
 | `files.max_bytes` | You can send files. The largest size, for the files you send and those you fetch. |
 | `choices.max` | You can send buttons, up to this number. Without it, the runtime asks by number. |
+| `templates` | You can send messages that the platform approved before |
+| `reply_window_seconds` | How long the platform takes free messages after the person last wrote. After it, the runtime sends the app's template and keeps the message until the person writes |
 | `typing` | You can show that an answer is being written. `target.reply_to` is the message being answered |
 | `typing_seconds` | How long the platform shows it after one call. The host calls again before the end. By default, every 5 seconds |
 | `sender_id: "phone"` | Senders are phone numbers, as digits with the country code: `33612345678`. The host then writes the numbers an app gives the same way |
@@ -6879,6 +6904,7 @@ Keep nothing on disk. Your program can be stopped at any time and started on ano
 | `-32002` | The platform refused or failed |
 | `-32003` | The channel cannot do this |
 | `-32004` | Too large |
+| `-32005` | The platform takes no free message now |
 
 ### What your program receives
 

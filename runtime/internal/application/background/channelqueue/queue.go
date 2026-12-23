@@ -35,6 +35,8 @@ type Item struct {
 	Sender string
 	// Link is the sender's, read with the claim: nil when they have none.
 	Link *Link
+	// MessageID is the platform's id of what was sent for an outbound item, recorded when it ends.
+	MessageID string
 }
 
 // Outcome is where a send is.
@@ -44,7 +46,9 @@ type Outcome struct {
 	Payload []byte
 	Done    bool
 	Failed  bool
-	Reason  string
+	// Held means that it waits for the person to write.
+	Held   bool
+	Reason string
 }
 
 type NewItem struct {
@@ -79,9 +83,17 @@ type Store interface {
 	Retry(ctx context.Context, it Item, after time.Duration, reason string) error
 	// Fail gives up on an item and frees its chat, storing what the person must be told in the same transaction.
 	Fail(ctx context.Context, it Item, reason string, produced ...NewItem) error
+	// Hold keeps an outbound item until its person writes, and frees its chat. It returns false, and does nothing, when
+	// the person has written since a time.
+	Hold(ctx context.Context, it Item, since time.Time) (bool, error)
+	// Heard records that a person wrote, and gives back the outbound items held for them.
+	Heard(ctx context.Context, instance, sender string, at time.Time) error
+	// Undelivered marks as failed the outbound item sent under a platform's message id, and returns it, or nil when there
+	// is none.
+	Undelivered(ctx context.Context, instance, messageID, reason string) (*Item, error)
 	// Outcomes reads what became of outbound items, by key.
 	Outcomes(ctx context.Context, instance string, keys []string) ([]Outcome, error)
-	// Purge deletes up to limit items that ended before a time, and returns how many.
+	// Purge deletes up to limit items that ended before a time, or are held since before it, and returns how many.
 	Purge(ctx context.Context, before time.Time, limit int) (int, error)
 
 	PluginState(ctx context.Context, instance, key string) (json.RawMessage, error)

@@ -309,8 +309,9 @@ An answer typed as text ("yes", "1") is accepted when the channel has no buttons
 - Outbound messages are stored before they are sent, with an idempotency key `(turn, position)`, and retried
   with growing delays. A permanent refusal is not retried: it is logged, shown in `health` and reported as
   `message.failed`.
-- When the platform allows free messages only within a window (`reply_window_seconds`), a late answer is held
-  and the configured `template` is sent to invite the person to write. It is delivered when they do.
+- When the platform allows free messages only within a window (`reply_window_seconds`), a message
+  the app sends too late is held, and the `template` given with it is sent to invite the person to write. It is
+  delivered when they do.
 - One conversation is processed in order; different conversations in parallel.
 
 ## 10. Security and operation

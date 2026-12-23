@@ -21,6 +21,8 @@ type Link struct {
 	Told []byte
 	// Ask is what the conversation waits for from this sender, as the host stored it.
 	Ask []byte
+	// Heard is when the sender last wrote, on a channel with a reply window. Zero: never.
+	Heard time.Time
 }
 
 // Links is shared by every instance of the runtime.

@@ -194,7 +194,13 @@ func (h *Host) messages(it cq.Item, kind string, messages ...channel.Message) []
 // stopLane orders the stops of a chat apart from its messages: a stop must not wait for the turn it stops.
 const stopLane = "\nstop"
 
+// statusLane keeps what a platform says of a message apart from what people write.
+const statusLane = "\nstatus"
+
 func laneOf(ev channel.Event) string {
+	if ev.Type == channel.EventStatus {
+		return ev.Chat.ID + statusLane
+	}
 	if isStop(ev) {
 		return ev.Chat.ID + stopLane
 	}

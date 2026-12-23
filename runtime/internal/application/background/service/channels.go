@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/tidert/tidert/runtime/internal/application/background/channelhost"
 	cq "github.com/tidert/tidert/runtime/internal/application/background/channelqueue"
+	"github.com/tidert/tidert/runtime/pkg/channel"
 	"io"
 	"net/http"
 	"strconv"
@@ -44,7 +45,7 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusNotFound)
 			case errors.Is(err, channelhost.ErrSenderID):
 				http.Error(w, err.Error(), http.StatusBadRequest)
-			case errors.Is(err, channelhost.ErrFileRefused):
+			case errors.Is(err, channelhost.ErrFileRefused), errors.Is(err, channelhost.ErrTemplateRefused):
 				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			case errors.Is(err, channelhost.ErrSeveralSenders):
 				http.Error(w, err.Error(), http.StatusConflict)
@@ -157,14 +158,15 @@ func showTold(t *channelhost.Told, err error) (any, error) {
 
 func (s *Service) tell(r *http.Request) (any, error) {
 	var in struct {
-		Text  string                   `json:"text"`
-		Files []channelhost.Attachment `json:"files"`
+		Text     string                   `json:"text"`
+		Files    []channelhost.Attachment `json:"files"`
+		Template *channel.Template        `json:"template"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
 		return nil, err
 	}
 	q := r.URL.Query()
-	return showTold(s.plugins.Tell(r.Context(), r.PathValue("project"), r.PathValue("instance"), q.Get("sender"), q.Get("user"), q.Get("id"), in.Text, in.Files))
+	return showTold(s.plugins.Tell(r.Context(), r.PathValue("project"), r.PathValue("instance"), q.Get("sender"), q.Get("user"), channelhost.Tell{ID: q.Get("id"), Text: in.Text, Files: in.Files, Template: in.Template}))
 }
 
 func (s *Service) told(r *http.Request) (any, error) {

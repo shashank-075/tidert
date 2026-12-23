@@ -203,6 +203,13 @@ Keep nothing on disk. Your program can be stopped at any time and started on ano
 | `text` | `text`, in Markdown | always |
 | `file` | `file`: `path`, `name`, `mime`, `caption` | `files` |
 | `choices` | `text`, `choices`: a list of `id` and `label` | `choices` |
+| `template` | `template`: `name`, `language`, `params` | `templates` |
+
+### When a message is not delivered
+
+If the platform reports later that it could not deliver a message, give an event of type `status`, with
+`status: {"message_id": "<the id you returned from send>", "state": "failed", "error": "<why>"}`. The message becomes
+`failed` for the app. The other states, such as delivered and read, are not used.
 
 ### Capabilities
 
@@ -212,6 +219,8 @@ Keep nothing on disk. Your program can be stopped at any time and started on ano
 | `inbound` | The types of parts you can give |
 | `files.max_bytes` | You can send files. The largest size, for the files you send and those you fetch. |
 | `choices.max` | You can send buttons, up to this number. Without it, the runtime asks by number. |
+| `templates` | You can send messages that the platform approved before |
+| `reply_window_seconds` | How long the platform takes free messages after the person last wrote. After it, the runtime sends the app's template and keeps the message until the person writes |
 | `typing` | You can show that an answer is being written. `target.reply_to` is the message being answered |
 | `typing_seconds` | How long the platform shows it after one call. The host calls again before the end. By default, every 5 seconds |
 | `sender_id: "phone"` | Senders are phone numbers, as digits with the country code: `33612345678`. The host then writes the numbers an app gives the same way |
@@ -227,6 +236,7 @@ Keep nothing on disk. Your program can be stopped at any time and started on ano
 | `-32002` | The platform refused or failed |
 | `-32003` | The channel cannot do this |
 | `-32004` | Too large |
+| `-32005` | The platform takes no free message now |
 
 ### What your program receives
 
