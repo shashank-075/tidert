@@ -18,6 +18,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/platform/config"
 	"github.com/tidert/tidert/runtime/internal/platform/memwatch"
 	"github.com/tidert/tidert/runtime/internal/platform/pathutil"
+	"github.com/tidert/tidert/runtime/internal/platform/servicelog"
 	"github.com/tidert/tidert/runtime/internal/platform/version"
 	"github.com/tidert/tidert/runtime/internal/transport/server"
 
@@ -187,11 +188,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	prg.logger, err = s.Logger(nil)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "service logger: %v\n", err)
-		os.Exit(1)
-	}
+	prg.logger = servicelog.For(s)
 
 	if *dataDir != "" {
 		_ = os.Setenv(config.DataDirEnv, *dataDir)

@@ -29,6 +29,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/background/service"
 	"github.com/tidert/tidert/runtime/internal/application/background/store"
 	"github.com/tidert/tidert/runtime/internal/application/background/userauth"
+	"github.com/tidert/tidert/runtime/internal/platform/servicelog"
 	"github.com/tidert/tidert/runtime/internal/platform/singleton"
 )
 
@@ -808,11 +809,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "service init: %v\n", err)
 		os.Exit(1)
 	}
-	prg.logger, err = s.Logger(nil)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "service logger: %v\n", err)
-		os.Exit(1)
-	}
+	prg.logger = servicelog.For(s)
 
 	switch action {
 	case "", "run":
