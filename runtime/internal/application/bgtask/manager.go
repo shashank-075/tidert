@@ -245,7 +245,9 @@ type task struct {
 	live        *liveLog
 	waiters     atomic.Int32
 	cancel      context.CancelCauseFunc
+	stdinReader *io.PipeReader
 	stdinWriter *io.PipeWriter
+	stdinClosed atomic.Bool
 
 	done chan struct{}
 
@@ -302,19 +304,22 @@ func (m *Manager) Launch(ctx context.Context, req harness.LaunchRequest) (string
 	}
 	id := uuid.NewString()
 	taskCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	stdinR, stdinW := io.Pipe()
 	t := &task{
-		id:         id,
-		name:       req.Tool,
-		args:       req.Args,
-		sessionID:  sessionID,
-		appID:      req.AppID,
-		userID:     req.UserID,
-		agentID:    req.AgentID,
-		startedAt:  m.now().Unix(),
-		cancel:     cancel,
-		live:       &liveLog{},
-		done:       make(chan struct{}),
-		notifyWhen: req.NotifyWhen,
+		id:          id,
+		name:        req.Tool,
+		args:        req.Args,
+		sessionID:   sessionID,
+		appID:       req.AppID,
+		userID:      req.UserID,
+		agentID:     req.AgentID,
+		startedAt:   m.now().Unix(),
+		cancel:      cancel,
+		stdinReader: stdinR,
+		stdinWriter: stdinW,
+		live:        &liveLog{},
+		done:        make(chan struct{}),
+		notifyWhen:  req.NotifyWhen,
 	}
 	t.state.Store("running")
 	tbl.tasks[id] = t
@@ -351,14 +356,13 @@ func (m *Manager) runTask(ctx context.Context, t *task) {
 			}
 		}
 	}()
-	stdinR, stdinW := io.Pipe()
-	t.stdinWriter = stdinW
 	defer func() {
-		_ = stdinW.Close()
-		t.stdinWriter = nil
+		t.stdinClosed.Store(true)
+		_ = t.stdinWriter.Close()
+		_ = t.stdinReader.Close()
 	}()
 
-	dispatchCtx := tool.WithStdinPipe(tool.WithLiveSink(tool.WithBackground(ctx), t.live), stdinR)
+	dispatchCtx := tool.WithStdinPipe(tool.WithLiveSink(tool.WithBackground(ctx), t.live), t.stdinReader)
 	out := m.dispatcher.Dispatch(dispatchCtx, harness.ToolInvocation{
 		CallID:    t.id,
 		Name:      t.name,
@@ -574,11 +578,10 @@ func (m *Manager) SendStdin(_ context.Context, sessionID, taskID, input string) 
 	if !ok {
 		return fmt.Errorf("background: task %q not found", taskID)
 	}
-	w := t.stdinWriter
-	if w == nil {
+	if t.stdinWriter == nil || t.stdinClosed.Load() {
 		return fmt.Errorf("background: task %q has no stdin pipe (task may have finished or not support stdin injection)", taskID)
 	}
-	_, err := io.WriteString(w, input)
+	_, err := io.WriteString(t.stdinWriter, input)
 	return err
 }
 

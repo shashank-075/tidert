@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tidert/tidert/runtime/internal/domain/tool"
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/interp"
 	"mvdan.cc/sh/v3/syntax"
@@ -27,6 +28,10 @@ func envToSlice(env expand.Environ) []string {
 }
 
 func runMvdanSh(ctx context.Context, command, dir string, env []string, maxOut int, input string, timeout time.Duration) cmdResult {
+	return runMvdanShWithSpill(ctx, command, dir, env, maxOut, input, timeout, nil)
+}
+
+func runMvdanShWithSpill(ctx context.Context, command, dir string, env []string, maxOut int, input string, timeout time.Duration, spill *spillover) cmdResult {
 	cctx := ctx
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -37,10 +42,18 @@ func runMvdanSh(ctx context.Context, command, dir string, env []string, maxOut i
 	var stdin io.Reader
 	if input != "" {
 		stdin = strings.NewReader(input)
+	} else if r := tool.StdinPipeFromContext(ctx); r != nil {
+		stdin = r
 	}
 
-	stdout := newBoundedBuf(maxOut)
-	stderr := newBoundedBuf(maxOut)
+	stdout := newBoundedBufWithSpill(maxOut, spill, "stdout")
+	stderr := newBoundedBufWithSpill(maxOut, spill, "stderr")
+	var outW io.Writer = stdout
+	var errW io.Writer = stderr
+	if sink := tool.LiveSinkFromContext(ctx); sink != nil {
+		outW = io.MultiWriter(stdout, sink)
+		errW = io.MultiWriter(stderr, sink)
+	}
 
 	f, parseErr := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
 	if parseErr != nil {
@@ -54,7 +67,7 @@ func runMvdanSh(ctx context.Context, command, dir string, env []string, maxOut i
 
 	runner, err := interp.New(
 		interp.Dir(dir),
-		interp.StdIO(stdin, stdout, stderr),
+		interp.StdIO(stdin, outW, errW),
 		interp.Env(expand.ListEnviron(env...)),
 		interp.ExecHandlers(func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
 			return func(ctx context.Context, args []string) error {
@@ -69,10 +82,22 @@ func runMvdanSh(ctx context.Context, command, dir string, env []string, maxOut i
 				cmd.Stdin = hc.Stdin
 				cmd.Stdout = hc.Stdout
 				cmd.Stderr = hc.Stderr
+				setSysProc(cmd)
+				cmd.Cancel = func() error {
+					if cmd.Process != nil {
+						killProcessTree(cmd.Process.Pid)
+					}
+					return nil
+				}
+				cmd.WaitDelay = 3 * time.Second
 				if err := cmd.Run(); err != nil {
 					var exitErr *exec.ExitError
 					if errors.As(err, &exitErr) {
-						return interp.NewExitStatus(uint8(exitErr.ExitCode()))
+						code := exitErr.ExitCode()
+						if code < 0 || code > 255 {
+							code = 130
+						}
+						return interp.NewExitStatus(uint8(code))
 					}
 					return err
 				}
@@ -104,12 +129,12 @@ func runMvdanSh(ctx context.Context, command, dir string, env []string, maxOut i
 	}
 
 	switch {
-	case errors.Is(cctx.Err(), context.DeadlineExceeded):
-		res.TimedOut = true
-		res.ExitCode = -1
 	case errors.Is(ctx.Err(), context.Canceled):
 		res.Cancelled = true
-		res.ExitCode = -1
+		res.ExitCode = 130
+	case errors.Is(cctx.Err(), context.DeadlineExceeded):
+		res.TimedOut = true
+		res.ExitCode = 124
 	case runErr != nil:
 		if status, ok := interp.IsExitStatus(runErr); ok {
 			res.ExitCode = int(status)

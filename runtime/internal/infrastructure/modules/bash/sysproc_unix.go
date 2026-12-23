@@ -20,7 +20,7 @@ const (
 )
 
 func setSysProc(c *exec.Cmd) {
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
 func killProcessTree(pid int) {

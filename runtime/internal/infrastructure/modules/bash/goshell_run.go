@@ -7,10 +7,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tidert/tidert/runtime/internal/domain/tool"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/modules/bash/goshell"
 )
 
 func runGoShell(ctx context.Context, command, dir string, env []string, maxOut int, input string, timeout time.Duration) cmdResult {
+	return runGoShellWithSpill(ctx, command, dir, env, maxOut, input, timeout, nil)
+}
+
+func runGoShellWithSpill(ctx context.Context, command, dir string, env []string, maxOut int, input string, timeout time.Duration, spill *spillover) cmdResult {
 	cctx := ctx
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -21,11 +26,19 @@ func runGoShell(ctx context.Context, command, dir string, env []string, maxOut i
 	var stdin io.Reader
 	if input != "" {
 		stdin = strings.NewReader(input)
+	} else if r := tool.StdinPipeFromContext(ctx); r != nil {
+		stdin = r
 	}
-	stdout := newBoundedBuf(maxOut)
-	stderr := newBoundedBuf(maxOut)
+	stdout := newBoundedBufWithSpill(maxOut, spill, "stdout")
+	stderr := newBoundedBufWithSpill(maxOut, spill, "stderr")
+	var outW io.Writer = stdout
+	var errW io.Writer = stderr
+	if sink := tool.LiveSinkFromContext(ctx); sink != nil {
+		outW = io.MultiWriter(stdout, sink)
+		errW = io.MultiWriter(stderr, sink)
+	}
 
-	code, err := goshell.Run(cctx, command, dir, env, stdin, stdout, stderr)
+	code, err := goshell.Run(cctx, command, dir, env, stdin, outW, errW)
 
 	res := cmdResult{
 		Stdout:   trimTrailing(stdout.String()),
@@ -34,12 +47,12 @@ func runGoShell(ctx context.Context, command, dir string, env []string, maxOut i
 		Cwd:      dir,
 	}
 	switch {
-	case errors.Is(cctx.Err(), context.DeadlineExceeded):
-		res.TimedOut = true
-		res.ExitCode = -1
 	case errors.Is(ctx.Err(), context.Canceled):
 		res.Cancelled = true
-		res.ExitCode = -1
+		res.ExitCode = 130
+	case errors.Is(cctx.Err(), context.DeadlineExceeded):
+		res.TimedOut = true
+		res.ExitCode = 124
 	case err != nil:
 		if res.Stderr == "" {
 			res.Stderr = err.Error()

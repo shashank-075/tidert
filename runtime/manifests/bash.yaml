@@ -10,12 +10,17 @@ config_schema:
   timeout_seconds: { type: integer }
   idle_seconds: { type: integer }
   env_allow: { type: array }
+  prompt_wait_secs: { type: integer }
+  max_concurrent_builds: { type: integer }
+  max_concurrent_builds_per_user: { type: integer }
+  allow_dev_servers: { type: boolean }
+  background_max_seconds: { type: integer }
 constraints:
   - { name: allowed_commands, type: string_list, scope: universal }
   - { name: blocked_commands, type: string_list, scope: universal }
 tools:
   - name: run
-    description: Execute a shell command and return its stdout, stderr, exit code and working directory. The shell is persistent per session, so cd/export/variables/functions/source survive across calls. Long-running commands (servers, watchers) must be started with background_run instead.
+    description: Execute a shell command and return its stdout, stderr, exit code, working directory, and optional output_file spillover path when large output is head+tail truncated. The shell is persistent per session, so cd/export/variables/functions/source survive across calls. Long-running commands (servers, watchers) must be started with background_run instead.
     risk_level: high
     irreversible: true
     aliases: [bash, sh, shell]
@@ -23,3 +28,4 @@ tools:
       - { name: command, type: string, required: true }
       - { name: timeout_seconds, type: integer }
       - { name: input, type: string }
+      - { name: pty, type: boolean }

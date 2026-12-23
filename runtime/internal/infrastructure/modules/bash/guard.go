@@ -36,24 +36,44 @@ var foregroundServerPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\brails\s+(server|s)\b`),
 	regexp.MustCompile(`(?i)\b(http-server|live-server|serve)\b`),
 	regexp.MustCompile(`(?i)\btail\s+-f\b`),
+	regexp.MustCompile(`(?i)\btsc\b[^|&;]*(?:\s-w|\s--watch)\b`),
+	regexp.MustCompile(`(?i)\bcargo\s+watch\b`),
+	regexp.MustCompile(`(?i)\b(?:vitest|jest)\b[^|&;]*\s--watch\b`),
+	regexp.MustCompile(`(?i)\bvitest\s+watch\b`),
+	regexp.MustCompile(`(?i)\bkubectl\s+port-forward\b`),
+}
+
+var (
+	dockerComposeUpRe       = regexp.MustCompile(`(?i)\bdocker(?:\s+compose|-compose)\b[^|&;]*\bup\b`)
+	dockerComposeFiniteFlag = regexp.MustCompile(`(?i)(?:\s-[a-zA-Z]*d[a-zA-Z]*\b|\s--(?:detach|wait|abort-on-container-exit|exit-code-from|no-start|help)\b)`)
+)
+
+func matchesLongRunningForeground(masked string) bool {
+	for _, re := range foregroundServerPatterns {
+		if re.MatchString(masked) {
+			return true
+		}
+	}
+	for _, seg := range dosStatementSplit.Split(masked, -1) {
+		if dockerComposeUpRe.MatchString(seg) && !dockerComposeFiniteFlag.MatchString(seg) {
+			return true
+		}
+	}
+	return false
 }
 
 func devServerRefusal(command string) string {
 	masked := maskQuoted(command)
-	for _, re := range foregroundServerPatterns {
-		if re.MatchString(masked) {
-			return "dev and preview servers are not available here: this server has no room for long-running processes. Build once instead (e.g. `npm run build`)."
-		}
+	if matchesLongRunningForeground(masked) {
+		return "dev and preview servers are not available here: this server has no room for long-running processes. Build once instead (e.g. `npm run build`)."
 	}
 	return ""
 }
 
 func foregroundServerHint(command string) string {
 	masked := maskQuoted(command)
-	for _, re := range foregroundServerPatterns {
-		if re.MatchString(masked) {
-			return "this looks like a long-running dev/preview server or watcher — it never returns on its own, so running it in the foreground freezes the turn until the timeout. Start it with `background_run` (no trailing `&`): you get a task_id, a startup check that surfaces an immediate crash, captured logs, and a notification when it exits. NOTE: you do NOT need to run a server to preview the app — the workspace serves the build output automatically. Just produce a production build (e.g. `npm run build`) and the preview attaches to it."
-		}
+	if matchesLongRunningForeground(masked) {
+		return "this looks like a long-running dev/preview server or watcher: it never returns on its own, so running it in the foreground freezes the turn until the timeout. Start it with `background_run` (no trailing `&`): you get a task_id, a startup check that surfaces an immediate crash, captured logs, and a notification when it exits. NOTE: you do NOT need to run a server to preview the app; the workspace serves the build output automatically. Just produce a production build (e.g. `npm run build`) and the preview attaches to it."
 	}
 	return ""
 }
@@ -485,11 +505,23 @@ func maskQuoted(s string) string {
 	for i := 0; i < len(b); i++ {
 		c := b[i]
 		if quote != 0 {
+			if quote == '"' && c == '\\' && i+1 < len(b) {
+				b[i] = ' '
+				b[i+1] = ' '
+				i++
+				continue
+			}
 			if c == quote {
 				quote = 0
 			} else {
 				b[i] = ' '
 			}
+			continue
+		}
+		if c == '\\' && i+1 < len(b) {
+			b[i] = ' '
+			b[i+1] = ' '
+			i++
 			continue
 		}
 		if c == '\'' || c == '"' {

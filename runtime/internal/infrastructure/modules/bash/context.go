@@ -28,7 +28,11 @@ func (m *Module) enrich(res *cmdResult, root string, started time.Time) {
 	}
 	changed, note := filesChangedSince(root, started)
 	res.FilesChanged, res.FilesNote = m.newlyChanged(root, changed), note
-	res.Git = m.gitContext(root, len(res.FilesChanged) > 0)
+	gitDir := root
+	if res.Cwd != "" && res.Cwd != root && findGitDir(res.Cwd) != "" {
+		gitDir = res.Cwd
+	}
+	res.Git = m.gitContext(gitDir, len(res.FilesChanged) > 0)
 }
 
 type gitInfo struct {

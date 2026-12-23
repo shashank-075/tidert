@@ -147,7 +147,7 @@ func (m *Module) registerRunTool() {
 }
 
 const (
-	runDescCore = "Execute a shell command and return its stdout, stderr, exit code, working directory, duration, and git status."
+	runDescCore = "Execute a shell command and return its stdout, stderr, exit code, working directory, duration, and git status. When very large output is truncated, both the start and the trailing 75% are kept and `output_file` gives the full log path on disk."
 
 	runDescStateless = "Shell state (cwd, env vars, sourced scripts, activated venvs, shell functions) PERSISTS across calls within the same agent session — exactly like a real terminal. `cd subdir` once and every subsequent command runs there. `source venv/bin/activate` once and it stays active. Use `&&` when one command must succeed before the next, but you no longer need to repeat setup every call."
 
@@ -520,6 +520,7 @@ type runResult struct {
 	WaitingForInput bool `json:"waiting_for_input,omitempty"`
 
 	DurationMs   int64    `json:"duration_ms,omitempty"`
+	OutputFile   string   `json:"output_file,omitempty"`
 	FilesChanged []string `json:"files_changed,omitempty"`
 	FilesNote    string   `json:"files_note,omitempty"`
 	Git          *gitInfo `json:"git,omitempty"`
@@ -683,81 +684,12 @@ func (m *Module) run(ctx context.Context, raw json.RawMessage) (tool.Result, err
 		p.PTY = flexjson.Bool(needsPTY(command))
 	}
 
-	if p.PTY && m.path != "" && p.Input == "" {
-		root := m.cfg.Workdir
-		if pp, ok := workdir.PathPolicyFromContext(ctx); ok && pp.HasWorkdir() {
-			root = pp.Root()
-		}
-		timeout := time.Duration(m.cfg.TimeoutSecs) * time.Second
-		if p.TimeoutSeconds > 0 {
-			timeout = time.Duration(p.TimeoutSeconds) * time.Second
-		}
-		if tool.IsBackground(ctx) && p.TimeoutSeconds <= 0 {
-			timeout = 0
-		}
-		started := time.Now()
-		promptWait := time.Duration(m.cfg.PromptWaitSecs) * time.Second
-		if tool.IsBackground(ctx) {
-			promptWait = 0
-		}
-		res := runWithPTY(ctx, m.kind, m.path, command, root, buildEnv(m.cfg.EnvAllow), m.cfg.MaxOutput, timeout, promptWait, jailFor(ctx, root, skillsDirOf(module.AppDir(ctx))))
-		m.enrich(&res, root, started)
-		workdir.NotifyFileChange(ctx)
-		return m.result(command, res, nil, timeout), nil
-	}
-
-	if m.useMvdanSh && !sandboxRequired() {
-		root := m.cfg.Workdir
-		if pp, ok := workdir.PathPolicyFromContext(ctx); ok && pp.HasWorkdir() {
-			root = pp.Root()
-		}
-		timeout := time.Duration(m.cfg.TimeoutSecs) * time.Second
-		if p.TimeoutSeconds > 0 {
-			timeout = time.Duration(p.TimeoutSeconds) * time.Second
-		}
-		if tool.IsBackground(ctx) && p.TimeoutSeconds <= 0 {
-			timeout = 0
-		}
-		started := time.Now()
-		res := runMvdanSh(ctx, command, root, buildEnv(m.cfg.EnvAllow), m.cfg.MaxOutput, p.Input, timeout)
-		m.enrich(&res, root, started)
-		workdir.NotifyFileChange(ctx)
-		return m.result(command, res, nil, timeout), nil
-	}
-
-	if m.useGoShell && !sandboxRequired() {
-		root := m.cfg.Workdir
-		if pp, ok := workdir.PathPolicyFromContext(ctx); ok && pp.HasWorkdir() {
-			root = pp.Root()
-		}
-		timeout := time.Duration(m.cfg.TimeoutSecs) * time.Second
-		if p.TimeoutSeconds > 0 {
-			timeout = time.Duration(p.TimeoutSeconds) * time.Second
-		}
-		if tool.IsBackground(ctx) && p.TimeoutSeconds <= 0 {
-			timeout = 0
-		}
-		started := time.Now()
-		res := runGoShell(ctx, command, root, buildEnv(m.cfg.EnvAllow), m.cfg.MaxOutput, p.Input, timeout)
-		m.enrich(&res, root, started)
-		workdir.NotifyFileChange(ctx)
-		return m.result(command, res, nil, timeout), nil
-	}
-
-	if m.path == "" {
-		return errResult(errors.New("no shell available: bash or sh must be on PATH")), nil
-	}
-	if m.kind == "powershell" {
-		command = psNulSink(psChain(psEnv(command)))
-		if msg := bashismHint(command); msg != "" {
-			return errResult(errors.New(msg)), nil
-		}
-	}
-
 	root := m.cfg.Workdir
 	if pp, ok := workdir.PathPolicyFromContext(ctx); ok && pp.HasWorkdir() {
 		root = pp.Root()
 	}
+	appDir := module.AppDir(ctx)
+	env := withSkillsEnv(buildEnv(m.cfg.EnvAllow), root, appDir)
 	timeout := time.Duration(m.cfg.TimeoutSecs) * time.Second
 	if p.TimeoutSeconds > 0 {
 		timeout = time.Duration(p.TimeoutSeconds) * time.Second
@@ -766,25 +698,57 @@ func (m *Module) run(ctx context.Context, raw json.RawMessage) (tool.Result, err
 		timeout = 0
 	}
 
-	sessionKey := root
-	if id, ok := tool.IdentityFromContext(ctx); ok && id.SessionID != "" {
-		sessionKey = id.SessionID + ":" + root
-	}
+	spill := newSpillover(!sandboxRequired())
+	defer func() { _ = spill.close() }()
 
 	started := time.Now()
-	var res cmdResult
-	if p.Input != "" {
-		var rerr error
-		res, rerr = runDetached(ctx, m.kind, m.path, command, root, buildEnv(m.cfg.EnvAllow), m.cfg.MaxOutput, p.Input, timeout, 0, jailFor(ctx, root, skillsDirOf(module.AppDir(ctx))))
-		if rerr != nil && !errors.Is(rerr, errTimeout) && !errors.Is(rerr, errCancelled) && !errors.Is(rerr, errWaitingForInput) {
-			return errResult(rerr), nil
+	var (
+		res     cmdResult
+		execErr error
+	)
+
+	switch {
+	case bool(p.PTY) && m.path != "":
+		promptWait := time.Duration(m.cfg.PromptWaitSecs) * time.Second
+		if tool.IsBackground(ctx) || p.Input != "" {
+			promptWait = 0
 		}
-	} else {
-		res = m.runInSession(ctx, sessionKey, root, command, timeout)
+		res = runWithPTYWithSpill(ctx, m.kind, m.path, command, root, env, m.cfg.MaxOutput, p.Input, timeout, promptWait, jailFor(ctx, root, skillsDirOf(appDir)), spill)
+
+	case m.useMvdanSh && !sandboxRequired():
+		res = runMvdanShWithSpill(ctx, command, root, env, m.cfg.MaxOutput, p.Input, timeout, spill)
+
+	case m.useGoShell && !sandboxRequired():
+		res = runGoShellWithSpill(ctx, command, root, env, m.cfg.MaxOutput, p.Input, timeout, spill)
+
+	default:
+		if m.path == "" {
+			return errResult(errors.New("no shell available: bash or sh must be on PATH")), nil
+		}
+		if m.kind == "powershell" {
+			command = psNulSink(psChain(psEnv(command)))
+			if msg := bashismHint(command); msg != "" {
+				return errResult(errors.New(msg)), nil
+			}
+		}
+		sessionKey := root
+		if id, ok := tool.IdentityFromContext(ctx); ok && id.SessionID != "" {
+			sessionKey = id.SessionID + ":" + root
+		}
+		if p.Input != "" {
+			res, execErr = runDetachedWithSpill(ctx, m.kind, m.path, command, root, env, m.cfg.MaxOutput, p.Input, timeout, 0, jailFor(ctx, root, skillsDirOf(appDir)), spill)
+			if execErr != nil && !errors.Is(execErr, errTimeout) && !errors.Is(execErr, errCancelled) && !errors.Is(execErr, errWaitingForInput) {
+				return errResult(execErr), nil
+			}
+		} else {
+			res, execErr = m.runInSession(ctx, sessionKey, root, appDir, env, command, timeout, spill)
+		}
 	}
+
 	if res.Cwd == "" {
 		res.Cwd = root
 	}
+	res.OutputFile = spill.close()
 	m.enrich(&res, root, started)
 	// Report cwd RELATIVE to the workdir root. Absolute hands the agent the
 	// server's directory layout (a session-UUID path) on every single call; it
@@ -806,7 +770,7 @@ func (m *Module) run(ctx context.Context, raw json.RawMessage) (tool.Result, err
 			"command":     command,
 			"duration_ms": res.DurationMs,
 		})
-	} else if res.ExitCode != 0 {
+	} else if res.ExitCode != 0 || errors.Is(execErr, errShellExited) || res.Cancelled || res.WaitingForInput {
 		eventemitter.EmitWithModule(ctx, "bash", "bash.command.failed", map[string]any{
 			"command":     command,
 			"exit_code":   res.ExitCode,
@@ -820,40 +784,36 @@ func (m *Module) run(ctx context.Context, raw json.RawMessage) (tool.Result, err
 		})
 	}
 
-	return m.result(command, res, nil, timeout), nil
+	return m.result(command, res, execErr, timeout), nil
 }
 
 func wslQuotePath(p string) string {
 	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
 }
 
-func (m *Module) runInSession(ctx context.Context, key, dir, command string, timeout time.Duration) cmdResult {
-	appDir := module.AppDir(ctx)
+func (m *Module) runInSession(ctx context.Context, key, dir, appDir string, env []string, command string, timeout time.Duration, spill *spillover) (cmdResult, error) {
 	if m.useWSL {
 		wrapped := "cd " + wslQuotePath(dir) + " && " + command
-		res, _ := runDetached(ctx, "bash", m.path, wrapped, dir, withSkillsEnv(buildEnv(m.cfg.EnvAllow), dir, appDir), m.cfg.MaxOutput, "", timeout, 0, nil)
-		return res
+		return runDetachedWithSpill(ctx, "bash", m.path, wrapped, dir, env, m.cfg.MaxOutput, "", timeout, 0, nil, spill)
 	}
 	if tool.IsBackground(ctx) {
-		res, _ := runDetached(ctx, m.kind, m.path, command, dir, withSkillsEnv(buildEnv(m.cfg.EnvAllow), dir, appDir), m.cfg.MaxOutput, "", timeout, 0, jailFor(ctx, dir, skillsDirOf(appDir)))
-		return res
+		return runDetachedWithSpill(ctx, m.kind, m.path, command, dir, env, m.cfg.MaxOutput, "", timeout, 0, jailFor(ctx, dir, skillsDirOf(appDir)), spill)
 	}
-	sh, err := m.getShell(key, dir, appDir, jailFor(ctx, dir, skillsDirOf(appDir)))
+	j := jailFor(ctx, dir, skillsDirOf(appDir))
+	sh, err := m.getShell(key, dir, appDir, j)
 	if err != nil {
-		res, _ := runDetached(ctx, m.kind, m.path, command, dir, withSkillsEnv(buildEnv(m.cfg.EnvAllow), dir, appDir), m.cfg.MaxOutput, "", timeout, time.Duration(m.cfg.PromptWaitSecs)*time.Second, jailFor(ctx, dir, skillsDirOf(appDir)))
-		return res
+		return runDetachedWithSpill(ctx, m.kind, m.path, command, dir, env, m.cfg.MaxOutput, "", timeout, time.Duration(m.cfg.PromptWaitSecs)*time.Second, j, spill)
 	}
-	res, err := sh.run(ctx, anchorCmd(m.kind, dir, command), timeout)
+	res, err := sh.runWithSpill(ctx, anchorCmd(m.kind, dir, command), timeout, spill)
 	if err != nil {
 		if errors.Is(err, errShellExited) {
 			m.dropShell(key, sh)
 		}
-		if res.Stdout == "" && res.Stderr == "" && res.ExitCode == 0 {
-			res2, _ := runDetached(ctx, m.kind, m.path, command, dir, buildEnv(m.cfg.EnvAllow), m.cfg.MaxOutput, "", timeout, time.Duration(m.cfg.PromptWaitSecs)*time.Second, jailFor(ctx, dir, skillsDirOf(appDir)))
-			return res2
+		if res.Stdout == "" && res.Stderr == "" && res.ExitCode == 0 && !res.TimedOut && !res.Cancelled {
+			return runDetachedWithSpill(ctx, m.kind, m.path, command, dir, env, m.cfg.MaxOutput, "", timeout, time.Duration(m.cfg.PromptWaitSecs)*time.Second, j, spill)
 		}
 	}
-	return res
+	return res, err
 }
 
 // anchorCmd keeps the persistent shell tethered to the workdir. The shell is a
@@ -908,6 +868,7 @@ func (m *Module) result(command string, res cmdResult, err error, timeout time.D
 			Cancelled:       res.Cancelled,
 			WaitingForInput: res.WaitingForInput,
 			DurationMs:      res.DurationMs,
+			OutputFile:      res.OutputFile,
 			FilesChanged:    res.FilesChanged,
 			FilesNote:       res.FilesNote,
 			Git:             res.Git,
@@ -920,7 +881,7 @@ func (m *Module) result(command string, res cmdResult, err error, timeout time.D
 			out.Error = "command cancelled; its process tree was killed"
 		case res.TimedOut:
 			out.Error = fmt.Sprintf("command timed out after %s; its process tree was killed", timeout)
-		case errors.Is(err, errShellExited):
+		case errors.Is(err, errShellExited) && res.ExitCode == 0:
 			out.Error = "the command ended the shell session (e.g. `exit`); a fresh shell starts on the next call"
 		case res.WaitingForInput || errors.Is(err, errWaitingForInput):
 			out.Error = "command was waiting for interactive input (e.g. a sudo/ssh password or a y/n confirmation) and was stopped so it could not hang. Retry with the `input` parameter to provide the answer, or use a non-interactive form (e.g. `sudo -n`, `--yes`/`-y`, `ssh -o BatchMode=yes`)."
@@ -1042,6 +1003,13 @@ func (m *Module) PromptSections(scope domainmodule.PromptScope) []domainmodule.P
 		}
 	}
 
+	stateHint := "SESSION STATE PERSISTS across foreground calls (`cd`, `export`, `source venv/bin/activate`, shell functions survive within the session; cwd auto-reanchors to `$TIDE_WORKDIR` if it drifts outside). Chain dependent steps with `&&` (`npm ci && npm run build && npm test`) so failures stop fast. "
+	if m.kind == "powershell" {
+		stateHint = "SESSION STATE PERSISTS across foreground calls (`Set-Location`, `$env:VAR`, functions survive within the session). Chain dependent steps in PowerShell syntax: `cd proj; npm install`, `npm ci; if ($?) { npm run build; if ($?) { npm test } }`. "
+	} else if m.useGoShell || m.useMvdanSh || m.useWSL {
+		stateHint = "NO STATE PERSISTS between calls in this interpreter: every command runs at the workspace root. Chain setup and execution in ONE command with `&&`: `cd proj && npm ci && npm run build`. "
+	}
+
 	return []domainmodule.PromptSection{{
 		Title: "Shell (" + osName + " / " + shellLabel + (func() string {
 			if m.kind == "powershell" {
@@ -1054,14 +1022,12 @@ func (m *Module) PromptSections(scope domainmodule.PromptScope) []domainmodule.P
 			"Use the shell to RUN PROGRAMS — builds, tests, installs, git, CLIs, servers. " +
 			"For FILE operations use the filesystem tools (read/glob/grep/edit/write) — never cat/ls/find/grep from the shell. " +
 			syntaxHint + " " + sysHint + " " +
-			"NO STATE PERSISTS between calls: every command is a fresh one-shot process at the workspace root. " +
-			"cd, export, venv activation, and shell functions are forgotten after each call. " +
-			"Chain setup and use in ONE command (PowerShell syntax): `cd proj; npm install`, `npm ci; if ($?) { npm run build; if ($?) { npm test } }`. " +
+			stateHint +
 			"LONG-RUNNING COMMANDS (dev servers, watchers, tail -f, REPLs) MUST go through background_run — " +
 			"never run them in the foreground (freezes the turn until timeout) and never append & (orphans the process). " +
 			"background_run waits a startup window: immediate failure → error now; still alive → confirmed running. " +
-			"Check: background_run {task_id}. List: background_run {list_tasks:true}. Cancel: background_run {task_id, cancel:true}. " +
-			"Output is captured and bounded; very large output is truncated with a marker.",
+			"Check: background_run {task_id}. Send input: background_run {task_id, stdin:\"...\\n\"}. Signal: background_run {task_id, signal:\"SIGINT\"}. Wait for log pattern: background_run {task_id, wait_for:\"ready\"}. List: background_run {list_tasks:true}. Cancel: background_run {task_id, cancel:true}. " +
+			"Output is captured and bounded (head + trailing 75% preserved); when truncated, `output_file` holds the full log path on disk.",
 	}}
 }
 
