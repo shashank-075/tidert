@@ -64,11 +64,16 @@ func channelPlugins(cfg service.Config, db *gorm.DB, client *daemonclient.Client
 			if err != nil && p.Err == nil {
 				p.Err = err
 			}
-			spec.Events = channelhost.EventSink{URL: p.Conversation.Events.URL, Secret: p.Conversation.Events.Secret}
+			spec.Events = channelhost.EventSink{URL: p.Conversation.Events.URL, Secret: p.Conversation.Events.Secret, Types: p.Conversation.Events.Types}
 			if p.Err == nil && spec.Events.URL != "" && spec.Events.Secret == "" {
 				p.Err = errors.New("the secret of the events address is not set")
 			}
 			spec.Batch = channelhost.Batch{Idle: idle, Max: most}
+			if err := p.Conversation.Validate(); err != nil && p.Err == nil {
+				p.Err = err
+			}
+			spec.Texts = channelTexts(p.Conversation.Texts)
+			spec.LastOnly = p.Conversation.Answers == channels.AnswersLast
 			if cfg.PublicURL != "" {
 				spec.Instance.WebhookURL = strings.TrimRight(cfg.PublicURL, "/") + "/channels/" + id
 			}
@@ -84,6 +89,14 @@ func channelPlugins(cfg service.Config, db *gorm.DB, client *daemonclient.Client
 	api.Renew = host.Renew
 	log.Info("background: channel plugins are on (experimental)", "dirs", channelDirs())
 	return manager.Serve(host, api), nil
+}
+
+func channelTexts(t channels.TextsConfig) channelhost.Texts {
+	return channelhost.Texts{
+		Failed: t.Failed, FileFailed: t.FileFailed, NoAnswer: t.NoAnswer, Group: t.Group, Stopped: t.Stopped,
+		ApproveAction: t.ApproveAction, Approve: t.Approve, Deny: t.Refuse,
+		ReplyNumber: t.ReplyNumber, ReplySeveral: t.ReplySeveral, OpenApp: t.OpenApp, AskClosed: t.AskClosed,
+	}
 }
 
 // channelDirs is where plugins are looked for: the user's own first, then the ones shipped beside the binary.

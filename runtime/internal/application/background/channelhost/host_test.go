@@ -136,10 +136,10 @@ func newWorldOn(t testing.TB, runtime Runtime) *world {
 	}))
 	root := t.TempDir()
 	installEcho(t, root, "1.0.0")
-	host := NewHost(newStore(t), channel.Catalog{Dirs: []string{root}}, fakePeople{}, runtime, Settings{Poll: 10 * time.Millisecond, MaxAttempts: 3, FailureText: "sorry"})
+	host := NewHost(newStore(t), channel.Catalog{Dirs: []string{root}}, fakePeople{}, runtime, Settings{Poll: 10 * time.Millisecond, MaxAttempts: 3})
 	w.host = host
 	ctx, cancel := context.WithCancel(context.Background())
-	if err := host.Open(ctx, InstanceSpec{ID: "support", App: "helper", Channel: "echo@1"}, map[string]any{"api_base": platform.URL, "webhook_secret": "s"}); err != nil {
+	if err := host.Open(ctx, InstanceSpec{ID: "support", App: "helper", Channel: "echo@1", Texts: Texts{Failed: "sorry"}}, map[string]any{"api_base": platform.URL, "webhook_secret": "s"}); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})

@@ -197,6 +197,7 @@ conversation:
   events:
     url: https://app.example.com/channel/events
     secret: "{{secret.EVENTS_SECRET}}"
+    types: [message.sent, message.failed]   # optional
 ```
 
 | `type` | When |
@@ -205,6 +206,10 @@ conversation:
 | `message.sent` | The platform took a message: an answer of the agent, a text of the runtime, or yours. |
 | `message.failed` | A message could not be sent. `error` says why. It can follow `message.sent`, if the platform took the message and could not deliver it. |
 | `link.created` | A person linked their account with a code. |
+| `turn.completed` | The agent ended its answer. `turn` has the whole exchange. Sent only if `types` names it. |
+| `turn.failed` | A message was given up, after all its attempts. `error` says why. Sent only if `types` names it. |
+
+`types` chooses the events. Without it, you get every event except the two `turn` ones.
 
 ```json
 { "id": "channel-event-81", "type": "message.sent", "at": "2026-12-22T21:04:53Z",
@@ -220,6 +225,21 @@ conversation:
 - A long answer is sent in several messages, and gives one event for each.
 
 Without `events`, nothing is stored or sent for this.
+
+`turn.completed` is the one to keep a history with. It has, in one event, what the person wrote as the agent read it,
+the answer, the files and the tools that the agent called, without their results:
+
+```json
+{ "id": "channel-event-93", "type": "turn.completed", "at": "2026-12-22T21:04:53Z",
+  "instance": "support.chat", "app": "support", "sender": "33612345678", "user": "u_123",
+  "turn": { "conversation": "34428ad3-...", "text": "When do doors open?", "answer": "At 19:45.", "files": ["plan.pdf"],
+    "tool_calls": [{ "name": "office.get_show", "server": "office", "tool": "get_show", "status": "completed",
+      "input": { "id": "7" }, "duration_ms": 120 }],
+    "duration_ms": 2140 } }
+```
+
+`duration_ms` of the turn runs from the arrival of the message. `waiting_approval` is `true` if the agent stopped to ask
+for an approval. `tool_calls` is absent if the app hides its work.
 
 ## Who may write
 
@@ -263,6 +283,20 @@ The runtime posts the sender, the user it knows for them and the message, signed
 { "action": "ignore" }
 ```
 
+With `run`, these fields are optional:
+
+| Field | What it does |
+| --- | --- |
+| `context` | What the agent must know, for this message. |
+| `append` | A text added to the message. |
+| `text` | Replaces the words of the message. A voice note is then not transcribed: use it if your server transcribes. |
+| `files` | `false` keeps the files of the message from the agent, for example because your server filed them. |
+| `conversation` | The id of the conversation to go on with. Without it, the runtime keeps one for each user. |
+| `app` | Another app that must answer. It must be in `resolver.apps`. |
+| `token` | A [client token](/docs/api/api-index#2-client-bearer-token-eut_) of this user, or an [exchanged one](/docs/api/api-index#3-identity-provider-token-exchange-rfc-8693). With it, `conversation.key` is not needed. |
+
+Each attachment of the message has a `url` that serves the file for 15 minutes.
+
 If your server does not answer, the message is kept and tried again, 8 attempts in all. The agent is not called in the
 meantime.
 
@@ -273,7 +307,34 @@ meantime.
 - **Stopping.** `/stop` stops the answer being written and drops the messages that wait behind it.
 - **Approvals and questions.** They are asked in the chat, with buttons when the platform has them, else by number.
 - **Files.** A file that a tool gives for the user is sent in the chat, if the channel can send files.
-- **Groups.** Messages from groups are not answered.
+- **Groups.** The agent does not answer messages from groups. `texts.group` is sent instead, if you set it.
+- **What the agent says while it works.** All the texts of a turn are sent. With `conversation.answers: last`, only the
+  last one is.
+
+### The runtime's own words
+
+They are in English. Replace those you want:
+
+```yaml
+conversation:
+  key: "{{secret.PROJECT_KEY}}"
+  texts:
+    failed: Désolé, je n'ai pas pu répondre. Réessayez.
+    approve: Accepter
+    refuse: Refuser
+```
+
+| `texts` | When it is sent |
+| --- | --- |
+| `failed` | The message could not be answered. |
+| `file_failed` | A file could not be sent. `%s` is its name. |
+| `no_answer` | The agent ended with no text and no file. Nothing is sent if it is not set. |
+| `group` | Someone wrote in a group. Nothing is sent if it is not set. |
+| `stopped` | The person wrote `/stop`. |
+| `approve_action`, `approve`, `refuse` | The agent asks for an approval: the sentence and the two buttons. |
+| `reply_number`, `reply_several` | The platform has no buttons: how to choose one, or several. |
+| `open_app` | A question that this channel cannot show. |
+| `ask_closed` | The person answered a question that is closed. |
 
 ## If something does not work
 

@@ -15,7 +15,10 @@ func (c *checker) checkChannelPlugin(base, name string, p map[string]any) {
 			fmt.Sprintf("provider %q has both a channel and an adapter: keep one", name), "")
 	}
 	conversation, _ := p["conversation"].(map[string]any)
-	if key, _ := conversation["key"].(string); strings.TrimSpace(key) == "" {
+	users, _ := conversation["users"].(map[string]any)
+	mode, _ := users["mode"].(string)
+	// With a resolver, the app's server gives the token of each user.
+	if key, _ := conversation["key"].(string); strings.TrimSpace(key) == "" && mode != "resolver" {
 		c.emit(diagnostic.CodeMissingRequired, base+".conversation.key",
 			fmt.Sprintf("provider %q has no project key, so nobody could be answered: set it from a secret", name), "")
 	}
@@ -33,8 +36,18 @@ func (c *checker) checkChannelPlugin(base, name string, p map[string]any) {
 			}
 		}
 	}
-	users, _ := conversation["users"].(map[string]any)
-	if mode, _ := users["mode"].(string); mode == "resolver" {
+	answers, _ := conversation["answers"].(string)
+	var types []string
+	if events, _ := conversation["events"].(map[string]any); events != nil {
+		list, _ := events["types"].([]any)
+		for _, t := range list {
+			types = append(types, fmt.Sprint(t))
+		}
+	}
+	if err := (bgchannels.ConversationConfig{Answers: answers, Events: bgchannels.EventsConfig{Types: types}}).Validate(); err != nil {
+		c.emit(diagnostic.CodeBadEnum, base+".conversation", fmt.Sprintf("provider %q: %v", name, err), "")
+	}
+	if mode == "resolver" {
 		resolver, _ := users["resolver"].(map[string]any)
 		for _, field := range []string{"url", "secret"} {
 			if v, _ := resolver[field].(string); strings.TrimSpace(v) == "" {

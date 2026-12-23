@@ -456,6 +456,38 @@ func (d *Daemon) v1GivenFiles(sid string, after uint64) []sessionstore.BlobRef {
 	return out
 }
 
+// v1TurnCalls lists the calls made after seq, in order, without their results. Nothing when the app hides its work.
+func (d *Daemon) v1TurnCalls(sid string, after uint64, running bool) []map[string]any {
+	st, err := d.sessionStore.State(sid)
+	if err != nil || st == nil {
+		return nil
+	}
+	var calls []*sessionstore.ToolCallState
+	st.RLock()
+	app := st.AppID
+	for _, c := range st.ToolCalls {
+		if c.StartedSeq > after {
+			cp := *c
+			cp.Output, cp.UnifiedDiff, cp.PreviousContent, cp.NewContent, cp.Files = nil, "", "", "", nil
+			calls = append(calls, &cp)
+		}
+	}
+	st.RUnlock()
+	if len(calls) == 0 || d.appHidesWork(app) {
+		return nil
+	}
+	sort.Slice(calls, func(i, j int) bool { return calls[i].StartedSeq < calls[j].StartedSeq })
+	folder := d.sessionFolder(sid)
+	var out []map[string]any
+	for _, c := range calls {
+		if part := v1ToolPartOf(c, folder, running); part != nil {
+			delete(part, "type")
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
 func (d *Daemon) v1LastSeq(sid string) uint64 {
 	if d.sessionStore == nil {
 		return 0
@@ -512,6 +544,9 @@ func (d *Daemon) v1Await(r *http.Request, sid string, seq uint64, clientID strin
 			}
 			if files := d.v1GivenFiles(sid, seq); len(files) > 0 && (seq > 0 || clientID == "") {
 				out["files"] = files
+			}
+			if calls := d.v1TurnCalls(sid, seq, running); len(calls) > 0 && (seq > 0 || clientID == "") {
+				out["tool_calls"] = calls
 			}
 			if n := len(replies); n > 0 {
 				out["reply"] = replies[n-1].Content

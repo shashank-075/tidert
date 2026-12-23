@@ -77,6 +77,8 @@ func (e *echo) Webhook(_ context.Context, req channel.WebhookRequest) (channel.W
 		ID   string `json:"id"`
 		From string `json:"from"`
 		Text string `json:"text"`
+		// Group is the id of the group the message comes from, if any.
+		Group string `json:"group"`
 		// Media is a file the platform serves at /media/{ref}.
 		Media *channel.Part `json:"media"`
 		// Choice is the id of a pressed button.
@@ -92,6 +94,10 @@ func (e *echo) Webhook(_ context.Context, req channel.WebhookRequest) (channel.W
 	if in.Media != nil {
 		parts = append(parts, *in.Media)
 	}
+	chat := channel.Chat{ID: in.From, Kind: channel.ChatPrivate}
+	if in.Group != "" {
+		chat = channel.Chat{ID: in.Group, Kind: channel.ChatGroup}
+	}
 	kind := channel.EventMessage
 	if in.Choice != "" {
 		kind = channel.EventChoice
@@ -102,7 +108,7 @@ func (e *echo) Webhook(_ context.Context, req channel.WebhookRequest) (channel.W
 		Choice: in.Choice,
 		At:     time.Now().UTC(),
 		Sender: channel.Party{ID: in.From},
-		Chat:   channel.Chat{ID: in.From, Kind: channel.ChatPrivate},
+		Chat:   chat,
 		Parts:  parts,
 	}}}, nil
 }

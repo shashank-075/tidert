@@ -85,6 +85,8 @@ type resolution struct {
 	Conversation string         `json:"conversation"`
 	Context      map[string]any `json:"context"`
 	Append       string         `json:"append"`
+	Text         string         `json:"text"`
+	Files        *bool          `json:"files"`
 	Replies      []string       `json:"replies"`
 }
 
@@ -133,7 +135,7 @@ func (h *Host) resolve(ctx context.Context, spec InstanceSpec, it cq.Item, ev ch
 	if app != spec.App && !slices.Contains(spec.Users.Resolver.Apps, app) {
 		return Verdict{}, fmt.Errorf("the resolver chose the app %q, which is not in conversation.users.resolver.apps", app)
 	}
-	person := Person{UserID: got.User, App: app, Conversation: got.Conversation, Context: got.Context, Append: got.Append, Token: got.Token, Sender: ev.Sender.ID}
+	person := Person{UserID: got.User, App: app, Conversation: got.Conversation, Context: got.Context, Append: got.Append, Text: got.Text, NoFiles: got.Files != nil && !*got.Files, Token: got.Token, Sender: ev.Sender.ID}
 	same := link != nil && link.UserID == person.UserID && link.App == app
 	if same && (person.Conversation == "" || person.Conversation == link.Conversation) {
 		person.Conversation = link.Conversation

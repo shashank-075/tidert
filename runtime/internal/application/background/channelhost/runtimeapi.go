@@ -35,8 +35,6 @@ type API struct {
 	projects sync.Map
 	// Renew returns a new token for a person whose own has expired.
 	Renew func(ctx context.Context, instance string, person Person) (string, error)
-	// Texts are the words of an approval.
-	Texts Texts
 	// ResumeText precedes a message whose turn was cut by a restart of the runtime, when the agent gets it again.
 	ResumeText string
 }
@@ -110,7 +108,9 @@ func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path s
 		message(turn.MessageID, turn.Text)
 	}
 	resumes, renewed := 0, false
-	var given []Attachment // by the turns a restart cut
+	// By the turns a restart cut.
+	var given []Attachment
+	var called []ToolCall
 	for {
 		var out struct {
 			Status  string `json:"status"`
@@ -118,6 +118,7 @@ func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path s
 				Content string `json:"content"`
 			} `json:"replies"`
 			Files   []Attachment `json:"files"`
+			Tools   []ToolCall   `json:"tool_calls"`
 			Pending []apiAsk     `json:"pending_approvals"`
 			Error   struct {
 				Code    string `json:"code"`
@@ -143,13 +144,16 @@ func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path s
 				said = append(said, text)
 			}
 		}
-		answer := Answer{Text: strings.Join(said, "\n\n"), Files: append(given, out.Files...), User: turn.Person.UserID, Conversation: turn.Person.Conversation, App: turn.Person.App, Sender: turn.Person.Sender}
+		if turn.LastOnly && len(said) > 1 {
+			said = said[len(said)-1:]
+		}
+		answer := Answer{Text: strings.Join(said, "\n\n"), Files: append(given, out.Files...), Tools: append(called, out.Tools...), User: turn.Person.UserID, Conversation: turn.Person.Conversation, App: turn.Person.App, Sender: turn.Person.Sender}
 		switch out.Status {
 		case "completed":
 			return answer, nil
 		case "waiting_approval":
 			for _, p := range out.Pending {
-				if ask, ok := a.Texts.withDefaults().ask(p); ok {
+				if ask, ok := turn.Texts.withDefaults().ask(p); ok {
 					answer.Asks = append(answer.Asks, ask)
 				}
 			}
@@ -160,6 +164,7 @@ func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path s
 			if out.Error.Code == "daemon_restarted" && resumes < maxResumes {
 				resumes++
 				given = append(given, out.Files...)
+				called = append(called, out.Tools...)
 				message(turn.MessageID+".resume"+strconv.Itoa(resumes), a.ResumeText+"\n\n"+turn.Text)
 				continue
 			}

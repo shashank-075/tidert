@@ -2,6 +2,7 @@ package channels
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,12 +44,54 @@ type ConversationConfig struct {
 	Users  UsersConfig  `yaml:"users"`
 	Batch  BatchConfig  `yaml:"batch"`
 	Events EventsConfig `yaml:"events"`
+	Texts  TextsConfig  `yaml:"texts"`
+	// Answers is what a turn sends: all its texts, or the last one only.
+	Answers string `yaml:"answers"`
+}
+
+const (
+	AnswersAll  = "all"
+	AnswersLast = "last"
+)
+
+// EventTypes are what an app's server can hear of.
+var EventTypes = []string{"message.received", "message.sent", "message.failed", "link.created", "turn.completed", "turn.failed"}
+
+// Validate checks the values that must be one of a list.
+func (c ConversationConfig) Validate() error {
+	if c.Answers != "" && c.Answers != AnswersAll && c.Answers != AnswersLast {
+		return fmt.Errorf("conversation.answers: %q is not one of %s, %s", c.Answers, AnswersAll, AnswersLast)
+	}
+	for _, t := range c.Events.Types {
+		if !slices.Contains(EventTypes, t) {
+			return fmt.Errorf("conversation.events.types: %q is not one of %s", t, strings.Join(EventTypes, ", "))
+		}
+	}
+	return nil
+}
+
+// TextsConfig replaces the runtime's own words on a channel.
+type TextsConfig struct {
+	Failed        string `yaml:"failed"`
+	FileFailed    string `yaml:"file_failed"`
+	NoAnswer      string `yaml:"no_answer"`
+	Group         string `yaml:"group"`
+	Stopped       string `yaml:"stopped"`
+	ApproveAction string `yaml:"approve_action"`
+	Approve       string `yaml:"approve"`
+	Refuse        string `yaml:"refuse"`
+	ReplyNumber   string `yaml:"reply_number"`
+	ReplySeveral  string `yaml:"reply_several"`
+	OpenApp       string `yaml:"open_app"`
+	AskClosed     string `yaml:"ask_closed"`
 }
 
 // EventsConfig is the app's own server, told what happens on the channel.
 type EventsConfig struct {
 	URL    string `yaml:"url"`
 	Secret string `yaml:"secret"`
+	// Types are the events to send. Empty: every one but those of the turns.
+	Types []string `yaml:"types"`
 }
 
 // BatchConfig makes one turn of messages sent in quick succession. Idle is the silence that ends a batch; without it

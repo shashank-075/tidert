@@ -263,6 +263,22 @@ POST /v1/conversations/{id}/approvals/{approval}
 A decision sent again, for example after a lost response, returns what followed the
 first one. The opposite decision on a resolved approval returns `404`.
 
+## Tools called by a turn
+
+The response of a request with `wait` lists the calls of the turn in `tool_calls`, in order and without their results:
+
+```json
+{
+  "tool_calls": [
+    { "id": "call_7", "name": "office.get_show", "server": "office", "tool": "get_show", "status": "completed",
+      "input": { "id": "7" }, "duration_ms": 120 }
+  ]
+}
+```
+
+It is absent if there are none, or if the app hides its work. `GET /v1/conversations/{id}/messages?include=parts` has
+the results.
+
 ## Files given by tools
 
 A tool can [give the user a file](../reference/modules/mcp.md#files-for-the-user).

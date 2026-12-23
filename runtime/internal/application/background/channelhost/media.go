@@ -172,6 +172,7 @@ func (h *Host) deliverFile(ctx context.Context, it cq.Item, plugin *Supervisor, 
 	if err == nil || ctx.Err() != nil || f.Grant != "" || (channel.IsRetryable(err) && it.Attempts < h.set.MaxAttempts) {
 		return err
 	}
+	spec, _, _ := h.instance(it.Instance)
 	h.set.Plugin.Log.Error("channel: a file could not be sent", "instance", it.Instance, "item", it.ID, "err", err.Error())
-	return send(channel.Message{Type: channel.MessageText, Text: fmt.Sprintf(h.set.FileFailureText, f.Name)}, it.Key+":failed")
+	return send(channel.Message{Type: channel.MessageText, Text: strings.ReplaceAll(spec.Texts.withDefaults().FileFailed, "%s", f.Name)}, it.Key+":failed")
 }

@@ -113,7 +113,7 @@ func openAskOf(link *cq.Link) *openAsk {
 
 // showAsk keeps the first ask of an answer as the open one, and returns the messages that show it. was is the ask the
 // person already has in front of them.
-func (h *Host) showAsk(ctx context.Context, it cq.Item, sender string, caps channel.Capabilities, was *openAsk, asks []Ask) ([]cq.NewItem, error) {
+func (h *Host) showAsk(ctx context.Context, it cq.Item, sender string, caps channel.Capabilities, was *openAsk, asks []Ask, texts Texts) ([]cq.NewItem, error) {
 	keep := func(raw []byte) error {
 		if err := h.people.KeepAsk(ctx, it.Instance, sender, raw); err != nil {
 			return channel.Temporary(0, "the question could not be kept")
@@ -136,7 +136,7 @@ func (h *Host) showAsk(ctx context.Context, it cq.Item, sender string, caps chan
 		return nil, err
 	}
 	if !buttons {
-		return h.messages(it, "ask", splitMessages(h.inWords(ask), caps.Text.MaxLength)...), nil
+		return h.messages(it, "ask", splitMessages(ask.inWords(texts), caps.Text.MaxLength)...), nil
 	}
 	// The buttons go under the last part of a long text.
 	parts := splitMessages(ask.Text, caps.Text.MaxLength)
@@ -151,7 +151,7 @@ func (h *Host) showAsk(ctx context.Context, it cq.Item, sender string, caps chan
 	return h.messages(it, "ask", parts...), nil
 }
 
-func (h *Host) inWords(ask Ask) string {
+func (ask Ask) inWords(texts Texts) string {
 	if len(ask.Options) == 0 {
 		return ask.Text
 	}
@@ -163,9 +163,9 @@ func (h *Host) inWords(ask Ask) string {
 	}
 	b.WriteString("\n\n")
 	if ask.Multiple {
-		b.WriteString(h.set.Texts.ReplySeveral)
+		b.WriteString(texts.ReplySeveral)
 	} else {
-		b.WriteString(h.set.Texts.ReplyNumber)
+		b.WriteString(texts.ReplyNumber)
 	}
 	return b.String()
 }

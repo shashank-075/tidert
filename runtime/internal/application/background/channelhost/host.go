@@ -26,6 +26,10 @@ type Person struct {
 	App string
 	// Append is added to the message for the agent.
 	Append string
+	// Text replaces the words of the message, its voice notes included: they are not transcribed.
+	Text string
+	// NoFiles keeps the files of the message from the agent.
+	NoFiles bool
 	// Token is the user's own, used instead of the project key. It is never stored.
 	Token string
 	// Sender is the id a new token is asked with.
@@ -65,6 +69,10 @@ type Turn struct {
 	MessageID string
 	Text      string
 	Files     []Attachment
+	// Texts are the words of an approval.
+	Texts Texts
+	// LastOnly leaves out what the agent says between its tool calls.
+	LastOnly bool
 }
 
 // Runtime runs a turn to its end. An error is retried when channel.IsRetryable says so.
@@ -84,12 +92,15 @@ type Runtime interface {
 }
 
 type InstanceSpec struct {
-	ID       string
-	App      string
-	Channel  string
-	Users    Users
-	Batch    Batch
-	Events   EventSink
+	ID      string
+	App     string
+	Channel string
+	Users   Users
+	Batch   Batch
+	Events  EventSink
+	Texts   Texts
+	// LastOnly sends the last text of a turn, and not what the agent says between its tool calls.
+	LastOnly bool
 	Instance channel.Instance
 }
 
@@ -104,10 +115,32 @@ type Answer struct {
 	Conversation string
 	App          string
 	Sender       string
+	// Tools are the calls the turn made, in order. They are absent when the app hides its work.
+	Tools []ToolCall
 }
 
-// Texts are the words of the host itself.
+// ToolCall is a call the agent made, without its result.
+type ToolCall struct {
+	// Name is "server.tool", or the tool's own name when it comes from no server.
+	Name       string         `json:"name"`
+	Server     string         `json:"server,omitempty"`
+	Tool       string         `json:"tool,omitempty"`
+	Input      map[string]any `json:"input,omitempty"`
+	Status     string         `json:"status"`
+	Error      string         `json:"error,omitempty"`
+	DurationMs int64          `json:"duration_ms,omitempty"`
+}
+
+// Texts are the words of the host itself. An empty one has a default, except Group and NoAnswer: nothing is sent.
 type Texts struct {
+	// Failed is what a person reads when their message could not be answered.
+	Failed string
+	// FileFailed is what they read when a file could not be sent. %s is its name.
+	FileFailed string
+	// NoAnswer is what they read when the agent ended its turn with nothing to say.
+	NoAnswer string
+	// Group answers a message from a group.
+	Group         string
 	ApproveAction string
 	Approve       string
 	Deny          string
@@ -120,6 +153,8 @@ type Texts struct {
 
 func (t Texts) withDefaults() Texts {
 	for field, text := range map[*string]string{
+		&t.Failed:        "Sorry, I couldn't answer that message. Please try again.",
+		&t.FileFailed:    "Sorry, I couldn't send you the file %s.",
 		&t.ApproveAction: "I need your approval for this action:",
 		&t.Approve:       "Approve",
 		&t.Deny:          "Refuse",
@@ -148,11 +183,6 @@ type Settings struct {
 	ToldBytes int
 	// MaxWebhookBytes bounds a platform's post. 0 means no limit.
 	MaxWebhookBytes int64
-	// FailureText is what a person reads when their message could not be answered.
-	FailureText string
-	// FileFailureText is what they read when a file could not be sent. %s is its name.
-	FileFailureText string
-	Texts           Texts
 	// Keep is how long a handled message stays stored. It must outlast the time a platform repeats a post.
 	Keep   time.Duration
 	Plugin Options
@@ -180,13 +210,6 @@ func (s Settings) withDefaults() Settings {
 	if s.MaxAttempts <= 0 {
 		s.MaxAttempts = 8
 	}
-	if s.FailureText == "" {
-		s.FailureText = "Sorry, I couldn't answer that message. Please try again."
-	}
-	if s.FileFailureText == "" {
-		s.FileFailureText = "Sorry, I couldn't send you the file %s."
-	}
-	s.Texts = s.Texts.withDefaults()
 	s.Plugin = s.Plugin.withDefaults()
 	return s
 }
@@ -570,7 +593,8 @@ func (h *Host) handle(ctx context.Context, it cq.Item) {
 		h.set.Plugin.Log.Error("channel: gave up on a message", "instance", it.Instance, "item", it.ID, "direction", string(it.Direction), "attempts", it.Attempts, "err", err.Error())
 		var apology []cq.NewItem
 		if it.Direction == cq.Inbound {
-			apology = h.replies(it, 0, h.set.FailureText)
+			spec, _, _ := h.instance(it.Instance)
+			apology = append(h.replies(it, 0, spec.Texts.withDefaults().Failed), h.turnFailed(spec, it, err)...)
 		}
 		if it.Direction == cq.Outbound {
 			apology = h.sent(it, err)
@@ -624,12 +648,13 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	if !ok {
 		return nil, channel.Temporary(0, "instance %s is not open here", it.Instance)
 	}
-	// Groups need their own rules on whose rights a tool runs with (RFC 0004, open questions).
 	if ev.Type == channel.EventStatus {
 		return h.undelivered(ctx, it, ev.Status)
 	}
+	texts := spec.Texts.withDefaults()
+	// Groups need their own rules on whose rights a tool runs with (RFC 0004, open questions).
 	if ev.Chat.Kind == channel.ChatGroup {
-		return nil, nil
+		return h.replies(it, 0, texts.Group), nil
 	}
 	caps, err := plugin.Capabilities(ctx)
 	if err != nil {
@@ -670,7 +695,7 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 				return nil, err
 			}
 		}
-		return h.replies(it, caps.Text.MaxLength, h.set.Texts.Stopped), nil
+		return h.replies(it, caps.Text.MaxLength, texts.Stopped), nil
 	}
 	if caps.Typing {
 		stop := h.typing(ctx, plugin, it.Instance, channel.Target{ChatID: ev.Chat.ID, ReplyTo: ev.ID}, caps.TypingSeconds)
@@ -685,15 +710,18 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	if caps.Files != nil {
 		limit = caps.Files.MaxBytes
 	}
-	text, files, err := h.read(ctx, spec, plugin, limit, person, ev)
-	if err != nil || (text == "" && len(files) == 0 && ev.Type != channel.EventChoice) {
+	text, files, err := h.read(ctx, spec, plugin, limit, person, person.reads(ev))
+	if err != nil {
 		return nil, err
 	}
 	if person.Append != "" {
 		text = strings.TrimLeft(text+"\n"+person.Append, "\n")
 	}
+	if text == "" && len(files) == 0 && ev.Type != channel.EventChoice {
+		return nil, nil
+	}
 	open := openAskOf(it.Link)
-	turn := Turn{Instance: spec.ID, App: spec.App, Person: person, MessageID: fmt.Sprintf("channel-%d", it.ID), Text: text, Files: files}
+	turn := Turn{Instance: spec.ID, App: spec.App, Person: person, MessageID: fmt.Sprintf("channel-%d", it.ID), Text: text, Files: files, Texts: texts, LastOnly: spec.LastOnly}
 	reply, err := h.decide(ctx, ev, open, turn)
 	if errors.Is(err, errNoDecision) {
 		var told []byte
@@ -710,12 +738,46 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	asks, err := h.showAsk(ctx, it, ev.Sender.ID, caps, open, reply.Asks)
+	asks, err := h.showAsk(ctx, it, ev.Sender.ID, caps, open, reply.Asks, texts)
 	if err != nil {
 		return nil, err
 	}
+	turned := h.turnEnded(spec, it, turn.Person.UserID, text, reply)
+	if reply.Text == "" && len(reply.Files) == 0 && len(reply.Asks) == 0 {
+		reply.Text = texts.NoAnswer
+	}
 	out := append(h.replies(it, caps.Text.MaxLength, reply.Text), h.fileReplies(it, reply)...)
-	return append(out, asks...), nil
+	return append(append(out, asks...), turned...), nil
+}
+
+// reads returns the event with the parts the agent is given.
+func (p Person) reads(ev channel.Event) channel.Event {
+	if p.Text == "" && !p.NoFiles {
+		return ev
+	}
+	var parts []channel.Part
+	if p.Text != "" {
+		parts = append(parts, channel.Part{Type: channel.PartText, Text: p.Text})
+	}
+	for _, part := range ev.Parts {
+		words := part.Type == channel.PartText || part.Type == channel.PartAudio
+		if words && p.Text != "" {
+			continue
+		}
+		if !words {
+			if p.NoFiles {
+				if part.Text == "" || p.Text != "" {
+					continue
+				}
+				part = channel.Part{Type: channel.PartText, Text: part.Text}
+			} else if p.Text != "" {
+				part.Text = ""
+			}
+		}
+		parts = append(parts, part)
+	}
+	ev.Parts = parts
+	return ev
 }
 
 func (h *Host) identify(ctx context.Context, spec InstanceSpec, it cq.Item, ev channel.Event) (Verdict, error) {
@@ -750,7 +812,7 @@ func (h *Host) decide(ctx context.Context, ev channel.Event, open *openAsk, turn
 			return answer, err
 		}
 	}
-	closed := Answer{Text: h.set.Texts.AskClosed}
+	closed := Answer{Text: turn.Texts.AskClosed}
 	if d == nil && open != nil {
 		closed.Asks = []Ask{open.Ask} // an older button: the open ask is shown again
 	}

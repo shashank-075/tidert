@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	cq "github.com/tidert/tidert/runtime/internal/application/background/channelqueue"
@@ -14,6 +15,18 @@ import (
 type EventSink struct {
 	URL    string
 	Secret string
+	// Types are the events to send. Empty: every one but those of the turns.
+	Types []string
+}
+
+func (s EventSink) wants(kind eventKind) bool {
+	if s.URL == "" {
+		return false
+	}
+	if len(s.Types) == 0 {
+		return kind != eventTurnDone && kind != eventTurnFailed
+	}
+	return slices.Contains(s.Types, string(kind))
 }
 
 type eventKind string
@@ -23,6 +36,9 @@ const (
 	eventSent     eventKind = "message.sent"
 	eventFailed   eventKind = "message.failed"
 	eventLinked   eventKind = "link.created"
+	// The turn events carry the whole exchange, with the calls of the agent.
+	eventTurnDone   eventKind = "turn.completed"
+	eventTurnFailed eventKind = "turn.failed"
 )
 
 // appEvent is what the app's server receives. ID is the same each time one event is sent again.
@@ -35,6 +51,7 @@ type appEvent struct {
 	Sender   string    `json:"sender"`
 	User     string    `json:"user,omitempty"`
 	Message  any       `json:"message,omitempty"`
+	Turn     *turnTold `json:"turn,omitempty"`
 	Error    string    `json:"error,omitempty"`
 }
 
@@ -50,7 +67,7 @@ type sentMessage struct {
 }
 
 func (h *Host) event(spec InstanceSpec, chat, sender, key string, e appEvent) []cq.NewItem {
-	if spec.Events.URL == "" {
+	if !spec.Events.wants(e.Type) {
 		return nil
 	}
 	e.Instance, e.App, e.Sender = spec.ID, spec.App, sender
@@ -67,6 +84,40 @@ func (h *Host) received(spec InstanceSpec, ev channel.Event) []cq.NewItem {
 		return nil
 	}
 	return h.event(spec, ev.Chat.ID, ev.Sender.ID, ev.ID, appEvent{Type: eventReceived, At: ev.At, Message: h.resolvedEvent(spec, ev)})
+}
+
+// turnTold is an exchange: what the person wrote as the agent read it, and what it answered.
+type turnTold struct {
+	Conversation string     `json:"conversation,omitempty"`
+	Text         string     `json:"text"`
+	Answer       string     `json:"answer,omitempty"`
+	Files        []string   `json:"files,omitempty"`
+	Tools        []ToolCall `json:"tool_calls,omitempty"`
+	// Waiting says that the turn stopped on something the person must decide.
+	Waiting bool `json:"waiting_approval,omitempty"`
+	// DurationMs runs from the arrival of the message.
+	DurationMs int64 `json:"duration_ms"`
+}
+
+func (h *Host) turnEnded(spec InstanceSpec, it cq.Item, user, text string, a Answer) []cq.NewItem {
+	if !spec.Events.wants(eventTurnDone) {
+		return nil
+	}
+	told := &turnTold{Conversation: a.Conversation, Text: text, Answer: a.Text, Tools: a.Tools, Waiting: len(a.Asks) > 0, DurationMs: time.Since(it.At).Milliseconds()}
+	for _, f := range a.Files {
+		told.Files = append(told.Files, f.Name)
+	}
+	return h.event(spec, chatOf(it), it.Sender, fmt.Sprint(it.ID), appEvent{Type: eventTurnDone, At: time.Now().UTC(), User: user, Turn: told})
+}
+
+// turnFailed tells of a message that was given up. Its text is the one that arrived: a voice note has none.
+func (h *Host) turnFailed(spec InstanceSpec, it cq.Item, failure error) []cq.NewItem {
+	var ev channel.Event
+	if !spec.Events.wants(eventTurnFailed) || json.Unmarshal(it.Payload, &ev) != nil {
+		return nil
+	}
+	return h.event(spec, chatOf(it), it.Sender, fmt.Sprint(it.ID), appEvent{Type: eventTurnFailed, At: time.Now().UTC(), Error: failure.Error(),
+		Turn: &turnTold{Text: messageText(ev), DurationMs: time.Since(it.At).Milliseconds()}})
 }
 
 func (h *Host) linked(spec InstanceSpec, it cq.Item) []cq.NewItem {
@@ -105,7 +156,7 @@ func (h *Host) tellApp(ctx context.Context, it cq.Item) error {
 		return err
 	}
 	e.ID = fmt.Sprintf("channel-event-%d", it.ID)
-	if it.Link != nil {
+	if it.Link != nil && e.User == "" {
 		e.User = it.Link.UserID
 	}
 	body, err := json.Marshal(e)
