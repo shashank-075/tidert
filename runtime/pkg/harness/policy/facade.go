@@ -36,3 +36,4 @@ const RedactedPlaceholder = policy.RedactedPlaceholder
 
 var ResolveAgentModules = policy.ResolveAgentModules
 var RunGates = policy.RunGates
+var AgentAllows = policy.AgentAllows

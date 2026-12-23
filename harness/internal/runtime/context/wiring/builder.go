@@ -23,6 +23,7 @@ import (
 	"github.com/tidert/tidert/runtime/pkg/harness/policy"
 	"github.com/tidert/tidert/runtime/pkg/harness/schema"
 	rtskills "github.com/tidert/tidert/runtime/pkg/harness/skills"
+	"github.com/tidert/tidert/runtime/pkg/harness/toolname"
 )
 
 type ModuleActions interface {
@@ -533,13 +534,22 @@ func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest,
 	tools := decision.Tools
 	directCount := len(tools)
 	if in.MemoryEnabled {
-		tools = append(tools, injection.MemoryToolSpecs()...)
+		for _, s := range injection.MemoryToolSpecs() {
+			if agentMayUse(in.Agent, canonicalName(s)) {
+				tools = append(tools, s)
+			}
+		}
 	}
 	if in.HistoryEnabled {
 		tools = append(tools, injection.HistoryToolSpecs()...)
 	}
 	if in.AgentEnabled {
-		tools = append(tools, injection.AgentToolSpec()...)
+		for _, s := range injection.AgentToolSpec() {
+			if canonicalName(s) == "agent_spawn.agent" && (in.Agent == nil || in.Agent.Role != "coordinator") {
+				continue
+			}
+			tools = append(tools, s)
+		}
 	}
 	if in.CallAppEnabled {
 		tools = append(tools, injection.CallAppSpec()...)
@@ -606,6 +616,24 @@ func (b *Builder) buildArtifacts(ctx context.Context, in runtime.ContextRequest,
 		idx.Focused = true
 	}
 	return idx, tools, decision.Candidates, string(decision.Mode), moduleSections, dynamicToolPrompts, nil
+}
+
+func canonicalName(s llm.ToolSpec) string {
+	if s.Canonical != "" {
+		return s.Canonical
+	}
+	return toolname.Canonicalize(s.Name)
+}
+
+func agentMayUse(agent *schema.Agent, name string) bool {
+	if agent == nil {
+		return true
+	}
+	module, action, ok := strings.Cut(name, ".")
+	if !ok {
+		return true
+	}
+	return policy.AgentAllows(agent.Modules, module, action)
 }
 
 func buildCacheKey(in runtime.ContextRequest) cacheKey {

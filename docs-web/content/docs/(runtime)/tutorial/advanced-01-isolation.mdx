@@ -11,7 +11,7 @@ who can do everything and a worker who can only read.
 This tutorial uses **per-agent module restriction** to give each
 specialist a different slice of the toolbox. The reader sees
 `[read, glob, grep]` only; the writer sees the full filesystem.
-The coordinator sees both, plus the `Agent` tool to dispatch.
+The coordinator sees both, plus the `agent` tool to dispatch.
 
 ## The pattern
 
@@ -25,7 +25,10 @@ modules:
 ```
 
 The simple form (a string) grants the whole module. The dict form
-restricts to a named action subset. The coordinator's modules act
+restricts to a named action subset. An agent that has a `modules`
+list gets nothing else: leave `memory` out of it and the agent has no
+memory tools. The `agent` tool is offered to agents with
+`role: coordinator` only, the one role that can use it. The coordinator's modules act
 as the **superset** - a specialist cannot see a module the
 coordinator doesn't have.
 
@@ -85,7 +88,7 @@ agents:
       - filesystem                          # full filesystem access
       - memory
     system_prompt: |
-      You write files. Use Write to create them.
+      You write files. Use filesystem__write to create them.
 
 tools:
   modules:
@@ -120,11 +123,12 @@ wait=true)`, the daemon does three things:
 1. **Look up reader's `modules` list.** It computes the action filter
    `{"filesystem": {"read", "glob", "grep"}, "memory": ALL}`.
 2. **Build the reader's tool index** with only the matching actions.
-   The LLM running as reader sees `Read`, `Glob`, `Grep`, plus all
-   memory actions. `Write`, `Edit`, `Delete` are not in the schema -
-   the LLM does not know they exist.
-3. **Run the agent loop.** Even if the reader's LLM hallucinates a
-   "Write" call, the dispatcher rejects it at gate 1a because the
+   The LLM running as reader sees `filesystem__read`,
+   `filesystem__glob` and `filesystem__grep`, plus the memory tools.
+   `filesystem__write`, `filesystem__edit` and `filesystem__delete`
+   are not in the schema - the LLM does not know they exist.
+3. **Run the agent loop.** Even if the reader's LLM invents a
+   `filesystem__write` call, the policy gate rejects it because the
    action is not in the agent's profile.
 
 This is not just a system-prompt instruction. It's a hard schema
@@ -159,7 +163,7 @@ agent_event  specialist=writer  status=completed
 The coordinator dispatched the request to `reader` first. Reader
 ran, recognised the request was outside its allowed surface, and
 responded with the canned refusal from its system prompt -
-**because the Write tool was not in its tool index**, the LLM
+**because `filesystem__write` was not in its tool index**, the LLM
 literally couldn't try to call it.
 
 The coordinator then escalated to `writer`. Writer ran four

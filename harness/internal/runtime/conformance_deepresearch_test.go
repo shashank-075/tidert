@@ -39,10 +39,13 @@ func locateDeepResearch(t *testing.T) string {
 	return ""
 }
 
-func offeredToolsForConformance(t *testing.T, tb *schema.ToolsBlock) []llm.ToolSpec {
+func offeredToolsForConformance(t *testing.T, tb *schema.ToolsBlock, role ...string) []llm.ToolSpec {
 	t.Helper()
 	app := realDispatchApp()
 	app.Definition.Tools = tb
+	if len(role) > 0 {
+		app.Definition.Agents[0].Role = role[0]
+	}
 
 	apps := &stubApps{app: app}
 	sess := newProjectingSessions("sess-conf")
@@ -175,8 +178,8 @@ func TestConformance_AgentSpawn_GrantOnlyLoadsModule(t *testing.T) {
 			Grant:         []schema.CapabilityGrant{{Module: "agent_spawn"}},
 		},
 	}
-	offered := offeredToolsForConformance(t, tb)
+	offered := offeredToolsForConformance(t, tb, "coordinator")
 	if !confHasTool(offered, "agent_spawn__agent") {
-		t.Error("granting {module: agent_spawn} must load the module and offer agent_spawn.agent")
+		t.Error("granting {module: agent_spawn} must load the module and offer agent_spawn.agent to a coordinator")
 	}
 }

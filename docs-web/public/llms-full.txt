@@ -3399,13 +3399,18 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen2.5:7b
+      model: qwen2.5:7b-16k
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
         api_key: ollama
     system_prompt: "Reply with exactly one word: pong."
 ```
+
+`qwen2.5:7b-16k` is `qwen2.5:7b` with a 16384-token window;
+[Getting started](/docs/language/getting-started) shows how to make
+it. Ollama's default 4096-token window is too small for the runtime's
+instructions.
 
 Deploy + chat (against a daemon on the default
 `http://127.0.0.1:8000` - set `TIDE_URL` to point elsewhere):
@@ -4780,7 +4785,7 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen2.5:7b
+      model: qwen2.5:7b-16k
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
@@ -4820,7 +4825,7 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen2.5:7b
+      model: qwen2.5:7b-16k
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
@@ -7509,7 +7514,7 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen2.5:7b
+      model: qwen2.5:7b-16k
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
@@ -7529,6 +7534,10 @@ tools:
 ui:
   greeting: "Hello! How can I help?"
 ```
+
+`qwen2.5:7b-16k` is `qwen2.5:7b` with a 16384-token window;
+[Getting started](/docs/language/getting-started) shows how to make it. Ollama's
+default 4096-token window is too small for the runtime's instructions.
 
 Deploy and chat with it:
 
@@ -8097,7 +8106,7 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen2.5:7b
+      model: qwen2.5:7b-16k
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
@@ -12239,10 +12248,11 @@ Source: https://tidert.dev/docs/language/getting-started
    ```
 
    Ollama serves a model with a 4096-token window unless you ask for more,
-   and when a conversation grows past it, Ollama drops its beginning
-   without an error: the agent forgets your first messages and, soon after,
-   its own instructions. Give the model a larger window once, under a name
-   of its own:
+   and cuts anything longer without an error. The runtime's instructions
+   and an app's tools alone often pass 4096 tokens, so with that window
+   even the first message reaches the model cut short, and it answers
+   nothing or forgets its instructions. Give the model a larger window
+   once, under a name of its own:
 
    ```bash
    printf 'FROM qwen2.5:7b\nPARAMETER num_ctx 16384\n' > Modelfile
@@ -18664,7 +18674,7 @@ who can do everything and a worker who can only read.
 This tutorial uses **per-agent module restriction** to give each
 specialist a different slice of the toolbox. The reader sees
 `[read, glob, grep]` only; the writer sees the full filesystem.
-The coordinator sees both, plus the `Agent` tool to dispatch.
+The coordinator sees both, plus the `agent` tool to dispatch.
 
 ## The pattern
 
@@ -18678,7 +18688,10 @@ modules:
 ```
 
 The simple form (a string) grants the whole module. The dict form
-restricts to a named action subset. The coordinator's modules act
+restricts to a named action subset. An agent that has a `modules`
+list gets nothing else: leave `memory` out of it and the agent has no
+memory tools. The `agent` tool is offered to agents with
+`role: coordinator` only, the one role that can use it. The coordinator's modules act
 as the **superset** - a specialist cannot see a module the
 coordinator doesn't have.
 
@@ -18738,7 +18751,7 @@ agents:
       - filesystem                          # full filesystem access
       - memory
     system_prompt: |
-      You write files. Use Write to create them.
+      You write files. Use filesystem__write to create them.
 
 tools:
   modules:
@@ -18773,11 +18786,12 @@ wait=true)`, the daemon does three things:
 1. **Look up reader's `modules` list.** It computes the action filter
    `{"filesystem": {"read", "glob", "grep"}, "memory": ALL}`.
 2. **Build the reader's tool index** with only the matching actions.
-   The LLM running as reader sees `Read`, `Glob`, `Grep`, plus all
-   memory actions. `Write`, `Edit`, `Delete` are not in the schema -
-   the LLM does not know they exist.
-3. **Run the agent loop.** Even if the reader's LLM hallucinates a
-   "Write" call, the dispatcher rejects it at gate 1a because the
+   The LLM running as reader sees `filesystem__read`,
+   `filesystem__glob` and `filesystem__grep`, plus the memory tools.
+   `filesystem__write`, `filesystem__edit` and `filesystem__delete`
+   are not in the schema - the LLM does not know they exist.
+3. **Run the agent loop.** Even if the reader's LLM invents a
+   `filesystem__write` call, the policy gate rejects it because the
    action is not in the agent's profile.
 
 This is not just a system-prompt instruction. It's a hard schema
@@ -18812,7 +18826,7 @@ agent_event  specialist=writer  status=completed
 The coordinator dispatched the request to `reader` first. Reader
 ran, recognised the request was outside its allowed surface, and
 responded with the canned refusal from its system prompt -
-**because the Write tool was not in its tool index**, the LLM
+**because `filesystem__write` was not in its tool index**, the LLM
 literally couldn't try to call it.
 
 The coordinator then escalated to `writer`. Writer ran four
@@ -18915,8 +18929,8 @@ The runtime never sees the placeholder, only the resolved string.
 ```markdown
 You are a careful code-review assistant.
 Reply concisely. Cite specific lines when you reference code.
-When the user invokes /review, follow the procedure described
-in the review skill that is loaded into your system context.
+When the user invokes /review, open the review skill with
+use_skill and follow its procedure.
 When in doubt, ask one clarifying question.
 ```
 
@@ -18942,10 +18956,11 @@ Always end your reply with one line:
 RATING: <A|B|C>
 ```
 
-A skill is a free-form markdown procedure. The user invokes it
-with `/review`; the daemon resolves the slash command, prepends
-the file content to the agent's system context for that turn,
-and the agent follows the steps.
+A skill is a free-form markdown procedure. The system prompt lists
+each skill with its command and description. When the user types
+`/review`, the agent calls `use_skill` with `/review`, gets the
+file's content back as the tool result, and follows the steps. The
+skill is not added to the prompt by itself: the agent loads it.
 
 ## app.yaml
 
@@ -18974,8 +18989,9 @@ agents:
     system_prompt: |
       You are a careful code-review assistant.
       Reply concisely. Cite specific lines when you reference code.
-      When the user invokes /review, follow the procedure in the
-      review skill. When in doubt, ask one clarifying question.
+      When the user invokes /review, open the review skill with
+      use_skill and follow it. When in doubt, ask one clarifying
+      question.
 
 tools:
   modules:
@@ -18991,15 +19007,17 @@ dev:
 ```
 
 A compileable full bundle (with `{{prompt.system}}` + the files
-above) lives at `examples/bundle-bot/` in the repo root (kept
-outside `docs-site/docs/` so Docusaurus does not treat skill
-markdown as MDX pages). Check it without installing it:
+above) lives at `runtime/examples/bundle-bot/` in the repository.
+Check it without installing it:
 
 ```bash
 tided lint runtime/examples/bundle-bot
 ```
 
-`tide install runtime/examples/bundle-bot` runs the same checks.
+`tide install runtime/examples/bundle-bot` runs the same checks,
+then `tide secret set bundle-bot DEEPSEEK_API_KEY`. The folder of a
+bundle must have the same name as its `app_id`: a copy in `bb/` is
+refused with `source dir basename must equal app_id`.
 
 Three things happen at compile time:
 
@@ -19193,7 +19211,7 @@ agents:
     role: worker
     brain:
       provider: ollama
-      model: qwen2.5:7b
+      model: qwen2.5:7b-16k
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
@@ -19208,6 +19226,11 @@ tools:
     bash: {}
     web: {}
 ```
+
+`qwen2.5:7b-16k` is `qwen2.5:7b` with a 16384-token window, made as
+shown in [Getting started](/docs/language/getting-started). With
+Ollama's default 4096-token window, this app's first request is already
+cut: the model sees part of its instructions and answers nothing.
 
 ## Related
 
@@ -19323,8 +19346,10 @@ pattern. `mask_secrets.before()` matched both against the
 configured patterns, replaced the **values** with `[MASKED]`, and
 the model received only the masked text. The model echoed what
 it saw - which is exactly the protection: the secret never
-reached the LLM provider's logs, never landed in the persistent
-event log, never showed up in the assistant message either.
+reached the model provider, and the assistant's reply does not
+contain it. The user's own message is kept as typed in the
+conversation's log: anyone who can read the conversation, and
+the log on the runtime's disk, still see it.
 
 The default pattern set covers `password`, `api_key`, `secret`,
 `token`, `bearer`, plus `sk-*`, `ghp_*`, `glpat-*` (OpenAI /
@@ -19343,9 +19368,9 @@ The user message matched `DROP TABLE` from the
 `block_patterns` list. `content_filter.before()` raised the
 short-circuit, the LLM call **never happened**, and the
 configured `rejection_message` became the reply - persisted as a
-normal assistant message (tagged `model: "middleware"` instead of
-the real model name), not as an error event. Zero tokens
-billed for that turn.
+normal assistant message, not as an error event. The turn is
+recorded with the model `middleware` and no token usage: zero
+tokens billed for that turn.
 
 `content_filter` runs after `mask_secrets`, so secrets are
 already scrubbed when the patterns are matched. Order matters
@@ -19399,6 +19424,10 @@ loading; every custom app middleware dispatches through a worker.
 The full middleware reference (every built-in's parameters, the
 app-level vs module-level layers, and this `custom:` dispatch) is
 in [Middleware](/docs/language/middleware).
+
+A change to `runtime.middleware` takes effect at the app's next
+turn once the app is installed again or reloaded with
+`tide app-reload`.
 
 ## Where each layer fits
 

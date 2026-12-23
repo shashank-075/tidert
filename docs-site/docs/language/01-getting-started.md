@@ -50,10 +50,11 @@ runtime, write a YAML, install it, and talk to it from the terminal.
    ```
 
    Ollama serves a model with a 4096-token window unless you ask for more,
-   and when a conversation grows past it, Ollama drops its beginning
-   without an error: the agent forgets your first messages and, soon after,
-   its own instructions. Give the model a larger window once, under a name
-   of its own:
+   and cuts anything longer without an error. The runtime's instructions
+   and an app's tools alone often pass 4096 tokens, so with that window
+   even the first message reaches the model cut short, and it answers
+   nothing or forgets its instructions. Give the model a larger window
+   once, under a name of its own:
 
    ```bash
    printf 'FROM qwen2.5:7b\nPARAMETER num_ctx 16384\n' > Modelfile

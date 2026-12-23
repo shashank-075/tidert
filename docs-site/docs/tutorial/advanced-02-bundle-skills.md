@@ -38,8 +38,8 @@ The runtime never sees the placeholder, only the resolved string.
 ```markdown
 You are a careful code-review assistant.
 Reply concisely. Cite specific lines when you reference code.
-When the user invokes /review, follow the procedure described
-in the review skill that is loaded into your system context.
+When the user invokes /review, open the review skill with
+use_skill and follow its procedure.
 When in doubt, ask one clarifying question.
 ```
 
@@ -65,10 +65,11 @@ Always end your reply with one line:
 RATING: <A|B|C>
 ```
 
-A skill is a free-form markdown procedure. The user invokes it
-with `/review`; the daemon resolves the slash command, prepends
-the file content to the agent's system context for that turn,
-and the agent follows the steps.
+A skill is a free-form markdown procedure. The system prompt lists
+each skill with its command and description. When the user types
+`/review`, the agent calls `use_skill` with `/review`, gets the
+file's content back as the tool result, and follows the steps. The
+skill is not added to the prompt by itself: the agent loads it.
 
 ## app.yaml
 
@@ -97,8 +98,9 @@ agents:
     system_prompt: |
       You are a careful code-review assistant.
       Reply concisely. Cite specific lines when you reference code.
-      When the user invokes /review, follow the procedure in the
-      review skill. When in doubt, ask one clarifying question.
+      When the user invokes /review, open the review skill with
+      use_skill and follow it. When in doubt, ask one clarifying
+      question.
 
 tools:
   modules:
@@ -114,15 +116,17 @@ dev:
 ```
 
 A compileable full bundle (with `{{prompt.system}}` + the files
-above) lives at `examples/bundle-bot/` in the repo root (kept
-outside `docs-site/docs/` so Docusaurus does not treat skill
-markdown as MDX pages). Check it without installing it:
+above) lives at `runtime/examples/bundle-bot/` in the repository.
+Check it without installing it:
 
 ```bash
 tided lint runtime/examples/bundle-bot
 ```
 
-`tide install runtime/examples/bundle-bot` runs the same checks.
+`tide install runtime/examples/bundle-bot` runs the same checks,
+then `tide secret set bundle-bot DEEPSEEK_API_KEY`. The folder of a
+bundle must have the same name as its `app_id`: a copy in `bb/` is
+refused with `source dir basename must equal app_id`.
 
 Three things happen at compile time:
 

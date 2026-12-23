@@ -166,7 +166,7 @@ type Engine struct {
 	MiddlewareCustomFactory func(name string, cfg map[string]any) (ports.AppMiddleware, error)
 
 	middlewareMu    sync.Mutex
-	middlewarePipes map[string]*coremw.Pipeline
+	middlewarePipes map[string]appMiddleware
 
 	MaxCallAppDepth int
 }
@@ -183,10 +183,10 @@ func (e *Engine) middlewareFor(app *appmgr.RuntimeApp) *coremw.Pipeline {
 	e.middlewareMu.Lock()
 	defer e.middlewareMu.Unlock()
 	if e.middlewarePipes == nil {
-		e.middlewarePipes = map[string]*coremw.Pipeline{}
+		e.middlewarePipes = map[string]appMiddleware{}
 	}
-	if p, ok := e.middlewarePipes[appID]; ok {
-		return p
+	if m, ok := e.middlewarePipes[appID]; ok && m.def == app.Definition {
+		return m.pipe
 	}
 	p := coremw.Build(app.Definition.Runtime.Middleware, coremw.Deps{
 		CustomFactory: e.MiddlewareCustomFactory,
@@ -194,8 +194,13 @@ func (e *Engine) middlewareFor(app *appmgr.RuntimeApp) *coremw.Pipeline {
 	if e.Sessions != nil {
 		p = p.WithSink(e.Sessions, appID)
 	}
-	e.middlewarePipes[appID] = p
+	e.middlewarePipes[appID] = appMiddleware{def: app.Definition, pipe: p}
 	return p
+}
+
+type appMiddleware struct {
+	def  *schema.AppDefinition
+	pipe *coremw.Pipeline
 }
 
 // Generous by design: a real build/agent turn can legitimately run hundreds of

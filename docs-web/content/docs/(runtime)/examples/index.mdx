@@ -21,13 +21,18 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen2.5:7b
+      model: qwen2.5:7b-16k
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
         api_key: ollama
     system_prompt: "Reply with exactly one word: pong."
 ```
+
+`qwen2.5:7b-16k` is `qwen2.5:7b` with a 16384-token window;
+[Getting started](/docs/language/getting-started) shows how to make
+it. Ollama's default 4096-token window is too small for the runtime's
+instructions.
 
 Deploy + chat (against a daemon on the default
 `http://127.0.0.1:8000` - set `TIDE_URL` to point elsewhere):

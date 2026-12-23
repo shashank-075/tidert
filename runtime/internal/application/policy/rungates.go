@@ -1,5 +1,7 @@
 package policy
 
+import "github.com/tidert/tidert/runtime/internal/application/compiler/schema"
+
 var SystemModules = map[string]struct{}{
 	"context_builder": {},
 	"llm_provider":    {},
@@ -34,6 +36,22 @@ var RuntimeInternalModules = map[string]struct{}{
 	"knowledge": {},
 }
 
+var agentScopedActions = map[string]map[string]struct{}{
+	"memory": {"set_goal": {}, "remember": {}, "task_create": {}, "task_update": {}},
+}
+
+func agentScoped(module, action string) bool {
+	_, ok := agentScopedActions[module][action]
+	return ok
+}
+
+func AgentAllows(mods schema.AgentModules, module, action string) bool {
+	if !agentScoped(module, action) {
+		return true
+	}
+	return PolicyContext{AgentModules: ResolveAgentModules(mods)}.CanAgentCall(module, action)
+}
+
 func IsSystemModule(module string) bool {
 	_, ok := SystemModules[module]
 	return ok
@@ -62,6 +80,9 @@ func RunGates(inv Invocation, pc PolicyContext) Decision {
 			Reason: "module " + inv.Module + " is a trusted system module"}
 	}
 	if IsRuntimeInternalModule(inv.Module) {
+		if agentScoped(inv.Module, inv.Action) && inv.Caller.IsLLM() && !pc.CanAgentCall(inv.Module, inv.Action) {
+			return deny(GateModule, moduleDenial(inv))
+		}
 		return Decision{Kind: DecisionAllow, Gate: "runtime_internal_bypass",
 			Reason: "module " + inv.Module + " is a runtime-internal subsystem (dispatcher-intercepted)"}
 	}

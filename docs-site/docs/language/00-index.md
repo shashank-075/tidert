@@ -58,7 +58,7 @@ agents:
     role: assistant
     brain:
       provider: ollama
-      model: qwen2.5:7b
+      model: qwen2.5:7b-16k
       backend: openai_compat
       config:
         base_url: http://localhost:11434/v1
@@ -78,6 +78,10 @@ tools:
 ui:
   greeting: "Hello! How can I help?"
 ```
+
+`qwen2.5:7b-16k` is `qwen2.5:7b` with a 16384-token window;
+[Getting started](01-getting-started.md) shows how to make it. Ollama's
+default 4096-token window is too small for the runtime's instructions.
 
 Deploy and chat with it:
 
