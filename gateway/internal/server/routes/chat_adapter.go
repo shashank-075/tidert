@@ -103,6 +103,9 @@ func bifrostToLiteLLM(bf *schemas.BifrostChatResponse) map[string]any {
 				if len(m.ChatAssistantMessage.ToolCalls) > 0 {
 					msg["tool_calls"] = m.ChatAssistantMessage.ToolCalls
 				}
+				if len(m.ChatAssistantMessage.Images) > 0 {
+					msg["images"] = m.ChatAssistantMessage.Images
+				}
 				if m.ChatAssistantMessage.Reasoning != nil {
 					// Surface reasoning in BOTH the standard reasoning_content
 					// field (what DeepSeek emits and every OpenAI-compatible
@@ -268,6 +271,9 @@ func bifrostStreamChunkToLiteLLM(chunk *schemas.BifrostStreamChunk, id string) m
 			if len(d.ToolCalls) > 0 {
 				delta["tool_calls"] = d.ToolCalls
 			}
+			if len(d.Images) > 0 {
+				delta["images"] = d.Images
+			}
 		}
 		choices = append(choices, map[string]any{
 			"index":         ch.Index,
@@ -330,6 +336,7 @@ type liteLLMStreamDelta struct {
 	FunctionCall           any                                    `json:"function_call"`
 	ToolCalls              []schemas.ChatAssistantMessageToolCall `json:"tool_calls"`
 	Audio                  any                                    `json:"audio"`
+	Images                 []schemas.ChatAssistantMessageImage    `json:"images,omitempty"`
 }
 
 type liteLLMStreamChoice struct {
@@ -406,6 +413,7 @@ func populateLiteLLMStreamChunk(out *liteLLMStreamChunk, chunk *schemas.BifrostS
 			c.Delta.Content = d.Content
 			c.Delta.Role = d.Role
 			c.Delta.ReasoningContent = d.Reasoning
+			c.Delta.Images = d.Images
 			if len(d.ToolCalls) > 0 {
 				c.Delta.ToolCalls = d.ToolCalls
 			}
