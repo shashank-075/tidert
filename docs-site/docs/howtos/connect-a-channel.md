@@ -43,7 +43,8 @@ background:
 
 ## 2. Install a channel
 
-WhatsApp is shipped with the runtime: see [How to connect WhatsApp](connect-whatsapp.md). Any other channel is a
+WhatsApp and Telegram are shipped with the runtime: see [How to connect WhatsApp](connect-whatsapp.md) and
+[How to connect Telegram](connect-telegram.md). Any other channel is a
 directory. Copy it to `~/.tide/channels/<name>/<version>/`:
 
 ```bash

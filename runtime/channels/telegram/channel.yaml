@@ -1,0 +1,13 @@
+name: telegram
+version: 1.0.0
+protocol: "1"
+description: Telegram through the Bot API
+command: ["./telegram"]
+config:
+  type: object
+  required: [token]
+  properties:
+    token: { type: string, secret: true }
+    # auto uses a webhook when the runtime has a public https address, and polling otherwise.
+    mode: { type: string, enum: [auto, webhook, polling], default: auto }
+    api_base: { type: string, default: "https://api.telegram.org" }

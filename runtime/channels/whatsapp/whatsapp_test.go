@@ -299,6 +299,7 @@ func TestSendingAFile(t *testing.T) {
 	for mime, want := range map[string]map[string]any{
 		"application/pdf": {"document": map[string]any{"id": "media-1", "filename": "a \"b\".x", "caption": "see"}},
 		"image/png":       {"image": map[string]any{"id": "media-1", "caption": "see"}},
+		"audio/ogg":       {"document": map[string]any{"id": "media-1", "filename": "a \"b\".x", "caption": "see"}},
 		"audio/mpeg":      {"audio": map[string]any{"id": "media-1"}},
 	} {
 		if err := send(t, p, "336", channel.Message{Type: channel.MessageFile, File: &channel.OutboundFile{Path: path, Name: "a \"b\".x", MIME: mime, Caption: "see"}}); err != nil {

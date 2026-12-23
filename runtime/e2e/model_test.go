@@ -201,6 +201,20 @@ func textOf(c any) string {
 	return ""
 }
 
+// imagesOf is the addresses of the pictures of a message.
+func imagesOf(c any) string {
+	parts, _ := c.([]any)
+	var b strings.Builder
+	for _, p := range parts {
+		if part, ok := p.(map[string]any); ok {
+			if image, ok := part["image_url"].(map[string]any); ok {
+				_, _ = fmt.Fprintf(&b, " <%v>", image["url"])
+			}
+		}
+	}
+	return b.String()
+}
+
 func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		writeJSONBody(w, map[string]any{"object": "list", "data": []map[string]any{{"id": "mock", "object": "model"}}})
@@ -228,6 +242,7 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 			size += len(text)
 		}
 		input.WriteString(text)
+		input.WriteString(imagesOf(msg.Content))
 		input.WriteString("\n")
 	}
 	for _, t := range req.Tools {

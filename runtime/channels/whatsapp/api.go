@@ -127,6 +127,8 @@ func cut(s string, limit int) string {
 // kindOf is how WhatsApp shows a file. What it cannot show as such is sent as a document.
 func kindOf(mime string, size int64) string {
 	switch {
+	case mime == oggOpus && size <= 16<<20:
+		return "audio"
 	case (mime == "image/jpeg" || mime == "image/png") && size <= 5<<20:
 		return "image"
 	case (mime == "video/mp4" || mime == "video/3gpp") && size <= 16<<20:
@@ -154,6 +156,9 @@ func (a *account) file(ctx context.Context, f channel.OutboundFile) (map[string]
 	if mime = strings.TrimSpace(mime); strings.HasPrefix(mime, "text/") {
 		mime = "text/plain"
 	}
+	if mime == "audio/opus" || (mime == "audio/ogg" && isOpus(content)) {
+		mime = oggOpus
+	}
 	id, err := a.upload(ctx, content, info.Size(), f.Name, mime)
 	if err != nil {
 		return nil, err
@@ -167,6 +172,15 @@ func (a *account) file(ctx context.Context, f channel.OutboundFile) (map[string]
 		about["caption"] = cut(render(f.Caption), maxCaption)
 	}
 	return map[string]any{"type": kind, kind: about}, nil
+}
+
+// oggOpus is the only audio in an Ogg file that WhatsApp plays.
+const oggOpus = "audio/ogg; codecs=opus"
+
+func isOpus(f io.ReaderAt) bool {
+	head := make([]byte, 64)
+	n, _ := f.ReadAt(head, 0)
+	return bytes.Contains(head[:n], []byte("OpusHead"))
 }
 
 func (a *account) upload(ctx context.Context, content io.Reader, size int64, name, mime string) (string, error) {

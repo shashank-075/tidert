@@ -1,0 +1,13 @@
+config:
+  token: "1001:conformance"
+  mode: webhook
+  api_base: "{{platform}}"
+reply: '{"ok":true,"result":{"message_id":7}}'
+# The posts that are accepted are in telegram_test.go: they need the secret made from the token.
+webhooks:
+  - name: a message without the secret is refused
+    body: '{"update_id":1,"message":{"message_id":5,"date":1798000000,"from":{"id":42,"first_name":"Sam"},"chat":{"id":42,"type":"private"},"text":"hello"}}'
+    status: 401
+sends:
+  - { chat: "42", text: "**Hello**", path: "/bot1001:conformance/sendMessage" }
+  - { chat: "42/3", text: Hello, path: "/bot1001:conformance/sendMessage" }

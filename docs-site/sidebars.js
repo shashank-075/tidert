@@ -132,6 +132,7 @@ const sidebars = {
         "howtos/write-a-module",
         "howtos/connect-a-channel",
         "howtos/connect-whatsapp",
+        "howtos/connect-telegram",
         "howtos/write-a-channel",
         "howtos/agents-talk-to-each-other",
       ],
