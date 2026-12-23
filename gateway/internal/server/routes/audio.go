@@ -2,6 +2,8 @@ package routes
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -22,6 +24,7 @@ import (
 	"github.com/tidert/tidert/gateway/internal/metrics"
 	"github.com/tidert/tidert/gateway/internal/models"
 	"github.com/tidert/tidert/gateway/internal/quota"
+	"github.com/tidert/tidert/gateway/internal/transcribe"
 	"github.com/tidert/tidert/gateway/internal/usage"
 )
 
@@ -49,7 +52,7 @@ func (h *AudioHandler) Transcriptions(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "model is required"))
 		return
 	}
-	language := r.FormValue("language")
+	languages, terms := transcribe.Hints(r)
 	prompt := r.FormValue("prompt")
 	responseFormat := r.FormValue("response_format")
 	if responseFormat == "" {
@@ -152,7 +155,7 @@ func (h *AudioHandler) Transcriptions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	respBody, latencyMS, status, ferr := h.forward(billedToTheEnd(r.Context(), false), resolved, audioBytes, filename, model, language, prompt, "verbose_json", temperature)
+	respBody, latencyMS, status, ferr := h.forward(billedToTheEnd(r.Context(), false), resolved, audioBytes, filename, model, languages, terms, prompt, "verbose_json", temperature)
 	if ferr != nil {
 		h.record(p.UserID, modelEntry, 0, 0, latencyMS, "upstream_error", attribution(r))
 		writeJSON(w, status, errPayload("upstream_error", ferr.Error()))
@@ -230,7 +233,15 @@ func (h *AudioHandler) resolveAudio(r *http.Request, alias string) (*credentials
 	return &resolved, &m, nil
 }
 
-func (h *AudioHandler) forward(ctx interface{ Done() <-chan struct{} }, resolved *credentials.Resolved, audio []byte, filename, model, language, prompt, responseFormat string, temperature *float64) ([]byte, int64, int, error) {
+func (h *AudioHandler) forward(ctx context.Context, resolved *credentials.Resolved, audio []byte, filename, model string, languages, terms []string, prompt, responseFormat string, temperature *float64) ([]byte, int64, int, error) {
+	if resolved != nil && resolved.Compat == transcribe.SonioxDialect {
+		started := time.Now()
+		body, status, err := transcribe.Soniox(ctx, h.HTTPClient, resolved, transcribe.SonioxRequest{
+			Audio: audio, Filename: filename, Model: cmp.Or(resolved.RealModelID, model), Languages: languages, Prompt: prompt, Terms: terms,
+		})
+		return body, time.Since(started).Milliseconds(), status, err
+	}
+	language, prompt := transcribe.OpenAIHints(languages, terms, prompt)
 	var buf bytes.Buffer
 	mp := multipart.NewWriter(&buf)
 	part, err := mp.CreateFormFile("file", filename)

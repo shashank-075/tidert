@@ -263,6 +263,7 @@ function ProviderForm({
               <SelectItem value="bedrock">bedrock</SelectItem>
               <SelectItem value="vertex_ai">vertex_ai</SelectItem>
               <SelectItem value="azure">azure</SelectItem>
+              <SelectItem value="soniox">soniox</SelectItem>
               <SelectItem value="custom">custom</SelectItem>
             </SelectContent>
           </Select>

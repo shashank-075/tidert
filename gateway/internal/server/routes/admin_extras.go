@@ -22,6 +22,7 @@ import (
 	"github.com/tidert/tidert/gateway/internal/credentials"
 	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/safeurl"
+	"github.com/tidert/tidert/gateway/internal/transcribe"
 )
 
 func scrubSecret(text, secret string) string {
@@ -248,6 +249,7 @@ var canonicalBaseURLsByProvider = map[string]string{
 	"mistral":    "https://api.mistral.ai/v1",
 	"groq":       "https://api.groq.com/openai/v1",
 	"perplexity": "https://api.perplexity.ai",
+	"soniox":     "https://api.soniox.com/v1",
 	// OpenAI-compatible inference providers / aggregators. Without these
 	// entries the dashboard's "list upstream models" picker returns
 	// no_base_url and the user can't pick a real_model_id.
@@ -281,7 +283,7 @@ const canonicalGeminiBaseURL = "https://generativelanguage.googleapis.com"
 func buildUpstreamModelsRequest(slug, baseURL, compat, authType, apiKey string, metadata json.RawMessage) (url string, headers http.Header, isGemini bool, reason string) {
 	headers = http.Header{}
 	switch compat {
-	case "openai", "openai_compat":
+	case "openai", "openai_compat", transcribe.SonioxDialect:
 		canonical := baseURL
 		if canonical == "" {
 			canonical = canonicalBaseURLsByProvider[slug]

@@ -4001,8 +4001,8 @@ A provider has a slug, an auth type and a compat dialect.
 | `custom` | Free-form fields. |
 
 The **compat dialect** is the API the provider speaks: `openai`, `anthropic`,
-`openai_compat`, `bedrock`, `vertex_ai`, `azure` or `custom`. A **Base URL** is
-only used with `openai_compat`; that is the dialect for any OpenAI-compatible
+`openai_compat`, `bedrock`, `vertex_ai`, `azure`, `soniox` or `custom`. A
+**Base URL** is only used with `openai_compat` and `soniox`; `openai_compat` is the dialect for any OpenAI-compatible
 endpoint, such as Mistral, Groq, OpenRouter, vLLM or Ollama.
 
 Two billing options sit on the provider:
@@ -4054,6 +4054,31 @@ model picker.
 
 The **Test** button in the dialog sends a short message through the model
 before you save it.
+
+### Transcription models
+
+A model of kind `audio` answers `POST /v1/audio/transcriptions`, with OpenAI's
+request and answer, whichever provider is behind it:
+
+```bash
+curl "$GATEWAY/v1/audio/transcriptions" -H "Authorization: Bearer $TOKEN" \
+  -F file=@voice.ogg -F model=soniox/stt-async-v5 \
+  -F language=fr,en -F "terms=Nova Reyes" -F "terms=Le Dôme"
+```
+
+| Field | Meaning |
+| --- | --- |
+| `language` | The language spoken, or several (`fr,en`, or the field repeated) when you do not know which. |
+| `terms` | Names and words to spell right. Repeat the field, or give one per line. |
+| `prompt` | What the recording is about. |
+
+With the `openai` and `openai_compat` dialects, several languages leave the
+provider to detect the one spoken, and `terms` joins the prompt. With `soniox`,
+each goes to Soniox's own field.
+
+Soniox works on uploaded files: the gateway uploads the recording, waits for
+the transcript, then deletes both at Soniox, also after an error. The call is
+billed on the duration Soniox measured, at the model's **$ per minute**.
 
 A model with billing history cannot be deleted, because its past calls still
 refer to it: **archive** it instead. It disappears from `/v1/models` and its

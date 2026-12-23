@@ -19,6 +19,7 @@ package transcribe
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -114,9 +115,9 @@ func (h *Handler) handleAudio(w http.ResponseWriter, r *http.Request, m mode) {
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "model is required"))
 		return
 	}
-	language := ""
-	if m.allowLang {
-		language = r.FormValue("language")
+	languages, terms := Hints(r)
+	if !m.allowLang {
+		languages = nil
 	}
 	prompt := r.FormValue("prompt")
 	responseFormat := r.FormValue("response_format")
@@ -204,7 +205,7 @@ func (h *Handler) handleAudio(w http.ResponseWriter, r *http.Request, m mode) {
 		}
 	}
 
-	respBody, latencyMS, status, ferr := h.forward(quota.BilledToTheEnd(r.Context()), resolved, audioBytes, filename, model, language, prompt, "verbose_json", temperature, m.upstreamPath)
+	respBody, latencyMS, status, ferr := h.forward(quota.BilledToTheEnd(r.Context()), resolved, audioBytes, filename, model, languages, terms, prompt, "verbose_json", temperature, m)
 	if ferr != nil {
 		h.record(p.UserID, modelEntry, 0, 0, latencyMS, "upstream_error", attribution(r), m.kind)
 		// Forward 4xx verbatim (client bug — bad model, wrong audio
@@ -297,7 +298,18 @@ func (h *Handler) resolveAudio(r *http.Request, alias string) (*credentials.Reso
 	return &resolved, &m, nil
 }
 
-func (h *Handler) forward(ctx context.Context, resolved *credentials.Resolved, audio []byte, filename, model, language, prompt, responseFormat string, temperature *float64, upstreamPath string) ([]byte, int64, int, error) {
+func (h *Handler) forward(ctx context.Context, resolved *credentials.Resolved, audio []byte, filename, model string, languages, terms []string, prompt, responseFormat string, temperature *float64, m mode) ([]byte, int64, int, error) {
+	if resolved != nil && resolved.Compat == SonioxDialect {
+		if m.kind != modeTranscribe.kind {
+			return nil, 0, http.StatusBadRequest, fmt.Errorf("soniox models transcribe; they do not translate here")
+		}
+		started := time.Now()
+		body, status, err := Soniox(ctx, h.HTTPClient, resolved, SonioxRequest{
+			Audio: audio, Filename: filename, Model: cmp.Or(resolved.RealModelID, model), Languages: languages, Prompt: prompt, Terms: terms,
+		})
+		return body, time.Since(started).Milliseconds(), status, err
+	}
+	language, prompt := OpenAIHints(languages, terms, prompt)
 	var buf bytes.Buffer
 	mp := multipart.NewWriter(&buf)
 	part, err := mp.CreateFormFile("file", filename)
@@ -328,7 +340,7 @@ func (h *Handler) forward(ctx context.Context, resolved *credentials.Resolved, a
 	if resolved != nil && resolved.BaseURL != "" {
 		baseURL = strings.TrimRight(resolved.BaseURL, "/")
 	}
-	url := baseURL + upstreamPath
+	url := baseURL + m.upstreamPath
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, &buf)
 	if err != nil {
