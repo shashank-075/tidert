@@ -31,11 +31,10 @@ stream.
 A multi-agent app that:
 
 - Spawns specialist sub-agents in parallel
-- Persists working memory across conversations
-- Has a workspace pane the agent writes to in real time
-- Connects to one external service via the credentials vault
+- Keeps working memory within a conversation, through compaction
+- Reads files in a workspace, read-only by default
 - Has a background trigger that wakes it on a cron schedule
-- Runs sandboxed in production
+- Keeps its model key in the app's secrets, out of the YAML
 
 ## When to leave the tutorial
 

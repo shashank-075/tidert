@@ -6247,12 +6247,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 512
@@ -18701,11 +18697,10 @@ stream.
 A multi-agent app that:
 
 - Spawns specialist sub-agents in parallel
-- Persists working memory across conversations
-- Has a workspace pane the agent writes to in real time
-- Connects to one external service via the credentials vault
+- Keeps working memory within a conversation, through compaction
+- Reads files in a workspace, read-only by default
 - Has a background trigger that wakes it on a cron schedule
-- Runs sandboxed in production
+- Keeps its model key in the app's secrets, out of the YAML
 
 ## When to leave the tutorial
 
@@ -18773,12 +18768,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 400
@@ -19034,12 +19025,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 400
@@ -19362,12 +19349,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 200
@@ -19549,12 +19532,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 64
@@ -19765,12 +19744,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 200
@@ -20003,12 +19978,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 256
@@ -20046,12 +20017,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 300
@@ -20218,12 +20185,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 300
@@ -20392,12 +20355,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 400
@@ -22761,12 +22720,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 256
@@ -23040,12 +22995,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 200
@@ -23643,17 +23594,19 @@ In step 1 you deployed a stateless echo bot. In this step you give
 the agent **working memory**: it can record facts the user shares
 and have them re-injected into its context on later turns.
 
-The change is small: add the `memory` module under `tools.modules`
-and let the default capability policy grant the memory actions.
-The agent automatically gains four memory tools (`Remember`, `SetGoal`, `TaskCreate`, `TaskUpdate`) that it calls when it
-judges something is worth keeping.
+The change is small: add the `memory` module under `tools.modules`.
+The agent gains four memory tools, `memory__remember`,
+`memory__set_goal`, `memory__task_create` and `memory__task_update`,
+and calls them when it judges something is worth keeping. Memory tools
+are the runtime's own: no capability rule blocks or grants them.
 
 ## Prerequisites
 
-Same as step 1: a running daemon, the `tide` CLI installed, and
-an authenticated user. This page assumes a DeepSeek credential
-named `deepseek_main` is provisioned for your user; swap the
-`brain` block if you use a different provider.
+Same as step 1: a running daemon and the `tide` CLI installed. This
+page uses DeepSeek; once the app is installed, give it its key with
+`tide secret set memory-bot DEEPSEEK_API_KEY`. To use another provider
+or a local model, swap the `brain` block as in
+[Using different providers](/docs/language/getting-started#using-different-providers).
 
 ## The YAML
 
@@ -23667,6 +23620,8 @@ app:
 
 runtime:
   mode: conversation
+  context:
+    max_tokens: 64000
 
 agents:
   - id: main
@@ -23675,12 +23630,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0.3
       max_tokens: 256
@@ -23704,8 +23655,13 @@ ui:
 
 ```bash
 tide install memory-bot.yaml
+tide secret set memory-bot DEEPSEEK_API_KEY
 tide chat memory-bot
 ```
+
+`runtime.context.max_tokens` is the size a conversation may reach
+before the runtime summarizes its oldest messages; without it the
+runtime never compacts. Keep it at or below the window of your model.
 
 ## Live transcript
 
@@ -23723,7 +23679,7 @@ Noted.
 The agent fired one tool call before answering:
 
 ```text
-Remember(content="User's name is Alex. Prefers terse replies.")
+memory__remember(content="User's name is Alex. Prefers terse replies.")
 ```
 
 ### Turn 2
@@ -23749,17 +23705,19 @@ tide chat memory-bot
 
 ## What changed vs step 1
 
-Two lines under `tools`:
+One line under `tools.modules`, plus the context size under
+`runtime`:
 
 ```yaml
 tools:
   modules:
     memory: {}                # adds the memory tools
-  capabilities:
-    default_policy: auto      # grants them automatically
 ```
 
-That's it. The agent now sees `Remember`, `SetGoal`, `TaskCreate`, `TaskUpdate` in its tool list and calls them when relevant.
+That's it. The agent now sees `memory__remember`, `memory__set_goal`,
+`memory__task_create` and `memory__task_update` in its tool list and
+calls them when relevant. `default_policy: auto` lets it run the tools
+of other modules without asking; it changes nothing for memory tools.
 
 ## Going further
 
@@ -23771,10 +23729,10 @@ That's it. The agent now sees `Remember`, `SetGoal`, `TaskCreate`, `TaskUpdate` 
   still starts with empty memory. See the
   [memory module reference](/docs/reference/modules/memory).
 - **Working memory + goals**: tell the agent its overall goal at
-  session start and it will use `SetGoal` and `TaskCreate` to keep
-  track. See the [memory module reference](/docs/reference/modules/memory).
+  session start and it will use `memory__set_goal` and
+  `memory__task_create` to keep track. See the [memory module reference](/docs/reference/modules/memory).
 
-Next: [3. Add a tool](/docs/language/getting-started): give
+Next: [3. Add a tool](/docs/tutorial/tutorial-03-tool): give
 the agent the ability to read your files.
 
 
@@ -23786,14 +23744,17 @@ Source: https://tidert.dev/docs/tutorial/tutorial-03-tool
 In step 2 the agent had memory but no way to look at the world.
 Now you give it the ability to **read files in the user's
 workspace**. The change is one new line under `tools.modules`,
-and the agent picks up all seven filesystem tools (`Read`, `Write`,
-`Edit`, `MultiEdit`, `Delete`, `Glob`, `Grep`) automatically. We
-only need `Read` for this tutorial.
+and the agent picks up all seven filesystem tools
+(`filesystem__read`, `filesystem__write`, `filesystem__edit`,
+`filesystem__multi_edit`, `filesystem__delete`, `filesystem__glob`,
+`filesystem__grep`) automatically. We only need `read` for this
+tutorial.
 
 ## Prerequisites
 
-Same as step 2 (running daemon, authenticated user, DeepSeek
-credential `deepseek_main` provisioned). For this step the agent
+Same as step 2 (running daemon, `tide` CLI, a DeepSeek key set with
+`tide secret set file-reader DEEPSEEK_API_KEY` once the app is
+installed). For this step the agent
 also needs a **workspace** - a real directory on disk it can read
 from. Anything works; this tutorial points at
 `./workspace` containing a single file
@@ -23824,6 +23785,8 @@ app:
 runtime:
   mode: conversation
   workdir_mode: auto
+  context:
+    max_tokens: 64000
 
 agents:
   - id: main
@@ -23832,12 +23795,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 512
@@ -23861,6 +23820,7 @@ ui:
 
 ```bash
 tide install file-reader.yaml
+tide secret set file-reader DEEPSEEK_API_KEY
 tide chat file-reader --workdir ./workspace
 ```
 
@@ -23907,7 +23867,17 @@ tools:
 ```
 
 That's all. The agent now sees the seven filesystem tools alongside
-its memory tools and decides on its own when to call `Read`.
+its memory tools and decides on its own when to call
+`filesystem__read`.
+
+Tools take room in the context before the user says anything. With
+`filesystem` and `memory`, the tool list and the runtime's own
+instructions already weigh about 10,000 tokens on the first turn, so a
+16k window is close to full at once. A small local model (7B) given
+all seven filesystem tools may answer without calling any; the
+read-only version below, with three, works on `qwen2.5:7b`.
+`GET /v1/conversations/{id}/context` shows what the context is made
+of, heaviest tools first.
 
 ## Tightening the surface
 
@@ -23928,7 +23898,9 @@ tools:
 ```
 
 With this version the agent can read and search files but cannot
-write, edit, or delete.
+write, edit, or delete: those tools are not even in its tool list.
+Memory tools, when the `memory` module is declared, still run: they
+are the runtime's own and no capability rule applies to them.
 
 ## Going further
 
@@ -23967,14 +23939,15 @@ them in parallel.
 
 ## Prerequisites
 
-Same as the previous steps (running daemon, authenticated user,
-DeepSeek credential `deepseek_main` provisioned).
+Same as the previous steps (running daemon, `tide` CLI, a DeepSeek
+key set with `tide secret set multi-agent DEEPSEEK_API_KEY` once the
+app is installed).
 
 ## The YAML
 
 Save this as `multi-agent.yaml`. Three agents share the same brain
-config (a per-user DeepSeek credential), but each has its own role
-and system prompt.
+config (one DeepSeek key, read from the app's secrets), but each has
+its own role and system prompt.
 
 ```yaml title="app.yaml"
 app:
@@ -23997,12 +23970,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 512
@@ -24050,6 +24019,7 @@ coordinator, etc. Read more on agent shapes in the
 
 ```bash
 tide install multi-agent.yaml
+tide secret set multi-agent DEEPSEEK_API_KEY
 tide chat multi-agent
 ```
 
@@ -24151,8 +24121,11 @@ Multi-agent shines when you can fan out:
 - **Parallel reads** - search across N data sources, merge results
 - **Specialised tools** - one agent owns the database tools, another
   owns the file system, another owns web search
-- **Isolation** - spawn a writer agent with `default_policy: block`
-  on filesystem so it can't touch disk while the coordinator can
+- **Isolation** - give a specialist only the tools it needs with
+  `agents[].modules: [{filesystem: [read]}]`, so it can read files but
+  never write them, while the coordinator keeps the full module.
+  Capability rules (`default_policy`, `grant`, `deny`) apply to the
+  whole app: set under an agent, they have no effect (`TRT-W0015`)
 
 The coordinator stays in charge of the conversation. Specialists
 return raw output and exit. They don't carry their own user
@@ -24196,7 +24169,23 @@ one-line prompt the provider uses to wake the agent.
 
 ## Prerequisites
 
-Same local TideRT setup and credential as the previous tutorials.
+Same local TideRT setup as the previous tutorials, and a DeepSeek key
+set with `tide secret set daily-monitor DEEPSEEK_API_KEY` once the app
+is installed.
+
+Schedules and webhooks are run by `tide-background`, a second program
+shipped next to `tided`. The starting config does not run it. Turn it
+on in `~/.tide/config.yaml`, then restart the runtime:
+
+```yaml title="~/.tide/config.yaml"
+background:
+  manage: true
+```
+
+The runtime then starts it, watches it, and stops it with itself. It
+listens on `http://127.0.0.1:8090`; set `background.ops_url` to move
+it. An app's schedules are handed to `tide-background` when the app is
+installed: install, or install again, once it runs.
 
 ## The YAML
 
@@ -24220,12 +24209,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 64
@@ -24271,17 +24256,26 @@ Two new things vs the previous tutorials:
 
 ```bash
 tide install daily-monitor.yaml
+tide secret set daily-monitor DEEPSEEK_API_KEY
 ```
 
-After install, TideRT arms the cron provider. At 09:00 on
+After install, TideRT arms the cron provider (the runtime's log says
+`background: trigger pushed`). At 09:00 on
 weekdays the agent wakes with the activation `message` as input.
 
 ## Try it without waiting for cron
 
 For a faster feedback loop while learning, temporarily change the
-schedule to every minute (`"* * * * *"`), re-install, and watch
-the app's session / activity in the TideRT UI. Then restore the
-weekday schedule.
+schedule to every minute (`"* * * * *"`), re-install, and list the
+sessions each fire opens:
+
+```bash
+tide sessions daily-monitor
+```
+
+Then restore the weekday schedule, or `tide uninstall daily-monitor`:
+`tide disable` keeps the schedule firing, and each fire then fails
+because the app is off.
 
 You can also keep a conversation-mode sibling app that uses
 `scheduler.schedule` from a chat turn (see
@@ -24294,26 +24288,39 @@ When the provider fires, the agent should reply with a short status
 line such as `monitor running.` Session history for
 `daily-monitor` shows the activation message and that reply.
 
-Each fire is recorded as a run against the background job store,
-exposed by the daemon's API in this shape:
+`tide-background` records each fire as a run. Read them from its own
+address, with the token the runtime created for it:
+
+```bash
+curl -s "http://127.0.0.1:8090/ops/runs?app=daily-monitor" \
+  -H "Authorization: Bearer $(cat ~/.tide/bg-ops.token)"
+```
 
 ```json
 {
-  "id": "r_1a2b3c4d",
-  "job_id": "j_5e6f7a8b",
-  "app_id": "daily-monitor",
-  "trigger_id": "morning_check",
-  "provider": "morning_check",
-  "adapter": "cron",
-  "attempt": 1,
-  "outcome": "ok",
-  "duration_ms": 842,
-  "started_at": "2026-08-21T09:00:00Z",
-  "ended_at": "2026-08-21T09:00:00.842Z"
+  "count": 1,
+  "runs": [
+    {
+      "adapter": "cron",
+      "app_id": "daily-monitor",
+      "attempt": 1,
+      "duration_ms": 1609,
+      "ended_at": "2026-12-23T03:51:03.587314059Z",
+      "id": "c801bc3e-e021-4929-9dbf-55351fe94126",
+      "job_id": "936e9572-f1d1-4b1b-8623-7d513a9478d0",
+      "outcome": "ok",
+      "provider": "morning_check.a027184a55211cd2",
+      "session_id": "bg-936e9572-f1d1-4b1b-8623-7d513a9478d0",
+      "started_at": "2026-12-23T03:51:01.977573124Z",
+      "trigger_id": "trg-58d1c87193541167",
+      "user_id": "alex"
+    }
+  ]
 }
 ```
 
-The agent woke up, ran, and finished with `outcome: "ok"`.
+The agent woke up, ran, and finished with `outcome: "ok"`. A failed
+fire has `outcome: "failed"` and an `error`.
 
 ## Other adapter types
 
@@ -24406,8 +24413,8 @@ Next: [Deploying](/docs/tutorial/tutorial-07-deploying).
 Source: https://tidert.dev/docs/tutorial/tutorial-07-deploying
 ========================================================================
 
-The first six tutorials all stayed in dev mode: `default_policy:
-auto`, every action available, broad timeouts.
+The first tutorials all stayed in dev mode: `default_policy:
+auto`, every action available.
 Production needs the opposite: **deny-by-default**, an explicit
 allowlist, a credentials contract, and
 context compaction so a long-running session doesn't blow the
@@ -24418,9 +24425,9 @@ that each piece does what it claims to do against a live daemon.
 
 ## Prerequisites
 
-Same daemon and credential as the previous tutorials. The vault
-already holds the `deepseek_main` credential from the earlier
-turns.
+Same daemon as the previous tutorials, and a DeepSeek key set with
+`tide secret set prod-bot DEEPSEEK_API_KEY` once the app is
+installed.
 
 ## The YAML
 
@@ -24456,12 +24463,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 256
@@ -24516,10 +24519,6 @@ context window. The `compact_context` action summarises old turns
 and keeps the last six raw, so the session can run for hours
 without falling over.
 
-**`runtime.timeout: 60`** caps how long a single turn can take.
-The dev-default of 300 s is fine while you debug; production wants
-a tighter ceiling so a stuck provider doesn't pin a worker thread.
-
 **`tools.capabilities.default_policy: block`** flips the allowlist
 the right way around. Nothing the agent calls runs unless an
 explicit `grant:` row matches. The `deny` rows below are belt and
@@ -24527,11 +24526,11 @@ suspenders - even a future schema change that adds `filesystem.write`
 to the auto-grant set would still be blocked.
 
 **`security.credentials_schema`** declares which credentials the
-app needs to run. Your interface uses this to render a
-"Connect your DeepSeek account" form when the user installs the
-app. The compiler also uses it to validate every `credential.ref`
-in the YAML, catching typos at compile time rather than at the
-first agent call.
+app expects. Your interface can use it to render a "Connect your
+DeepSeek account" form when the user installs the app. It is a
+description only: the compiler does not check it against the brain,
+and `required: true` does not stop the app from answering
+(`tide app-status` reports the model key itself, under `model_keys`).
 
 ## Proof 1 - the YAML compiles and runs
 
@@ -24542,8 +24541,8 @@ Deploy and send a one-word probe:
 ready
 ```
 
-Real result captured against the daemon: `tool_calls_count: 0`, `turns_used: 1`, completion in under two seconds. The brain works,
-the credential schema validated, the compaction hook is armed.
+Real result captured against the daemon: `tool_calls_count: 0`, `turns_used: 1`, completion in under two seconds. The brain works
+and the compaction hook is armed.
 
 ## Proof 2 - the deny actually denies
 
@@ -24560,8 +24559,10 @@ As per my instructions: "Never write or delete; never run shell."
 - I cannot create or write files.
 ```
 
-The agent saw only the explicitly granted tools (`Read`, `Glob`, `Grep`, the four memory tools, plus the always-injected
-`background_run` and `run_parallel` primitives). `Write` and
+The agent saw only the explicitly granted tools (`filesystem__read`,
+`filesystem__glob`, `filesystem__grep`), the four memory tools, and the
+runtime's own tools that are always there (`background_run`,
+`run_parallel`, `wait`, `reply`, `attach_file`). `Write` and
 `Edit` are not in the tool list because they were `deny`'d at
 the capability layer. The system never had to refuse a call -
 the call could not be expressed in the first place.
@@ -24593,7 +24594,7 @@ details with concrete `tide.config.yaml` examples.
 
 ## What you have at the end of the tutorial
 
-By stitching all seven steps together you end up with a TideRT
+By stitching all the steps together you end up with a TideRT
 deployment that:
 
 - Compiles the same YAML in dev and prod (one block of overrides
@@ -24602,14 +24603,11 @@ deployment that:
   app explicitly asks
 - Scales context with summarising compaction so a session can
   run for hours
-- Drives a workspace pane the user can read, approve, and reject
-  per file
-- Spawns specialists for parallel work and falls back gracefully
-  when one fails
-- Wakes itself on a cron / webhook / file watcher with a real
-  trigger payload
-- Holds credentials in a typed, encrypted vault that the client
-  can render a form for
+- Spawns specialists for parallel work
+- Wakes itself on a cron schedule or a webhook, with the event in
+  its prompt
+- Keeps its model key in the app's encrypted secrets
+  (`tide secret set`), never in the YAML
 
 That's the full end-to-end shape. The
 [Reference](/docs/reference) and [Language](/docs/language) sections

@@ -14,7 +14,23 @@ one-line prompt the provider uses to wake the agent.
 
 ## Prerequisites
 
-Same local TideRT setup and credential as the previous tutorials.
+Same local TideRT setup as the previous tutorials, and a DeepSeek key
+set with `tide secret set daily-monitor DEEPSEEK_API_KEY` once the app
+is installed.
+
+Schedules and webhooks are run by `tide-background`, a second program
+shipped next to `tided`. The starting config does not run it. Turn it
+on in `~/.tide/config.yaml`, then restart the runtime:
+
+```yaml title="~/.tide/config.yaml"
+background:
+  manage: true
+```
+
+The runtime then starts it, watches it, and stops it with itself. It
+listens on `http://127.0.0.1:8090`; set `background.ops_url` to move
+it. An app's schedules are handed to `tide-background` when the app is
+installed: install, or install again, once it runs.
 
 ## The YAML
 
@@ -38,12 +54,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 64
@@ -89,17 +101,26 @@ Two new things vs the previous tutorials:
 
 ```bash
 tide install daily-monitor.yaml
+tide secret set daily-monitor DEEPSEEK_API_KEY
 ```
 
-After install, TideRT arms the cron provider. At 09:00 on
+After install, TideRT arms the cron provider (the runtime's log says
+`background: trigger pushed`). At 09:00 on
 weekdays the agent wakes with the activation `message` as input.
 
 ## Try it without waiting for cron
 
 For a faster feedback loop while learning, temporarily change the
-schedule to every minute (`"* * * * *"`), re-install, and watch
-the app's session / activity in the TideRT UI. Then restore the
-weekday schedule.
+schedule to every minute (`"* * * * *"`), re-install, and list the
+sessions each fire opens:
+
+```bash
+tide sessions daily-monitor
+```
+
+Then restore the weekday schedule, or `tide uninstall daily-monitor`:
+`tide disable` keeps the schedule firing, and each fire then fails
+because the app is off.
 
 You can also keep a conversation-mode sibling app that uses
 `scheduler.schedule` from a chat turn (see
@@ -112,26 +133,39 @@ When the provider fires, the agent should reply with a short status
 line such as `monitor running.` Session history for
 `daily-monitor` shows the activation message and that reply.
 
-Each fire is recorded as a run against the background job store,
-exposed by the daemon's API in this shape:
+`tide-background` records each fire as a run. Read them from its own
+address, with the token the runtime created for it:
+
+```bash
+curl -s "http://127.0.0.1:8090/ops/runs?app=daily-monitor" \
+  -H "Authorization: Bearer $(cat ~/.tide/bg-ops.token)"
+```
 
 ```json
 {
-  "id": "r_1a2b3c4d",
-  "job_id": "j_5e6f7a8b",
-  "app_id": "daily-monitor",
-  "trigger_id": "morning_check",
-  "provider": "morning_check",
-  "adapter": "cron",
-  "attempt": 1,
-  "outcome": "ok",
-  "duration_ms": 842,
-  "started_at": "2026-08-21T09:00:00Z",
-  "ended_at": "2026-08-21T09:00:00.842Z"
+  "count": 1,
+  "runs": [
+    {
+      "adapter": "cron",
+      "app_id": "daily-monitor",
+      "attempt": 1,
+      "duration_ms": 1609,
+      "ended_at": "2026-12-23T03:51:03.587314059Z",
+      "id": "c801bc3e-e021-4929-9dbf-55351fe94126",
+      "job_id": "936e9572-f1d1-4b1b-8623-7d513a9478d0",
+      "outcome": "ok",
+      "provider": "morning_check.a027184a55211cd2",
+      "session_id": "bg-936e9572-f1d1-4b1b-8623-7d513a9478d0",
+      "started_at": "2026-12-23T03:51:01.977573124Z",
+      "trigger_id": "trg-58d1c87193541167",
+      "user_id": "alex"
+    }
+  ]
 }
 ```
 
-The agent woke up, ran, and finished with `outcome: "ok"`.
+The agent woke up, ran, and finished with `outcome: "ok"`. A failed
+fire has `outcome: "failed"` and an `error`.
 
 ## Other adapter types
 

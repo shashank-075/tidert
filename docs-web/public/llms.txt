@@ -62,7 +62,7 @@
 - [3. Add a tool](https://tidert.dev/docs/tutorial/tutorial-03-tool): In step 2 the agent had memory but no way to look at the world.
 - [4. Multi-agent team](https://tidert.dev/docs/tutorial/tutorial-04-multi-agent): In step 3 a single agent did everything: think, call tools, reply.
 - [5. Background mode](https://tidert.dev/docs/tutorial/tutorial-05-background): The first four tutorials all ran in runtime.mode: conversation - the agent only thinks when a user types something.
-- [7. Deploying](https://tidert.dev/docs/tutorial/tutorial-07-deploying): The first six tutorials all stayed in dev mode: defaultpolicy: auto, every action available, broad timeouts.
+- [7. Deploying](https://tidert.dev/docs/tutorial/tutorial-07-deploying): The first tutorials all stayed in dev mode: defaultpolicy: auto, every action available.
 
 ## Language
 

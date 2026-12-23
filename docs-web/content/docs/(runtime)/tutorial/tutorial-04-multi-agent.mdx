@@ -15,14 +15,15 @@ them in parallel.
 
 ## Prerequisites
 
-Same as the previous steps (running daemon, authenticated user,
-DeepSeek credential `deepseek_main` provisioned).
+Same as the previous steps (running daemon, `tide` CLI, a DeepSeek
+key set with `tide secret set multi-agent DEEPSEEK_API_KEY` once the
+app is installed).
 
 ## The YAML
 
 Save this as `multi-agent.yaml`. Three agents share the same brain
-config (a per-user DeepSeek credential), but each has its own role
-and system prompt.
+config (one DeepSeek key, read from the app's secrets), but each has
+its own role and system prompt.
 
 ```yaml title="app.yaml"
 app:
@@ -45,12 +46,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 512
@@ -98,6 +95,7 @@ coordinator, etc. Read more on agent shapes in the
 
 ```bash
 tide install multi-agent.yaml
+tide secret set multi-agent DEEPSEEK_API_KEY
 tide chat multi-agent
 ```
 
@@ -199,8 +197,11 @@ Multi-agent shines when you can fan out:
 - **Parallel reads** - search across N data sources, merge results
 - **Specialised tools** - one agent owns the database tools, another
   owns the file system, another owns web search
-- **Isolation** - spawn a writer agent with `default_policy: block`
-  on filesystem so it can't touch disk while the coordinator can
+- **Isolation** - give a specialist only the tools it needs with
+  `agents[].modules: [{filesystem: [read]}]`, so it can read files but
+  never write them, while the coordinator keeps the full module.
+  Capability rules (`default_policy`, `grant`, `deny`) apply to the
+  whole app: set under an agent, they have no effect (`TRT-W0015`)
 
 The coordinator stays in charge of the conversation. Specialists
 return raw output and exit. They don't carry their own user

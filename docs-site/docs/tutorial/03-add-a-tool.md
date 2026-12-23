@@ -7,14 +7,17 @@ sidebar_label: "3. Add a tool"
 In step 2 the agent had memory but no way to look at the world.
 Now you give it the ability to **read files in the user's
 workspace**. The change is one new line under `tools.modules`,
-and the agent picks up all seven filesystem tools (`Read`, `Write`,
-`Edit`, `MultiEdit`, `Delete`, `Glob`, `Grep`) automatically. We
-only need `Read` for this tutorial.
+and the agent picks up all seven filesystem tools
+(`filesystem__read`, `filesystem__write`, `filesystem__edit`,
+`filesystem__multi_edit`, `filesystem__delete`, `filesystem__glob`,
+`filesystem__grep`) automatically. We only need `read` for this
+tutorial.
 
 ## Prerequisites
 
-Same as step 2 (running daemon, authenticated user, DeepSeek
-credential `deepseek_main` provisioned). For this step the agent
+Same as step 2 (running daemon, `tide` CLI, a DeepSeek key set with
+`tide secret set file-reader DEEPSEEK_API_KEY` once the app is
+installed). For this step the agent
 also needs a **workspace** - a real directory on disk it can read
 from. Anything works; this tutorial points at
 `./workspace` containing a single file
@@ -45,6 +48,8 @@ app:
 runtime:
   mode: conversation
   workdir_mode: auto
+  context:
+    max_tokens: 64000
 
 agents:
   - id: main
@@ -53,12 +58,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 512
@@ -82,6 +83,7 @@ ui:
 
 ```bash
 tide install file-reader.yaml
+tide secret set file-reader DEEPSEEK_API_KEY
 tide chat file-reader --workdir ./workspace
 ```
 
@@ -128,7 +130,17 @@ tools:
 ```
 
 That's all. The agent now sees the seven filesystem tools alongside
-its memory tools and decides on its own when to call `Read`.
+its memory tools and decides on its own when to call
+`filesystem__read`.
+
+Tools take room in the context before the user says anything. With
+`filesystem` and `memory`, the tool list and the runtime's own
+instructions already weigh about 10,000 tokens on the first turn, so a
+16k window is close to full at once. A small local model (7B) given
+all seven filesystem tools may answer without calling any; the
+read-only version below, with three, works on `qwen2.5:7b`.
+`GET /v1/conversations/{id}/context` shows what the context is made
+of, heaviest tools first.
 
 ## Tightening the surface
 
@@ -149,7 +161,9 @@ tools:
 ```
 
 With this version the agent can read and search files but cannot
-write, edit, or delete.
+write, edit, or delete: those tools are not even in its tool list.
+Memory tools, when the `memory` module is declared, still run: they
+are the runtime's own and no capability rule applies to them.
 
 ## Going further
 

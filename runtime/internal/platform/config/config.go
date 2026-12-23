@@ -101,6 +101,8 @@ type OAuth struct {
 	PieceRedirectURL string `koanf:"piece_redirect_url"`
 }
 
+const DefaultBackgroundOpsURL = "http://127.0.0.1:8090"
+
 type Background struct {
 	OpsURL     string `koanf:"ops_url"`
 	OpsToken   string `koanf:"ops_token"`
@@ -801,6 +803,9 @@ func Load(path string) (*Config, error) {
 	}
 	if out.Auth.GatewayTokens.Issuer == "" {
 		out.Auth.GatewayTokens.Issuer = strings.TrimRight(out.Server.PublicBaseURL, "/")
+	}
+	if out.Background.Manage && strings.TrimSpace(out.Background.OpsURL) == "" {
+		out.Background.OpsURL = DefaultBackgroundOpsURL
 	}
 	if err := out.Validate(); err != nil {
 		return nil, err

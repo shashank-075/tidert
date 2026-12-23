@@ -74,12 +74,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0
       max_tokens: 200

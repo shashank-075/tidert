@@ -8,17 +8,19 @@ In step 1 you deployed a stateless echo bot. In this step you give
 the agent **working memory**: it can record facts the user shares
 and have them re-injected into its context on later turns.
 
-The change is small: add the `memory` module under `tools.modules`
-and let the default capability policy grant the memory actions.
-The agent automatically gains four memory tools (`Remember`, `SetGoal`, `TaskCreate`, `TaskUpdate`) that it calls when it
-judges something is worth keeping.
+The change is small: add the `memory` module under `tools.modules`.
+The agent gains four memory tools, `memory__remember`,
+`memory__set_goal`, `memory__task_create` and `memory__task_update`,
+and calls them when it judges something is worth keeping. Memory tools
+are the runtime's own: no capability rule blocks or grants them.
 
 ## Prerequisites
 
-Same as step 1: a running daemon, the `tide` CLI installed, and
-an authenticated user. This page assumes a DeepSeek credential
-named `deepseek_main` is provisioned for your user; swap the
-`brain` block if you use a different provider.
+Same as step 1: a running daemon and the `tide` CLI installed. This
+page uses DeepSeek; once the app is installed, give it its key with
+`tide secret set memory-bot DEEPSEEK_API_KEY`. To use another provider
+or a local model, swap the `brain` block as in
+[Using different providers](../language/01-getting-started.md#using-different-providers).
 
 ## The YAML
 
@@ -32,6 +34,8 @@ app:
 
 runtime:
   mode: conversation
+  context:
+    max_tokens: 64000
 
 agents:
   - id: main
@@ -40,12 +44,8 @@ agents:
       provider: deepseek
       model: deepseek-chat
       backend: openai_compat
-      credential:
-        ref: deepseek_main
-        scope: per_user
-        provider: deepseek
       config:
-        api_key: "{{env.DEEPSEEK_API_KEY}}"
+        api_key: "{{secret.DEEPSEEK_API_KEY}}"
         base_url: https://api.deepseek.com/v1
       temperature: 0.3
       max_tokens: 256
@@ -69,8 +69,13 @@ ui:
 
 ```bash
 tide install memory-bot.yaml
+tide secret set memory-bot DEEPSEEK_API_KEY
 tide chat memory-bot
 ```
+
+`runtime.context.max_tokens` is the size a conversation may reach
+before the runtime summarizes its oldest messages; without it the
+runtime never compacts. Keep it at or below the window of your model.
 
 ## Live transcript
 
@@ -88,7 +93,7 @@ Noted.
 The agent fired one tool call before answering:
 
 ```text
-Remember(content="User's name is Alex. Prefers terse replies.")
+memory__remember(content="User's name is Alex. Prefers terse replies.")
 ```
 
 ### Turn 2
@@ -114,17 +119,19 @@ tide chat memory-bot
 
 ## What changed vs step 1
 
-Two lines under `tools`:
+One line under `tools.modules`, plus the context size under
+`runtime`:
 
 ```yaml
 tools:
   modules:
     memory: {}                # adds the memory tools
-  capabilities:
-    default_policy: auto      # grants them automatically
 ```
 
-That's it. The agent now sees `Remember`, `SetGoal`, `TaskCreate`, `TaskUpdate` in its tool list and calls them when relevant.
+That's it. The agent now sees `memory__remember`, `memory__set_goal`,
+`memory__task_create` and `memory__task_update` in its tool list and
+calls them when relevant. `default_policy: auto` lets it run the tools
+of other modules without asking; it changes nothing for memory tools.
 
 ## Going further
 
@@ -136,8 +143,8 @@ That's it. The agent now sees `Remember`, `SetGoal`, `TaskCreate`, `TaskUpdate` 
   still starts with empty memory. See the
   [memory module reference](../reference/modules/memory.md).
 - **Working memory + goals**: tell the agent its overall goal at
-  session start and it will use `SetGoal` and `TaskCreate` to keep
-  track. See the [memory module reference](../reference/modules/memory.md).
+  session start and it will use `memory__set_goal` and
+  `memory__task_create` to keep track. See the [memory module reference](../reference/modules/memory.md).
 
-Next: [3. Add a tool](../language/01-getting-started.md): give
+Next: [3. Add a tool](03-add-a-tool.md): give
 the agent the ability to read your files.
