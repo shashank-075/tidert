@@ -1,0 +1,17 @@
+name: whatsapp
+version: 1.0.0
+protocol: "1"
+description: WhatsApp through the Meta Cloud API
+command: ["./whatsapp"]
+config:
+  type: object
+  required: [phone_number_id, access_token, app_secret, verify_token]
+  properties:
+    phone_number_id: { type: string }
+    access_token: { type: string, secret: true }
+    app_secret: { type: string, secret: true }
+    verify_token: { type: string, secret: true }
+    # The label of the button that opens a list of more than three choices.
+    list_button: { type: string, default: Choose }
+    api_version: { type: string, default: v27.0 }
+    api_base: { type: string, default: "https://graph.facebook.com" }

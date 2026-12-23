@@ -1,0 +1,27 @@
+config:
+  phone_number_id: "1001"
+  access_token: token
+  app_secret: conformance
+  verify_token: verify
+  api_base: "{{platform}}"
+reply: '{"messages":[{"id":"wamid.sent"}]}'
+webhooks:
+  - name: Meta checks the address
+    method: GET
+    query: { hub.mode: [subscribe], hub.verify_token: [verify], hub.challenge: ["42"] }
+    status: 200
+  - name: a wrong verify token is refused
+    method: GET
+    query: { hub.mode: [subscribe], hub.verify_token: [guess], hub.challenge: ["42"] }
+    status: 403
+  - name: a signed message is one event
+    headers: { X-Hub-Signature-256: "sha256=5a98032865f744020fdead001762ac3e97cc81992e5bbef2dc9f6b96c6d2ec0f" }
+    body: '{"entry":[{"changes":[{"value":{"metadata":{"phone_number_id":"1001"},"contacts":[{"wa_id":"33612345678","user_id":"FR.1","profile":{"name":"Sam"}}],"messages":[{"from":"33612345678","from_user_id":"FR.1","id":"wamid.1","timestamp":"1798000000","type":"text","text":{"body":"hello"}}]}}]}]}'
+    status: 200
+    events: 1
+  - name: an unsigned message is refused
+    body: '{"entry":[{"changes":[{"value":{"metadata":{"phone_number_id":"1001"},"contacts":[{"wa_id":"33612345678","user_id":"FR.1","profile":{"name":"Sam"}}],"messages":[{"from":"33612345678","from_user_id":"FR.1","id":"wamid.1","timestamp":"1798000000","type":"text","text":{"body":"hello"}}]}}]}]}'
+    status: 401
+sends:
+  - { chat: "33612345678", text: "**Hello**", path: /1001/messages }
+  - { chat: "FR.1", text: Hello, path: /1001/messages }

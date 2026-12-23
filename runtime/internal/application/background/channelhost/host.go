@@ -241,6 +241,21 @@ func (h *Host) Open(ctx context.Context, spec InstanceSpec, values map[string]an
 		plugin = NewSupervisor(installed.Manifest, h.answerPlugin(spec.Channel), h.set.Plugin)
 		h.plugins[spec.Channel] = plugin
 	}
+	h.mu.Unlock()
+	if len(spec.Users.Allow) > 0 {
+		caps, err := plugin.Capabilities(ctx)
+		if err != nil {
+			return fmt.Errorf("channel instance %s: %w", spec.ID, err)
+		}
+		allow := make([]string, len(spec.Users.Allow))
+		for i, id := range spec.Users.Allow {
+			if allow[i], err = senderID(caps.SenderID, id); err != nil {
+				return fmt.Errorf("channel instance %s: users.allow, entry %d: %w", spec.ID, i+1, err)
+			}
+		}
+		spec.Users.Allow = allow
+	}
+	h.mu.Lock()
 	// Known before it opens: a polling plugin may hand over events at once.
 	h.instances[spec.ID] = spec
 	h.mu.Unlock()
@@ -605,6 +620,9 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 		return nil, channel.Temporary(0, "instance %s is not open here", it.Instance)
 	}
 	// Groups need their own rules on whose rights a tool runs with (RFC 0004, open questions).
+	if ev.Type == channel.EventStatus && ev.Status != nil && ev.Status.State == "failed" {
+		h.set.Plugin.Log.Warn("channel: the platform did not deliver a message", "instance", it.Instance, "message", ev.Status.MessageID, "err", ev.Status.Error)
+	}
 	if ev.Type == channel.EventStatus || ev.Chat.Kind == channel.ChatGroup {
 		return nil, nil
 	}
@@ -650,7 +668,7 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 		return h.replies(it, caps.Text.MaxLength, h.set.Texts.Stopped), nil
 	}
 	if caps.Typing {
-		stop := h.typing(ctx, plugin, it.Instance, ev.Chat.ID)
+		stop := h.typing(ctx, plugin, it.Instance, channel.Target{ChatID: ev.Chat.ID, ReplyTo: ev.ID}, caps.TypingSeconds)
 		defer stop()
 	}
 	if !resolver {
@@ -766,13 +784,18 @@ func messageText(ev channel.Event) string {
 	return text
 }
 
-func (h *Host) typing(ctx context.Context, plugin *Supervisor, instance, chat string) func() {
+func (h *Host) typing(ctx context.Context, plugin *Supervisor, instance string, to channel.Target, lasts int) func() {
+	every := 5 * time.Second
+	if lasts > 0 {
+		// A little before it goes out.
+		every = time.Duration(lasts) * time.Second * 4 / 5
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	safego.Go("channel.typing", func() {
-		tick := time.NewTicker(5 * time.Second)
+		tick := time.NewTicker(every)
 		defer tick.Stop()
 		for {
-			_ = plugin.Call(ctx, channel.MethodTyping, channel.TypingParams{Instance: instance, Target: channel.Target{ChatID: chat}}, nil)
+			_ = plugin.Call(ctx, channel.MethodTyping, channel.TypingParams{Instance: instance, Target: to}, nil)
 			select {
 			case <-ctx.Done():
 				return

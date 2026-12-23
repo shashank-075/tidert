@@ -24,6 +24,7 @@ endif
 
 WORKERS  := tide-worker tide-worker-llm tide-worker-embeddings
 SERVICES := tide-background
+CHANNELS := bin/channels
 ALL_BINS := $(BINARY_DAEMON) $(BINARY_CLI) $(WORKERS) $(SERVICES)
 DIST     := dist/tide-$(VERSION)
 
@@ -69,6 +70,7 @@ build-services:
 	@for s in $(SERVICES); do \
 		$(GO) build $(GOFLAGS) -tags treesitter -ldflags "$(LDFLAGS)" -o bin/$$s$(EXT) ./cmd/$$s || exit 1; \
 	done
+	GO="$(GO)" EXT="$(EXT)" scripts/build-channels.sh $(CHANNELS) $(GOFLAGS)
 
 .PHONY: dist
 dist: build
@@ -79,6 +81,7 @@ dist: build
 		elif [ -f "bin/$$b$(EXT)" ]; then cp "bin/$$b$(EXT)" "$(DIST)/"; \
 		else echo "missing bin/$$b"; exit 1; fi; \
 	done
+	cp -r $(CHANNELS) $(DIST)/
 	cp config.example.yaml ../README.md ../LICENSE ../LICENSE_EE.md ../LICENSING.md ../NOTICE $(DIST)/
 	@echo "Bundle ready: $(DIST)/ — deploy this whole folder"
 

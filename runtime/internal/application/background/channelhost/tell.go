@@ -131,7 +131,10 @@ func (m *Manager) Tell(ctx context.Context, project, instance, sender, userID, i
 	}
 	var link *cq.Link
 	if sender != "" {
-		var err error
+		sender, err := m.host.senderID(ctx, instance, sender)
+		if err != nil {
+			return nil, err
+		}
 		if link, err = m.people.links.Link(ctx, instance, sender); err != nil {
 			return nil, err
 		}

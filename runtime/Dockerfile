@@ -15,6 +15,7 @@ RUN set -e; for c in tided tide-worker tide-worker-llm tide-background; do \
       else go build -p "$BUILD_JOBS" -trimpath -tags treesitter -ldflags "-s -w" -o /out/$c ./cmd/$c; fi; \
     done; \
     go build -p "$BUILD_JOBS" -trimpath -tags "treesitter onnx" -ldflags "-s -w" -o /out/tide-worker-embeddings ./cmd/tide-worker-embeddings
+RUN scripts/build-channels.sh /out/channels -p "$BUILD_JOBS"
 COPY LICENSE LICENSE_EE.md LICENSING.md NOTICE /out/
 COPY gateway/scripts/third-party-licenses.sh /tmp/
 RUN bash /tmp/third-party-licenses.sh /out/THIRD_PARTY_LICENSES.txt cmd/tided:.:treesitter .:./cmd/tide-worker:treesitter \

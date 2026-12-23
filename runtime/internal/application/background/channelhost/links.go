@@ -60,6 +60,10 @@ func (m *Manager) SetLink(ctx context.Context, project, instance, sender, userID
 	if err := m.owned(ctx, project, instance); err != nil {
 		return nil, err
 	}
+	sender, err := m.host.senderID(ctx, instance, sender)
+	if err != nil {
+		return nil, err
+	}
 	if err := m.people.links.Assign(ctx, instance, sender, userID, about); err != nil {
 		return nil, err
 	}
@@ -68,6 +72,10 @@ func (m *Manager) SetLink(ctx context.Context, project, instance, sender, userID
 
 func (m *Manager) Link(ctx context.Context, project, instance, sender string) (*cq.Link, error) {
 	if err := m.owned(ctx, project, instance); err != nil {
+		return nil, err
+	}
+	sender, err := m.host.senderID(ctx, instance, sender)
+	if err != nil {
 		return nil, err
 	}
 	return m.people.links.Link(ctx, instance, sender)
@@ -82,6 +90,10 @@ func (m *Manager) Links(ctx context.Context, project, instance, userID, after st
 
 func (m *Manager) DeleteLink(ctx context.Context, project, instance, sender string) error {
 	if err := m.owned(ctx, project, instance); err != nil {
+		return err
+	}
+	sender, err := m.host.senderID(ctx, instance, sender)
+	if err != nil {
 		return err
 	}
 	return m.people.links.DeleteLink(ctx, instance, sender)

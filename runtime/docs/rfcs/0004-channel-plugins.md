@@ -193,6 +193,8 @@ An outbound message is one of:
   "files": { "max_bytes": 104857600 },
   "choices": { "max": 3 },
   "typing": true,
+  "typing_seconds": 25,
+  "sender_id": "phone",
   "templates": true,
   "reply_window_seconds": 86400
 }

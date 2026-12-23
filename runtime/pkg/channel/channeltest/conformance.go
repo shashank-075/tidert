@@ -4,6 +4,7 @@ package channeltest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -104,6 +105,35 @@ func (p *platform) received(path string) bool {
 	return slices.ContainsFunc(p.paths, func(got string) bool { return strings.Contains(got, path) })
 }
 
+// host keeps what a plugin asks the runtime to keep, and takes its events.
+type host struct {
+	mu     sync.Mutex
+	values map[string]json.RawMessage
+}
+
+func (h *host) answer(_ context.Context, method string, raw json.RawMessage) (any, error) {
+	if method == channel.MethodEvents {
+		return struct{}{}, nil
+	}
+	if method != channel.MethodStateGet && method != channel.MethodStateSet {
+		return nil, channel.Errorf(channel.CodeMethodNotFound, "unknown method %q", method)
+	}
+	var in channel.StateParams
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, channel.Errorf(channel.CodeInvalidParams, "%v", err)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if method == channel.MethodStateGet {
+		return channel.StateResult{Value: h.values[in.Instance+"\n"+in.Key]}, nil
+	}
+	if h.values == nil {
+		h.values = map[string]json.RawMessage{}
+	}
+	h.values[in.Instance+"\n"+in.Key] = in.Value
+	return struct{}{}, nil
+}
+
 // Check returns one result per thing verified; the error means the suite could not run at all.
 func Check(ctx context.Context, dir string) ([]Result, error) {
 	manifest, err := channel.LoadManifest(dir)
@@ -134,7 +164,7 @@ func Check(ctx context.Context, dir string) ([]Result, error) {
 	add := func(name string, err error) { results = append(results, Result{Name: name, Err: err}) }
 
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	proc, err := channel.Launch(ctx, manifest, nil, quiet)
+	proc, err := channel.Launch(ctx, manifest, new(host).answer, quiet)
 	add("starts and agrees on a protocol version", err)
 	if err != nil {
 		return results, nil

@@ -46,12 +46,23 @@ type Capabilities struct {
 	Inbound []PartType      `json:"inbound,omitempty"`
 	Files   *FileCapability `json:"files,omitempty"`
 	// Choices is nil when the platform has no buttons; the host then asks in words.
-	Choices   *ChoiceCapability `json:"choices,omitempty"`
-	Typing    bool              `json:"typing,omitempty"`
-	Templates bool              `json:"templates,omitempty"`
+	Choices *ChoiceCapability `json:"choices,omitempty"`
+	Typing  bool              `json:"typing,omitempty"`
+	// TypingSeconds is how long the platform shows typing after one call. 0 means a few seconds.
+	TypingSeconds int `json:"typing_seconds,omitempty"`
+	// SenderID is what the ids of senders are, when an app can know them before a person writes.
+	SenderID  SenderID `json:"sender_id,omitempty"`
+	Templates bool     `json:"templates,omitempty"`
 	// ReplyWindowSeconds limits free messages after the person's last one. 0 means no limit.
 	ReplyWindowSeconds int `json:"reply_window_seconds,omitempty"`
 }
+
+// SenderID is a kind of sender id.
+type SenderID string
+
+// SenderPhone means digits with the country code and nothing else: "33612345678". The host writes the numbers an app
+// gives it this way.
+const SenderPhone SenderID = "phone"
 
 type TextCapability struct {
 	// MaxLength is in characters. 0 means no limit.

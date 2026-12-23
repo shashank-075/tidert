@@ -207,7 +207,9 @@ Keep nothing on disk. Your program can be stopped at any time and started on ano
 | `inbound` | The types of parts you can give |
 | `files.max_bytes` | You can send files. The largest size, for the files you send and those you fetch. |
 | `choices.max` | You can send buttons, up to this number. Without it, the runtime asks by number. |
-| `typing` | You can show that an answer is being written |
+| `typing` | You can show that an answer is being written. `target.reply_to` is the message being answered |
+| `typing_seconds` | How long the platform shows it after one call. The host calls again before the end. By default, every 5 seconds |
+| `sender_id: "phone"` | Senders are phone numbers, as digits with the country code: `33612345678`. The host then writes the numbers an app gives the same way |
 
 ### Errors
 

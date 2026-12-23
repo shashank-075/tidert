@@ -125,7 +125,8 @@ curl -X PUT "https://agents.example.com/v1/channels/support.chat/links/336123456
 able to trust everywhere, such as a role, in the user's [verified claims](#verified-claims-claims).
 
 The channel is `<agent>.<provider>`, the provider being its name in the agent's `app.yaml`. The sender is the
-id the platform gives, written as the channel receives it.
+id the platform gives, written as the channel receives it. On a channel that knows people by phone number, any
+writing with the country code works: `+33 6 12 34 56 78` or `33612345678`.
 
 | Endpoint | Purpose |
 | --- | --- |

@@ -43,7 +43,8 @@ background:
 
 ## 2. Install a channel
 
-A channel is a directory. Copy it to `~/.tide/channels/<name>/<version>/`:
+WhatsApp is shipped with the runtime: see [How to connect WhatsApp](connect-whatsapp.md). Any other channel is a
+directory. Copy it to `~/.tide/channels/<name>/<version>/`:
 
 ```bash
 mkdir -p ~/.tide/channels/chatbox
