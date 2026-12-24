@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -487,16 +488,31 @@ func (b *Bus) AppendDurable(ctx context.Context, ev Event) (uint64, error) {
 	}
 	select {
 	case <-r.done:
-		return r.seq, r.err
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		if q.withdraw(r) {
+			return 0, ctx.Err()
+		}
+		<-r.done
 	}
+	return r.seq, r.err
 }
 
 type commitQueue struct {
 	mu      sync.Mutex
 	pending []*durableReq
 	running bool
+}
+
+// withdraw takes back a request whose write has not begun.
+func (q *commitQueue) withdraw(r *durableReq) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	i := slices.Index(q.pending, r)
+	if i < 0 {
+		return false
+	}
+	q.pending = slices.Delete(q.pending, i, i+1)
+	return true
 }
 
 type durableReq struct {

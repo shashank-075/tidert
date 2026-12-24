@@ -229,12 +229,22 @@ func (s *shard) tryEnqueueDurable(ctx context.Context, ev Event) error {
 	case <-s.stop:
 		return ErrFlusherStop
 	}
+	return s.outcome(ack)
+}
 
+// outcome waits until a queued event is written or refused. The caller's deadline does not count here: a queued event
+// can still reach the disk, and answering "failed" would let the next event take its number, which a reload then drops.
+func (s *shard) outcome(ack <-chan error) error {
 	select {
 	case err := <-ack:
 		return err
-	case <-ctx.Done():
-		return ctx.Err()
+	case <-s.done:
+	}
+	select {
+	case err := <-ack:
+		return err
+	default:
+		return ErrFlusherStop
 	}
 }
 
@@ -299,14 +309,8 @@ func (s *shard) tryEnqueueDurableBatch(ctx context.Context, evs []Event) []error
 	}
 
 	for k := range acks {
-		if acks[k] == nil {
-			continue
-		}
-		select {
-		case err := <-acks[k]:
-			res[k] = err
-		case <-ctx.Done():
-			res[k] = ctx.Err()
+		if acks[k] != nil {
+			res[k] = s.outcome(acks[k])
 		}
 	}
 	return res
