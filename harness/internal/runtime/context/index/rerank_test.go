@@ -61,7 +61,7 @@ func TestRerank_ReordersTheBestCandidates(t *testing.T) {
 	idx := invoiceIndex(t)
 	f := &fakeReranker{order: []string{"billing.record_invoice_payment"}}
 	idx.Reranker = f
-	res, info := idx.SearchWithInfo("invoice", 5)
+	res, info := idx.SearchWithInfo(context.Background(), "invoice", 5)
 	if info.Ranking != "decision" || info.Decision != "ok" {
 		t.Fatalf("info = %+v", info)
 	}
@@ -90,7 +90,7 @@ func TestRerank_FailureOrTimeoutKeepsTheLocalOrder(t *testing.T) {
 		idx.Reranker = f
 		idx.RerankTimeout = 50 * time.Millisecond
 		start := time.Now()
-		got, info := idx.SearchWithInfo("invoice", 5)
+		got, info := idx.SearchWithInfo(context.Background(), "invoice", 5)
 		if time.Since(start) > 500*time.Millisecond {
 			t.Errorf("%s: search waited %s past the timeout", name, time.Since(start))
 		}
@@ -111,7 +111,7 @@ func TestRerank_FailureOrTimeoutKeepsTheLocalOrder(t *testing.T) {
 func TestRerank_UnknownToolsFromTheModelAreIgnored(t *testing.T) {
 	idx := invoiceIndex(t)
 	idx.Reranker = &fakeReranker{order: []string{"admin.wipe_invoices", "billing.void_invoice"}}
-	res, _ := idx.SearchWithInfo("invoice", 5)
+	res, _ := idx.SearchWithInfo(context.Background(), "invoice", 5)
 	for _, r := range res {
 		if r.Tool.FQN == "admin.wipe_invoices" {
 			t.Fatal("a tool outside the candidates came back from the decision model")

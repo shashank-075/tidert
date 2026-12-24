@@ -330,7 +330,7 @@ func (m *MetaDispatcher) handleSearchTools(ctx context.Context, idx *index.ToolI
 	if fetch < 50 {
 		fetch = 50
 	}
-	results, info := idx.SearchWithInfo(query, fetch)
+	results, info := idx.SearchWithInfo(ctx, query, fetch)
 
 	hits := make([]map[string]any, 0, limit)
 	var also []map[string]any
@@ -609,7 +609,7 @@ func (m *MetaDispatcher) handleExecuteTool(ctx context.Context, call runtime.Too
 			}
 		}
 	}
-	unknown := unknownTarget(target.Name, m.resolveIndex(call))
+	unknown := unknownTarget(ctx, target.Name, m.resolveIndex(call))
 	if blocked := m.gateTarget(ctx, target); blocked != nil {
 		if unknown != "" && strings.Contains(blocked.Error, "tool spec unavailable") {
 			return errored(unknown)
@@ -629,7 +629,7 @@ func (m *MetaDispatcher) handleExecuteTool(ctx context.Context, call runtime.Too
 // unknownTarget says that execute_tool was asked for a tool the agent does not have, with the closest ones it has, or
 // "" when the tool exists or no index can tell. The policy gates only knew that the tool had no spec ("cannot assess
 // risk_level"): a model that called a made-up tool ("noop" to finish, "none") got a refusal that told it nothing.
-func unknownTarget(name string, idx *index.ToolIndex) string {
+func unknownTarget(ctx context.Context, name string, idx *index.ToolIndex) string {
 	if idx == nil || strings.HasPrefix(name, "context_builder.") || strings.HasPrefix(name, "memory.") || idx.Get(Canonicalize(name)) != nil {
 		return ""
 	}
@@ -649,7 +649,8 @@ func unknownTarget(name string, idx *index.ToolIndex) string {
 			seen[fqn] = true
 		}
 	}
-	for _, r := range idx.Search(strings.ReplaceAll(query, "_", " "), 5) {
+	found, _ := idx.SearchWithInfo(ctx, strings.ReplaceAll(query, "_", " "), 5)
+	for _, r := range found {
 		if !seen[r.Tool.FQN] && len(close) < 5 {
 			close = append(close, r.Tool.FQN)
 		}

@@ -1,6 +1,7 @@
 package index
 
 import (
+	"context"
 	"math"
 	"sort"
 	"strings"
@@ -35,12 +36,13 @@ var KeywordTiebreak = 8.0
 // embedding call fails, BM25 over the tool's name, aliases, tags, description and parameter names decides. A tool the
 // query names exactly always comes first.
 func (i *ToolIndex) Search(query string, limit int) []SearchResult {
-	res, _ := i.SearchWithInfo(query, limit)
+	res, _ := i.SearchWithInfo(context.Background(), query, limit)
 	return res
 }
 
-// SearchWithInfo is Search, and says how the results were ranked.
-func (i *ToolIndex) SearchWithInfo(query string, limit int) ([]SearchResult, SearchInfo) {
+// SearchWithInfo is Search, and says how the results were ranked. The decision model gets ctx: the turn it searches for,
+// with its user's token.
+func (i *ToolIndex) SearchWithInfo(ctx context.Context, query string, limit int) ([]SearchResult, SearchInfo) {
 	var info SearchInfo
 	if i == nil || strings.TrimSpace(query) == "" {
 		return nil, info
@@ -123,7 +125,7 @@ func (i *ToolIndex) SearchWithInfo(query string, limit int) ([]SearchResult, Sea
 		}
 		return out[a].Tool.FQN < out[b].Tool.FQN
 	})
-	out = i.rerank(query, out, &info)
+	out = i.rerank(ctx, query, out, &info)
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}

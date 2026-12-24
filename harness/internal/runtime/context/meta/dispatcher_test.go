@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +13,8 @@ import (
 	"github.com/tidert/tidert/harness/internal/runtime"
 	"github.com/tidert/tidert/harness/internal/runtime/context/index"
 	"github.com/tidert/tidert/harness/internal/runtime/context/meta"
+	"github.com/tidert/tidert/harness/internal/runtime/context/rerank"
+	"github.com/tidert/tidert/harness/internal/runtime/decision"
 	"github.com/tidert/tidert/runtime/pkg/harness/llm"
 	"github.com/tidert/tidert/runtime/pkg/harness/policy"
 	"github.com/tidert/tidert/runtime/pkg/harness/schema"
@@ -767,5 +771,34 @@ func TestSearchTools_Focused_DoesNotSpendAPlaceOnAToolAlreadyInTheList(t *testin
 	}
 	if len(loaded) != 1 || loaded[0] != before[0] {
 		t.Fatalf("loaded %v, want %v named as already in the list", loaded, before)
+	}
+}
+
+// A gateway refuses a decision that comes without the user's token. The search once dropped the turn's context, so the
+// token never left the runtime.
+func TestSearchTools_AsksTheDecisionModelWithTheUsersToken(t *testing.T) {
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.Header.Get("authorization"))
+		_, _ = w.Write([]byte(`{"answers":{"tool":{"probabilities":{"read":0.9}}}}`))
+	}))
+	defer srv.Close()
+	idx := buildTestIndex(t)
+	idx.Reranker = &rerank.SystemOne{Model: &decision.SystemOne{URL: srv.URL, UserToken: true}}
+	d := &meta.MetaDispatcher{IndexLookup: lookupOf(idx)}
+	ctx := llm.WithUserJWT(context.Background(), "token-of-ada")
+
+	out := d.Dispatch(ctx, runtime.ToolInvocation{Name: "context_builder.search_tools", Args: map[string]any{"query": "file"}})
+	if out.Metadata["search_ranking"] != "decision" {
+		t.Fatalf("metadata = %v, want the decision model's ranking", out.Metadata)
+	}
+	d.Dispatch(ctx, runtime.ToolInvocation{Name: "context_builder.execute_tool", Args: map[string]any{"name": "file_reader"}})
+	if len(sent) != 2 {
+		t.Fatalf("%d requests, want one for the search and one for the closest tools of an unknown name", len(sent))
+	}
+	for _, token := range sent {
+		if token != "Bearer token-of-ada" {
+			t.Errorf("sent %q", token)
+		}
 	}
 }
