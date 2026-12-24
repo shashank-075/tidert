@@ -10,6 +10,8 @@ func TestLoad_TheDatabaseConnectionsFollowTheirOwnSettingThenTheGateways(t *test
 		{"", "", 0},
 		{"", "40", 40},
 		{"15", "40", 15},
+		{"99999999999", "40", 40},
+		{"-1", "", 0},
 	} {
 		t.Setenv("TIDE_MODAL_DB_MAX_CONNS", tc.own)
 		t.Setenv("TIDE_GATEWAY_DB_MAX_CONNS", tc.gateway)

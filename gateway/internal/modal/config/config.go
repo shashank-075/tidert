@@ -86,7 +86,7 @@ func Load() Config {
 		ListenAddr:           getString("TIDE_MODAL_ADDR", ":8003"),
 		LogLevel:             getString("TIDE_MODAL_LOG_LEVEL", "info"),
 		DatabaseURL:          getString("TIDE_GATEWAY_DATABASE_URL", ""),
-		DBMaxConns:           int32(getInt("TIDE_MODAL_DB_MAX_CONNS", getInt("TIDE_GATEWAY_DB_MAX_CONNS", 0))),
+		DBMaxConns:           firstConns("TIDE_MODAL_DB_MAX_CONNS", "TIDE_GATEWAY_DB_MAX_CONNS"),
 		JWKSURL:              getString("TIDE_GATEWAY_AUTH_JWKS_URL", ""),
 		JWTIssuer:            getString("TIDE_GATEWAY_AUTH_ISSUER", "tide"),
 		JWTAcceptIssuers:     parseJSONStringList(getString("TIDE_GATEWAY_AUTH_ACCEPT_ISSUERS", "")),
@@ -134,6 +134,17 @@ func getString(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// firstConns returns the first of these settings that holds a usable number of
+// connections, 0 when none does.
+func firstConns(keys ...string) int32 {
+	for _, key := range keys {
+		if n, err := strconv.ParseInt(os.Getenv(key), 10, 32); err == nil && n > 0 {
+			return int32(n)
+		}
+	}
+	return 0
 }
 
 func getInt(key string, def int) int {
