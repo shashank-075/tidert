@@ -148,11 +148,12 @@ func TestSettings_MaxParallelQueuesTheRest(t *testing.T) {
 				queued++
 			}
 		}
-		if queued == 4 {
+		// A run counts as started once its work began: its status changes a moment before.
+		if queued == 4 && now.Load() == 2 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("4 runs should wait their turn, %d do", queued)
+			t.Fatalf("2 runs should work and 4 wait their turn: %d work, %d wait", now.Load(), queued)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
