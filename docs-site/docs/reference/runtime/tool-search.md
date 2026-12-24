@@ -161,6 +161,7 @@ tool_search:
     url: https://gateway.example.com/v1/decisions
     model: jev-1.13.0
     api_key_env: TIDE_DECISION_KEY         # the variable holding the key
+    user_token: false                      # true: your own gateway, one token per user
     candidates: 20
     timeout: 2s
 ```
@@ -207,6 +208,12 @@ It speaks the System One protocol, so any compatible service works:
 |---|---|
 | `https://<your-gateway>/v1/decisions` | Your TideRT gateway: usage, quotas and keys stay in one place. The gateway forwards to Cloudflare Workers AI (Clef) or to any System One service declared as a provider with `compat: systemone`. |
 | `https://api.typesafe.ai/v1/systemone` | TypeSafe's Jev directly. |
+
+With your own gateway, set `user_token: true` and turn on
+`auth.gateway_tokens`: each request then carries the token the runtime signs for
+the user, as model calls do, and the gateway files its cost under that user. No
+shared key is needed. Leave it off for any other service: it would receive your
+users' tokens.
 
 Failures never reach the agent. An error, an answer that is not JSON or has no
 probabilities, a panic in the client, or no answer within `timeout`: the search

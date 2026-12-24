@@ -21,6 +21,7 @@ const ContentTypeImage = llm.ContentTypeImage
 const ContentTypeText = llm.ContentTypeText
 const ContentTypeVideo = llm.ContentTypeVideo
 
+var FreshJWT = llm.FreshJWT
 var NewClient = llm.NewClient
 var NormalizeTextToolCalls = llm.NormalizeTextToolCalls
 

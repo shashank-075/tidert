@@ -412,6 +412,7 @@ descriptions to `url`.
 | `tool_search.decision.url` | | A decision endpoint: your gateway's `/v1/decisions`, or another compatible one. |
 | `tool_search.decision.model` | | Model at that endpoint. |
 | `tool_search.decision.api_key_env` | | Name of the environment variable holding its key. The key itself never goes in the file. |
+| `tool_search.decision.user_token` | `false` | Send the token the runtime signs for the user ([`auth.gateway_tokens`](#gateway-tokens)) instead of the key, so your gateway files the request under that user. Only for your own gateway. |
 | `tool_search.decision.candidates` | `20` | Best results it reorders. |
 | `tool_search.decision.timeout` | `2s` | Longest wait; past it the search keeps its own order. |
 
@@ -424,6 +425,7 @@ The decision model the [guard](../language/43-guard.md) asks.
 | `guard.decision.url` | | A decision endpoint, as for tool search. |
 | `guard.decision.model` | | Model at that endpoint. |
 | `guard.decision.api_key_env` | | Name of the environment variable holding its key. |
+| `guard.decision.user_token` | `false` | Send the token the runtime signs for the user ([`auth.gateway_tokens`](#gateway-tokens)) instead of the key, so your gateway files the request under that user. Only for your own gateway. |
 | `guard.decision.timeout` | `2s` | Longest wait; past it the guard's `on_failure` applies. |
 
 ## `replay`

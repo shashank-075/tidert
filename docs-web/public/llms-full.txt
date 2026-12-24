@@ -3301,6 +3301,7 @@ descriptions to `url`.
 | `tool_search.decision.url` | | A decision endpoint: your gateway's `/v1/decisions`, or another compatible one. |
 | `tool_search.decision.model` | | Model at that endpoint. |
 | `tool_search.decision.api_key_env` | | Name of the environment variable holding its key. The key itself never goes in the file. |
+| `tool_search.decision.user_token` | `false` | Send the token the runtime signs for the user ([`auth.gateway_tokens`](#gateway-tokens)) instead of the key, so your gateway files the request under that user. Only for your own gateway. |
 | `tool_search.decision.candidates` | `20` | Best results it reorders. |
 | `tool_search.decision.timeout` | `2s` | Longest wait; past it the search keeps its own order. |
 
@@ -3313,6 +3314,7 @@ The decision model the [guard](/docs/language/guard) asks.
 | `guard.decision.url` | | A decision endpoint, as for tool search. |
 | `guard.decision.model` | | Model at that endpoint. |
 | `guard.decision.api_key_env` | | Name of the environment variable holding its key. |
+| `guard.decision.user_token` | `false` | Send the token the runtime signs for the user ([`auth.gateway_tokens`](#gateway-tokens)) instead of the key, so your gateway files the request under that user. Only for your own gateway. |
 | `guard.decision.timeout` | `2s` | Longest wait; past it the guard's `on_failure` applies. |
 
 ## `replay`
@@ -12903,6 +12905,7 @@ guard:
     url: https://gateway.example.com/v1/decisions
     model: jev-1.13.0
     api_key_env: TIDE_DECISION_KEY     # the variable holding the key
+    user_token: false                  # true: your own gateway, one token per user
     timeout: 2s
 ```
 
@@ -18257,6 +18260,7 @@ tool_search:
     url: https://gateway.example.com/v1/decisions
     model: jev-1.13.0
     api_key_env: TIDE_DECISION_KEY         # the variable holding the key
+    user_token: false                      # true: your own gateway, one token per user
     candidates: 20
     timeout: 2s
 ```
@@ -18303,6 +18307,12 @@ It speaks the System One protocol, so any compatible service works:
 |---|---|
 | `https://<your-gateway>/v1/decisions` | Your TideRT gateway: usage, quotas and keys stay in one place. The gateway forwards to Cloudflare Workers AI (Clef) or to any System One service declared as a provider with `compat: systemone`. |
 | `https://api.typesafe.ai/v1/systemone` | TypeSafe's Jev directly. |
+
+With your own gateway, set `user_token: true` and turn on
+`auth.gateway_tokens`: each request then carries the token the runtime signs for
+the user, as model calls do, and the gateway files its cost under that user. No
+shared key is needed. Leave it off for any other service: it would receive your
+users' tokens.
 
 Failures never reach the agent. An error, an answer that is not JSON or has no
 probabilities, a panic in the client, or no answer within `timeout`: the search

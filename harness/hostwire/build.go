@@ -62,7 +62,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 	}
 	if h.Config != nil {
 		d := h.Config.Guard.Decision
-		eng.Guard = newGuard(decisionModel{Use: "guard", URL: d.URL, Model: d.Model, Env: d.APIKeyEnv}, d.Timeout)
+		eng.Guard = newGuard(decisionModel{Use: "guard", URL: d.URL, Model: d.Model, Env: d.APIKeyEnv, UserToken: d.UserToken}, d.Timeout)
 	}
 	eng.PathPolicies = h.PathPolicies
 	eng.MiddlewareCustomFactory = h.Middleware
@@ -74,7 +74,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 	}
 	if h.Config != nil {
 		d := h.Config.ToolSearch.Decision
-		if rr, ok := decisionReranker(d.Enabled, decisionModel{Use: "tool search", URL: d.URL, Model: d.Model, Env: d.APIKeyEnv}); ok {
+		if rr, ok := decisionReranker(d.Enabled, decisionModel{Use: "tool search", URL: d.URL, Model: d.Model, Env: d.APIKeyEnv, UserToken: d.UserToken}); ok {
 			contextBuilder.Reranker = rr
 			contextBuilder.RerankCandidates = h.Config.ToolSearch.Decision.Candidates
 			contextBuilder.RerankTimeout = h.Config.ToolSearch.Decision.Timeout

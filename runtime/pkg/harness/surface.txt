@@ -433,6 +433,7 @@ llm internal/infrastructure/llm
 	ContentTypeImage
 	ContentTypeText
 	ContentTypeVideo
+	FreshJWT
 	NewClient
 	NormalizeTextToolCalls
 	ToolSpec

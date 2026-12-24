@@ -945,6 +945,9 @@ type GuardDecision struct {
 	Model string `koanf:"model"`
 	// APIKeyEnv names the environment variable holding the key; the key itself never goes in the config file.
 	APIKeyEnv string `koanf:"api_key_env"`
+	// UserToken sends the token the runtime signs for the user (auth.gateway_tokens) instead of the key, so the
+	// gateway files the request under that user. Only for your own gateway: never send users' tokens to another service.
+	UserToken bool `koanf:"user_token"`
 	// Timeout bounds the wait for the model; past it on_failure applies (default 2s).
 	Timeout time.Duration `koanf:"timeout"`
 }
@@ -965,6 +968,9 @@ type ToolSearchDecision struct {
 	Model string `koanf:"model"`
 	// APIKeyEnv names the environment variable holding the key; the key itself never goes in the config file.
 	APIKeyEnv string `koanf:"api_key_env"`
+	// UserToken sends the token the runtime signs for the user (auth.gateway_tokens) instead of the key, so the
+	// gateway files the request under that user. Only for your own gateway: never send users' tokens to another service.
+	UserToken bool `koanf:"user_token"`
 	// Candidates is how many of the best results the model reorders (default 20).
 	Candidates int `koanf:"candidates"`
 	// Timeout bounds the wait for the model; past it the search keeps its own order (default 2s).

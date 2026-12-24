@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	"github.com/tidert/tidert/runtime/pkg/harness/llm"
 )
 
 // Question is one typed question of a request.
@@ -44,10 +46,22 @@ type SystemOne struct {
 	URL string
 	// APIKey is sent as a bearer token. It is never logged nor returned in an error.
 	APIKey string
+	// UserToken sends the token of the user the turn runs for, when the context has one, instead of APIKey.
+	UserToken bool
 	// Model names the decision model used when a request names none, for example jev-1.13.0.
 	Model string
 	// HTTP is the client used; nil uses http.DefaultClient. The caller's context bounds every request.
 	HTTP *http.Client
+}
+
+// bearer is what the request is authorized with. The user's token is renewed first: a long turn can outlive it.
+func (s *SystemOne) bearer(ctx context.Context) string {
+	if s.UserToken {
+		if token := llm.FreshJWT(llm.UserJWTFromContext(ctx)); token != "" {
+			return token
+		}
+	}
+	return s.APIKey
 }
 
 // maxAnswerBytes bounds what is read of an answer; a real one is a few hundred bytes.
@@ -74,8 +88,8 @@ func (s *SystemOne) Ask(ctx context.Context, model string, state any, questions 
 		return nil, err
 	}
 	req.Header.Set("content-type", "application/json")
-	if s.APIKey != "" {
-		req.Header.Set("authorization", "Bearer "+s.APIKey)
+	if key := s.bearer(ctx); key != "" {
+		req.Header.Set("authorization", "Bearer "+key)
 	}
 	client := s.HTTP
 	if client == nil {
