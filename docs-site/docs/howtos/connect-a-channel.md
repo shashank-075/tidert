@@ -188,6 +188,8 @@ take only a template, a message that the platform approved before. Give one with
 - If the person wrote recently, your message goes out and the template is not used.
 - If not, the template goes out, and your message is `waiting`. It is sent as soon as they write, before the answer to
   what they wrote. A message that waits for more than 7 days is deleted.
+- The template goes out once per window: the messages that follow wait behind the same one.
+- If the platform cannot deliver the template, your message keeps waiting, and its `error` says why.
 - Without a template, the message is `failed`.
 - With a template and no text or file, the template is always sent.
 

@@ -26,12 +26,17 @@ func closedFor(caps channel.Capabilities, link *cq.Link) (since time.Time, close
 	return since, link.Heard.Before(since)
 }
 
-// hold invites the person to write with the template of a message, and keeps the message until they do.
+// hold invites the person to write with the template of a message, and keeps the message until they do. One invitation is
+// enough for all that waits: a person is not sent the template again within a window.
 func (h *Host) hold(ctx context.Context, it *cq.Item, out outbound, since time.Time, send func(channel.Message, string) error) error {
 	if out.Template == nil {
 		return channel.Errorf(channel.CodeClosed, "the person has not written recently enough for a free message: send a template")
 	}
-	if out.Parts > 0 {
+	invited, err := h.queue.Invited(ctx, it.Instance, it.Sender, since)
+	if err != nil {
+		return channel.Temporary(0, "the messages that wait could not be read: %v", err)
+	}
+	if out.Parts > 0 && !invited {
 		if err := send(channel.Message{Type: channel.MessageTemplate, Template: out.Template}, it.Key+":template"); err != nil {
 			return err
 		}
@@ -85,6 +90,10 @@ func (h *Host) undelivered(ctx context.Context, it cq.Item, s *channel.Status) (
 		if it.Attempts < 3 {
 			return nil, channel.Temporary(time.Second, "no message with this id yet")
 		}
+		return nil, nil
+	}
+	if lost.Held {
+		h.set.Plugin.Log.Warn("channel: the platform did not deliver an invitation, and the message still waits", "instance", it.Instance, "item", lost.ID, "err", s.Error)
 		return nil, nil
 	}
 	h.set.Plugin.Log.Warn("channel: the platform did not deliver a message", "instance", it.Instance, "item", lost.ID, "err", s.Error)

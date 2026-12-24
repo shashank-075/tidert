@@ -94,6 +94,47 @@ func TestAMessageThePlatformLostIsFailed(t *testing.T) {
 	}
 }
 
+func TestAMessageOutlivesItsInvitation(t *testing.T) {
+	t.Parallel()
+	q, ctx := newStore(t), context.Background()
+	if _, err := q.Add(ctx, out("sam", "news")); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Now().Add(-24 * time.Hour)
+	invited := func(sender string, since time.Time, want bool) {
+		t.Helper()
+		if got, err := q.Invited(ctx, "one", sender, since); got != want || err != nil {
+			t.Fatalf("%s invited: %v, %v; want %v", sender, got, err, want)
+		}
+	}
+	it := claim(t, q, cq.Outbound, time.Minute)[0]
+	it.MessageID = "template-1"
+	invited("sam", day, false)
+	if held, err := q.Hold(ctx, it, day); !held || err != nil {
+		t.Fatal(held, err)
+	}
+	invited("sam", day, true)
+	invited("ana", day, false)
+	invited("sam", time.Now().Add(time.Minute), false)
+
+	if lost, err := q.Undelivered(ctx, "one", "template-1", "refused"); err != nil || lost == nil || !lost.Held {
+		t.Fatalf("a lost invitation: %+v, %v", lost, err)
+	}
+	invited("sam", day, false)
+	if o, err := q.Outcomes(ctx, "one", []string{"news"}); err != nil || !o[0].Held || o[0].Failed || o[0].Reason != "refused" {
+		t.Fatalf("outcome: %+v, %v", o, err)
+	}
+	if err := q.SaveLink(ctx, cq.Link{Instance: "one", Sender: "sam", UserID: "sam"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Heard(ctx, "one", "sam", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := claim(t, q, cq.Outbound, time.Minute); len(got) != 1 || string(got[0].Payload) != "news" {
+		t.Fatalf("once the person wrote: %+v", got)
+	}
+}
+
 func TestPurgeForgetsWhatWasHeldTooLong(t *testing.T) {
 	t.Parallel()
 	q, ctx := newStore(t), context.Background()

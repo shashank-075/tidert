@@ -313,14 +313,29 @@ func (s *Store) Undelivered(ctx context.Context, instance, messageID, reason str
 		return nil, nil
 	}
 	var rows []row
-	err := s.db.WithContext(ctx).Model(&rows).Clauses(clause.Returning{}).
-		Where("instance = ? AND message_id = ? AND message_id <> '' AND state IN ('done', 'failed', 'held')", instance, messageID).
-		Updates(map[string]any{"state": itemFailed, "last_error": reason, "ended_at": time.Now().UTC()}).Error
+	named := func() *gorm.DB {
+		return s.db.WithContext(ctx).Model(&rows).Clauses(clause.Returning{}).Where("instance = ? AND message_id = ? AND message_id <> ''", instance, messageID)
+	}
+	// Without its message id, a held item no longer counts as an invitation: the next one is sent again.
+	err := named().Where("state = 'held'").Updates(map[string]any{"message_id": "", "last_error": reason}).Error
+	stillHeld := err == nil && len(rows) > 0
+	if err == nil && !stillHeld {
+		err = named().Where("state IN ('done', 'failed')").Updates(map[string]any{"state": itemFailed, "last_error": reason, "ended_at": time.Now().UTC()}).Error
+	}
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
 	it := rows[0].item()
+	it.Held = stillHeld
 	return &it, nil
+}
+
+func (s *Store) Invited(ctx context.Context, instance, sender string, since time.Time) (bool, error) {
+	var ids []uint64
+	err := s.db.WithContext(ctx).Model(&row{}).
+		Where("instance = ? AND sender = ? AND state = 'held' AND message_id <> '' AND created_at >= ?", instance, sender, since.UTC()).
+		Limit(1).Pluck("id", &ids).Error
+	return len(ids) > 0, err
 }
 
 func timeOf(t *time.Time) time.Time {

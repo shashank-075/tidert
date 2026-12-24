@@ -129,6 +129,7 @@ func (h *Host) told(ctx context.Context, instance, id string) (*Told, error) {
 			return t, nil
 		case o.Held:
 			t.State = TellWaiting
+			t.Reason = cmp.Or(t.Reason, o.Reason)
 		case !o.Done && t.State != TellWaiting:
 			t.State = TellQueued
 		}

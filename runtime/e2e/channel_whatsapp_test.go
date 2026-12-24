@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -164,17 +165,27 @@ func TestChannelWhatsApp(t *testing.T) {
 		t.Fatalf("send with a template: %d %v", code, out)
 	}
 	waitFor(t, "the message to be held", func() bool { s, _ := state("r1"); return s == "waiting" })
-	templates := 0
-	mu.Lock()
-	for _, b := range sent {
-		if tpl, _ := b["template"].(map[string]any); str(tpl["name"]) == "news" && b["to"] == "447700900123" {
-			templates++
+	invitations := func() (ids []string) {
+		mu.Lock()
+		defer mu.Unlock()
+		for i, b := range sent {
+			if tpl, _ := b["template"].(map[string]any); str(tpl["name"]) == "news" && b["to"] == "447700900123" {
+				ids = append(ids, fmt.Sprintf("wamid.out%d", i+1))
+			}
 		}
+		return ids
 	}
-	mu.Unlock()
-	if templates != 1 || to("moved to 21:00") != "" {
-		t.Errorf("the template was sent %d times, the message to %q", templates, to("moved to 21:00"))
+	// What follows waits behind the same invitation.
+	next := maps.Clone(reminder)
+	next["text"], next["client_message_id"] = "Doors open at 19:00", "r2"
+	rt.do(owner, "POST", messages, next)
+	waitFor(t, "the next message to be held", func() bool { s, _ := state("r2"); return s == "waiting" })
+	if n := len(invitations()); n != 1 || to("moved to 21:00") != "" {
+		t.Fatalf("the template was sent %d times, the message to %q", n, to("moved to 21:00"))
 	}
+	// WhatsApp could not deliver the invitation. The person may write all the same.
+	post(fmt.Sprintf(`"statuses":[{"id":%q,"status":"failed","timestamp":"1798000000","recipient_id":"447700900123","errors":[{"code":131042,"title":"Payment issue"}]}]`, invitations()[0]))
+	waitFor(t, "the app to be able to read why", func() bool { s, why := state("r1"); return s == "waiting" && strings.Contains(why, "Payment issue") })
 	say("wamid.4", `"from":"447700900123"`, "what news")
 	waitFor(t, "the message, then the answer", func() bool { return to("what news") != "" })
 	if s, _ := state("r1"); s != "sent" || to("moved to 21:00") != "447700900123" {

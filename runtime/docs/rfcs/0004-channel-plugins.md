@@ -311,7 +311,8 @@ An answer typed as text ("yes", "1") is accepted when the channel has no buttons
   `message.failed`.
 - When the platform allows free messages only within a window (`reply_window_seconds`), a message
   the app sends too late is held, and the `template` given with it is sent to invite the person to write. It is
-  delivered when they do.
+  delivered when they do. One template is sent per window, whatever the number of messages held. If the platform
+  cannot deliver it, the messages stay held.
 - One conversation is processed in order; different conversations in parallel.
 
 ## 10. Security and operation
