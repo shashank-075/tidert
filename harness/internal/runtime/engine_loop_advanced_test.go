@@ -13,6 +13,7 @@ import (
 	"time"
 
 	runtimepkg "github.com/tidert/tidert/harness/internal/runtime"
+	"github.com/tidert/tidert/harness/internal/runtime/decision"
 	"github.com/tidert/tidert/runtime/pkg/harness/appmgr"
 	"github.com/tidert/tidert/runtime/pkg/harness/llm"
 	"github.com/tidert/tidert/runtime/pkg/harness/schema"
@@ -335,6 +336,32 @@ func TestAdvanced_DispatcherCarriesAppAndUser(t *testing.T) {
 		if inv.UserID != "tagged-user" {
 			t.Errorf("Dispatch UserID = %q want tagged-user (call=%s)", inv.UserID, inv.CallID)
 		}
+	}
+}
+
+type callerDispatcher struct{ from []decision.Caller }
+
+func (d *callerDispatcher) Dispatch(ctx context.Context, _ runtimepkg.ToolInvocation) runtimepkg.ToolOutcome {
+	d.from = append(d.from, decision.CallerFrom(ctx))
+	return runtimepkg.ToolOutcome{Status: "completed"}
+}
+
+// A tool search asks the decision model from inside a tool call: the call must know whose turn it is.
+func TestAdvanced_AToolCallKnowsTheTurnItsDecisionsAreFor(t *testing.T) {
+	apps := &stubApps{app: okApp(t, "", "", schema.Brain{Provider: "openai", Model: "gpt-4o-mini"})}
+	lc := &stubLLM{responses: []*llm.ChatResponse{{ToolCalls: []llm.ChatToolCall{{ID: "c1", Name: "t"}}}, {Content: "done"}}}
+	disp := &callerDispatcher{}
+	e := newEngine(t, apps, newProjectingSessions("sess-1"), lc)
+	e.Dispatcher = disp
+	e.Tools = loopTools()
+	if _, err := e.Run(context.Background(), runtimepkg.TurnInput{AppID: "shop", SessionID: "sess-1", UserID: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(disp.from) != 1 {
+		t.Fatalf("%d calls, want 1", len(disp.from))
+	}
+	if c := disp.from[0]; c.AppID != "shop" || c.SessionID != "sess-1" || c.AgentID == "" {
+		t.Fatalf("caller = %+v", c)
 	}
 }
 

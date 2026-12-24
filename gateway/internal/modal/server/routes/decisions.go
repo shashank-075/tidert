@@ -67,12 +67,14 @@ func (h *DecisionsHandler) Decide(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(quota.BilledToTheEnd(r.Context()), time.Duration(timeout)*time.Second)
 	defer cancel()
+	started := time.Now()
 	resolved, err := h.Registry.ResolveDecision(ctx, req.Model)
 	if err != nil {
 		if modal.IsUnsupported(err) {
 			writeJSON(w, http.StatusBadRequest, errPayload("model_unsupported", err.Error()))
 			return
 		}
+		h.recordFailure(r, req.Model, err, time.Since(started))
 		writeJSON(w, http.StatusBadRequest, errPayload("model_resolve_failed", err.Error()))
 		return
 	}
@@ -85,9 +87,10 @@ func (h *DecisionsHandler) Decide(w http.ResponseWriter, r *http.Request) {
 	}) {
 		return
 	}
-	started := time.Now()
+	started = time.Now()
 	out, err := resolved.Provider.Decide(ctx, resolved.RealModelID, resolved.APIKey, modal.DecideRequest{State: req.State, Questions: req.Questions, Images: req.Images, BaseURL: resolved.BaseURL})
 	if err != nil {
+		h.recordFailure(r, req.Model, err, time.Since(started))
 		writeUpstreamImageError(w, err)
 		return
 	}
@@ -123,6 +126,7 @@ func (h *DecisionsHandler) recordUsage(r *http.Request, alias string, out *modal
 		Attempts:             1,
 	}
 	c.bill(&e)
+	setCaller(&e, r)
 	h.Recorder.Record(e)
 	if h.GlobalCost != nil && c.charge.Upstream > 0 {
 		h.GlobalCost.Record(c.charge.Upstream)
@@ -130,4 +134,27 @@ func (h *DecisionsHandler) recordUsage(r *http.Request, alias string, out *modal
 	if h.Quota != nil && userID != "" {
 		quota.Settle(r.Context(), h.Quota, userID, []quota.Increment{{Metric: "requests", Delta: 1}, {Metric: "cost_usd", Delta: cost}})
 	}
+}
+
+// recordFailure records a decision that got no answer, at no cost. The caller may be gone, so the model is read without
+// its cancellation.
+func (h *DecisionsHandler) recordFailure(r *http.Request, alias string, err error, dur time.Duration) {
+	if h.Recorder == nil {
+		return
+	}
+	c := chargeMedia(context.WithoutCancel(r.Context()), modelsOf(h.Models), alias, func(models.Model) models.Usage { return models.Usage{} })
+	e := db.UsageEvent{
+		Provider:  c.provider,
+		Model:     *named(128, c.model),
+		Kind:      "decision",
+		LatencyMS: dur.Milliseconds(),
+		ServedBy:  "gateway-modal-go",
+		Attempts:  1,
+	}
+	if p, _ := auth.FromContext(r.Context()); p != nil {
+		e.UserID = p.UserID
+	}
+	setCaller(&e, r)
+	setFailure(r.Context(), &e, err)
+	h.Recorder.Record(e)
 }

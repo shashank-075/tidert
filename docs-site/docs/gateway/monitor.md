@@ -32,6 +32,10 @@ which the TideRT runtime sets for you and which any other client can send:
 
 The older `X-TideRT-` prefix is still accepted for each of them.
 
+Images, speech, videos, decisions and realtime sessions are filed by app,
+session, run, agent and end user, as chat is. A decision that gets no answer is
+recorded too, at no cost, with the reason.
+
 ## Overview
 
 ![Overview: spend, requests, tokens, active users and cache, with the live panel](/img/gateway/overview.webp)

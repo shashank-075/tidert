@@ -48,6 +48,10 @@ type SystemOne struct {
 	APIKey string
 	// UserToken sends the token of the user the turn runs for, when the context has one, instead of APIKey.
 	UserToken bool
+	// AppNamespace goes in front of the app's name, as on the model calls sent through the gateway.
+	AppNamespace string
+	// Role says what the runtime asks the model for, for example tool_search.
+	Role string
 	// Model names the decision model used when a request names none, for example jev-1.13.0.
 	Model string
 	// HTTP is the client used; nil uses http.DefaultClient. The caller's context bounds every request.
@@ -91,6 +95,7 @@ func (s *SystemOne) Ask(ctx context.Context, model string, state any, questions 
 	if key := s.bearer(ctx); key != "" {
 		req.Header.Set("authorization", "Bearer "+key)
 	}
+	s.nameCaller(ctx, req.Header)
 	client := s.HTTP
 	if client == nil {
 		client = http.DefaultClient

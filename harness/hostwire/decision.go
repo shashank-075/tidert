@@ -18,6 +18,8 @@ type decisionModel struct {
 	URL, Model, Env string
 	// UserToken sends the user's token instead of the key.
 	UserToken bool
+	// AppNamespace goes in front of the app's name in what the gateway records.
+	AppNamespace string
 }
 
 // open returns the client of the decision model, or nil when no URL is set. A missing key is reported, never guessed.
@@ -34,7 +36,7 @@ func (c decisionModel) open() *decision.SystemOne {
 		}
 	}
 	slog.Info(c.Use+": decision model on", "url", url, "model", c.Model)
-	return &decision.SystemOne{URL: url, APIKey: key, UserToken: c.UserToken, Model: c.Model, HTTP: &http.Client{Transport: decisionTransport}}
+	return &decision.SystemOne{URL: url, APIKey: key, UserToken: c.UserToken, AppNamespace: c.AppNamespace, Role: strings.ReplaceAll(c.Use, " ", "_"), Model: c.Model, HTTP: &http.Client{Transport: decisionTransport}}
 }
 
 // decisionTransport keeps enough open connections for many calls at once: net/http keeps two per host by default, and

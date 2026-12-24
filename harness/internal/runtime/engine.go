@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tidert/tidert/harness/internal/runtime/context/prompt"
+	"github.com/tidert/tidert/harness/internal/runtime/decision"
 	"github.com/tidert/tidert/harness/internal/runtime/flow"
 	"github.com/tidert/tidert/harness/internal/runtime/guard"
 	"github.com/tidert/tidert/harness/internal/runtime/projectsettings"
@@ -924,6 +925,7 @@ func (e *Engine) runPhases(
 	in TurnInput,
 ) (*TurnResult, hooks.Payload, error) {
 	ctx = llm.WithUserJWT(ctx, in.UserJWT)
+	ctx = decision.WithCaller(ctx, decision.Caller{AppID: in.AppID, SessionID: in.SessionID, AgentID: agentRunID(in.AgentRunID, agent.ID)})
 	if e.ModelWindowWarm != nil && in.UserJWT != "" {
 		e.ModelWindowWarm(in.UserJWT, agent.Brain.Model)
 	}

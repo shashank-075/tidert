@@ -208,8 +208,9 @@ It speaks the System One protocol, so any compatible service works:
 
 With your own gateway, set `user_token: true` and turn on
 `auth.gateway_tokens`: each request then carries the token the runtime signs for
-the user, as model calls do, and the gateway files its cost under that user. No
-shared key is needed. Leave it off for any other service: it would receive your
+the user, as model calls do, and the gateway files its cost under that user, the
+app, the session and the agent, with the role `tool_search`. No shared key is
+needed. Leave it off for any other service: it would receive your
 users' tokens.
 
 Failures never reach the agent. An error, an answer that is not JSON or has no

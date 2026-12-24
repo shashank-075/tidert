@@ -160,6 +160,7 @@ func (h *AudioHandler) recordUsage(ctx context.Context, r *http.Request, req *sp
 		Attempts:             1,
 	}
 	c.bill(&e)
+	setCaller(&e, r)
 	h.Recorder.Record(e)
 
 	if h.GlobalCost != nil && c.charge.Upstream > 0 {

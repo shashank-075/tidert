@@ -66,3 +66,31 @@ func TestDecisionModel_SendsTheUsersTokenOnlyWhenToldTo(t *testing.T) {
 		}
 	}
 }
+
+// The gateway shows what each app spends on decisions, so it is told which app, session and agent each one is for. Another
+// service is told nothing about them.
+func TestDecisionModel_NamesTheAppOnlyToTheGateway(t *testing.T) {
+	var sent http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = r.Header
+		_, _ = w.Write([]byte(`{"answers":{"tool":{"probabilities":{"pay":0.9}}}}`))
+	}))
+	defer srv.Close()
+	ctx := decision.WithCaller(llm.WithUserJWT(context.Background(), "token-of-ada"), decision.Caller{AppID: "shop", SessionID: "s-1", AgentID: "seller"})
+	for _, gateway := range []bool{true, false} {
+		rr, _ := decisionReranker(true, decisionModel{Use: "tool search", URL: srv.URL, UserToken: gateway, AppNamespace: "production"})
+		if _, err := rr.Rerank(ctx, "pay an invoice", []index.RerankCandidate{{FQN: "billing.pay", Name: "pay"}}); err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]string{
+			"X-Runtime-App-Id": "production/shop", "X-Runtime-Session-Id": "s-1", "X-Runtime-Agent-Id": "seller", "X-Runtime-Agent-Role": "tool_search",
+		} {
+			if !gateway {
+				want = ""
+			}
+			if got := sent.Get(name); got != want {
+				t.Errorf("gateway %v: %s = %q, want %q", gateway, name, got, want)
+			}
+		}
+	}
+}

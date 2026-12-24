@@ -232,6 +232,7 @@ func (h *VideosHandler) recordUsage(ctx context.Context, r *http.Request, modelA
 		Attempts:     1,
 	}
 	c.bill(&e)
+	setCaller(&e, r)
 	h.Recorder.Record(e)
 	if h.GlobalCost != nil && c.charge.Upstream > 0 {
 		h.GlobalCost.Record(c.charge.Upstream)
