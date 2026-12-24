@@ -769,6 +769,12 @@ func (PublicUsage) TableName() string { return "public_usage" }
 // PublicSignInCode is a one-time secret of a project's sign-in: a code sent by
 // e-mail (Target "email:<address>") or a redirect ticket (Target "ticket").
 // Only its HMAC is stored.
+type PublicUploadGrant struct {
+	Owner     string    `gorm:"size:255;primaryKey"`
+	Hash      string    `gorm:"size:64;primaryKey"`
+	GrantedAt time.Time `gorm:"not null;index"`
+}
+
 type PublicSignInCode struct {
 	ID        string    `gorm:"size:64;primaryKey"`
 	ProjectID string    `gorm:"size:64;not null;index:idx_public_signin_target"`

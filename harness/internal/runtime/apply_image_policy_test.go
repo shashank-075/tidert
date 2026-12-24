@@ -81,7 +81,7 @@ func TestKeepRecentImages_OldPhotosLeaveAPointerToTheirFileInAttachments(t *test
 		{Role: "user", Content: "et celle-ci", Attachments: []sessionstore.BlobRef{photo("h3", "savon.jpg")}},
 	}
 	names := map[string]string{"h1": "the.jpg", "h2": "riz.jpg", "h3": "savon.jpg"}
-	out := keepRecentImages(msgs, 2, names)
+	out := keepRecentImages(msgs, 2, names, true)
 
 	if len(out[2].Attachments) != 1 || out[2].Attachments[0].Hash != "h3" {
 		t.Fatalf("the newest photo is sent: %+v", out[2])
@@ -95,8 +95,12 @@ func TestKeepRecentImages_OldPhotosLeaveAPointerToTheirFileInAttachments(t *test
 	if len(msgs[0].Attachments) != 3 || strings.Contains(msgs[0].Content, "attachments/") {
 		t.Fatal("the conversation itself is never changed")
 	}
-	if got := keepRecentImages(msgs, 0, names); len(got[0].Attachments) != 3 {
+	if got := keepRecentImages(msgs, 0, names, true); len(got[0].Attachments) != 3 {
 		t.Fatal("without a cap every photo stays, as before")
+	}
+	bare := keepRecentImages(msgs, 2, names, false)
+	if strings.Contains(bare[0].Content, "attachments/") || strings.Contains(bare[0].Content, "image tools") || !strings.Contains(bare[0].Content, "the.jpg") {
+		t.Fatalf("without a workspace there is no file to open, only the photo's name: %q", bare[0].Content)
 	}
 }
 

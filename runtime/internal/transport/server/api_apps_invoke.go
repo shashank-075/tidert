@@ -31,7 +31,7 @@ func (d *Daemon) invokeOneShotApp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req invokeOneShotRequest
-	if r.ContentLength > 0 {
+	if requestHasBody(r) {
 		if err := readJSONLenient(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return

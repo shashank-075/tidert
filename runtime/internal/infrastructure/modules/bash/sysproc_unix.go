@@ -7,6 +7,7 @@ import (
 	"syscall"
 
 	"github.com/tidert/tidert/runtime/internal/application/bgtask"
+	"github.com/tidert/tidert/runtime/internal/platform/procattr"
 )
 
 var (
@@ -21,6 +22,7 @@ const (
 
 func setSysProc(c *exec.Cmd) {
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	procattr.DieWithParent(c)
 }
 
 func killProcessTree(pid int) {

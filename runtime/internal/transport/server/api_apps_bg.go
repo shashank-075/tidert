@@ -113,6 +113,36 @@ func (d *Daemon) refreshChannelPlugins(ctx context.Context) {
 	resp.Body.Close()
 }
 
+func (d *Daemon) pauseTriggersInBackground(ctx context.Context, appID string, paused bool) {
+	if d.cfg.Background.OpsURL == "" || appID == "" {
+		return
+	}
+	action := "resume"
+	if paused {
+		action = "pause"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.cfg.Background.OpsURL+"/ops/triggers/"+action+"?app="+neturl.QueryEscape(appID), nil)
+	if err != nil {
+		return
+	}
+	opsTok := strings.TrimSpace(d.cfg.Background.OpsToken)
+	if opsTok == "" {
+		opsTok = strings.TrimSpace(os.Getenv("TIDE_BG_OPS_TOKEN"))
+	}
+	if opsTok != "" {
+		req.Header.Set("Authorization", "Bearer "+opsTok)
+	}
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		d.logger.Warn("background: "+action+" triggers failed", slog.String("app", appID), slog.String("err", err.Error()))
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		d.logger.Warn("background: "+action+" triggers refused", slog.String("app", appID), slog.Int("status", resp.StatusCode))
+	}
+}
+
 func (d *Daemon) purgeTriggersFromBackground(ctx context.Context, appID string) {
 	if d.cfg.Background.OpsURL == "" || appID == "" {
 		return

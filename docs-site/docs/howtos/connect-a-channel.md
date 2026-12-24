@@ -212,7 +212,8 @@ The agent works in the person's conversation, with their rights, and its answer 
 ends with no text and no file, nothing is sent.
 
 - The turn waits behind the messages of the person, so it never cuts an answer.
-- `context` is added to what the agent knows of the person, for this turn only.
+- `context` is added to what the agent knows of the person, for this turn only. With the link's context it may hold
+  16 KB of JSON at most; more is refused with `422` on `context`.
 - While the agent waits for an approval or an answer, the request is refused with `409 answer_pending`. Ask again later
   with the same `client_message_id`. The agent waits for `approval_timeout` at most, one hour by default.
 - After that, the question stays open and your turns run. They never answer in the person's place: the person can still

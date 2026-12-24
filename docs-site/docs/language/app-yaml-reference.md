@@ -374,7 +374,7 @@ same fields.
 | `agents[].brain.config` | map | Connection settings: `api_key`, `base_url`, and what the backend reads. |
 | `agents[].brain.credential` | string or map | A stored credential instead of a key in `config`. |
 | `agents[].brain.temperature` | 0–2 | Sent to the model. |
-| `agents[].brain.max_tokens` | int > 0 | Longest answer, sent to the model. |
+| `agents[].brain.max_tokens` | int > 0 | Longest answer, sent to the model. Unset: up to 64,000, lowered to the room left in the context window. |
 | `agents[].brain.top_p` | 0–1 | Sent to the model. |
 | `agents[].brain.reasoning_effort` | string | Sent to the provider as is (`minimal`…`high` on OpenAI reasoning models). A conversation can change it. |
 | `agents[].brain.timeout` | seconds > 0 | Longest model call. |

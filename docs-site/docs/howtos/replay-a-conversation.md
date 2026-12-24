@@ -27,8 +27,17 @@ replays cost one atomic load per tool call. Turn them off with
 
 ## Run one
 
-1. Export the original conversation's session events, sub-agents included, one
-   JSON object per line.
+1. Export the original conversation's recording: its session events,
+   sub-agents included, one JSON object per line.
+
+   ```bash
+   curl -s "https://runtime.example.com/v1/conversations/$CONVERSATION/export?format=events" \
+     -H "Authorization: Bearer $KEY" -H "Runtime-User: $USER" > original.jsonl
+   ```
+
+   A caller exports only a conversation it may read. On the runtime's own
+   machine the same events are in `events.jsonl` under `sessions.root`, one
+   folder per conversation and per sub-agent.
 2. Look at the plan. Nothing is sent without `-yes`:
 
    ```bash
@@ -45,6 +54,7 @@ replays cost one atomic load per tool call. Turn them off with
      -runtime https://runtime.example.com -model openai/gpt-6-luna -yes
    ```
 
+`-agent` replays with another agent than the original's.
 Approvals are granted automatically. Run replays on a test organization: the
 model calls are real and cost money, and in live mode so are the tool calls.
 Pass `-mode recorded` for a recorded replay.

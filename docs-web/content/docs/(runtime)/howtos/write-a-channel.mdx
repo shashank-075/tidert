@@ -138,7 +138,9 @@ exits with `1` if one fails.
 ## 4. Install it
 
 Copy the directory to `~/.tide/channels/<name>/<version>/` and use it in an app as `channel: chatbox@1`
-([How to connect a messaging channel](/docs/howtos/connect-a-channel)).
+([How to connect a messaging channel](/docs/howtos/connect-a-channel)). `~/.tide` is the home of the user that runs
+`tide-background`; `TIDE_DATA_DIR` replaces it, and `TIDE_BG_CHANNELS_DIR` names the channels folder itself. The
+channels shipped with the runtime are in `channels/` beside the `tide-background` binary.
 
 To release a new version, raise `version` in `channel.yaml` and in `initialize`, and install it beside the former one.
 Apps on `chatbox@1` take the highest `1.x.y` when `tide-background` starts again. To change a channel that comes with the

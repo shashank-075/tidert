@@ -177,6 +177,7 @@ func (d *Daemon) enableApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, appMgrErrStatus(err), "enable_failed", err.Error())
 		return
 	}
+	d.pauseTriggersInBackground(r.Context(), appID, false)
 	writeJSON(w, http.StatusOK, map[string]any{"app_id": appID, "enabled": true})
 }
 
@@ -189,6 +190,7 @@ func (d *Daemon) disableApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, appMgrErrStatus(err), "disable_failed", err.Error())
 		return
 	}
+	d.pauseTriggersInBackground(r.Context(), appID, true)
 	writeJSON(w, http.StatusOK, map[string]any{"app_id": appID, "enabled": false})
 }
 

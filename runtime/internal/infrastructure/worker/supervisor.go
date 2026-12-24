@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/tidert/tidert/runtime/internal/platform/procattr"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 	"io"
 	"log/slog"
@@ -172,6 +173,7 @@ func (s *supervisor) spawnAndWait(ctx context.Context) error {
 		return fmt.Errorf("stderr pipe: %w", err)
 	}
 	configureProcAttr(cmd)
+	procattr.DieWithParent(cmd)
 
 	s.cmdMu.Lock()
 	s.cmd = cmd

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/tidert/tidert/runtime/internal/application/idempotency"
+	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/telemetry/turntrace"
 	"io"
 	"log/slog"
@@ -115,6 +116,9 @@ type Daemon struct {
 	workspaceLive   *workspaceLive
 	blobStore       *blobstore.Store
 	v1Uploads       v1UploadGrants
+	v1GrantWrites   sync.WaitGroup
+	v1GrantOnce     sync.Once
+	v1GrantQueue    chan []models.PublicUploadGrant
 	// objects are the buckets every file lives in: R2 in production, so no file stays on any server.
 	objects         objstore.Buckets
 	officeConverter *officeConverter

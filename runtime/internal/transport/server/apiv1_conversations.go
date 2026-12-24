@@ -43,12 +43,14 @@ var (
 )
 
 type v1Message struct {
-	ID        string  `json:"id"`
-	Seq       uint64  `json:"seq,omitempty"`
-	Role      string  `json:"role"`
-	Content   string  `json:"content"`
-	CreatedAt string  `json:"created_at,omitempty"`
-	From      *v1From `json:"from,omitempty"`
+	ID          string         `json:"id"`
+	Seq         uint64         `json:"seq,omitempty"`
+	Role        string         `json:"role"`
+	Content     string         `json:"content"`
+	Attachments []v1Attachment `json:"attachments,omitempty"`
+	CreatedAt   string         `json:"created_at,omitempty"`
+	From        *v1From        `json:"from,omitempty"`
+	ClientID    string         `json:"client_message_id,omitempty"`
 }
 
 // v1From names the agent that wrote a message another agent sent through
@@ -301,7 +303,7 @@ func (d *Daemon) v1LastError(sid string, after uint64, replies []v1Message) map[
 }
 
 func v1MessageOf(m sessionstore.Message) v1Message {
-	return v1Message{ID: strconv.FormatUint(m.Seq, 10), Seq: m.Seq, Role: m.Role, Content: m.Content, CreatedAt: v1Nano(m.TsUnixNano), From: v1FromOf(m.Author)}
+	return v1Message{ID: strconv.FormatUint(m.Seq, 10), Seq: m.Seq, Role: m.Role, Content: m.Content, Attachments: v1AttachmentsOut(m.Attachments), CreatedAt: v1Nano(m.TsUnixNano), From: v1FromOf(m.Author)}
 }
 
 func v1Nano(ns int64) string {
@@ -474,7 +476,7 @@ func (d *Daemon) v1GivenFiles(sid string, after uint64) []sessionstore.BlobRef {
 	return out
 }
 
-// v1TurnCalls lists the calls made after seq, in order, without their results. Nothing when the app hides its work.
+// v1TurnCalls lists the calls made or ended after seq, in order, without their results. Nothing when the app hides its work.
 func (d *Daemon) v1TurnCalls(sid string, after uint64, running bool) []map[string]any {
 	st, err := d.sessionStore.State(sid)
 	if err != nil || st == nil {
@@ -484,7 +486,7 @@ func (d *Daemon) v1TurnCalls(sid string, after uint64, running bool) []map[strin
 	st.RLock()
 	app := st.AppID
 	for _, c := range st.ToolCalls {
-		if c.StartedSeq > after {
+		if c.StartedSeq > after || c.CompletedSeq > after {
 			cp := *c
 			cp.Output, cp.UnifiedDiff, cp.PreviousContent, cp.NewContent, cp.Files = nil, "", "", "", nil
 			calls = append(calls, &cp)
@@ -681,15 +683,16 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 	case req.Agents != "" && req.Agents != "all":
 		v1Invalid(w, r, "agents", "omit or set to all")
 		return
-	case req.Stream && req.Message == "":
-		v1Invalid(w, r, "stream", "needs a message to answer")
+	case req.Stream && req.Message == "" && len(req.Attachments) == 0:
+		v1Invalid(w, r, "stream", "needs a message or attachments to answer")
 		return
 	case req.Stream && req.Wait > 0:
 		v1Invalid(w, r, "wait", "not with stream: the stream ends when the turn does")
 		return
 	}
 	mergedCtx := v1MergeClientContext(req.Context, req.Client)
-	if req.Message != "" && d.v1RefuseRestarting(w, r) {
+	opening := req.Message != "" || len(req.Attachments) > 0
+	if opening && d.v1RefuseRestarting(w, r) {
 		return
 	}
 	if !req.Stream {
@@ -739,7 +742,7 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.Workdir) != "" && d.v1PrincipalAllowsWorkdir(r.Context(), p) {
 		creator = creator.WithContext(withTrustedWorkdir(creator.Context()))
 	}
-	if req.Message != "" {
+	if opening {
 		creator = creator.WithContext(withFirstMessageFollowing(creator.Context()))
 	}
 	if req.Model != "" {
@@ -776,16 +779,16 @@ func (d *Daemon) v1CreateConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Stream {
 		family := req.Agents == "all" || r.URL.Query().Get("agents") == "all"
-		d.v1StreamFromStartOpts(w, r, made.SessionID, out, family, func() map[string]any {
-			_, fail := d.v1PostWithOpts(r, made.SessionID, req.Agent, req.Message, postOpts, mergedCtx, req.Focus, 0, files)
+		d.v1StreamFromStartOpts(w, r, made.SessionID, out, family, func() (map[string]any, map[string]any) {
+			res, fail := d.v1PostWithOpts(r, made.SessionID, req.Agent, req.Message, postOpts, mergedCtx, req.Focus, 0, files)
 			if fail != nil {
 				delete(fail, "status")
 			}
-			return fail
+			return res, fail
 		})
 		return
 	}
-	if req.Message != "" {
+	if opening {
 		res, fail := d.v1PostWithOpts(r, made.SessionID, req.Agent, req.Message, postOpts, mergedCtx, req.Focus, req.Wait, files)
 		if fail != nil {
 			delete(fail, "status")
@@ -1286,13 +1289,13 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	text := req.Content
 	field := "content"
-	if text == "" && req.Message != "" {
+	if text == "" {
 		text = req.Message
 		field = "message"
 	}
 	switch {
-	case strings.TrimSpace(text) == "":
-		v1Invalid(w, r, field, "required")
+	case strings.TrimSpace(text) == "" && len(req.Attachments) == 0:
+		v1Invalid(w, r, "message", "required, unless attachments are sent")
 		return
 	case len(text) > v1MaxContent:
 		v1Invalid(w, r, field, "at most 100000 characters")
@@ -1415,9 +1418,15 @@ func (d *Daemon) v1ListMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := st.Snapshot()
+	clientIDs := st.ClientMessageIDs()
 	d.noteMemoryActivity()
 	if include == "parts" || include == "all" {
 		data, next := d.v1BuildRichMessages(sid, agent, snap, after, limit)
+		for _, item := range data {
+			if seq, ok := item["seq"].(uint64); ok && clientIDs[seq] != "" {
+				item["client_message_id"] = clientIDs[seq]
+			}
+		}
 		out := d.v1ConversationViewWithSnap(r, sid, agent, &snap)
 		out["data"] = data
 		out["next_cursor"] = next
@@ -1427,14 +1436,16 @@ func (d *Daemon) v1ListMessages(w http.ResponseWriter, r *http.Request) {
 	var out []v1Message
 	more := false
 	for _, m := range d.v1History(sid, &snap) {
-		if m.Seq <= after || (m.Role != "user" && m.Role != "assistant") || strings.TrimSpace(m.Content) == "" {
+		if m.Seq <= after || (m.Role != "user" && m.Role != "assistant") || strings.TrimSpace(m.Content) == "" && len(m.Attachments) == 0 {
 			continue
 		}
 		if len(out) == limit {
 			more = true
 			break
 		}
-		out = append(out, v1MessageOf(m))
+		msg := v1MessageOf(m)
+		msg.ClientID = clientIDs[m.Seq]
+		out = append(out, msg)
 	}
 	var next any
 	if more {
@@ -1549,7 +1560,17 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		maxReason = v1MaxContent
 	}
 	if len(reason) > maxReason {
-		v1Invalid(w, r, "reason", "at most "+strconv.Itoa(maxReason)+" characters")
+		field := "reason"
+		switch {
+		case req.Reason != "":
+		case req.Answer != nil:
+			field = "answer"
+		case req.Output != nil:
+			field = "output"
+		case req.Error != "":
+			field = "error"
+		}
+		v1Invalid(w, r, field, "at most "+strconv.Itoa(maxReason)+" characters")
 		return
 	}
 	if d.sessionStore != nil {

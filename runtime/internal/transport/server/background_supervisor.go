@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/tidert/tidert/runtime/internal/application/background/channels"
 	"github.com/tidert/tidert/runtime/internal/platform/config"
+	"github.com/tidert/tidert/runtime/internal/platform/procattr"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 	"io"
 	"log/slog"
@@ -139,6 +140,7 @@ func (d *Daemon) superviseBackground(ctx context.Context, binary string, env []s
 		}
 		cmd.WaitDelay = backgroundStopGrace
 		cmd.Env = env
+		procattr.DieWithParent(cmd)
 		cmd.Stdout = os.Stderr
 		cmd.Stderr = os.Stderr
 

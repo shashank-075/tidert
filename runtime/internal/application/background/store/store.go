@@ -226,7 +226,7 @@ func (s *Store) GetTrigger(ctx context.Context, id string) (Trigger, error) {
 }
 
 func (s *Store) ListTriggers(ctx context.Context, appID string) ([]Trigger, error) {
-	q := s.db.WithContext(ctx).Where("enabled = ?", true)
+	q := s.db.WithContext(ctx).Where("enabled = ? AND app_paused = ?", true, false)
 	if appID != "" {
 		q = q.Where("app_id = ?", appID)
 	}
@@ -237,4 +237,8 @@ func (s *Store) ListTriggers(ctx context.Context, appID string) ([]Trigger, erro
 func (s *Store) SetCursor(ctx context.Context, triggerID, cursor string) error {
 	return s.db.WithContext(ctx).Model(&Trigger{}).
 		Where("id = ?", triggerID).Update("cursor", cursor).Error
+}
+
+func (s *Store) SetAppPaused(ctx context.Context, appID string, paused bool) error {
+	return s.db.WithContext(ctx).Model(&Trigger{}).Where("app_id = ?", appID).Update("app_paused", paused).Error
 }

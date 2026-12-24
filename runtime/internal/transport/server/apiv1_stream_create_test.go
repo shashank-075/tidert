@@ -28,7 +28,7 @@ func TestV1StreamFromStart_OneRequestCarriesTheConversationThenItsTurn(t *testin
 			t.Error(err)
 		}
 	}
-	start := func() map[string]any {
+	start := func() (map[string]any, map[string]any) {
 		add(sessionstore.Event{Type: sessionstore.EventUserMessage, Message: &sessionstore.MessagePayload{Role: "user", Content: "hello"}})
 		go func() {
 			add(sessionstore.Event{Type: sessionstore.EventTurnStarted, Turn: &sessionstore.TurnPayload{TurnID: "t"}})
@@ -36,10 +36,10 @@ func TestV1StreamFromStart_OneRequestCarriesTheConversationThenItsTurn(t *testin
 			add(sessionstore.Event{Type: sessionstore.EventAssistantMessage, Message: &sessionstore.MessagePayload{Role: "assistant", Content: "Hi there"}})
 			add(sessionstore.Event{Type: sessionstore.EventTurnEnded, Turn: &sessionstore.TurnPayload{TurnID: "t", Status: "completed"}})
 		}()
-		return nil
+		return map[string]any{"message": map[string]any{"id": "1", "client_message_id": "c1", "role": "user", "queued": false}}, nil
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		d.v1StreamFromStart(w, r, "conv-new", map[string]any{"id": "conv-new", "agent": "shop"}, start)
+		d.v1StreamFromStart(w, r, "conv-new", map[string]any{"id": "conv-new", "agent": "shop", "status": "idle"}, start)
 	}))
 	defer srv.Close()
 	res, err := http.Post(srv.URL, "application/json", nil)
@@ -77,6 +77,9 @@ func TestV1StreamFromStart_OneRequestCarriesTheConversationThenItsTurn(t *testin
 	if first["id"] != "conv-new" {
 		t.Fatalf("the first event names the conversation: %v", first)
 	}
+	if m, _ := first["message"].(map[string]any); first["status"] != "running" || m["id"] != "1" || m["client_message_id"] != "c1" {
+		t.Fatalf("the first event says the turn runs and names the message sent, as on a follow-up: %v", first)
+	}
 }
 
 func TestV1StreamFromStart_AMessageThatCannotBeSentEndsTheStreamWithItsError(t *testing.T) {
@@ -86,8 +89,8 @@ func TestV1StreamFromStart_AMessageThatCannotBeSentEndsTheStreamWithItsError(t *
 	d.sessionStore, d.sessionPaths = bus, paths
 	d.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		d.v1StreamFromStart(w, r, "conv-x", map[string]any{"id": "conv-x"}, func() map[string]any {
-			return map[string]any{"code": "busy", "message": "the agent is busy"}
+		d.v1StreamFromStart(w, r, "conv-x", map[string]any{"id": "conv-x"}, func() (map[string]any, map[string]any) {
+			return nil, map[string]any{"code": "busy", "message": "the agent is busy"}
 		})
 	}))
 	defer srv.Close()

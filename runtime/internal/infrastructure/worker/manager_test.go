@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -357,4 +359,62 @@ func TestManager_PickDoesNotWaitForAnUnknownKind(t *testing.T) {
 	if time.Since(start) > time.Second {
 		t.Fatal("Pick waited for a kind nobody spawns")
 	}
+}
+
+func TestManager_StopEndsAPoolThatWasStillStarting(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc")
+	}
+	exe := buildDummyWorker(t)
+	m := NewManager(quietLogger())
+	_ = m.Start()
+
+	spawned := make(chan error, 1)
+	go func() {
+		spawned <- m.Spawn(context.Background(), Spec{
+			Kind: "late", Binary: exe, Count: 1, StartTimeout: 10 * time.Second,
+			Env: map[string]string{"DUMMY_STARTUP_DELAY_MS": "800"},
+		})
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(running(exe)) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(running(exe)) == 0 {
+		t.Fatal("the worker never started")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := m.Stop(ctx); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if left := running(exe); len(left) > 0 {
+		for _, pid := range left {
+			if p, err := os.FindProcess(pid); err == nil {
+				_ = p.Kill()
+			}
+		}
+		t.Fatalf("workers %v still run once Stop has returned", left)
+	}
+	if err := <-spawned; !errors.Is(err, ErrManagerStopped) {
+		t.Fatalf("a pool that started during stop was kept: %v", err)
+	}
+}
+
+func running(exe string) []int {
+	entries, _ := os.ReadDir("/proc")
+	var pids []int
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		if target, err := os.Readlink("/proc/" + e.Name() + "/exe"); err == nil && target == exe {
+			if b, err := os.ReadFile("/proc/" + e.Name() + "/stat"); err == nil && !strings.Contains(string(b), ") Z ") {
+				pids = append(pids, pid)
+			}
+		}
+	}
+	return pids
 }

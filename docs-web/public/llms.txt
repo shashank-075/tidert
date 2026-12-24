@@ -112,7 +112,7 @@
 
 - [How-tos](https://tidert.dev/docs/howtos): Task-oriented recipes.
 - [Let agents talk to each other](https://tidert.dev/docs/howtos/agents-talk-to-each-other): An agent can hand a task to the agent of another app, and get the answer back without waiting for it.
-- [Attach files to a chat session](https://tidert.dev/docs/howtos/attach-files-to-chat): The chat composer ships with a paperclip menu that lets the user drag-drop or pick files for the current message.
+- [Attach files to a chat session](https://tidert.dev/docs/howtos/attach-files-to-chat): A user sends files with a message: a photo, a PDF, a spreadsheet, a source file. TideRT stores each file once, passes its content to the agent's model in the form that model can read, and, when the conversation has a working directory, copies it there so the agent can open it again later.
 - [Build a coding assistant](https://tidert.dev/docs/howtos/build-a-coding-assistant): A coding agent that reads your repository, plans, edits files, runs commands and commits, from the terminal or from your own IDE.
 - [How to connect a messaging channel](https://tidert.dev/docs/howtos/connect-a-channel): People can write to your agent from a messaging platform. In this guide you connect a channel to an app, say who each person is, and give the agent what your product knows about them. It takes about 15 minutes.
 - [How to connect Telegram](https://tidert.dev/docs/howtos/connect-telegram): The runtime ships with a Telegram channel for the Bot API.

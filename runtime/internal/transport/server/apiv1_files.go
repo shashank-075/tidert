@@ -80,8 +80,41 @@ type v1File struct {
 	ModifiedAt string `json:"modified_at"`
 }
 
+var v1TextTypes = map[string]string{
+	".ts": "text/typescript", ".tsx": "text/typescript", ".mts": "text/typescript", ".cts": "text/typescript",
+	".js": "text/javascript", ".jsx": "text/javascript", ".mjs": "text/javascript", ".cjs": "text/javascript",
+	".go": "text/x-go", ".py": "text/x-python", ".rs": "text/x-rust", ".java": "text/x-java",
+	".kt": "text/x-kotlin", ".kts": "text/x-kotlin", ".scala": "text/x-scala", ".swift": "text/x-swift",
+	".c": "text/x-c", ".h": "text/x-c", ".cpp": "text/x-c++", ".cc": "text/x-c++", ".cxx": "text/x-c++",
+	".hpp": "text/x-c++", ".hh": "text/x-c++", ".cs": "text/x-csharp", ".m": "text/x-objective-c",
+	".rb": "text/x-ruby", ".php": "text/x-php", ".pl": "text/x-perl", ".lua": "text/x-lua",
+	".dart": "text/x-dart", ".ex": "text/x-elixir", ".exs": "text/x-elixir", ".erl": "text/x-erlang",
+	".hs": "text/x-haskell", ".ml": "text/x-ocaml", ".clj": "text/x-clojure", ".r": "text/x-r",
+	".zig": "text/x-zig", ".sh": "text/x-shellscript", ".bash": "text/x-shellscript", ".zsh": "text/x-shellscript",
+	".ps1": "text/x-powershell", ".sql": "text/x-sql", ".proto": "text/x-protobuf", ".graphql": "text/x-graphql",
+	".gql": "text/x-graphql", ".tf": "text/x-terraform", ".vue": "text/x-vue", ".svelte": "text/x-svelte",
+	".html": "text/html", ".htm": "text/html", ".css": "text/css", ".scss": "text/x-scss", ".sass": "text/x-sass",
+	".less": "text/x-less", ".xml": "text/xml", ".svg": "image/svg+xml", ".md": "text/markdown", ".mdx": "text/markdown",
+	".markdown": "text/markdown", ".txt": "text/plain", ".log": "text/plain", ".csv": "text/csv", ".tsv": "text/tab-separated-values",
+	".json": "application/json", ".jsonl": "application/jsonl", ".yaml": "application/yaml", ".yml": "application/yaml",
+	".toml": "application/toml", ".ini": "text/plain", ".cfg": "text/plain", ".conf": "text/plain", ".env": "text/plain",
+	".lock": "text/plain", ".gitignore": "text/plain", ".dockerignore": "text/plain", ".editorconfig": "text/plain",
+	".dockerfile": "text/x-dockerfile",
+}
+
+var v1TextNames = map[string]string{
+	"dockerfile": "text/x-dockerfile", "makefile": "text/x-makefile", "license": "text/plain", "readme": "text/plain",
+}
+
 func v1FileType(name string) string {
-	if t := mime.TypeByExtension(filepath.Ext(name)); t != "" {
+	ext := strings.ToLower(filepath.Ext(name))
+	if t, ok := v1TextTypes[ext]; ok {
+		return t
+	}
+	if t, ok := v1TextNames[strings.ToLower(filepath.Base(name))]; ok {
+		return t
+	}
+	if t := mime.TypeByExtension(ext); t != "" {
 		return strings.SplitN(t, ";", 2)[0]
 	}
 	return "application/octet-stream"
@@ -567,4 +600,52 @@ func (d *Daemon) v1ConversationFilesReview(w http.ResponseWriter, r *http.Reques
 		d.workspaceLive.FileChanged(sid, wd)
 	}
 	v1OK(w, http.StatusOK, data)
+}
+
+func (d *Daemon) v1ConversationFileHistory(w http.ResponseWriter, r *http.Request) {
+	sid, _, ok := d.v1Conversation(w, r)
+	if !ok {
+		return
+	}
+	rel, valid := v1ValidRelativeFilePath(r.URL.Query().Get("path"))
+	if !valid {
+		v1Invalid(w, r, "path", "a relative file path without hidden segments")
+		return
+	}
+	out := map[string]any{"path": rel, "data": []any{}}
+	wd := d.sessionFolder(sid)
+	if wd == "" {
+		v1OK(w, http.StatusOK, out)
+		return
+	}
+	data, err := d.invokeWorkspace(r.Context(), "history", wd, map[string]any{"path": rel})
+	if err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "workspace_review_failed", Message: err.Error()})
+		return
+	}
+	raw, _ := json.Marshal(data)
+	var got struct {
+		Revisions []struct {
+			Revision   int    `json:"revision"`
+			Message    string `json:"message"`
+			ApprovedAt int64  `json:"approved_at"`
+			Ins        int    `json:"tokens_delta_ins"`
+			Del        int    `json:"tokens_delta_del"`
+			Bytes      int    `json:"bytes"`
+		} `json:"revisions"`
+	}
+	_ = json.Unmarshal(raw, &got)
+	revisions := make([]map[string]any, 0, len(got.Revisions))
+	for _, rv := range got.Revisions {
+		row := map[string]any{"revision": rv.Revision, "message": rv.Message, "additions": rv.Ins, "deletions": rv.Del}
+		if rv.ApprovedAt > 0 {
+			row["approved_at"] = v1Time(time.Unix(rv.ApprovedAt, 0))
+		}
+		if rv.Bytes > 0 {
+			row["size"] = rv.Bytes
+		}
+		revisions = append(revisions, row)
+	}
+	out["data"] = revisions
+	v1OK(w, http.StatusOK, out)
 }

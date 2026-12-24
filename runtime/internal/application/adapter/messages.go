@@ -21,6 +21,8 @@ type Options struct {
 	LoadBlob        BlobLoader
 	Report          Reporter
 	ExtractDoc      func(hash, mime string, data []byte) (string, bool)
+	ImageToText     func(hash, mime string, data []byte) (string, bool)
+	NoWorkdir       bool
 	DropAttachments bool
 }
 
@@ -319,6 +321,14 @@ func loadBinaryPart(ctx context.Context, p sessionstore.MessagePart, opts Option
 		}, true
 	}
 
+	if p.Type == sessionstore.PartTypeImage {
+		if opts.ImageToText != nil {
+			if txt, ok := opts.ImageToText(p.Blob.Hash, p.Blob.Mime, data); ok {
+				return llm.ContentPart{Type: llm.ContentTypeText, Text: inlineTextAttachment(p.Blob.Mime, []byte(txt))}, true
+			}
+		}
+		return llm.ContentPart{Type: llm.ContentTypeImage, Mime: p.Blob.Mime, Data: data}, true
+	}
 	if opts.ExtractDoc != nil {
 		if txt, ok := opts.ExtractDoc(p.Blob.Hash, p.Blob.Mime, data); ok {
 			return llm.ContentPart{
@@ -328,7 +338,7 @@ func loadBinaryPart(ctx context.Context, p sessionstore.MessagePart, opts Option
 		}
 	}
 	if p.Type == sessionstore.PartTypeFile && !sendsNatively(p.Blob.Mime) {
-		return llm.ContentPart{Type: llm.ContentTypeText, Text: attachedFileNote(p.Blob, len(data))}, true
+		return llm.ContentPart{Type: llm.ContentTypeText, Text: attachedFileNote(p.Blob, len(data), opts.NoWorkdir)}, true
 	}
 	return llm.ContentPart{
 		Type: contentTypeFor(p.Type),
@@ -345,7 +355,7 @@ func sendsNatively(mime string) bool {
 	return m == "application/pdf"
 }
 
-func attachedFileNote(b *sessionstore.BlobRef, size int) string {
+func attachedFileNote(b *sessionstore.BlobRef, size int, noWorkdir bool) string {
 	name := filepath.Base(strings.TrimSpace(b.Name))
 	if name == "" || name == "." || name == ".." || name == "/" {
 		name = b.Hash
@@ -353,6 +363,9 @@ func attachedFileNote(b *sessionstore.BlobRef, size int) string {
 	mime := strings.TrimSpace(b.Mime)
 	if mime == "" {
 		mime = "unknown type"
+	}
+	if noWorkdir {
+		return fmt.Sprintf("[The user attached the file %q (%s, %d bytes) to this message. Its content cannot be shown to you, and this conversation has no workspace to open it from: tell the user you cannot read this kind of file here.]", name, mime, size)
 	}
 	return fmt.Sprintf("[The user attached the file %q (%s, %d bytes) to this message. It cannot be shown inline; it is saved in the workspace as attachments/%s. "+
 		"Open it with your file tools at that path. If it is an archive, it has already been unpacked next to it: check the attachments list for the folder.]", name, mime, size, name)

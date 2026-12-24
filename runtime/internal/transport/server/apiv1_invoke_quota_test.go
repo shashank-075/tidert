@@ -51,3 +51,14 @@ func TestV1_TranscriptionRefusesAnAgentTheKeyCannotReach(t *testing.T) {
 		t.Fatalf("a transcription was attributed to an agent outside the project: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestV1_TranscriptionRefusesABodyThatIsNotAudio(t *testing.T) {
+	x := newV1Harness(t)
+	x.d.llmClient = &llm.Client{}
+	_, sk, _ := x.project(t, `{"enabled":true}`)
+	h := map[string]string{"Authorization": "Bearer " + sk, v1UserHeader: "paul"}
+	rec, out := x.do(t, "POST", "/v1/audio/transcriptions", h, `{}`)
+	if rec.Code != http.StatusUnsupportedMediaType || errCodeOf(out) != "unsupported_media_type" {
+		t.Fatalf("a JSON body was sent to the speech model as audio: %d %v", rec.Code, out)
+	}
+}

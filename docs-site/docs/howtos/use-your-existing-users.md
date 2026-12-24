@@ -151,6 +151,7 @@ The steps are the same; only the issuer block changes.
 | Auth0 | `https://<tenant>.auth0.com/` | `https://<tenant>.auth0.com/.well-known/jwks.json` | your API identifier |
 | Clerk | `https://<your-frontend-api>` | `https://<your-frontend-api>/.well-known/jwks.json` | none by default: leave it out |
 | Keycloak | `https://<host>/realms/<realm>` | `https://<host>/realms/<realm>/protocol/openid-connect/certs` | `account` by default, or your client id with an audience mapper |
+| Okta | `https://<org>.okta.com/oauth2/default` | `https://<org>.okta.com/oauth2/default/v1/keys` | `api://default` for the `default` authorization server |
 
 Read the exact `iss` and `aud` from one of your own tokens before you
 copy a row: they must match character for character, trailing slash

@@ -41,6 +41,7 @@ func derivedGrantedPermissions(caps *schema.CapabilitiesConfig) map[string]struc
 				continue
 			}
 			for _, t := range tools {
+				set[g.Module+"."+t] = struct{}{}
 				set[g.Module+":"+t] = struct{}{}
 			}
 		}

@@ -56,15 +56,16 @@ func (m *Manager) Spawn(ctx context.Context, spec Spec) error {
 	}
 	spec.applyDefaults()
 
+	done := make(chan struct{})
 	m.mu.Lock()
+	if m.stopped.Load() {
+		m.mu.Unlock()
+		return ErrManagerStopped
+	}
 	if _, ok := m.pools[spec.Kind]; ok {
 		m.mu.Unlock()
 		return fmt.Errorf("%w: kind %q already registered", ErrInvalidSpec, spec.Kind)
 	}
-	m.mu.Unlock()
-
-	done := make(chan struct{})
-	m.mu.Lock()
 	if m.spawning == nil {
 		m.spawning = map[Kind]chan struct{}{}
 	}
@@ -98,11 +99,17 @@ func (m *Manager) Spawn(ctx context.Context, spec Spec) error {
 
 	p := &pool{spec: spec, supers: supers, clients: clients}
 	m.mu.Lock()
-	if _, ok := m.pools[spec.Kind]; ok {
+	_, taken := m.pools[spec.Kind]
+	if taken || m.stopped.Load() {
 		m.mu.Unlock()
 		for i, s := range supers {
 			_ = clients[i].Close()
-			_ = s.Stop(context.Background())
+			stopCtx, cancel := context.WithTimeout(context.Background(), spec.StopTimeout+time.Second)
+			_ = s.Stop(stopCtx)
+			cancel()
+		}
+		if !taken {
+			return ErrManagerStopped
 		}
 		return fmt.Errorf("%w: kind %q already registered", ErrInvalidSpec, spec.Kind)
 	}
@@ -187,6 +194,10 @@ func (m *Manager) Stop(ctx context.Context) error {
 	for _, p := range m.pools {
 		pools = append(pools, p)
 	}
+	starting := make([]chan struct{}, 0, len(m.spawning))
+	for _, done := range m.spawning {
+		starting = append(starting, done)
+	}
 	m.mu.Unlock()
 
 	var wg sync.WaitGroup
@@ -212,6 +223,13 @@ func (m *Manager) Stop(ctx context.Context) error {
 		}
 	}
 	wg.Wait()
+	for _, done := range starting {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			stopErrs = append(stopErrs, ctx.Err())
+		}
+	}
 	if len(stopErrs) > 0 {
 		return errors.Join(stopErrs...)
 	}

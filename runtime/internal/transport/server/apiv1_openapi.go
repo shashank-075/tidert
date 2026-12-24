@@ -153,12 +153,15 @@ func v1OpenAPISchemas() map[string]any {
 			"error":  str,
 		}, "type"),
 		"Message": obj(map[string]any{
-			"id":          str,
-			"role":        map[string]any{"type": "string", "enum": []string{"user", "assistant"}},
-			"content":     str,
-			"created_at":  str,
-			"attachments": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Attachment"}},
-			"parts":       map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/MessagePart"}},
+			"id":                str,
+			"role":              map[string]any{"type": "string", "enum": []string{"user", "assistant"}},
+			"content":           str,
+			"created_at":        str,
+			"attachments":       map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Attachment"}},
+			"parts":             map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/MessagePart"}},
+			"seq":               map[string]any{"type": "integer"},
+			"client_message_id": str,
+			"from":              obj(map[string]any{"agent": str, "conversation": str, "kind": str}, "agent"),
 		}, "id", "role", "content"),
 	}
 }
@@ -272,7 +275,7 @@ func v1OpenAPIPaths() map[string]map[string]any {
 			"post": op("Fork a new conversation before a given sequence number"),
 		},
 		"/v1/conversations/{conversation}/export": {
-			"get": op("Export conversation transcript as markdown or json"),
+			"get": op("Export conversation transcript as markdown or json, or its recording as session events (JSON lines) for a replay"),
 		},
 		"/v1/conversations/{conversation}/tasks": {
 			"get": op("List background tasks launched in this conversation"),
@@ -309,6 +312,9 @@ func v1OpenAPIPaths() map[string]map[string]any {
 		"/v1/conversations/{conversation}/files/diff": {
 			"get": op("Inspect pending shadow-workspace file changes or unified diff"),
 		},
+		"/v1/conversations/{conversation}/files/history": {
+			"get": op("List the approved revisions of one workspace file, oldest first; revision is the number revert takes"),
+		},
 		"/v1/conversations/{conversation}/files/review": {
 			"post": op("Approve, reject, commit or revert workspace changes"),
 		},
@@ -328,6 +334,9 @@ func v1OpenAPIPaths() map[string]map[string]any {
 			"get":    op("Read deterministic replay status"),
 			"post":   op("Load deterministic replay"),
 			"delete": op("End deterministic replay"),
+		},
+		"/v1/conversations/{conversation}/replay/history": {
+			"post": op("Give a new conversation a recorded conversation's history up to its before-th message"),
 		},
 		"/v1/events": {
 			"get": op("Stream live SSE events across all conversations of the caller"),
@@ -467,8 +476,8 @@ func (d *Daemon) v1LLMSTxt(w http.ResponseWriter, r *http.Request) {
 	b.WriteString("- Pre-conversation local workspace & Git inspection (`allow_workdir: true` tokens): `GET /v1/workspace?workdir=/abs/path` (child `directories`, `parent`, `home`, `is_project`, and `git` `{is_repo, branch, head, detached, root}`), `POST /v1/workspace/git-init` (`{\"workdir\":\"/abs/path\"}`), `GET /v1/workspace/files?workdir=/abs/path&q=...`, `GET /v1/workspace/files/content?workdir=/abs/path&path=...`.\n")
 	b.WriteString("- File attachments: `POST /v1/files?name=doc.pdf` (raw binary or `multipart/form-data`), `GET /v1/files/{hash}?conversation={id}`.\n")
 	b.WriteString("- Speech dictation and live voice: `POST /v1/audio/transcriptions`, `POST /v1/conversations/{id}/voice`.\n")
-	b.WriteString("- Workspace files, editor and diffs: `GET /v1/conversations/{id}/files?q=...`, `GET|PUT /v1/conversations/{id}/files/content?path=...`, `POST .../files/ops`, `POST .../files/link`, `GET .../files/diff` (`data: [{path, status, validation, additions, deletions, diff}]`; use `entry.path` as card header and clear pending UI when `data` is `[]`), `POST .../files/review` (`{\"action\":\"approve\",\"paths\":[...]}` where omitting `paths` approves all pending edits; `{\"action\":\"reject\",\"paths\":[...]}`, or `{\"action\":\"reject\",\"all\":true}` to reject every pending edit, refused when the workspace is the user's own Git repository; `commit`; or `{\"action\":\"revert\",\"path\":\"...\",\"revision\":1}`).\n")
-	b.WriteString("- Conversation controls: `GET /v1/conversations?q=...&limit=50&cursor=...` (each row includes live `status`: `idle` | `running` | `waiting_approval`, plus `next_cursor`), `GET /v1/conversations/{id}/context`, `PATCH /v1/conversations/{id}` (`title`, `model`, `reasoning_effort`), `POST .../cancel`, `POST .../fork` (`{\"before_seq\":24,\"title\":\"...\"}` using `message.seq`), `POST .../compact`, `GET .../export?format=markdown|json`, `GET|DELETE .../queue[/{entry}]`, `GET|POST .../tasks[/{task}/cancel]`, `GET .../memory`, `POST .../feedback`, `GET|POST .../pins`.\n")
+	b.WriteString("- Workspace files, editor and diffs: `GET /v1/conversations/{id}/files?q=...`, `GET|PUT /v1/conversations/{id}/files/content?path=...`, `POST .../files/ops`, `POST .../files/link`, `GET .../files/diff` (`data: [{path, status, validation, additions, deletions, diff}]`; use `entry.path` as card header and clear pending UI when `data` is `[]`), `POST .../files/review` (`{\"action\":\"approve\",\"paths\":[...]}` where omitting `paths` approves all pending edits; `{\"action\":\"reject\",\"paths\":[...]}`, or `{\"action\":\"reject\",\"all\":true}` to reject every pending edit, refused when the workspace is the user's own Git repository; `commit`; or `{\"action\":\"revert\",\"path\":\"...\",\"revision\":1}` with a revision from `GET .../files/history?path=...`).\n")
+	b.WriteString("- Conversation controls: `GET /v1/conversations?q=...&limit=50&cursor=...` (each row includes live `status`: `idle` | `running` | `waiting_approval`, plus `next_cursor`), `GET /v1/conversations/{id}/context`, `PATCH /v1/conversations/{id}` (`title`, `model`, `reasoning_effort`), `POST .../cancel`, `POST .../fork` (`{\"before_seq\":24,\"title\":\"...\"}` using `message.seq`), `POST .../compact`, `GET .../export?format=markdown|json|events`, `GET|DELETE .../queue[/{entry}]`, `GET|POST .../tasks[/{task}/cancel]`, `GET .../memory`, `POST .../feedback`, `GET|POST .../pins`.\n")
 	b.WriteString("- Dynamic manifest modes, skills and workspace controls: `workdir` (local/admin account sessions or single-user local operator tokens minted with `allow_workdir: true`), `mode` (any mode ID declared in the agent's `app.yaml` under `runtime.modes` and discovered via `interface.modes`), `skill`, and `mid_turn_mode` (`queue`, `inject`, `answer`) on conversation creation and messages.\n")
 	b.WriteString("- Stateless calls and screen functions: `POST /v1/agents/{agent}/invoke`, `POST /v1/agents/{agent}/functions/{function}`.\n")
 	b.WriteString("- User skills, snippets and OAuth connectors: `/v1/agents/{agent}/skills`, `/v1/agents/{agent}/snippets`, `/v1/agents/{agent}/connectors`.\n")

@@ -6,52 +6,54 @@ description: Decide, module by module, whether the people who install your app c
 ---
 
 Every module your app uses (a database connection, a knowledge base, an
-MCP server, a channel...) ships with the config values you gave it
-in your app's own configuration. By default, that's the whole
-story: installers get exactly what you configured, and nothing
-about that module shows up in their own app settings at all.
+MCP server, a channel...) runs with the config you gave it under
+`tools.modules`. By default that is all: the people who use the app cannot
+read or change it.
 
-Sometimes that's not what you want. Maybe your app's knowledge base
-should point at a folder the installer picks themselves, or your
-database module should use their own connection instead of yours.
-For those cases, you can open up a specific module for the
-installer to see and change - without opening up the others.
+Sometimes each user should bring their own value: the folder a knowledge
+base reads, the connection a database module uses. You can open one module
+for that, and keep the others closed.
 
-## The default: invisible, not just locked
+## Open one module
 
-Unless you say otherwise, a module's settings never appear as a tab
-in an installer's app settings. This isn't the same as showing a
-greyed-out, disabled panel - there's simply nothing there. As far
-as the installer's app settings are concerned, that module doesn't
-have anything to configure.
+Set `editable: true` on the module's block:
 
-This is deliberate: most modules exist to make your app work a
-specific way, and most installers should never need to think about
-them.
+```yaml
+tools:
+  modules:
+    database:
+      editable: true
+      config:
+        databases:
+          - name: main
+            kind: postgres
+            dsn: "{{secret.DB_DSN}}"
+```
 
-## Turning it on for one module
+It is off by default, and it is a choice per module: opening `database`
+leaves every other module closed. The change takes effect once the app is
+installed again or reloaded (`tide app-reload <app>`).
 
-In the app's YAML, set `editable: true` on the module's block under
-`tools.modules`. It's off by default. Turn it on, and from the next
-install or redeploy onward, that
-module gets its own tab in every installer's app settings, where
-they can see and edit its config - the values you set stay as the
-starting point, and the installer's own changes are theirs alone,
-per install.
+## What a user's interface does
 
-This is a per-module choice. Turning it on for your knowledge base
-doesn't touch your database module, your MCP servers, or anything
-else - each one keeps its own switch.
+Two routes of the runtime's API read and write a user's own settings:
 
-## What this doesn't change
+| Route | What it does |
+| --- | --- |
+| `GET /api/apps/{app}/module-settings` | Lists the open modules that declare a config schema: `modules: [{module_id, description, schema, value}]`. `value` is your config with this user's changes on top; a field the schema marks `format: password` reads `••• set`. |
+| `PUT /api/apps/{app}/modules/{module}/config` | Saves the user's settings for this module, sent as the whole config object. Only the fields that differ from yours are stored. A secret sent back as `••• set` keeps its value. |
 
-Whether a module's settings tab is editable *at all* is a separate
-question from whether it's currently usable. An installer whose app
-isn't running in BYOK mode still sees a locked, greyed-out form
-inside a tab you've opened up for them - the same behavior as
-before, just now something they can see is there rather than a tab
-that's missing entirely. Turning a module's tab on and enabling
-BYOK are two different switches for two different concerns.
+A closed module answers `403 module_locked`; a module that the app does
+not declare, `404`. The settings belong to the user who sent them: another
+user of the same app keeps your values.
+
+## When the changes are used
+
+A user's settings replace yours in their calls only while BYOK is on for
+the app (`PUT /api/apps/{app}/byok` with `{"enabled": true}`; the app's
+`byok` field says whether it is). With BYOK off they are kept but not used,
+and every call runs with your config. The `channels` module is the
+exception: its per-user settings, such as a schedule, are used either way.
 
 ## Going further
 

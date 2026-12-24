@@ -383,3 +383,14 @@ func TestGate3_LLMCaller_NilSpec_Deny(t *testing.T) {
 }
 
 type agentModuleAccessHelper = policy.AgentModuleAccess
+
+func TestGate3_APermissionNamedLikeATool_IsGrantedWithThatTool(t *testing.T) {
+	caps := &schema.CapabilitiesConfig{
+		Grant: []schema.CapabilityGrant{{Module: "bash", Tools: []string{"run"}}},
+	}
+	s := specWithPerms("deploy", []string{"bash.run"})
+	d := policy.Gate3Permissions(mk(policy.CallerLLM, "release", "deploy"), ctx(true, caps, s))
+	if d.Kind != policy.DecisionAllow {
+		t.Fatalf("a tool that needs bash.run, on an agent granted bash.run: %v %s", d.Kind, d.Reason)
+	}
+}

@@ -169,7 +169,7 @@ func rearmFunc(client *daemonclient.Client, st *store.Store, mgr *processor.Mana
 		// restarted for a trigger that must stay paused.
 		wasPaused := false
 		if prev, perr := st.GetTrigger(ctx, processor.TriggerIDForUser(req.AppID, req.Provider, req.BoundUserID)); perr == nil {
-			wasPaused = !prev.Enabled
+			wasPaused = !prev.Enabled || prev.AppPaused
 		}
 
 		switch req.Adapter {
@@ -721,10 +721,6 @@ func runBackground(ctx context.Context) error {
 			}
 			stopTrigger(ctx, t)
 			log.Warn("background: trigger paused after repeated failures", "trigger", t.ID, "app", t.AppID, "failures", failures)
-			_ = client.NotifyRun(ctx, daemonclient.RunNotice{
-				UserID: t.BoundUserID, AppID: t.AppID, TriggerID: t.ID, Provider: t.Provider,
-				Adapter: t.Adapter, Outcome: "paused", Error: reason, Attempt: failures,
-			})
 		})
 		if cfg.TestTriggerTTL > 0 {
 			go expireTestTriggers(ctx, st, cfg.TestTriggerTTL, stopTrigger, log)

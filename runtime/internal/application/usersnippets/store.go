@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -61,6 +62,29 @@ func (s *Store) List(ctx context.Context, userID, appID string) ([]Snippet, erro
 }
 
 func (s *Store) Create(ctx context.Context, userID, appID, title, body, emoji string, tags []string) (Snippet, error) {
+	return s.CreateWithID(ctx, uuid.NewString(), userID, appID, title, body, emoji, tags)
+}
+
+const (
+	MaxTitleChars = 200
+	MaxEmojiChars = 16
+)
+
+func checkSizes(title, emoji string) error {
+	if utf8.RuneCountInString(title) > MaxTitleChars {
+		return fmt.Errorf("%w: title takes at most %d characters", ErrInvalidInput, MaxTitleChars)
+	}
+	if utf8.RuneCountInString(emoji) > MaxEmojiChars {
+		return fmt.Errorf("%w: emoji takes at most %d characters", ErrInvalidInput, MaxEmojiChars)
+	}
+	return nil
+}
+
+func NamedID(userID, appID, name string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("tide.snippet\x00"+userID+"\x00"+appID+"\x00"+name)).String()
+}
+
+func (s *Store) CreateWithID(ctx context.Context, id, userID, appID, title, body, emoji string, tags []string) (Snippet, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return Snippet{}, fmt.Errorf("%w: title required", ErrInvalidInput)
@@ -68,9 +92,12 @@ func (s *Store) Create(ctx context.Context, userID, appID, title, body, emoji st
 	if strings.TrimSpace(body) == "" {
 		return Snippet{}, fmt.Errorf("%w: body required", ErrInvalidInput)
 	}
+	if err := checkSizes(title, strings.TrimSpace(emoji)); err != nil {
+		return Snippet{}, err
+	}
 	now := time.Now().UTC()
 	row := models.UserSnippet{
-		ID:        uuid.NewString(),
+		ID:        id,
 		UserID:    userID,
 		AppID:     appID,
 		Title:     title,
@@ -116,6 +143,9 @@ func (s *Store) Update(ctx context.Context, userID, appID, id string, title, bod
 	}
 	if tags != nil {
 		row.Tags = *tags
+	}
+	if err := checkSizes(row.Title, row.Emoji); err != nil {
+		return Snippet{}, err
 	}
 	row.UpdatedAt = time.Now().UTC()
 	if err := s.db.WithContext(ctx).Save(&row).Error; err != nil {

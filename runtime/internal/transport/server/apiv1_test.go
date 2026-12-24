@@ -168,6 +168,18 @@ func TestV1_UsersOfOneProjectAreInvisibleToAnother(t *testing.T) {
 	if rec, out := x.do(t, "PUT", "/v1/users/cust-3", a, `{"emial":"typo@example.com"}`); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(out["error"].(map[string]any)["message"].(string), "emial") {
 		t.Fatalf("an unknown field was ignored: %d %v", rec.Code, out)
 	}
+	if _, out := x.do(t, "PUT", "/v1/users/cust-3", a, `{"emial":"typo@example.com"}`); fieldsOf(out)["emial"] != "unknown field" {
+		t.Fatalf("an unknown field must be named in error.fields so a client can show it: %v", out)
+	}
+	if rec, out := x.do(t, "PUT", "/v1/users/cust-3", a, `{"name":42}`); rec.Code != http.StatusUnprocessableEntity || fieldsOf(out)["name"] != "must be a string" {
+		t.Fatalf("a field of the wrong type must be named in error.fields: %d %v", rec.Code, out)
+	}
+}
+
+func fieldsOf(out map[string]any) map[string]any {
+	e, _ := out["error"].(map[string]any)
+	f, _ := e["fields"].(map[string]any)
+	return f
 }
 
 func TestV1_UsersPageAndSignOut(t *testing.T) {
@@ -476,7 +488,9 @@ func TestV1_LaunchOpensTheAppAsTheSitesOwnUser(t *testing.T) {
 	if rec, out := x.do(t, "POST", "/v1/users/self-made/launch", a, `{}`); rec.Code != http.StatusConflict {
 		t.Fatalf("the server opened a self-made account: %d %v", rec.Code, out)
 	}
-	x.do(t, "PUT", "/v1/users/cust-9", a, `{"disabled":true}`)
+	if rec, out := x.do(t, "PUT", "/v1/users/cust-9", a, `{"disabled":true}`); rec.Code != http.StatusOK || out["disabled"] != true {
+		t.Fatalf("disabling a user must answer with the disabled user: %d %v", rec.Code, out)
+	}
 	if rec, out := x.do(t, "POST", "/v1/users/cust-9/launch", a, `{}`); rec.Code != http.StatusForbidden || errCodeOf(out) != "user_disabled" {
 		t.Fatalf("a disabled user was opened: %d %v", rec.Code, out)
 	}

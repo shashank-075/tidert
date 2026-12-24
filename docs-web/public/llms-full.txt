@@ -130,8 +130,21 @@ curl https://agents.example.com/v1/agents/classifier/invoke \
 }
 ```
 
-If the agent is configured for multi-turn chat rather than `one_shot`, the
-endpoint returns `422 not_one_shot`.
+- `input` is required, at most 100 000 characters. When the agent declares
+  `runtime.input.type: json`, it must hold valid JSON as a string.
+- `timeout_seconds` is optional, from 0 to 300; 0 or absent means the
+  runtime's default of 15 minutes.
+- `output` is the agent's final text, or the parsed JSON value when the agent
+  declares `runtime.output.type: json`.
+
+| Status | `error.code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id for this key. |
+| `422` | `not_one_shot` | The agent uses conversations; open one with `POST /v1/conversations`. |
+| `422` | `invalid_request` | `input` missing or too long, `timeout_seconds` out of range. |
+| `502` | `invoke_failed` | The run did not finish, or its output broke `runtime.output`. Retryable. |
+| `503` | `unavailable` | One-shot invocation is not ready yet; `Retry-After: 5`. |
+| `504` | `timeout` | The run took longer than the timeout. Retryable. |
 
 ## Deterministic screen functions (`POST /v1/agents/{agent}/functions/{function}`)
 
@@ -154,6 +167,11 @@ curl https://agents.example.com/v1/agents/my-shop-42be/functions/list_recent_ord
 }
 ```
 
+The body is the function's arguments as one JSON object; it may be empty.
+`output` is whatever the function returns. A function that is missing, or
+not marked `screen: true`, answers `404 function_not_found`; a function
+that raises an error answers `422 function_error` with its message.
+
 ## User skills and prompt snippets
 
 When an agent enables [user skills](/docs/reference/runtime/user-skills)
@@ -164,16 +182,33 @@ that the agent loads automatically when relevant:
 | --- | --- |
 | `GET /v1/agents/{agent}/skills` | List the current user's skills for this agent. |
 | `GET /v1/agents/{agent}/skills/{skill}` | Read one skill (`name`, `description`, `instructions`). |
-| `PUT /v1/agents/{agent}/skills/{skill}` | Create or update a user skill (`{"description": "...", "instructions": "..."}`). |
-| `DELETE /v1/agents/{agent}/skills/{skill}` | Delete a user skill. |
+| `PUT /v1/agents/{agent}/skills/{skill}` | Create (`201`) or update (`200`) a user skill (`{"description": "...", "instructions": "..."}`). |
+| `DELETE /v1/agents/{agent}/skills/{skill}` | Delete a user skill (`{"name", "deleted": true}`). |
+
+A skill is `{name, description, instructions, created_at, updated_at}`; the
+list leaves out `instructions`. Its name is 1 to 64 characters among `a-z`,
+`0-9` and `-`, starting with a letter or a digit; upper case is lowered.
+`description` is required, at most 300 characters: the agent reads it to
+decide when to load the skill. `instructions` is required. A project key
+names the user with the `Runtime-User` header. An agent without
+`dev.allow_user_skills: true` answers `403 user_skills_disabled`; an unknown
+skill `404 skill_not_found`; two writes of the same skill at once
+`409 skill_conflict`, to send again.
 
 Users can also save reusable prompt snippets for the composer:
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /v1/agents/{agent}/snippets` | List saved snippets for this user and agent. |
-| `PUT /v1/agents/{agent}/snippets/{snippet}` | Create or update a snippet (`{"title": "...", "body": "...", "emoji": "...", "tags": [...]}`). |
-| `DELETE /v1/agents/{agent}/snippets/{snippet}` | Delete a snippet. |
+| `PUT /v1/agents/{agent}/snippets/{snippet}` | Create (`201`) or update (`200`) a snippet (`{"title": "...", "body": "...", "emoji": "...", "tags": [...]}`). |
+| `DELETE /v1/agents/{agent}/snippets/{snippet}` | Delete a snippet (`{"id", "deleted": true}`); unknown answers `404 snippet_not_found`. |
+
+`{snippet}` is a name you choose, such as `greeting`, or the `id` the list
+gives. The same name always reaches the same snippet of that user, so
+sending a `PUT` again updates it instead of adding another. A snippet is
+`{id, app_id, title, body, emoji, tags, created_at, updated_at}`; its `id`
+is a UUID the runtime derives from the name. `title` (at most 200
+characters) and `body` are required; `emoji` takes at most 16 characters.
 
 ## User connectors
 
@@ -186,6 +221,27 @@ and connect accounts per user:
 | `GET /v1/agents/{agent}/connectors` | List per-user connectors required by this agent (`id`, `kind`, `provider`, `mode`: `oauth2` or `token_deposit`, `required`, `status`: `connected` or `disconnected`). |
 | `POST /v1/agents/{agent}/connectors/{connector}/connect` | Start an OAuth 2.0 flow (returns `{"id", "status": "pending", "authorize_url", "state", "expires_in": 600}`) or deposit a direct token (`{"access_token": "...", "refresh_token": "...", "expires_in": 3600}`). |
 | `DELETE /v1/agents/{agent}/connectors/{connector}` | Revoke and remove the user's stored credentials for this connector. |
+
+`DELETE` answers `{"id", "status": "disconnected", "deleted": true}`. An
+unknown connector answers `404 connector_not_found`; a runtime without
+connector authentication `503 oauth_unavailable`.
+
+The OAuth 2.0 flow, step by step:
+
+1. `POST .../connect` with no body answers `authorize_url`. Open it in a
+   popup, a redirect, or the system browser on a desktop or terminal.
+2. The user signs in at the provider, which sends them back to the runtime
+   at `{server.public_base_url}/api/oauth/mcp/callback`; register that
+   address as the redirect URI of your OAuth app at the provider. The page
+   says "Authorization complete. You can close this window."
+3. Your interface calls `GET .../connectors` until the connector's
+   `status` is `connected`. The link expires after `expires_in` seconds.
+
+A connector in `token_deposit` mode never opens a browser: `connect` without
+an `access_token` answers `422 invalid_request` on `access_token`. A deposit
+takes `access_token` and optionally `refresh_token`, `token_type`, `scope`,
+and either `expires_at` (Unix seconds) or `expires_in`; it answers
+`{"id", "status": "connected"}`.
 
 For products that already hold the user's upstream token on their backend, you
 can also deposit `mcp_tokens` in one round trip inside
@@ -200,8 +256,10 @@ Upload files up to 32 MB once and reference their SHA-256 `hash` in
 Only the caller that uploaded a file may attach it or index it, for 24 hours
 after the upload; a file your project's server key uploads may be used by that
 key for any of your users, but not by a token an end user holds. Knowing a
-file's hash is not enough. After 24 hours, or after the runtime restarts,
-upload the file again: the same content keeps the same hash and is stored once.
+file's hash is not enough. The right to use an upload is stored in the
+runtime's database, so it holds across restarts and on every server of the
+runtime that shares that database. After 24 hours, upload the file again: the
+same content keeps the same hash and is stored once.
 
 `POST /v1/files` accepts both `multipart/form-data` (standard browser
 `FormData` with a `file` field) and raw binary bodies (convenient from CLIs and
@@ -229,6 +287,11 @@ curl "https://agents.example.com/v1/files?name=rider.pdf" \
 }
 ```
 
+The upload answers `201`. `mime` is the part's or the body's `Content-Type`,
+`application/octet-stream` when there is none. An empty file answers
+`422 invalid_request`; a file over 32 MB `413 file_refused`; a multipart body
+without a `file` field `422 invalid_request` on `file`.
+
 Download a file of one of the user's conversations, whether the user attached it or a
 tool gave it to them:
 
@@ -244,7 +307,9 @@ belongs to that conversation before serving the bytes with
 
 Turn recorded voice dictation (up to 25 MB) into text for the composer using
 either `multipart/form-data` (`file` or `audio` field, optional `language` and
-`agent`) or raw audio bytes (`?name=clip.webm&language=fr`):
+`agent`) or raw audio bytes with an audio `Content-Type` such as `audio/webm`
+(`?name=clip.webm&language=fr`). Any other body, JSON for example, is refused
+with `415 unsupported_media_type`:
 
 ```bash
 curl https://agents.example.com/v1/audio/transcriptions \
@@ -260,23 +325,45 @@ curl https://agents.example.com/v1/audio/transcriptions \
 }
 ```
 
+`language` is in the answer only when the request gave one. `agent`, when
+given, must be an agent of the key, or the answer is `404 agent_not_found`.
+The model is `voice.stt_model` of the runtime's config (`whisper-1` when
+unset). Errors: `413 audio_too_large` over 25 MB, `422 invalid_request` on
+`file` for an empty or missing file, `502 transcription_failed` (retryable)
+when the model did not answer within 60 seconds or failed, and
+`503 transcription_unavailable` when the runtime has no transcription.
+
 ## Pre-conversation local workspace and Git initialization
 
-On a single-user local daemon (`server.profile: local`), a client holding an
-`eut_` token minted with `"allow_workdir": true` (or a local admin account key)
-can browse folders, inspect Git branch metadata, initialize Git on an
-unversioned project folder, and power `@file` autocomplete on an empty chat
-before any conversation is created:
+These routes read the machine the runtime runs on, so they answer only to:
+
+- an `eut_` token minted with `"allow_workdir": true` by a key made with
+  `tided key create`, on a runtime with `auth.enabled: false` and
+  `server.cloud: false`;
+- an account key, when `auth.enabled` is false or the account is an
+  administrator, and the account does not come from a trusted issuer
+  (`auth.issuers`).
+
+Any other caller gets `403 workdir_forbidden`. With them a client can browse
+folders, inspect Git branch metadata, initialize Git on an unversioned project
+folder, and power `@file` autocomplete on an empty chat before any
+conversation is created:
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /v1/workspace?workdir=<abs_path>` | Inspect `<abs_path>` (defaults to the user's home directory when omitted): returns `workdir`, `name`, `parent`, `home`, `is_project`, `directories: [{name, path, is_git_repo, is_project}]`, and optional `git: {is_repo, branch, head, detached, root}`. |
+| `GET /v1/workspace?workdir=<abs_path>` | Inspect `<abs_path>` (defaults to the user's home directory when omitted): returns `workdir`, `name`, `parent`, `home`, `is_project`, `directories: [{name, path, is_git_repo, is_project}]`, and `git: {is_repo, branch, head, root}` when the folder is in a Git repository, with `detached: true` on a detached head. |
 | `POST /v1/workspace/git-init` | Initialize a Git repository and workspace diff baseline in `{"workdir": "/abs/path"}`. Returns `201 Created` (`initialized: true`, `git`) when newly initialized, or `200 OK` (`initialized: false`, `git`) if already inside a Git repository. |
 | `GET /v1/workspace/files?workdir=<abs_path>&q=<filter>` | List and search regular files in `<abs_path>` (`workdir`, `data: [{path, size, type, modified_at}]`, `files`, `truncated`, optional `git`). |
 | `GET /v1/workspace/files/content?workdir=<abs_path>&path=<rel>` | Read a UTF-8 text file up to 200 KB (`workdir`, `path`, `size`, `type`, `content`). |
 
+`workdir` takes an absolute path, `~` or `~/...`; omitted, it is the home
+directory of the user the runtime runs as. A relative path or a file answers
+`422 invalid_request` on `workdir`, a missing folder `404 workdir_not_found`.
 Hidden directories (`~/.ssh`, `~/.config`, `.git`) and symlinks resolving
 through hidden directories are always refused with `403 workdir_forbidden`.
+A file's `type` comes from its extension through a table that is the same on
+every machine (`text/typescript`, `text/x-go`, `application/json`...); an
+unknown extension is `application/octet-stream`.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/workspace/git-init \
@@ -312,6 +399,7 @@ review workflow:
 | `POST /v1/conversations/{id}/files/ops` | Move (`{"op": "move", "path": "a.txt", "to": "dir/b.txt"}`) or delete (`{"op": "delete", "path": "a.txt"}`) a workspace file. |
 | `POST /v1/conversations/{id}/files/link` | Issue a short-lived signed download URL (`{"path": "report.pdf"}` -> `{"url": "/s/files/...", "expires_in": 300}`) suitable for `<a href>` or binary downloads. |
 | `GET /v1/conversations/{id}/files/diff` | Inspect pending workspace changes (`?path=<rel>` for one file's unified diff, or omit `path` for `data: [{path, status, validation, additions, deletions, diff}]`, `files`, and combined `diff`). |
+| `GET /v1/conversations/{id}/files/history?path=<rel>` | List the approved revisions of one file, oldest first: `{path, data: [{revision, message, approved_at, additions, deletions, size}]}`. `revision` is the number `revert` takes. |
 | `POST /v1/conversations/{id}/files/review` | Review agent file edits: `{"action": "approve" \| "reject" \| "commit" \| "revert", "paths": ["src/app.ts"], "all": true, "message": "..."}` (omit `paths` on `approve` to accept all pending changes; `reject` requires explicit `paths`, or `"all": true` on auto-managed workspaces; `revert` takes `path` and 1-based `revision`). |
 
 Every workspace file operation is confined to the conversation root via
@@ -385,12 +473,30 @@ curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/
   -H "Content-Type: application/json" \
   -d '{"action":"reject","all":true}'
 
-# 4. Restore one file to a 1-based historical revision as a new pending change
+# 4. Restore one file to an approved revision as a new pending change
+curl "https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/history?path=src/token.mjs" \
+  -H "Authorization: Bearer $TOKEN"
 curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"action":"revert","path":"src/token.mjs","revision":1}'
 ```
+
+`files/history` answers, for a file approved twice:
+
+```json
+{
+  "path": "src/token.mjs",
+  "data": [
+    { "revision": 1, "message": "Approve all changes", "approved_at": "2026-12-24T20:32:39Z", "additions": 1, "deletions": 0, "size": 10 },
+    { "revision": 2, "message": "Approve all changes", "approved_at": "2026-12-24T20:32:39Z", "additions": 1, "deletions": 1, "size": 10 }
+  ]
+}
+```
+
+`revert` answers `{"reverted": 1}`: the file holds the content of that
+revision again, and `files/diff` lists it as a pending change to approve or
+reject.
 
 Once `approve` or `reject` succeeds, a subsequent `GET .../files/diff` returns
 `data: []` (`count: 0`). Render an empty pending-changes state when `data` is
@@ -404,10 +510,24 @@ scopes can query and manage RAG knowledge bases:
 | Endpoint | Scope | Purpose |
 | --- | --- | --- |
 | `GET /v1/knowledge` | `knowledge:read` | List knowledge bases (`data: [{id, name, created_at}]`). |
-| `POST /v1/knowledge/{kb}/search` | `knowledge:read` | Semantic/hybrid search (`{"query": "...", "top_k": 8}`). |
-| `GET /v1/knowledge/{kb}/documents` | `knowledge:read` | List indexed documents in `{kb}`. |
-| `POST /v1/knowledge/{kb}/documents` | `knowledge:write` | Index an uploaded file (`{"file_hash": "...", "name": "guide.pdf", "folder": "..."}`) or crawl a URL (`{"url": "https://...", "folder": "..."}`). |
+| `POST /v1/knowledge/{kb}/search` | `knowledge:read` | Search (`{"query": "...", "top_k": 8}`): `data: [{text, source, chunk, score}]`, best first. |
+| `GET /v1/knowledge/{kb}/documents` | `knowledge:read` | List the documents of `{kb}`, newest first (`data: [{id, name, folder, source_type, status, chunks, bytes, created_at}]`). |
+| `POST /v1/knowledge/{kb}/documents` | `knowledge:write` | Index an uploaded file (`{"file_hash": "...", "name": "guide.pdf", "folder": "..."}`) or crawl a URL (`{"url": "https://...", "folder": "..."}`); answers `201` with the document. |
 | `DELETE /v1/knowledge/{kb}/documents/{document}` | `knowledge:write` | Remove a document and its chunks from `{kb}`. |
+
+These routes answer only to an account key or a connected application; a
+project key or an end user's token gets `403 account_only`.
+
+- `query` takes 1 to 2 000 characters. `top_k` takes 1 to 20; 0 or absent
+  means 8, and any other value answers `422 invalid_request` on `top_k`.
+- A document is indexed after the answer: its `status` is `indexing`, then
+  `ready` with its `chunks`, or `failed` with an `error`. Poll
+  `GET .../documents` until it leaves `indexing`.
+- `source_type` is `file` or `website`. A website adds its `url` and the
+  number of `pages` read.
+- Give either `file_hash` or `url`, not both. `file_hash` needs `name` with
+  its extension and an upload of yours from the last 24 hours (see
+  [File uploads](#file-uploads-and-attachment-downloads)).
 
 
 ========================================================================
@@ -417,8 +537,8 @@ Source: https://tidert.dev/docs/api/api-conversations
 
 Every conversation belongs to one end user:
 
-- With a client bearer token (`eut_...`) or exchanged IdP token (`ut_...`), the
-  user is encoded in the token.
+- With a client bearer token (`eut_...`) or a token exchanged at
+  `POST /oauth/token` (a signed JWT), the user is encoded in the token.
 - With a project secret key (`sk_...`), pass `Runtime-User: <your-user-id>` on
   every request.
 
@@ -442,38 +562,48 @@ curl https://agents.example.com/v1/conversations \
   }'
 ```
 
+The answer is `201 Created`:
+
 ```json
 {
   "id": "34428ad3-7050-42e5-a939-dd5a7dfc933d",
   "agent": "my-shop-42be",
-  "title": "25 kg bags of rice",
+  "title": "",
   "status": "completed",
-  "last_seq": 14,
+  "last_seq": 1,
   "created_at": "2026-12-17T23:10:00Z",
+  "message": { "id": "2", "role": "user", "queued": false },
   "reply": "Yes, 25 kg bags are in stock at 18,000 FCFA.",
   "replies": [
-    { "id": "12", "role": "assistant", "content": "Yes, 25 kg bags are in stock at 18,000 FCFA." }
+    { "id": "7", "seq": 7, "role": "assistant", "content": "Yes, 25 kg bags are in stock at 18,000 FCFA.", "created_at": "2026-12-17T23:10:04Z" }
   ],
-  "pending_approvals": []
+  "pending_approvals": [],
+  "user": { "id": "user_482", "created": true, "...": "..." }
 }
 ```
+
+`message` is the opening message, `reply` the agent's last answer and
+`replies` every answer of the turn. `user` appears with a project secret key,
+`"created": true` when this request created the user. `title` is empty until
+the automatic title arrives (below). `last_seq` is read when the conversation
+is made, before the turn runs.
 
 | Field | Rules |
 | --- | --- |
 | `agent` | Required. Agent ID from `GET /v1/agents`. |
-| `model` | Optional model override. Server credentials (`sk_`, `ut_`) may select any gateway model; client tokens (`eut_`) may only select models declared by the agent (`403 model_not_allowed` otherwise). |
+| `model` | Optional model override. A project secret key (`sk_`) or a token exchanged at `POST /oauth/token` may select any gateway model; client tokens (`eut_`) may only select models declared by the agent (`403 model_not_allowed` otherwise). |
 | `title` | Optional conversation title, up to 200 characters. |
 | `workdir` | Optional absolute working directory path for local developer daemons, admin account keys (`dk_`), or local single-user operator client tokens minted with `"allow_workdir": true`. Rejected with `403 workdir_forbidden` for standard project or client tokens (`sk_`, `eut_`) and on multi-tenant cloud servers. |
 | `mode` | Optional initial mode ID dynamically declared in the agent's `app.yaml` (`runtime.modes`) and discovered from `GET /v1/agents/{agent}` (`interface.modes`). Rejected with `422 invalid_request` if the mode is not declared by the agent. |
 | `skill` | Optional skill name to activate explicitly on the opening turn. |
-| `message` | Optional opening user message, up to 100,000 characters. |
+| `message` | Optional opening user message, up to 100,000 characters. Without `message` or `attachments`, the conversation is created and no turn runs. |
 | `client_message_id` | Optional caller correlation ID (1 to 128 visible ASCII characters) for the opening message. |
-| `attachments` | Optional array of up to 10 uploaded blobs (`{ "hash": "...", "name": "..." }`) from `POST /v1/files`. |
+| `attachments` | Optional array of up to 10 files from `POST /v1/files` (`{ "hash": "...", "name": "...", "mime": "..." }`). Files alone, with no `message`, open the turn too: a user can send just a photo. `mime` is optional; without it the runtime reads the file's type from its content, so a photo reaches the model as an image. |
 | `context` | Optional JSON object (up to 16 KB) visible to the agent for this turn and forwarded to MCP tools with `forward_context: true`. |
 | `client` | Optional `{ "surface": "web" \| "desktop" \| "terminal" \| "mobile" \| "api", "tools": ["..."] }`. |
 | `focus` | Optional focus/skill narrowing request. |
 | `wait` | `0` to `100` seconds to wait for completion when `stream` is `false`. `0` returns immediately with `status: "running"`. |
-| `stream` | `true` streams `text/event-stream` directly on this response (requires `message`, mutually exclusive with `wait`). |
+| `stream` | `true` streams `text/event-stream` directly on this response (requires `message` or `attachments`, mutually exclusive with `wait`). |
 | `agents` | Set to `"all"` with `stream: true` to include sub-agent events on the same stream. |
 
 `status` is one of `idle`, `running`, `waiting_approval`, `completed`, or
@@ -496,7 +626,7 @@ opening turn finishes to update the sidebar title without a page reload.
 | `GET /v1/conversations/{id}` | Read conversation metadata: `status`, `title`, `model`, `mode`, `reasoning_effort`, `workdir` (local/admin host callers only), `last_seq`, `pending_approvals`, `context_window` (`used_tokens`, `max_tokens`, `limit`, `ratio`, `compact_at`, `window_known`, `compactions`, `breakdown`), `goal`, `todos`, `widgets`, `previews`, and `last_error`. |
 | `GET /v1/conversations/{id}/context` | Read how full the conversation's context is (`tokens`, `window`, `limit`, `available`, `pressure`, `compact_at`, `window_known`, `compactions`) and [what it is made of](/docs/language/context-management#what-the-context-is-made-of) (`breakdown`, including `tool_list` heaviest-first when work is visible). |
 | `PATCH /v1/conversations/{id}` | Update `title` (1 to 200 chars), `model`, and/or `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) on idle conversations. |
-| `DELETE /v1/conversations/{id}` | Permanently delete the conversation and all of its sub-agent conversations (`204` or `{"deleted": true}`). |
+| `DELETE /v1/conversations/{id}` | Permanently delete the conversation and all of its sub-agent conversations. Answers `200` with `{"id": "...", "deleted": true}`. |
 
 ## Send a message (`POST /v1/conversations/{id}/messages`)
 
@@ -518,7 +648,7 @@ curl -N https://agents.example.com/v1/conversations/34428ad3-.../messages \
 | `mode` | Optional dynamic mode ID from `interface.modes` to switch the conversation into on this turn. Rejected with `422 invalid_request` if the mode is not declared by the agent. |
 | `skill` | Optional skill name to invoke explicitly on this turn. |
 | `mid_turn_mode` | Optional behavior when a turn is already running: `"queue"` (run after current turn), `"inject"` (deliver into the running turn), or `"answer"` (answer a waiting question or approval card immediately). |
-| `attachments` | Up to 10 file references uploaded via `POST /v1/files`. |
+| `attachments` | Up to 10 files uploaded via `POST /v1/files`, as on creation. A message may be files alone. |
 | `context` | Optional per-turn JSON object (up to 16 KB). |
 | `client` | Optional `{ "surface": "...", "tools": [...] }`. |
 | `client_message_id` | Optional printable ASCII correlation ID (1 to 128 chars) echoed on the user `message` event and deduplicated across retries. |
@@ -534,8 +664,13 @@ until that queued turn executes and settles.
 
 ## Read messages and assembled UI parts (`GET /v1/conversations/{id}/messages`)
 
-By default, `GET /v1/conversations/{id}/messages` returns flat `{ id, role, content, attachments, from, created_at }`
-entries (`after=<message_id>`, `limit=1..100`).
+By default, `GET /v1/conversations/{id}/messages` returns flat `{ id, seq, role, content, attachments, from, created_at }`
+entries, oldest first (`after=<message_id>`, `limit=1..100`, 50 by default).
+`attachments` (`hash`, `mime`, `size`, `name`) appears on a message that
+carries files, and a message of files alone is listed with `content: ""`.
+`client_message_id` appears on a user message sent with one, so an interface
+that reloads after a lost connection knows which of its pending bubbles were
+recorded; it is the same with `include=parts`.
 
 Both forms list the whole conversation, also after its context was
 summarized: a summary shortens what the model reads, never what your users
@@ -618,7 +753,10 @@ includes aggregated per-turn `usage` (`input_tokens`, `output_tokens`,
 all model calls executed during that turn, while `context_window` reports the
 current prompt window occupancy (`used_tokens`, `max_tokens`, `ratio`,
 `compactions`, the number of times the conversation's context was
-summarized, and `"compacting": true` whenever compaction is in flight). On
+summarized, and `"compacting": true` whenever compaction is in flight).
+`max_tokens` and `ratio` appear only when the model's window is known
+(`window_known: true`): the window is the one the app sets, or the one the
+gateway's catalog lists for the model. On
 `approval` parts, `status` uses the same canonical values as
 `approval.resolved` (`"pending"`, `"approved"`, `"denied"`, or `"answered"`),
 and resolved `kind: "question"` parts preserve both `question` (the agent's
@@ -647,8 +785,9 @@ GET /v1/conversations/{id}/events?since=<seq>&until=<mode>&agents=all
 ### Follow all user conversations (`GET /v1/events`)
 
 `GET /v1/events` streams live events across every conversation belonging to the
-authenticated account or end user (supports `ak_`, `sk_ + Runtime-User`,
-`eut_`, and `ut_`). Each frame includes `conversation`, `agent`, and optional
+authenticated account or end user (an account key `dk_...`,
+`sk_` with `Runtime-User`, `eut_...`, or a token exchanged at
+`POST /oauth/token`). Each frame includes `conversation`, `agent`, and optional
 `parent`. Filter by `?agent=<id>` and pass `?deltas=true` to include live
 `text.delta` frames.
 
@@ -708,7 +847,9 @@ Download it with `GET /v1/files/{hash}?conversation={id}`.
 ## Sub-agents
 
 An agent can delegate parallel tasks to sub-agents. Each sub-agent run owns a
-conversation whose ID starts with `sub_`:
+conversation whose ID starts with `sub_`. `GET /v1/conversations/{id}/agents`
+lists the runs in the order they started (`limit` 1 to 200, 50 by default;
+`cursor` = `next_cursor`):
 
 ```bash
 curl https://agents.example.com/v1/conversations/34428ad3-.../agents \
@@ -736,7 +877,10 @@ curl https://agents.example.com/v1/conversations/34428ad3-.../agents \
 }
 ```
 
-`status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. You can
+`status` is `queued`, `running`, `completed`, `failed`, or `cancelled`.
+`ended_at` and `result` appear once the run ends, `error` when it failed,
+`current_tool` while it runs a tool, and `parent_run` for a sub-agent started
+by another sub-agent. You can
 read a `sub_` conversation, inspect its `?include=parts` messages, approve its
 actions, or `POST /v1/conversations/{sub_id}/cancel` to stop that sub-agent
 alone. Sending new user messages to or deleting a `sub_` conversation directly
@@ -755,7 +899,7 @@ arrive inline on the parent stream with `conversation` (the `sub_` ID) and
 | `DELETE /v1/conversations/{id}/queue/{entry}` | Cancel and remove one queued message before it runs. |
 | `POST /v1/conversations/{id}/compact` | Trigger context window compaction (`keep_recent` optional) and return updated token metrics. |
 | `POST /v1/conversations/{id}/fork` | Branch a new conversation from the current state or before a journal sequence number (`message.seq`) with `{"before_seq": 24, "title": "Alternative branch"}`. Preserves explicit user repository `workdir` paths untouched while cloning auto-managed session folders. Returns the new conversation view (`201`) with `forked_from`. |
-| `GET /v1/conversations/{id}/export` | Download the conversation transcript (`?format=markdown` default, or `?format=json`). |
+| `GET /v1/conversations/{id}/export` | Download the conversation transcript (`?format=markdown` default, or `?format=json`), or with `?format=events` its recording: the session events of the conversation and of its sub-agents, one JSON object per line (`application/x-ndjson`), as `tided replay -events` reads them. |
 | `GET /v1/workspace` | Inspect a local working directory, child `directories`, `parent`, `home`, `is_project`, and `git` (`is_repo`, `branch`, `head`, `detached`, `root`) before opening a conversation (`allow_workdir: true` tokens only). |
 | `POST /v1/workspace/git-init` | Initialize a Git repository and diff baseline in a local working directory (`{"workdir": "/abs/path"}`, `allow_workdir: true` tokens only). |
 | `GET /v1/workspace/files` | List and search files (`?workdir=...&q=...`) in a local working directory before opening a conversation (`allow_workdir: true` tokens only). |
@@ -767,6 +911,10 @@ arrive inline on the parent stream with `conversation` (the `sub_` ID) and
 | `GET /v1/conversations/{id}/pins` | List pinned messages in the conversation (`message_id`, `text`, `author`, `pinned_at`). |
 | `POST /v1/conversations/{id}/pins` | Pin or unpin a message: `{"message_id": "27", "pinned": true, "text": "..."}`. |
 | `POST /v1/conversations/{id}/voice` | Open a real-time bidirectional voice room for voice-enabled agents. |
+| `POST /v1/conversations/{id}/replay` | Make a new conversation replay a recorded one: its tools answer from the recording. Project secret key only. See [Replay a conversation](/docs/howtos/replay-a-conversation). |
+| `POST /v1/conversations/{id}/replay/history?before=N` | Give a new conversation the recorded one's history up to its `N`-th message, so the replay starts there. |
+| `GET /v1/conversations/{id}/replay` | How the replayed calls found their answers so far. |
+| `DELETE /v1/conversations/{id}/replay` | Forget the recording (`204`). |
 
 
 ========================================================================
@@ -806,7 +954,7 @@ exact agent definition in one pass.
 | --- | --- | --- | --- |
 | **Project secret key** | `sk_...` | `tided key create` or dashboard | Your backend server only (`Runtime-User` selects the end user). |
 | **Client bearer token** | `eut_...` | `POST /v1/users/{id}/token` | Web browsers (checked against allowed `origins`), Desktop apps, and Terminal CLIs. |
-| **Exchanged IdP token** | `ut_...` | `POST /oauth/token` (RFC 8693) | Your backend or client after exchanging an upstream JWT (Auth0, Supabase, Keycloak, custom IdP). |
+| **Exchanged IdP token** | a signed JWT (`eyJ...`) | `POST /oauth/token` (RFC 8693) | Your backend or client after exchanging an upstream JWT (Auth0, Supabase, Keycloak, custom IdP). |
 
 ### 1. Project secret key (`sk_`)
 
@@ -889,7 +1037,7 @@ The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
 `Runtime-User` header:
 
 - **Web browsers and Desktop WebViews**: configure allowed origins on your
-  project (`origins`, and `server.cors_origins` in `runtime.yaml` for local
+  project (`origins`, and `server.cors_origins` in the runtime's config for local
   development). Local defaults include `http://localhost:3000` and
   `http://localhost:5173`. A desktop app built on Tauri adds its own WebView
   origins (`tauri://localhost` on macOS/Linux, `http://tauri.localhost`, and
@@ -918,10 +1066,11 @@ The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
 ### 3. Identity provider token exchange (RFC 8693)
 
 If you prefer TideRT to verify JWTs from your identity provider directly,
-declare the issuer and client in `runtime.yaml`:
+declare the issuer and client in the runtime's config (`~/.tide/config.yaml`):
 
 ```yaml
 auth:
+  enabled: true
   issuers:
     - id: shop
       issuer: https://id.example.com
@@ -932,9 +1081,17 @@ auth:
       apps: [my-shop-42be]
   token_exchange:
     enabled: true
+    issuer: https://agents.example.com
     clients:
       - { id: shop-backend, secret_sha256: "${SHOP_CLIENT_SECRET_SHA256}", issuers: [shop] }
 ```
+
+Every line above is required: the runtime refuses to start without
+`auth.enabled`, an issuer's `subject_prefix` (a lowercase name ending with
+`:`) and `apps`, or `token_exchange.issuer` (it defaults to
+`server.public_base_url` when that is set). `${SHOP_CLIENT_SECRET_SHA256}` is
+read from the environment; the client sends the secret itself, and the config
+keeps only its SHA-256 (`printf '%s' "$SECRET" | sha256sum`).
 
 Exchange a user JWT for a runtime token, optionally depositing upstream MCP
 OAuth tokens in the same call via `mcp_tokens` (JSON object):
@@ -1028,9 +1185,9 @@ Every error uses one JSON envelope and states whether the client may retry:
 | 401 | Missing, malformed, expired, or revoked credential (`unauthorized`). |
 | 403 | Credential lacks permission (`server_only`, `origin_not_allowed`, `user_disabled`, `project_key_required`, `insufficient_scope`). |
 | 404 | Unknown agent, conversation, file, user, or plan, or a resource owned by another user. |
-| 409 | State conflict (`conversation_busy`, `subagent_conversation`, `agent_ambiguous`, `idempotency_key_in_use`, `idempotency_key_reused`). |
-| 413 | Request body exceeds the endpoint limit. |
-| 422 | Validation failure; `error.fields` maps invalid field names to explanations. Unknown JSON fields are rejected. |
+| 409 | State conflict (`subagent_conversation`, `agent_ambiguous`, `idempotency_key_in_use`, `user_conflict`, `answer_pending`). |
+| 413 | Request body exceeds the endpoint limit (`body_too_large`). |
+| 422 | Validation failure (`invalid_request`, `user_required`, `idempotency_key_reused`). `error.fields` names each faulty field or header with the reason: `{"emial": "unknown field"}`, `{"name": "must be a string"}`, `{"Runtime-User": "required"}`. Unknown JSON fields are always rejected, so a typo never silently does nothing. |
 | 429 | Rate limit or plan quota reached (`error.quota` details the counter and reset time; `Retry-After` header is set). |
 | 503 | Temporary unavailability or graceful restart (`restarting`); retry after `Retry-After`. |
 
@@ -1041,10 +1198,16 @@ Every error uses one JSON envelope and states whether the client may retry:
 - **`Idempotency-Key`**: supported on `POST`, `PUT`, `PATCH`, and `DELETE`.
   Retrying the same request with the same key within 24 hours replays the
   original response (`Idempotent-Replayed: true`). Reusing a key with a
-  different payload returns `409 idempotency_key_reused`.
-- **Rate limits**: optional per-key rate limiting via
-  `TIDE_API_REQUESTS_PER_MIN` and `TIDE_LAUNCHES_PER_PROJECT_MIN`, emitting
-  `RateLimit-Limit`, `RateLimit-Remaining`, and `Retry-After`. Per-user plan
+  different payload returns `422 idempotency_key_reused`; a retry while the
+  first request still runs returns `409 idempotency_key_in_use` with
+  `Retry-After: 1`.
+- **Rate limits**: off by default. `TIDE_API_REQUESTS_PER_MIN` caps the
+  requests per minute of each secret key, and of each user holding client
+  tokens (bursts up to the same number), and
+  `TIDE_LAUNCHES_PER_PROJECT_MIN` caps `POST /v1/users/{id}/launch` per
+  project. Responses then carry `RateLimit-Limit` and `RateLimit-Remaining`;
+  a refused request gets `429 rate_limited` with `Retry-After` and
+  `RateLimit-Reset`. Per-user plan
   quotas enforce spend and message caps independently.
 - **Payload sizes and dates**: JSON request bodies are capped at 1 MB. File
   uploads (`POST /v1/files`) accept up to 32 MB, and audio transcription
@@ -1088,7 +1251,9 @@ curl -X PUT https://agents.example.com/v1/users/user_482 \
 ```
 
 Setting `"disabled": true` blocks all new and in-flight API calls for that user
-with `403 user_disabled`.
+with `403 user_disabled`, and the response shows `"disabled": true`. Set
+`"disabled": false` to let them back in; tokens issued before stay revoked, so
+mint new ones.
 
 ## Client tokens (`POST /v1/users/{id}/token`)
 
@@ -1139,9 +1304,10 @@ How the runtime validates `eut_...` tokens:
   ```
 - **Native processes and Terminal apps**: requests without an `Origin` header
   are accepted directly.
-- **Revocation**: calling `POST /v1/users/{id}/sign-out` increments the user's
-  token generation counter in memory, invalidating all previously issued
-  `eut_...` tokens immediately.
+- **Revocation**: `POST /v1/users/{id}/sign-out` invalidates every `eut_...`
+  token issued to the user before it, at once and for good: the revocation is
+  stored with the user, so a restart of the runtime does not bring a token
+  back. Disabling the user (`"disabled": true`) revokes them the same way.
 
 ## Verified claims (`claims`)
 
@@ -1194,7 +1360,7 @@ writing with the country code works: `+33 6 12 34 56 78` or `33612345678`.
 | `DELETE /v1/channels/{channel}/links/{sender}` | Remove a link. |
 | `POST /v1/channels/{channel}/link-codes` | Create a `code` for a `user`, with an optional `context` (`ttl` in seconds, 900 by default, 86400 at most). Whoever sends it on the channel, once, is linked to that user. Use it when you do not know the sender's id. |
 | `POST /v1/channels/{channel}/messages` | Send a `text`, `attachments` or both to a linked `user` or `sender` who is not writing, with an optional `template` (`name`, `language`, `params`) for when the platform takes no free message. `client_message_id` makes a retry safe. |
-| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` and `template` are optional. The same `client_message_id` runs once. `409 answer_pending` while a turn waits for this person's answer; a question whose turn has ended stays open and refuses nothing. |
+| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` (with the link's context, at most 16 KB of JSON, else `422` on `context`) and `template` are optional. The same `client_message_id` runs once. `409 answer_pending` while a turn waits for this person's answer; a question whose turn has ended stays open and refuses nothing. |
 | `GET /v1/channels/{channel}/messages/{id}` | Read its `status`: `queued`, `waiting` (for the person to write), `sent` or `failed`, with the `error`. |
 
 Only the project whose key the channel acts with can read or change its links, or send on it: any other gets
@@ -1452,8 +1618,13 @@ Key request fields:
 
 - **`stream: true`**: responds directly as `text/event-stream`. On
   `POST /v1/conversations` and `POST .../messages`, the first SSE frame is
-  `event: conversation` carrying the conversation `id` and `message` metadata,
-  followed by live turn events until `turn.ended` or `approval.requested`.
+  `event: conversation`: the conversation as `GET /v1/conversations/{id}`
+  returns it, with `status: "running"` and `message` (`id`, `client_message_id`,
+  `role`, `queued`) for the message just sent. When it opens the conversation,
+  it also carries `user`. Live turn events follow until `turn.ended` or
+  `approval.requested`. If the message cannot be sent, the frame keeps the
+  conversation's own `status`, has no `message`, and an `event: error` ends the
+  stream; the conversation exists all the same.
 - **`supersede_approvals: true`**: if the conversation was paused on pending
   approvals or questions and the user types a new instruction instead of
   clicking Approve, the runtime declines the stale approvals automatically
@@ -1476,34 +1647,65 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 
 | Event | Fields in `data` | UI action |
 | --- | --- | --- |
-| `conversation` | `id`, `agent`, `status`, `message` | Capture the conversation `id` (emitted first when `stream: true` opens or continues a conversation). |
+| `conversation` | `id`, `agent`, `status`, `title`, `created_at`, `last_seq`, `pending_approvals`, `context_window`, `usage`, `message`, `user` (on open only) | Capture the conversation `id` and reconcile the optimistic bubble with `message.client_message_id` (emitted first when `stream: true` opens or continues a conversation; never on `/events`). |
 | `turn.started` | `seq`, `at` | Show working indicator and enable the Stop button. |
 | `thinking.delta` | `text` | Append to a collapsible reasoning block (omitted when `show_work: false`). |
 | `text.delta` | `text` | Append streaming text to the active assistant message. |
-| `message` | `id`, `role`, `content`, `reasoning`, `client_message_id`, `attachments`, `from` | Finalize the user or assistant message (`content` holds the full text streamed by `text.delta`, and `reasoning` holds non-streamed thinking blocks when provided). |
+| `message` | `role`, `content`, `reasoning`, `client_message_id`, `attachments`, `from` | Finalize the user or assistant message (`content` holds the full text streamed by `text.delta`, and `reasoning` holds non-streamed thinking blocks when provided). |
 | `conversation.updated` | `title` | Update the conversation title in the sidebar as soon as auto-titling completes. |
 | `usage.updated` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens`, `used_tokens` | Update live step token counters and execution trace metrics during the turn. |
 | `context` | `tokens`, `window`, `limit`, `pressure`, `window_known`, `compact_at`, `breakdown` | Update the circular context window gauge and its [part-by-part breakdown](/docs/language/context-management#what-the-context-is-made-of) (`instructions`, `tools`, `summary`, `recalls`, `user`, `last_user`, `assistant`, `tool_calls`, `tool_results`, `media`, `framing`). Sent after each turn. |
 | `tool.call` | `id`, `name`, `tool`, `server`, `intent`, `arguments` | Finalize parsed tool arguments and mark execution active on step `id` (use `intent` when present, or `tool` and `server`). |
 | `tool.progress` | `id`, `name`, `tool`, `server`, `status`, `detail`, `output`, `live_tokens` | Upsert or update tool step `id` in real time: `status: "streaming"` arrives immediately as the model begins generating a tool call's JSON arguments (`detail`, `live_tokens`) before `tool.call`, and `status: "running"` streams live command `output` during execution. |
-| `tool.result` | `id`, `name`, `tool`, `server`, `status`, `duration_ms`, `output`, `result`, `diff`, `error` | Mark the tool step `completed` or `errored` using `duration_ms` for exact tool execution time. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. |
+| `tool.result` | `id`, `name`, `tool`, `server`, `status`, `duration_ms`, `output`, `result`, `diff`, `files`, `error` | Mark the tool step `completed` or `errored` using `duration_ms` for exact tool execution time. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. |
 | `turn.retry` | `attempt`, `max`, `message`, `retry_in_ms`, `code` | Update one transient retry banner in place and clear it as soon as the turn resumes or ends. |
 | `mode.changed` | `mode`, `label` | Update the active mode selector in the composer. |
 | `widget.updated` | `id`, `kind`, `state` | Render or update a declarative UI widget. |
 | `preview.updated` | `id`, `url`, `status`, `payload` | Open or refresh a live preview pane. |
 | `plan.updated` | `goal` or `todo` (`{id, status, title?}`) | Update the task checklist or goal banner (preserve existing `title` when status-only updates omit `title`). |
-| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `response_type` (`answer`, `approval`, `plan`), `action`, `tool`, `server`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `content`, `steps`, `approve_label`, `deny_label`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, plan review document (`response_type: "plan"`), multiple-choice question, opt-out mode-switch bar, or run a client tool. Stream closes on blocking approvals (`tool_call`, `question`, `client_tool`) when `until=settled` or `stream: true`, and stays open across opt-out `mode_switch` windows. |
+| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `response_type` (`answer`, `approval`, `plan`), `action`, `tool`, `server`, `call_id`, `params`, `risk`, `reason`, `card`, `guard`, `question`, `content`, `steps`, `approve_label`, `deny_label`, `choices`, `recommended`, `allow_multiple`, `allow_custom`, `default`, `placeholder`, `multiline`, `form`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, plan review document (`response_type: "plan"`), multiple-choice question, opt-out mode-switch bar, or run a client tool. Stream closes on blocking approvals (`tool_call`, `question`, `client_tool`) when `until=settled` or `stream: true`, and stays open across opt-out `mode_switch` windows. |
 | `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `scope`, `reason` | Collapse the interactive controls and show the recorded outcome (`scope: "session"` when resolved with `approve_always`). |
-| `queue.updated` | `action` (`queued`, `started`, `cancelled`, `cleared`), `id`, `client_message_id`, `message`, `position`, `inject` | Update the live queued-messages bar above the composer; cancel any queued item mid-turn via `DELETE /v1/conversations/{id}/queue/{id}`. |
-| `agent.started` | `run`, `agent`, `conversation`, `task` | Show a sub-agent activity card. |
-| `agent.progress` | `run`, `status`, `current_tool`, `tool_calls`, `duration_ms`, `usage` | Update sub-agent tool count and elapsed duration. |
-| `agent.ended` | `run`, `status`, `result`, `error`, `duration_ms`, `usage` | Complete the sub-agent card. |
-| `task.updated` | `task_id`, `status`, `tool`, `label`, `elapsed_ms`, `error` | Update background job indicator. |
+| `queue.updated` | `action` (`queued`, `started`, `cancelled`, `cleared`), `id`, `client_message_id`, `message`, `position`, `inject`, `attachment_count` | Update the live queued-messages bar above the composer; cancel any queued item mid-turn via `DELETE /v1/conversations/{id}/queue/{id}`. |
+| `agent.started` | `run`, `agent`, `conversation`, `parent_run`, `task` | Show a sub-agent activity card. |
+| `agent.progress` | `run`, `agent`, `conversation`, `parent_run`, `status`, `current_tool`, `tool_calls`, `duration_ms`, `usage` | Update sub-agent tool count and elapsed duration. |
+| `agent.ended` | `run`, `agent`, `conversation`, `parent_run`, `status`, `result`, `error`, `tool_calls`, `duration_ms`, `usage` | Complete the sub-agent card. |
+| `task.updated` | `task_id`, `status`, `tool`, `label`, `error` | Update background job indicator. |
 | `file.changed` | `path`, `action` (`created`, `modified`, `deleted`), `size` | Refresh the workspace file tree or open preview pane. |
 | `context.compacting` | `cutoff_seq`, `reason`, `strategy`, `used_tokens` | Show an animated `Compacting context...` status step inside the active turn rollup header and composer status bar while compaction runs. |
 | `context.compacted` | `cutoff_seq`, `used_tokens`, `tokens_freed` | Clear the compacting spinner, record the completed compaction step, and update the context usage gauge. |
 | `error` | `code`, `message`, `retryable` | Show a user-safe failure notice (`message` is already sanitized for user display, e.g. `daemon_restarted`); offer a one-click Retry when `retryable` is `true`. |
 | `turn.ended` | `status` (`done`, `errored`, `interrupted`) | Hide the working indicator and re-enable input. |
+
+### Error codes on the `error` event
+
+`retryable` is `true` only for `rate_limited`, `service_unavailable`,
+`network_error`, `timeout`, `provider_error`, `session_busy`, `turn_stalled`
+and `daemon_restarted`: sending the same message again may work. Every other
+code needs a change first.
+
+| `code` | Meaning |
+| --- | --- |
+| `model_key_missing` | The agent's model key is not set: `tide secret set <agent> <NAME>`, or a BYOK credential is missing. |
+| `auth_error` | The provider refused the key or token. |
+| `insufficient_balance`, `subscription_required` | The account's balance or subscription stops the call. |
+| `model_not_found_at_provider`, `model_not_in_gateway_catalog`, `model_not_provided_by_tide`, `model_unavailable` | The model name is wrong, or the gateway or provider does not serve it. |
+| `context_overflow` | The conversation no longer fits the model's window. |
+| `invalid_argument` | The provider rejected the request's parameters. |
+| `permission_denied` | A permission check refused the step. |
+| `provider_refused`, `provider_error` | The provider refused the request or failed. |
+| `rate_limited` | The provider limits the rate; wait a moment. |
+| `network_error` | The provider could not be reached. |
+| `service_unavailable` | The service is unavailable for now. |
+| `session_busy` | Another turn holds the conversation. |
+| `turn_stalled` | A tool or model call made no progress within the safety window. |
+| `agent_loop_killed` | The agent kept calling the same failing tool; the turn was stopped. |
+| `daemon_restarted` | The runtime restarted before the turn finished. |
+| `join_refused`, `member_unavailable` | On a channel conversation, a member could not join or answer. |
+| `internal_error` | Anything else; `message` says what happened. |
+
+For an end user of a published agent, the `message` of a billing,
+configuration or authentication error is "This assistant is not available
+right now.", never its cause.
 
 ### Clean tool names and parsed results
 
@@ -1709,8 +1911,8 @@ its own `id`, status, and edited content in history.
   pass `"decision": "approve"`, optional `"answer"` containing the user's edited
   Markdown document, and optional `"mode"` (such as `"build"`) so the runtime
   switches modes and resumes execution immediately. `mode` is accepted only on a
-  plan approval (`422` on any other action), and the previous mode is restored
-  when the approval itself fails:
+  plan approval or a `mode_switch` (`422` on any other action), and the previous
+  mode is restored when the approval itself fails:
 
 ```json
 {
@@ -1751,9 +1953,17 @@ Execute the handler locally and return structured JSON (or string) in `output`:
 {"output": {"opened": true, "item_count": 3}, "stream": true}
 ```
 
-If the local handler fails, return `{"decision": "deny", "reason": "Cart unavailable", "stream": true}`.
-Tools declared with `display: true` render purely for display and do not block
-the agent.
+If the local handler fails, return `{"error": "Cart unavailable", "stream": true}`
+(the same as `{"decision": "deny", "reason": "Cart unavailable"}`): the agent
+reads that the tool failed and why. The agent waits `timeout` seconds (60 when
+unset); past it, the request is closed as `expired` and the agent goes on
+without the tool. `output` reaches the agent as text (a JSON value as its JSON
+text): it takes up to 100 000 characters (`422` beyond) and the agent reads the
+first 64 KB. `error` and `reason` take at most 1 000 characters.
+
+A tool declared with `display: true` asks nothing of your interface: no
+`approval.requested` is sent and the agent goes on at once. Render it from its
+`tool.call` event (`name`, `arguments`).
 
 ## 6. Stop or manage queued messages
 
@@ -1779,7 +1989,8 @@ GET /v1/conversations/{id}/messages?include=parts
 
 The response includes the conversation metadata (`status`, `last_seq`,
 `pending_approvals`, `context_window` with `compacting: true` when compaction is
-in flight, `goal`, `todos`) and `data`, where every user message carries per-turn
+in flight, `goal`, `todos`) and `data`, where every user message carries its
+`client_message_id` when it was sent with one, per-turn
 `usage` (`input_tokens`, `output_tokens`, `llm_calls`, optional
 `reasoning_tokens` and `cache_read_tokens`) and every message carries an ordered
 `parts` array (`thinking`, `tool` with parsed `result`, `subagent`, `text`,
@@ -1807,19 +2018,30 @@ calls:
      per-conversation workspace automatically.
    - On a local single-user daemon (`auth.enabled: false`, `server.cloud: false`),
      mint the local token with `"allow_workdir": true` on
-     `POST /v1/users/{id}/token` (`GET /v1/me` reports `"allow_workdir": true`
-     so your UI knows local directory inspection is enabled).
+     `POST /v1/users/{id}/token`, with a key made by `tided key create` on that
+     machine (`GET /v1/me` reports `"allow_workdir": true` so your UI knows
+     local directory inspection is enabled). Any other daemon or key answers
+     `403 workdir_forbidden`.
    - **Pre-conversation folder picker, Git branch badge, one-click `git init`, and empty-chat `@file` autocomplete**:
      Before any conversation exists, call:
      - `GET /v1/workspace?workdir=/Users/ada/projects/checkout` to list child
-       `directories` (`name`, `path`, `is_git_repo`, `is_project`), `parent`,
-       `home`, and `git` (`is_repo`, `branch`, `head`, `detached`, `root`).
+       `directories` (`name`, `path`, `is_git_repo`, `is_project`), with
+       `workdir`, `name`, `is_project`, `parent`, `home`, and `git` (`is_repo`,
+       `branch`, `head`, `root`, and `detached: true` on a detached head). `git`
+       is absent when the folder is not in a Git repository.
      - `POST /v1/workspace/git-init` with `{"workdir": "/Users/ada/projects/new-app"}`
        when `git` is absent so the user can initialize a Git repository and its
        diff baseline in one click (`201 Created`, returning `initialized: true`
        and `git`).
      - `GET /v1/workspace/files?workdir=/Users/ada/projects/checkout&q=...` to
        populate `@file` mentions and the workspace file tree on an empty chat.
+       Each file has `path`, `size`, `modified_at` and `type`, a media type
+       read from the extension by a table that is the same on every machine:
+       code and text files have a `text/...` type (`text/typescript`,
+       `text/x-go`, `text/markdown`...) or `application/json`,
+       `application/yaml` or `application/toml`; an unknown extension is
+       `application/octet-stream`. Paths with a hidden segment (`.env`,
+       `.git/...`) are never listed or read.
      - `GET /v1/workspace/files/content?workdir=/Users/ada/projects/checkout&path=src/index.ts`
        to preview source files before opening a session.
    - Pass `"workdir": "/path/to/repo"` and the selected `"mode"` on
@@ -1841,10 +2063,11 @@ calls:
 2. **Switch mode, model, reasoning effort, or compact context**:
    - Pass `"mode": "<mode_id>"` on `POST /v1/conversations/{id}/messages` to
      switch into any mode listed in `interface.modes` on the next turn.
-   - Call `PATCH /v1/conversations/{id}` while idle with
+   - Call `PATCH /v1/conversations/{id}` with
      `{"model": "...", "reasoning_effort": "high", "title": "..."}` to change
      model, reasoning effort (`none`, `minimal`, `low`, `medium`, `high`,
-     `xhigh`), or title.
+     `xhigh`), or title. It is accepted at any time: a turn already running
+     keeps its model, and the next turn uses the new one.
    - Call `POST /v1/conversations/{id}/compact` when `context_window.ratio`
      grows high to compact older turns and refresh `used_tokens`.
    - Drive your context gauge directly from `event: context` frames during
@@ -1901,6 +2124,12 @@ calls:
      (or pass `"paths": ["src/token.mjs"]` for specific files).
    - Commit pending workspace edits in Git: `{"action": "commit", "message": "feat: enforce token generation"}`
      (with optional `"paths"`).
+   - Bring one file back to an approved revision: `{"action": "revert", "path": "src/token.mjs", "revision": 2}`.
+     The content of that revision is written as a new pending change, which
+     the user then approves or rejects; the history is kept. The revisions
+     come from `GET /v1/conversations/{id}/files/history?path=src/token.mjs`:
+     `data` lists them oldest first, each with `revision` (the number `revert`
+     takes), `message`, `approved_at`, `additions` and `deletions`.
    - Re-fetch `GET /v1/conversations/{id}/files/diff` and
      `GET /v1/conversations/{id}/files` after the `200 OK` response.
 
@@ -1934,7 +2163,7 @@ without private endpoints:
 | **Live turn rollup, compaction & retry banners** | `stream: true` on `POST /v1/conversations`, `POST .../messages`, and `POST .../approvals/{id}`; `thinking.delta`, `tool.progress` (`streaming` / `running`), `tool.call`, `tool.result`, `context.compacting` / `context.compacted`, `turn.retry`, `mode.changed`, and opt-out `approval.requested` (`kind: "mode_switch"`). |
 | **Plan & Markdown artifact viewer** | `approval.requested` (`kind: "question"`, `response_type: "plan"`, `content`, `steps`) + historical `approval` parts in `?include=parts`; approve with edited Markdown `answer` and atomic `mode: "build"`. Dock live `plan.updated` (`goal`, `todo`) checklist above the composer during execution. |
 | **Context gauge & per-turn trace waterfall** | Live context ring from `event: context` + `GET /v1/conversations/{id}/context` (`breakdown.tool_list`); per-turn trace grouped by user turn using `usage.updated` (live) and `message.usage` (`input_tokens`, `output_tokens`, `llm_calls`) + `parts[]` tool `duration_ms` on `?include=parts`. |
-| **Workspace explorer & diff review** | `GET\|PUT /v1/conversations/{id}/files/content`, `POST .../files/ops`, `GET .../files/diff` (`data`, `files`, `diff`), and `POST .../files/review` (`approve`, `reject` with `paths` on user Git repos or `all: true` on managed workspaces, `commit`, `revert`). |
+| **Workspace explorer & diff review** | `GET\|PUT /v1/conversations/{id}/files/content`, `POST .../files/ops`, `GET .../files/diff` (`data`, `files`, `diff`), `GET .../files/history?path=...`, and `POST .../files/review` (`approve`, `reject` with `paths` on user Git repos or `all: true` on managed workspaces, `commit`, `revert` with a `revision` from `files/history`). |
 
 ### Packaging a Desktop sidecar (Tauri / Electron) or local Web broker
 
@@ -2050,7 +2279,6 @@ runtime:
   mode: conversation
   entry_agent: main
   workdir_mode: auto
-  workbench: true
   mid_turn_messages: inject
   default_mode: build
   agent_can_switch_mode: true
@@ -3271,7 +3499,7 @@ uses. Setting it also starts the embeddings worker.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `knowledge.vector.type` | | `qdrant`, `postgres` (pgvector) or `elasticsearch`. |
-| `knowledge.vector.dsn` | `database.dsn` | `postgres`: the database. Empty, with `database.driver: postgres`, the runtime's own. |
+| `knowledge.vector.dsn` | `database.dsn` | `postgres`: the database. Empty, with `database.driver: postgres`, the runtime's own; empty on any other driver, the daemon refuses to start. |
 | `knowledge.vector.url` | | `qdrant` or `elasticsearch`: the address (`http://127.0.0.1:6334`). |
 | `knowledge.vector.api_key` | | Their key. |
 | `knowledge.vector.index_name` | | Name of the collection or index. |
@@ -3433,8 +3661,9 @@ agents:
 it. Ollama's default 4096-token window is too small for the runtime's
 instructions.
 
-Deploy + chat (against a daemon on the default
-`http://127.0.0.1:8000` - set `TIDE_URL` to point elsewhere):
+Deploy + chat (`tide` reaches the daemon at the `server.host` and
+`server.port` of `~/.tide/config.yaml`, or `http://127.0.0.1:8000` without
+that file; set `TIDE_URL` to point elsewhere):
 
 ```bash
 tide install smallest.yaml
@@ -4652,7 +4881,7 @@ sequenceDiagram
 | | |
 |---|---|
 | Who can talk | The apps of **one owner**, on **one runtime**. A message to another owner's session is refused. |
-| Who can be reached | Any app of that owner, or only the apps in `messaging.allowed_targets`. A user of your API reaches only the apps of the key, or of the client token, they came through: create the key with every app the agent asks, `tided -config <file> key create --agent shop --agent stock`. Otherwise the ask fails with `app "stock" is not available in this workspace`. |
+| Who can be reached | Any app of that owner, or only the apps in `messaging.allowed_targets`. A user of your API reaches only the apps of the key, or of the client token, they came through: create the key with every app the agent asks, `tided -config <file> key create --agent shop --agent stock` (the [public API](/docs/api/api-index) must be on: `public_api.enabled: true`). Otherwise the ask fails with `app "stock" is not available in this workspace`. |
 | Approvals | Unchanged: a delegated agent runs its tools under its own grants and approvals. |
 | Loops | A chain of asks (A→B→A→…) stops after `runtime.agent_message_max_hops` hops. |
 | Silence | An ask with no answer after `runtime.agent_message_timeout` comes back to the asker as timed out. |
@@ -4727,73 +4956,119 @@ curl "http://127.0.0.1:8000/v1/conversations/$CONV/events?until=now&internal=tru
 Source: https://tidert.dev/docs/howtos/attach-files-to-chat
 ========================================================================
 
-The chat composer ships with a paperclip menu that lets the
-user drag-drop or pick files for the current message. Configure
-what the composer accepts in **app YAML** (`app.attachments`,
-`ui.features.attachments`, `ui.composer.file_upload`).
+TideRT has no chat window of its own: the file picker, drag-and-drop and
+paste are part of your interface. This page says what your interface
+sends, what the agent receives, and what to set in `app.yaml`.
 
-## End-user flow
+## What your interface does
 
-The composer accepts files in three ways:
+1. **Read what the agent accepts.** `GET /v1/agents/{agent}` returns
+   `interface.attachments`:
 
-- **Paperclip button**: opens the native file picker, scoped
-  to the categories declared in
-  [`app.attachments`](/docs/language/app-config) (`image`,
-  `document`, `audio`, `video`, or `*`/`all`). Also needs
-  `ui.features.attachments: true` and
-  `ui.composer.file_upload: true` - see
-  [Client manifest](/docs/language/client-manifest).
-- **Drag-and-drop**: drop a file or a batch anywhere over the
-  message area while the composer is focused.
-- **Paste from clipboard**: a screenshot pasted from the
-  system clipboard counts as an `image` attachment.
+   ```json
+   { "enabled": true, "categories": ["document"], "max_file_bytes": 33554432, "max_files": 10 }
+   ```
 
-Caps enforced by the composer:
+   `categories` is [`app.attachments`](/docs/language/app-config)
+   (`image`, `document`, `audio`, `video`; `all` or `*` in `app.yaml` gives
+   the four). `enabled` is `false`
+   when `app.attachments` is empty or `ui.features.attachments` is `false`:
+   hide the paperclip then. These values describe the agent for your
+   interface; the runtime itself accepts any file type on any agent, so
+   filter by category in your picker.
 
-| Cap | Value |
-|-----|-------|
-| Per-file size | 10 MB |
-| Cumulative per message | 25 MB |
-| File count | 10 files |
+2. **Upload each file** with `POST /v1/files` (up to 32 MB). The answer
+   gives its `hash`. See
+   [File uploads](/docs/api/api-agents-and-files#file-uploads-and-attachment-downloads).
 
-Files that fail any check are dropped with an inline toast in
-the composer. Nothing reaches the daemon until the user hits
-send.
+3. **Send the message** with up to 10 files:
 
-## What happens when a user attaches a file
+   ```json
+   {
+     "message": "What is the total on this invoice?",
+     "attachments": [{ "hash": "9f86...", "name": "invoice.pdf" }]
+   }
+   ```
 
-Each file becomes a hash-addressed blob attached to the user
-message. From there, two things happen - one always, one only
-when the app has a real workdir:
+   `name` and `mime` are optional; without `mime` the runtime reads the
+   type from the file's content. A message may be files alone. Only the
+   caller that uploaded a file may attach it, for 24 hours after the upload.
 
-1. **The content reaches the agent's next turn automatically.**
-   No tool call needed. Images, audio, and video are attached as
-   native multimodal content parts. Plain text and structured
-   text formats (`text/*`, JSON, YAML, XML, CSV, JS, SQL, ...)
-   are inlined directly into the message, up to 256 KB. PDF,
-   DOCX, PPTX, and XLSX are converted to plain text first (their
-   raw text content - no page or section metadata is preserved)
-   and inlined the same way. If a PDF or image doesn't yield
-   text this way (a scanned page, for instance) and an OCR
-   backend is configured, it is queued for OCR and merged in
-   once ready.
+## What the agent receives
 
-2. **The file is also written into the workdir, if the app has
-   one.** When `runtime.workdir_mode` is anything other than
-   `none`, every attachment on the latest user message is copied
-   to `attachments/<name>` inside the session's workdir. `session.attachments`
-   (path, mime, size for each file) is available to a `context:`
-   section's `template:` field - see below for how to surface it
-   in the agent's context every turn. With `filesystem` granted,
-   the agent can also come back to a specific file later - `Read`
-   a slice by line range, `Grep` across several attachments -
-   instead of relying only on what was inlined into the first
-   turn.
+The content reaches the model in the same turn, with no tool call:
 
-With `workdir_mode: none` the first path still works (the agent
-sees the content the turn it was attached), but nothing is ever
-written to disk - there is no workdir to write into, so a
-`filesystem` grant has nothing to read.
+| File | Sent to the model as |
+| --- | --- |
+| Text (`text/*`, JSON, YAML, XML, CSV, TOML, SQL, JavaScript...) in UTF-8 | Its text, inline, up to 256 KB; a longer file is cut, with a `[… document truncated …]` marker. |
+| PDF, DOCX, PPTX, XLSX | Their text, extracted, then inline like a text file. |
+| PDF with no text (a scan) | With an OCR worker configured: the text OCR reads, at once, marked as read by OCR. Without one: the PDF itself, for a model that reads PDFs. |
+| Image | The image. For a brain with `vision: false`, the text OCR reads in it, at once, when an OCR worker is configured; otherwise nothing. |
+| Audio, video | The file itself, for a model that takes them. |
+| Anything else (an archive, a binary) | A note with its name, type and size. With a working directory, the note gives its path; without one, it says the file cannot be read here. |
+
+The same message is sent the same way on every later turn, so the
+provider's prompt cache keeps working across turns.
+
+Two brain keys limit images ([agents](/docs/language/agents)):
+
+- `vision: false` takes images out of every request.
+- `max_images_per_turn: N` keeps the N newest images; older ones are
+  replaced by a line naming them.
+
+## When the conversation has a working directory
+
+With `runtime.workdir_mode` other than `none`, every file the user attached
+in the conversation is copied to `attachments/<name>` in the working
+directory. A `.zip` archive is also unpacked into `attachments/<name>/`,
+without its extension.
+
+You configure nothing else: the runtime adds to every agent's context the
+list of the files attached so far, with their paths. To let the agent
+re-read a file, quote a line range or search across files, grant
+`filesystem`:
+
+```yaml title="app.yaml"
+app:
+  app_id: doc-analyst
+  name: Doc Analyst
+  attachments: [document]
+
+runtime:
+  mode: conversation
+  workdir_mode: auto
+
+agents:
+  - id: main
+    role: assistant
+    brain:
+      provider: ollama
+      model: qwen2.5:7b-16k
+      backend: openai_compat
+      config:
+        base_url: http://localhost:11434/v1
+        api_key: ollama
+    system_prompt: |
+      You analyse attached documents. Use read when you need a
+      precise quote by line range, and cite as [filename] or
+      [filename · lines A-B].
+
+tools:
+  modules:
+    filesystem: {}
+  capabilities:
+    default_policy: auto
+    grant:
+      - module: filesystem
+        tools: [read, glob, grep]
+```
+
+`filesystem` is scoped to the working directory (see
+[Workdir sandbox](/docs/reference/runtime/workdir-sandbox)).
+
+With `workdir_mode: none`, the agent still reads each file in the turn it
+was sent, as in the table above, but nothing is written to disk and there
+is no file to open later:
 
 ```yaml title="app.yaml"
 app:
@@ -4820,115 +5095,28 @@ agents:
       attaches. Cite filenames in brackets, e.g. [report.pdf].
 ```
 
-## Giving the agent a workdir to re-read attachments from
-
-For a bigger corpus, or when the agent needs to reference a
-specific line range after the first turn, give the app a real
-workdir and grant `filesystem` so it can come back to the files
-directly:
-
-```yaml title="app.yaml"
-app:
-  app_id: doc-analyst
-  name: Doc Analyst
-  attachments: [document]
-
-runtime:
-  mode: conversation
-  workdir_mode: auto
-
-context:
-  sections:
-    - id: current_attachments
-      title: "Attached files"
-      template: "Files attached to the latest user message: {{session.attachments}}"
-      when: session.attachments
-      priority: 40
-
-agents:
-  - id: main
-    role: assistant
-    brain:
-      provider: ollama
-      model: qwen2.5:7b-16k
-      backend: openai_compat
-      config:
-        base_url: http://localhost:11434/v1
-        api_key: ollama
-    system_prompt: |
-      You analyse attached documents. Use Read when you need a
-      precise quote by line range, and cite as [filename] or
-      [filename · lines A-B].
-
-tools:
-  modules:
-    filesystem: {}
-  capabilities:
-    default_policy: auto
-    grant:
-      - module: filesystem
-        tools: [read, glob, grep]
-```
-
-`{{session.attachments}}` only resolves inside a `context:`
-section's `template:` field - it does nothing inside
-`system_prompt:`, which is used verbatim with no per-turn
-substitution. The `when: session.attachments` guard means this
-section is skipped entirely on turns with nothing attached,
-instead of injecting an empty line.
-
-`filesystem` is scoped to the session's workdir by default (see
-[Workdir sandbox](/docs/reference/runtime/workdir-sandbox)) - the
-grant above sees `attachments/` alongside anything else in that
-workdir, not the rest of the filesystem.
-
 ## Troubleshooting
 
 ### "The agent doesn't see my file"
 
-Symptoms: the user uploaded a file, the chat went through,
-but the agent answers like nothing was attached.
-
-Check, in order:
-
-1. **Did the upload succeed?** In the TideRT UI, confirm the
-   file chip shows on the sent message rather than an error
-   toast (oversized file, wrong category, or over the 10-file
-   cap all get rejected client-side before send).
-
-2. **Is the category allowed?** `app.attachments` must include
-   the file's category (`image`, `document`, `audio`, `video`).
-   A category outside that list never reaches the composer's
-   picker in the first place.
-
-3. **Is the format one `docextract` supports?** Only PDF, DOCX,
-   PPTX, and XLSX are converted to text automatically; anything
-   else falls back to OCR (if configured) or arrives as a raw
-   binary part the model may not be able to read.
-
-4. **Is the agent allowed to re-read it later?** If the answer
-   should come from a specific line range on a second turn, the
-   agent needs `filesystem` granted and a workdir
-   (`workdir_mode` other than `none`):
-
-   ```yaml
-   capabilities:
-     grant:
-       - module: filesystem
-         tools: [read, glob, grep]
-   ```
-
-   Without the grant, `Read` returns a permission error and the
-   agent gives up.
+1. **Did the message carry it?** `GET /v1/conversations/{id}/messages`
+   lists the `attachments` of each message. If the list is empty, the
+   upload or the `attachments` field of your request failed: check its
+   answer (`422` names the field).
+2. **Can the model read that type?** A scanned PDF needs an OCR worker or
+   a model that reads PDFs; an image needs a model with vision; an archive
+   or a binary needs a working directory and a tool that opens it.
+3. **Was the text cut?** A text file over 256 KB is cut. Give the agent a
+   working directory and `filesystem` so it reads the rest.
+4. **Is the agent allowed to re-read it?** With a working directory but no
+   `filesystem` grant, `read` returns a permission error.
 
 ## Going further
 
-- The schema field: [`app.attachments`](/docs/language/app-config)
-- [Client manifest](/docs/language/client-manifest) - the
-  `ui.features.attachments` / `ui.composer.file_upload` toggles
-  that show the paperclip button
-- [Workdir sandbox](/docs/reference/runtime/workdir-sandbox) - how
-  `filesystem` gets scoped to the session workdir
+- [`app.attachments`](/docs/language/app-config)
+- [Client manifest](/docs/language/client-manifest)
+- [Agents, files and workspace](/docs/api/api-agents-and-files)
+- [Workdir sandbox](/docs/reference/runtime/workdir-sandbox)
 - [filesystem module](/docs/reference/modules/filesystem)
 
 
@@ -5172,7 +5360,7 @@ the diff review and file panels.
 | You see | Do this |
 | --- | --- |
 | `tide status` cannot reach the runtime | Start it: [Getting started](/docs/language/getting-started#before-you-start). |
-| `✗ model_keys` in `tide app-status` | `tide secret set code-agent DEEPSEEK_API_KEY` |
+| `✗ model_keys` in `tide app-status`, or an `error` event with `model_key_missing` | `tide secret set code-agent DEEPSEEK_API_KEY` |
 | `key create: the public API is off in this config` | Add `public_api: enabled: true` to the config and restart the runtime. |
 | `401 invalid or revoked key` right after `key create` | The key went to another database: run `tided key create` from the directory the runtime runs from (`~/.tide`). |
 | `403 workdir_forbidden` | Send a token with `allow_workdir: true`, not the `sk_` key. |
@@ -5387,7 +5575,8 @@ The agent works in the person's conversation, with their rights, and its answer 
 ends with no text and no file, nothing is sent.
 
 - The turn waits behind the messages of the person, so it never cuts an answer.
-- `context` is added to what the agent knows of the person, for this turn only.
+- `context` is added to what the agent knows of the person, for this turn only. With the link's context it may hold
+  16 KB of JSON at most; more is refused with `422` on `context`.
 - While the agent waits for an approval or an answer, the request is refused with `409 answer_pending`. Ask again later
   with the same `client_message_id`. The agent waits for `approval_timeout` at most, one hour by default.
 - After that, the question stays open and your turns run. They never answer in the person's place: the person can still
@@ -6202,16 +6391,20 @@ unchanged.
   ```yaml title="config.yaml"
   knowledge:
     vector:
-      type: postgres        # the runtime's own Postgres, with pgvector
-      # type: qdrant
-      # url: http://127.0.0.1:6334
+      type: qdrant
+      url: http://127.0.0.1:6334
+      # type: postgres      # pgvector; add dsn: unless the runtime itself runs on Postgres
       # type: elasticsearch
       # url: http://127.0.0.1:9200
   ```
 
+  For a local try, Qdrant runs in one command:
+  `docker run -d -p 127.0.0.1:6333:6333 -p 127.0.0.1:6334:6334 qdrant/qdrant`.
   With `type: postgres` and no `dsn`, the runtime uses its own
-  database (`database.dsn`); it creates the `vector` extension, which
-  needs a role allowed to. Setting `knowledge.vector` also starts the
+  database, which only works when that database is Postgres; on the
+  default SQLite install the daemon refuses to start and says so. The
+  runtime creates the `vector` extension, which needs a role allowed
+  to. Setting `knowledge.vector` also starts the
   embeddings worker: release builds compute embeddings on your
   machine, with a model downloaded on first use into
   `~/.tide/models`.
@@ -6323,61 +6516,27 @@ defaults to whatever directory it's run from. Pass `-w`/`--workdir`
 explicitly (or `cd ./rag-data` first) so the session's workdir is
 the folder you want indexed.
 
-## Live transcript
+## What the tools return
 
-Three real turns against a running daemon. The agent created a
-fresh knowledge base, ingested the three markdown files, then
-answered two follow-up questions with citations.
+Run against a daemon with Qdrant, the three calls the prompt asks
+for return:
 
-### Turn 1 - index the folder
-
-```text
-> Index everything under ./rag-data into
-  a knowledge base called 'docs'.
-
-Done! I've indexed everything under
-`./rag-data` into the **docs** knowledge
-base. It found 3 documents (markdown files) and created 3 chunks.
-You can now ask me questions about the content and I'll retrieve
-answers from the knowledge base.
+```json
+{"created": true, "dimension": 384, "model": "minilm-l12", "name": "docs"}
+{"chunks": 3, "files": 3, "knowledge_base": "docs"}
 ```
 
-The agent fired three tool calls during this turn
-(`tool_calls_count: 3`): one `rag.create_knowledge_base`, one
-`rag.ingest_directory`, and one stats call to confirm the load.
+Each small file is one chunk. Asked *"What's the refund policy
+after 30 days?"*, `rag.query` returns `refunds.md` first, with a
+score of 1:
 
-### Turn 2 - retrieve from refunds.md
-
-```text
-> What's the refund policy after 30 days?
-
-Here's what the refund policy says for after 30 days (from
-**refunds.md**):
-
-- **Within 30 days**: Full refund, no questions asked.
-- **After 30 days**: Refunds are **pro-rated** for the unused
-  portion of the billing period.
-- **Annual plans** cancelled mid-year: You get a refund for the
-  remaining months **minus a 10% admin fee**.
+```json
+{"knowledge_base": "docs", "source": "refunds.md", "chunk": 0, "score": 1,
+ "text": "# Refund policy\n\nFull refunds are issued within 30 days of purchase, ..."}
 ```
 
-Five tool calls this turn (`tool_calls_count: 5`): the agent
-called `rag.query` once for the main question, then a few
-follow-up retrievals to enrich the answer with the within-30-day
-case and the annual-plan case.
-
-### Turn 3 - retrieve from pricing.md
-
-```text
-> How much is the Team plan?
-
-The **Team plan** is **$99/month** for up to **5 users** with all
-features included. If you go annual, you get **20% off**
-(from **pricing.md**).
-```
-
-One tool call (`tool_calls_count: 1`) - a single `rag.query`
-was enough to find the right chunk in `pricing.md`.
+The agent answers from that text and cites `refunds.md`. The
+`model` is whatever embeddings model the runtime is set to use.
 
 ## What's actually happening
 
@@ -6484,9 +6643,20 @@ curl http://127.0.0.1:8000/api/mcp/servers \
        "secrets":{"GITHUB_PERSONAL_ACCESS_TOKEN":"ghp_..."}}'
 ```
 
-`secrets` are stored sealed, never returned. For a remote server,
-send `url` instead of `command`; with `"auth_type":"oauth2"`, the
-answer carries a `connect_url` that finishes the browser round-trip.
+The install answers `201` with `server` and `requires_connect`.
+`secrets` are stored sealed, never returned.
+
+A server started with `command` (stdio) runs a program on the host, so
+only a caller who may act on the host installs one: anyone when
+authentication is off, an administrator when it is on. It is also refused
+with `403 module_disabled` when the runtime's config turns the `bash`
+module off.
+
+For a remote server, send `url` instead of `command`. With
+`"auth_type":"oauth2"` the answer also carries `connect_url`
+(`/api/mcp/servers/{id}/connect`): call it with `POST`, open the
+`auth_url` it returns, and the provider sends the user back to the
+runtime, which stores the token.
 `POST /api/mcp/servers/{id}/test` checks that the server starts and
 lists its tools.
 
@@ -6507,14 +6677,12 @@ installed, never another user's install, even with the same id. A
 user who has not installed it gets no tools from it.
 `GET /api/mcp/servers` lists the caller's installs.
 
-## Reasoning models - bump `max_tokens`
+## Reasoning models - keep `max_tokens` high enough
 
-If your agent uses an OpenAI reasoning model (`gpt-5*`, `o1`, `o3`), keep `max_tokens` ≥ `4096`. These models burn
-part of the budget on internal reasoning **before** producing
-visible output or tool calls; leave `max_tokens` unset or too low
-(the daemon doesn't apply its own default - an unset value is
-passed straight through, so the provider's own default applies)
-and you'll often see empty assistant turns and no tool invocation.
+OpenAI reasoning models (`gpt-5*`, `o1`, `o3`) spend part of the output
+budget on internal reasoning **before** they write text or call a tool.
+With `max_tokens` set too low, you see empty assistant turns and no tool
+call. Leave it unset, or keep it at `4096` or more:
 
 ```yaml
 agents:
@@ -6525,9 +6693,9 @@ agents:
       max_tokens: 4096     # don't go below this for MCP-heavy apps
 ```
 
-Non-reasoning models (Claude, GPT-4o, DeepSeek v3, Llama)
-are unaffected - they spend the budget on visible output directly,
-so a low or unset `max_tokens` doesn't starve them the same way.
+When `max_tokens` is unset, the runtime asks for up to 64,000 output
+tokens, lowered to the room left in the model's context window, so the
+provider's own default never cuts a turn short.
 
 ## When the install fails
 
@@ -6553,52 +6721,54 @@ Source: https://tidert.dev/docs/howtos/let-installers-customize-modules
 ========================================================================
 
 Every module your app uses (a database connection, a knowledge base, an
-MCP server, a channel...) ships with the config values you gave it
-in your app's own configuration. By default, that's the whole
-story: installers get exactly what you configured, and nothing
-about that module shows up in their own app settings at all.
+MCP server, a channel...) runs with the config you gave it under
+`tools.modules`. By default that is all: the people who use the app cannot
+read or change it.
 
-Sometimes that's not what you want. Maybe your app's knowledge base
-should point at a folder the installer picks themselves, or your
-database module should use their own connection instead of yours.
-For those cases, you can open up a specific module for the
-installer to see and change - without opening up the others.
+Sometimes each user should bring their own value: the folder a knowledge
+base reads, the connection a database module uses. You can open one module
+for that, and keep the others closed.
 
-## The default: invisible, not just locked
+## Open one module
 
-Unless you say otherwise, a module's settings never appear as a tab
-in an installer's app settings. This isn't the same as showing a
-greyed-out, disabled panel - there's simply nothing there. As far
-as the installer's app settings are concerned, that module doesn't
-have anything to configure.
+Set `editable: true` on the module's block:
 
-This is deliberate: most modules exist to make your app work a
-specific way, and most installers should never need to think about
-them.
+```yaml
+tools:
+  modules:
+    database:
+      editable: true
+      config:
+        databases:
+          - name: main
+            kind: postgres
+            dsn: "{{secret.DB_DSN}}"
+```
 
-## Turning it on for one module
+It is off by default, and it is a choice per module: opening `database`
+leaves every other module closed. The change takes effect once the app is
+installed again or reloaded (`tide app-reload <app>`).
 
-In the app's YAML, set `editable: true` on the module's block under
-`tools.modules`. It's off by default. Turn it on, and from the next
-install or redeploy onward, that
-module gets its own tab in every installer's app settings, where
-they can see and edit its config - the values you set stay as the
-starting point, and the installer's own changes are theirs alone,
-per install.
+## What a user's interface does
 
-This is a per-module choice. Turning it on for your knowledge base
-doesn't touch your database module, your MCP servers, or anything
-else - each one keeps its own switch.
+Two routes of the runtime's API read and write a user's own settings:
 
-## What this doesn't change
+| Route | What it does |
+| --- | --- |
+| `GET /api/apps/{app}/module-settings` | Lists the open modules that declare a config schema: `modules: [{module_id, description, schema, value}]`. `value` is your config with this user's changes on top; a field the schema marks `format: password` reads `••• set`. |
+| `PUT /api/apps/{app}/modules/{module}/config` | Saves the user's settings for this module, sent as the whole config object. Only the fields that differ from yours are stored. A secret sent back as `••• set` keeps its value. |
 
-Whether a module's settings tab is editable *at all* is a separate
-question from whether it's currently usable. An installer whose app
-isn't running in BYOK mode still sees a locked, greyed-out form
-inside a tab you've opened up for them - the same behavior as
-before, just now something they can see is there rather than a tab
-that's missing entirely. Turning a module's tab on and enabling
-BYOK are two different switches for two different concerns.
+A closed module answers `403 module_locked`; a module that the app does
+not declare, `404`. The settings belong to the user who sent them: another
+user of the same app keeps your values.
+
+## When the changes are used
+
+A user's settings replace yours in their calls only while BYOK is on for
+the app (`PUT /api/apps/{app}/byok` with `{"enabled": true}`; the app's
+`byok` field says whether it is). With BYOK off they are kept but not used,
+and every call runs with your config. The `channels` module is the
+exception: its per-user settings, such as a schedule, are used either way.
 
 ## Going further
 
@@ -6636,8 +6806,17 @@ replays cost one atomic load per tool call. Turn them off with
 
 ## Run one
 
-1. Export the original conversation's session events, sub-agents included, one
-   JSON object per line.
+1. Export the original conversation's recording: its session events,
+   sub-agents included, one JSON object per line.
+
+   ```bash
+   curl -s "https://runtime.example.com/v1/conversations/$CONVERSATION/export?format=events" \
+     -H "Authorization: Bearer $KEY" -H "Runtime-User: $USER" > original.jsonl
+   ```
+
+   A caller exports only a conversation it may read. On the runtime's own
+   machine the same events are in `events.jsonl` under `sessions.root`, one
+   folder per conversation and per sub-agent.
 2. Look at the plan. Nothing is sent without `-yes`:
 
    ```bash
@@ -6654,6 +6833,7 @@ replays cost one atomic load per tool call. Turn them off with
      -runtime https://runtime.example.com -model openai/gpt-6-luna -yes
    ```
 
+`-agent` replays with another agent than the original's.
 Approvals are granted automatically. Run replays on a test organization: the
 model calls are real and cost money, and in live mode so are the tool calls.
 Pass `-mode recorded` for a recorded replay.
@@ -6956,6 +7136,7 @@ The steps are the same; only the issuer block changes.
 | Auth0 | `https://<tenant>.auth0.com/` | `https://<tenant>.auth0.com/.well-known/jwks.json` | your API identifier |
 | Clerk | `https://<your-frontend-api>` | `https://<your-frontend-api>/.well-known/jwks.json` | none by default: leave it out |
 | Keycloak | `https://<host>/realms/<realm>` | `https://<host>/realms/<realm>/protocol/openid-connect/certs` | `account` by default, or your client id with an audience mapper |
+| Okta | `https://<org>.okta.com/oauth2/default` | `https://<org>.okta.com/oauth2/default/v1/keys` | `api://default` for the `default` authorization server |
 
 Read the exact `iss` and `aud` from one of your own tokens before you
 copy a row: they must match character for character, trailing slash
@@ -7110,7 +7291,9 @@ exits with `1` if one fails.
 ## 4. Install it
 
 Copy the directory to `~/.tide/channels/<name>/<version>/` and use it in an app as `channel: chatbox@1`
-([How to connect a messaging channel](/docs/howtos/connect-a-channel)).
+([How to connect a messaging channel](/docs/howtos/connect-a-channel)). `~/.tide` is the home of the user that runs
+`tide-background`; `TIDE_DATA_DIR` replaces it, and `TIDE_BG_CHANNELS_DIR` names the channels folder itself. The
+channels shipped with the runtime are in `channels/` beside the `tide-background` binary.
 
 To release a new version, raise `version` in `channel.yaml` and in `initialize`, and install it beside the former one.
 Apps on `chatbox@1` take the highest `1.x.y` when `tide-background` starts again. To change a channel that comes with the
@@ -8529,7 +8712,7 @@ same fields.
 | `agents[].brain.config` | map | Connection settings: `api_key`, `base_url`, and what the backend reads. |
 | `agents[].brain.credential` | string or map | A stored credential instead of a key in `config`. |
 | `agents[].brain.temperature` | 0–2 | Sent to the model. |
-| `agents[].brain.max_tokens` | int > 0 | Longest answer, sent to the model. |
+| `agents[].brain.max_tokens` | int > 0 | Longest answer, sent to the model. Unset: up to 64,000, lowered to the room left in the context window. |
 | `agents[].brain.top_p` | 0–1 | Sent to the model. |
 | `agents[].brain.reasoning_effort` | string | Sent to the provider as is (`minimal`…`high` on OpenAI reasoning models). A conversation can change it. |
 | `agents[].brain.timeout` | seconds > 0 | Longest model call. |
@@ -12300,8 +12483,10 @@ Source: https://tidert.dev/docs/language/getting-started
    daemon is running at http://127.0.0.1:8000
    ```
 
-   `tide` talks to `http://127.0.0.1:8000`; set `TIDE_URL` to reach a
-   runtime elsewhere.
+   `tide` talks to the daemon at the `server.host` and `server.port` of
+   `~/.tide/config.yaml` (the same `${NAME}` values and `TIDE_SERVER__PORT`
+   override as `tided`), or to `http://127.0.0.1:8000` without that file;
+   set `TIDE_URL` to reach a runtime elsewhere.
 4. Pick a model. The example below runs one on your machine with
    [Ollama](https://ollama.com), so nothing leaves it:
 
@@ -15069,7 +15254,7 @@ turn-changing effect is dropped (e.g. a `gate` on `turn_end` never blocks).
 | `transform_params` | **·**`transformation` (object) | Merges rendered keys into the tool's arguments. | `tool_start` |
 | `transform_result` | **·**`transformation` (object) | Merges rendered keys into the tool's result. | `tool_end` |
 | `lsp_diagnose` | `path_field`, `content_field` | Runs the compiler on the edited file and appends its diagnostics to the tool result. | `tool_end` |
-| `module_action_inject` | `module`, **·**`action`, `params`, `role`(=user) | Calls a tool and injects its output back as a message. | any event |
+| `module_action_inject` | `module`, **·**`action`, `params`, `role`(=user), `prefix` | Calls a tool and injects its output back as a message; `prefix` is a line put before it. | any event |
 | `compact_context` | `strategy` (`truncate`\|`summarize`), `keep_last` (int) | Compacts the session context. | any event |
 | `module_action` | `module`, **·**`action`, `params` | Calls a tool; result discarded (side effect only). | any (detached) |
 | `log` | **·**`message`, `level` | Writes a server log line. | any (detached) |
@@ -24192,9 +24377,10 @@ sessions each fire opens:
 tide sessions daily-monitor
 ```
 
-Then restore the weekday schedule, or `tide uninstall daily-monitor`:
-`tide disable` keeps the schedule firing, and each fire then fails
-because the app is off.
+Then restore the weekday schedule, or stop the app with
+`tide disable daily-monitor`: its schedules and other triggers pause until
+`tide enable daily-monitor`, which brings back each of them as it was (one
+you paused yourself stays paused). `tide uninstall` removes them.
 
 You can also keep a conversation-mode sibling app that uses
 `scheduler.schedule` from a chat turn (see

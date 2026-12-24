@@ -114,7 +114,7 @@ func (e *Engine) materializeAttachments(ctx context.Context, snap sessionstore.S
 // one is replaced by a line naming its file in attachments/, where it always
 // is, so the agent opens it again with its tools when it needs it and old
 // photos stop travelling with every call. max <= 0 keeps them all.
-func keepRecentImages(msgs []sessionstore.Message, max int, names map[string]string) []sessionstore.Message {
+func keepRecentImages(msgs []sessionstore.Message, max int, names map[string]string, inWorkdir bool) []sessionstore.Message {
 	if max <= 0 {
 		return msgs
 	}
@@ -123,6 +123,9 @@ func keepRecentImages(msgs []sessionstore.Message, max int, names map[string]str
 		name := names[a.Hash]
 		if name == "" {
 			name = attachments.SafeName(a)
+		}
+		if !inWorkdir {
+			return name
 		}
 		return filepath.ToSlash(filepath.Join(attachments.Dir, name))
 	}
@@ -183,6 +186,9 @@ func keepRecentImages(msgs []sessionstore.Message, max int, names map[string]str
 			copied = true
 		}
 		note := "[earlier photos, not shown again: " + strings.Join(gone, ", ") + "; open one with your image tools to see it again]"
+		if !inWorkdir {
+			note = "[earlier photos, not shown again: " + strings.Join(gone, ", ") + "; ask the user to send one again if you need to see it]"
+		}
 		m.Attachments = atts
 		if len(m.Parts) > 0 {
 			m.Parts = append(parts, sessionstore.MessagePart{Type: sessionstore.PartTypeText, Text: note})

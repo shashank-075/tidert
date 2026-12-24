@@ -37,8 +37,9 @@ agents:
 it. Ollama's default 4096-token window is too small for the runtime's
 instructions.
 
-Deploy + chat (against a daemon on the default
-`http://127.0.0.1:8000` - set `TIDE_URL` to point elsewhere):
+Deploy + chat (`tide` reaches the daemon at the `server.host` and
+`server.port` of `~/.tide/config.yaml`, or `http://127.0.0.1:8000` without
+that file; set `TIDE_URL` to point elsewhere):
 
 ```bash
 tide install smallest.yaml

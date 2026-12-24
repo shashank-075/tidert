@@ -241,7 +241,7 @@ the diff review and file panels.
 | You see | Do this |
 | --- | --- |
 | `tide status` cannot reach the runtime | Start it: [Getting started](../language/01-getting-started.md#before-you-start). |
-| `✗ model_keys` in `tide app-status` | `tide secret set code-agent DEEPSEEK_API_KEY` |
+| `✗ model_keys` in `tide app-status`, or an `error` event with `model_key_missing` | `tide secret set code-agent DEEPSEEK_API_KEY` |
 | `key create: the public API is off in this config` | Add `public_api: enabled: true` to the config and restart the runtime. |
 | `401 invalid or revoked key` right after `key create` | The key went to another database: run `tided key create` from the directory the runtime runs from (`~/.tide`). |
 | `403 workdir_forbidden` | Send a token with `allow_workdir: true`, not the `sk_` key. |

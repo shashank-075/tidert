@@ -79,6 +79,7 @@ var HookActions = []HookActionSpec{
 		{Name: "params", Type: "object"},
 		{Name: "action_params", Type: "object"},
 		{Name: "role", Type: "string"},
+		{Name: "prefix", Type: "string"},
 	}},
 	{Name: "log", Params: []HookParamSpec{
 		{Name: "message", Type: "string", Required: true},

@@ -456,9 +456,6 @@ func TestV1_OpenAPICoversEveryMountedRouteAndLLMSTxtHasNoEmDashes(t *testing.T) 
 	x.d.mountAPIv1(router)
 	err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		clean := strings.TrimSuffix(route, "/")
-		if strings.Contains(clean, "/replay/history") {
-			return nil
-		}
 		item, ok := pathsMap[clean].(map[string]any)
 		if !ok {
 			t.Errorf("mounted route %s %s is missing from /v1/openapi.json paths", method, clean)

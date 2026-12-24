@@ -57,6 +57,8 @@ func opsRoutes(st *store.Store, cfg OpsConfig) http.Handler {
 	mux.HandleFunc("GET /triggers", h.listTriggers)
 	mux.HandleFunc("POST /triggers", h.createTrigger)
 	mux.HandleFunc("DELETE /triggers", h.purgeApp)
+	mux.HandleFunc("POST /triggers/pause", h.pauseApp(true))
+	mux.HandleFunc("POST /triggers/resume", h.pauseApp(false))
 	mux.HandleFunc("GET /triggers/{id}", h.getTrigger)
 	mux.HandleFunc("POST /triggers/{id}/enable", h.enableTrigger(true))
 	mux.HandleFunc("POST /triggers/{id}/disable", h.enableTrigger(false))
@@ -717,7 +719,7 @@ func (a *opsAPI) alerts(w http.ResponseWriter, r *http.Request) {
 func triggerView(t store.Trigger) map[string]any {
 	v := map[string]any{
 		"id": t.ID, "app_id": t.AppID, "provider": t.Provider, "adapter": t.Adapter,
-		"enabled": t.Enabled, "test_only": t.TestOnly,
+		"enabled": t.Enabled, "test_only": t.TestOnly, "app_paused": t.AppPaused,
 		"created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
 	}
 	if t.BoundUserID != "" {
@@ -932,4 +934,52 @@ func subtleConstEq(a, b string) bool {
 		d |= a[i] ^ b[i]
 	}
 	return d == 0
+}
+
+func (a *opsAPI) pauseApp(paused bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		app := r.URL.Query().Get("app")
+		if app == "" {
+			writeOps(w, 400, map[string]any{"error": "app query param is required"})
+			return
+		}
+		trigs, err := a.st.AllTriggers(r.Context(), app, false)
+		if err != nil {
+			writeOps(w, 500, map[string]any{"error": err.Error()})
+			return
+		}
+		if err := a.st.SetAppPaused(r.Context(), app, paused); err != nil {
+			writeOps(w, 500, map[string]any{"error": err.Error()})
+			return
+		}
+		changed := 0
+		var failed []string
+		for _, t := range trigs {
+			if !t.Enabled {
+				continue
+			}
+			if paused {
+				if a.disarm != nil {
+					if ok, _ := a.disarm(r.Context(), t); ok {
+						changed++
+					}
+				}
+				continue
+			}
+			if a.rearm == nil {
+				continue
+			}
+			spec, err := unmarshalTriggerSpec(t)
+			if err != nil {
+				failed = append(failed, t.ID)
+				continue
+			}
+			if _, err := a.rearm(r.Context(), rearmRequestFromSpec(t, spec)); err != nil {
+				failed = append(failed, t.ID)
+				continue
+			}
+			changed++
+		}
+		writeOps(w, 200, map[string]any{"app_id": app, "paused": paused, "triggers": changed, "failed": failed})
+	}
 }

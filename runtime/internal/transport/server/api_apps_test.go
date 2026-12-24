@@ -656,7 +656,8 @@ func TestAppsAPI_StatusSaysWhetherTheAppCanAnswer(t *testing.T) {
 	keyed := filepath.Join(t.TempDir(), "keyed")
 	writeMinimalAppForHarness(t, keyed, "keyed")
 	raw, _ := os.ReadFile(filepath.Join(keyed, "app.yaml"))
-	_ = os.WriteFile(filepath.Join(keyed, "app.yaml"), []byte(strings.Replace(string(raw), `api_key: "sk-test"`, `api_key: "{{secret.MODEL_KEY}}"`, 1)), 0o644)
+	second := "  - id: helper\n    role: worker\n    brain:\n      provider: anthropic\n      model: claude-sonnet-4-6\n      config:\n        api_key: \"{{secret.MODEL_KEY}}\"\n    system_prompt: hi\n"
+	_ = os.WriteFile(filepath.Join(keyed, "app.yaml"), []byte(strings.Replace(string(raw), `api_key: "sk-test"`, `api_key: "{{secret.MODEL_KEY}}"`, 1)+second), 0o644)
 	if code, body := h.do(t, "POST", "/api/apps/install", "alice", map[string]any{"source": keyed}); code != http.StatusOK {
 		t.Fatalf("install keyed: %d %v", code, body)
 	}
@@ -665,7 +666,7 @@ func TestAppsAPI_StatusSaysWhetherTheAppCanAnswer(t *testing.T) {
 		t.Fatalf("an app whose model key is not set says so: %v", body)
 	}
 	if missing, _ := body["missing_secrets"].([]any); len(missing) != 1 || missing[0] != "MODEL_KEY" {
-		t.Fatalf("the missing key is named: %v", body)
+		t.Fatalf("the missing key is named once, though two agents use it: %v", body)
 	}
 
 	if code, _ := h.do(t, "POST", "/api/apps/chat/disable", "alice", nil); code != http.StatusOK {

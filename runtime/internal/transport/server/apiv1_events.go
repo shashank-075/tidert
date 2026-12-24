@@ -665,23 +665,30 @@ func (d *Daemon) v1StreamEvents(w http.ResponseWriter, r *http.Request, sid stri
 	d.v1Pump(w, r, flusher, l, send)
 }
 
-func (d *Daemon) v1StreamFromStart(w http.ResponseWriter, r *http.Request, sid string, conversation map[string]any, start func() map[string]any) {
+func (d *Daemon) v1StreamFromStart(w http.ResponseWriter, r *http.Request, sid string, conversation map[string]any, start func() (map[string]any, map[string]any)) {
 	d.v1StreamFromStartOpts(w, r, sid, conversation, false, start)
 }
 
-func (d *Daemon) v1StreamFromStartOpts(w http.ResponseWriter, r *http.Request, sid string, conversation map[string]any, family bool, start func() map[string]any) {
+func (d *Daemon) v1StreamFromStartOpts(w http.ResponseWriter, r *http.Request, sid string, conversation map[string]any, family bool, start func() (map[string]any, map[string]any)) {
 	l, stop, ok := d.v1PrepareStream(w, r, sid, family)
 	if !ok {
 		return
 	}
 	defer stop()
 	flusher, _ := w.(http.Flusher)
+	res, fail := start()
+	if fail == nil {
+		conversation["status"] = "running"
+		if m, ok := res["message"]; ok {
+			conversation["message"] = m
+		}
+	}
 	v1OpenStream(w)
 	if raw, err := json.Marshal(conversation); err == nil {
 		fmt.Fprintf(w, "event: conversation\ndata: %s\n\n", raw)
 	}
 	flusher.Flush()
-	if fail := start(); fail != nil {
+	if fail != nil {
 		raw, _ := json.Marshal(fail)
 		fmt.Fprintf(w, "event: error\ndata: %s\n\n", raw)
 		flusher.Flush()

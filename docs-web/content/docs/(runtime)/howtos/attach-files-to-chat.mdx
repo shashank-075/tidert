@@ -1,75 +1,122 @@
 ---
 title: "Attach files to a chat session"
+description: "A user sends files with a message: a photo, a PDF, a spreadsheet, a source file. TideRT stores each file once, passes its content to the agent's model in the form that model can read, and, when the conversation has a working directory, copies it there so the agent can open it again later."
 sidebar_label: "Attach files to chat"
 ---
 
-The chat composer ships with a paperclip menu that lets the
-user drag-drop or pick files for the current message. Configure
-what the composer accepts in **app YAML** (`app.attachments`,
-`ui.features.attachments`, `ui.composer.file_upload`).
+TideRT has no chat window of its own: the file picker, drag-and-drop and
+paste are part of your interface. This page says what your interface
+sends, what the agent receives, and what to set in `app.yaml`.
 
-## End-user flow
+## What your interface does
 
-The composer accepts files in three ways:
+1. **Read what the agent accepts.** `GET /v1/agents/{agent}` returns
+   `interface.attachments`:
 
-- **Paperclip button**: opens the native file picker, scoped
-  to the categories declared in
-  [`app.attachments`](/docs/language/app-config) (`image`,
-  `document`, `audio`, `video`, or `*`/`all`). Also needs
-  `ui.features.attachments: true` and
-  `ui.composer.file_upload: true` - see
-  [Client manifest](/docs/language/client-manifest).
-- **Drag-and-drop**: drop a file or a batch anywhere over the
-  message area while the composer is focused.
-- **Paste from clipboard**: a screenshot pasted from the
-  system clipboard counts as an `image` attachment.
+   ```json
+   { "enabled": true, "categories": ["document"], "max_file_bytes": 33554432, "max_files": 10 }
+   ```
 
-Caps enforced by the composer:
+   `categories` is [`app.attachments`](/docs/language/app-config)
+   (`image`, `document`, `audio`, `video`; `all` or `*` in `app.yaml` gives
+   the four). `enabled` is `false`
+   when `app.attachments` is empty or `ui.features.attachments` is `false`:
+   hide the paperclip then. These values describe the agent for your
+   interface; the runtime itself accepts any file type on any agent, so
+   filter by category in your picker.
 
-| Cap | Value |
-|-----|-------|
-| Per-file size | 10 MB |
-| Cumulative per message | 25 MB |
-| File count | 10 files |
+2. **Upload each file** with `POST /v1/files` (up to 32 MB). The answer
+   gives its `hash`. See
+   [File uploads](/docs/api/api-agents-and-files#file-uploads-and-attachment-downloads).
 
-Files that fail any check are dropped with an inline toast in
-the composer. Nothing reaches the daemon until the user hits
-send.
+3. **Send the message** with up to 10 files:
 
-## What happens when a user attaches a file
+   ```json
+   {
+     "message": "What is the total on this invoice?",
+     "attachments": [{ "hash": "9f86...", "name": "invoice.pdf" }]
+   }
+   ```
 
-Each file becomes a hash-addressed blob attached to the user
-message. From there, two things happen - one always, one only
-when the app has a real workdir:
+   `name` and `mime` are optional; without `mime` the runtime reads the
+   type from the file's content. A message may be files alone. Only the
+   caller that uploaded a file may attach it, for 24 hours after the upload.
 
-1. **The content reaches the agent's next turn automatically.**
-   No tool call needed. Images, audio, and video are attached as
-   native multimodal content parts. Plain text and structured
-   text formats (`text/*`, JSON, YAML, XML, CSV, JS, SQL, ...)
-   are inlined directly into the message, up to 256 KB. PDF,
-   DOCX, PPTX, and XLSX are converted to plain text first (their
-   raw text content - no page or section metadata is preserved)
-   and inlined the same way. If a PDF or image doesn't yield
-   text this way (a scanned page, for instance) and an OCR
-   backend is configured, it is queued for OCR and merged in
-   once ready.
+## What the agent receives
 
-2. **The file is also written into the workdir, if the app has
-   one.** When `runtime.workdir_mode` is anything other than
-   `none`, every attachment on the latest user message is copied
-   to `attachments/<name>` inside the session's workdir. `session.attachments`
-   (path, mime, size for each file) is available to a `context:`
-   section's `template:` field - see below for how to surface it
-   in the agent's context every turn. With `filesystem` granted,
-   the agent can also come back to a specific file later - `Read`
-   a slice by line range, `Grep` across several attachments -
-   instead of relying only on what was inlined into the first
-   turn.
+The content reaches the model in the same turn, with no tool call:
 
-With `workdir_mode: none` the first path still works (the agent
-sees the content the turn it was attached), but nothing is ever
-written to disk - there is no workdir to write into, so a
-`filesystem` grant has nothing to read.
+| File | Sent to the model as |
+| --- | --- |
+| Text (`text/*`, JSON, YAML, XML, CSV, TOML, SQL, JavaScript...) in UTF-8 | Its text, inline, up to 256 KB; a longer file is cut, with a `[… document truncated …]` marker. |
+| PDF, DOCX, PPTX, XLSX | Their text, extracted, then inline like a text file. |
+| PDF with no text (a scan) | With an OCR worker configured: the text OCR reads, at once, marked as read by OCR. Without one: the PDF itself, for a model that reads PDFs. |
+| Image | The image. For a brain with `vision: false`, the text OCR reads in it, at once, when an OCR worker is configured; otherwise nothing. |
+| Audio, video | The file itself, for a model that takes them. |
+| Anything else (an archive, a binary) | A note with its name, type and size. With a working directory, the note gives its path; without one, it says the file cannot be read here. |
+
+The same message is sent the same way on every later turn, so the
+provider's prompt cache keeps working across turns.
+
+Two brain keys limit images ([agents](/docs/language/agents)):
+
+- `vision: false` takes images out of every request.
+- `max_images_per_turn: N` keeps the N newest images; older ones are
+  replaced by a line naming them.
+
+## When the conversation has a working directory
+
+With `runtime.workdir_mode` other than `none`, every file the user attached
+in the conversation is copied to `attachments/<name>` in the working
+directory. A `.zip` archive is also unpacked into `attachments/<name>/`,
+without its extension.
+
+You configure nothing else: the runtime adds to every agent's context the
+list of the files attached so far, with their paths. To let the agent
+re-read a file, quote a line range or search across files, grant
+`filesystem`:
+
+```yaml title="app.yaml"
+app:
+  app_id: doc-analyst
+  name: Doc Analyst
+  attachments: [document]
+
+runtime:
+  mode: conversation
+  workdir_mode: auto
+
+agents:
+  - id: main
+    role: assistant
+    brain:
+      provider: ollama
+      model: qwen2.5:7b-16k
+      backend: openai_compat
+      config:
+        base_url: http://localhost:11434/v1
+        api_key: ollama
+    system_prompt: |
+      You analyse attached documents. Use read when you need a
+      precise quote by line range, and cite as [filename] or
+      [filename · lines A-B].
+
+tools:
+  modules:
+    filesystem: {}
+  capabilities:
+    default_policy: auto
+    grant:
+      - module: filesystem
+        tools: [read, glob, grep]
+```
+
+`filesystem` is scoped to the working directory (see
+[Workdir sandbox](/docs/reference/runtime/workdir-sandbox)).
+
+With `workdir_mode: none`, the agent still reads each file in the turn it
+was sent, as in the table above, but nothing is written to disk and there
+is no file to open later:
 
 ```yaml title="app.yaml"
 app:
@@ -96,113 +143,26 @@ agents:
       attaches. Cite filenames in brackets, e.g. [report.pdf].
 ```
 
-## Giving the agent a workdir to re-read attachments from
-
-For a bigger corpus, or when the agent needs to reference a
-specific line range after the first turn, give the app a real
-workdir and grant `filesystem` so it can come back to the files
-directly:
-
-```yaml title="app.yaml"
-app:
-  app_id: doc-analyst
-  name: Doc Analyst
-  attachments: [document]
-
-runtime:
-  mode: conversation
-  workdir_mode: auto
-
-context:
-  sections:
-    - id: current_attachments
-      title: "Attached files"
-      template: "Files attached to the latest user message: {{session.attachments}}"
-      when: session.attachments
-      priority: 40
-
-agents:
-  - id: main
-    role: assistant
-    brain:
-      provider: ollama
-      model: qwen2.5:7b-16k
-      backend: openai_compat
-      config:
-        base_url: http://localhost:11434/v1
-        api_key: ollama
-    system_prompt: |
-      You analyse attached documents. Use Read when you need a
-      precise quote by line range, and cite as [filename] or
-      [filename · lines A-B].
-
-tools:
-  modules:
-    filesystem: {}
-  capabilities:
-    default_policy: auto
-    grant:
-      - module: filesystem
-        tools: [read, glob, grep]
-```
-
-`{{session.attachments}}` only resolves inside a `context:`
-section's `template:` field - it does nothing inside
-`system_prompt:`, which is used verbatim with no per-turn
-substitution. The `when: session.attachments` guard means this
-section is skipped entirely on turns with nothing attached,
-instead of injecting an empty line.
-
-`filesystem` is scoped to the session's workdir by default (see
-[Workdir sandbox](/docs/reference/runtime/workdir-sandbox)) - the
-grant above sees `attachments/` alongside anything else in that
-workdir, not the rest of the filesystem.
-
 ## Troubleshooting
 
 ### "The agent doesn't see my file"
 
-Symptoms: the user uploaded a file, the chat went through,
-but the agent answers like nothing was attached.
-
-Check, in order:
-
-1. **Did the upload succeed?** In the TideRT UI, confirm the
-   file chip shows on the sent message rather than an error
-   toast (oversized file, wrong category, or over the 10-file
-   cap all get rejected client-side before send).
-
-2. **Is the category allowed?** `app.attachments` must include
-   the file's category (`image`, `document`, `audio`, `video`).
-   A category outside that list never reaches the composer's
-   picker in the first place.
-
-3. **Is the format one `docextract` supports?** Only PDF, DOCX,
-   PPTX, and XLSX are converted to text automatically; anything
-   else falls back to OCR (if configured) or arrives as a raw
-   binary part the model may not be able to read.
-
-4. **Is the agent allowed to re-read it later?** If the answer
-   should come from a specific line range on a second turn, the
-   agent needs `filesystem` granted and a workdir
-   (`workdir_mode` other than `none`):
-
-   ```yaml
-   capabilities:
-     grant:
-       - module: filesystem
-         tools: [read, glob, grep]
-   ```
-
-   Without the grant, `Read` returns a permission error and the
-   agent gives up.
+1. **Did the message carry it?** `GET /v1/conversations/{id}/messages`
+   lists the `attachments` of each message. If the list is empty, the
+   upload or the `attachments` field of your request failed: check its
+   answer (`422` names the field).
+2. **Can the model read that type?** A scanned PDF needs an OCR worker or
+   a model that reads PDFs; an image needs a model with vision; an archive
+   or a binary needs a working directory and a tool that opens it.
+3. **Was the text cut?** A text file over 256 KB is cut. Give the agent a
+   working directory and `filesystem` so it reads the rest.
+4. **Is the agent allowed to re-read it?** With a working directory but no
+   `filesystem` grant, `read` returns a permission error.
 
 ## Going further
 
-- The schema field: [`app.attachments`](/docs/language/app-config)
-- [Client manifest](/docs/language/client-manifest) - the
-  `ui.features.attachments` / `ui.composer.file_upload` toggles
-  that show the paperclip button
-- [Workdir sandbox](/docs/reference/runtime/workdir-sandbox) - how
-  `filesystem` gets scoped to the session workdir
+- [`app.attachments`](/docs/language/app-config)
+- [Client manifest](/docs/language/client-manifest)
+- [Agents, files and workspace](/docs/api/api-agents-and-files)
+- [Workdir sandbox](/docs/reference/runtime/workdir-sandbox)
 - [filesystem module](/docs/reference/modules/filesystem)

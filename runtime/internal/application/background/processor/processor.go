@@ -248,20 +248,6 @@ func (p *ChannelProcessor) recordRun(rr runInfo, started time.Time, err error) {
 			p.pause(rctx, rr.triggerID, n, errStr)
 		}
 	}
-	// Push a live event so a client's executions view updates instantly (incl. a
-	// rate-limit retry — outcome "retrying"), instead of the client polling.
-	// Best-effort: a failed notify never affects the run itself.
-	if p.client != nil && rr.ownerUserID != "" {
-		nctx, ncancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer ncancel()
-		if e := p.client.NotifyRun(nctx, daemonclient.RunNotice{
-			UserID: rr.ownerUserID, AppID: rr.appID, TriggerID: rr.triggerID,
-			Provider: rr.provider, Adapter: rr.adapter, Outcome: outcome,
-			Error: errStr, SessionID: rr.sessionID, Attempt: rr.attempt,
-		}); e != nil {
-			p.log.Debug("background: notify run failed", "job", rr.jobID, "err", e.Error())
-		}
-	}
 }
 
 func runPreview(s string) string {

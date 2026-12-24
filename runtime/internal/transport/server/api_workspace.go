@@ -154,7 +154,7 @@ func (d *Daemon) postWorkspaceCommit(w http.ResponseWriter, r *http.Request) {
 		Message string   `json:"message"`
 		Paths   []string `json:"paths"`
 	}
-	if r.ContentLength > 0 {
+	if requestHasBody(r) {
 		if err := readJSONLenient(r, &body); err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
@@ -311,7 +311,7 @@ func (d *Daemon) postWorkspaceApproveAll(w http.ResponseWriter, r *http.Request)
 	var body struct {
 		Message string `json:"message"`
 	}
-	if r.ContentLength > 0 {
+	if requestHasBody(r) {
 		if err := readJSONLenient(r, &body); err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return

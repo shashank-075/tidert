@@ -106,7 +106,7 @@ turn-changing effect is dropped (e.g. a `gate` on `turn_end` never blocks).
 | `transform_params` | **·**`transformation` (object) | Merges rendered keys into the tool's arguments. | `tool_start` |
 | `transform_result` | **·**`transformation` (object) | Merges rendered keys into the tool's result. | `tool_end` |
 | `lsp_diagnose` | `path_field`, `content_field` | Runs the compiler on the edited file and appends its diagnostics to the tool result. | `tool_end` |
-| `module_action_inject` | `module`, **·**`action`, `params`, `role`(=user) | Calls a tool and injects its output back as a message. | any event |
+| `module_action_inject` | `module`, **·**`action`, `params`, `role`(=user), `prefix` | Calls a tool and injects its output back as a message; `prefix` is a line put before it. | any event |
 | `compact_context` | `strategy` (`truncate`\|`summarize`), `keep_last` (int) | Compacts the session context. | any event |
 | `module_action` | `module`, **·**`action`, `params` | Calls a tool; result discarded (side effect only). | any (detached) |
 | `log` | **·**`message`, `level` | Writes a server log line. | any (detached) |

@@ -153,3 +153,46 @@ func (d *Daemon) v1ReplayFamily(r *http.Request, root string, since uint64, send
 	}
 	return false
 }
+
+func (d *Daemon) v1ExportEvents(w http.ResponseWriter, r *http.Request, root string) {
+	if d.sessionStore == nil || d.sessionPaths.Root == "" {
+		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable})
+		return
+	}
+	if err := d.sessionStore.FlushPending(r.Context()); err != nil {
+		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable})
+		return
+	}
+	var events []sessionstore.Event
+	seen := map[string]bool{root: true}
+	queue := []string{root}
+	for len(queue) > 0 {
+		sid := queue[0]
+		queue = queue[1:]
+		res, err := sessionstore.ReadJSONL(d.sessionPaths.EventsFile(sid), sessionstore.JSONLBestEffort, "")
+		if err != nil {
+			if sid == root {
+				v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable})
+				return
+			}
+			continue
+		}
+		for _, ev := range res.Events {
+			events = append(events, ev)
+			if ev.Agent != nil && ev.Agent.ChildSessionID != "" && !seen[ev.Agent.ChildSessionID] && v1InFamily(root, ev.Agent.ChildSessionID) {
+				seen[ev.Agent.ChildSessionID] = true
+				queue = append(queue, ev.Agent.ChildSessionID)
+			}
+		}
+	}
+	sort.SliceStable(events, func(i, j int) bool { return events[i].TsUnixNano < events[j].TsUnixNano })
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+v1PublicID(root)+`.events.jsonl"`)
+	w.WriteHeader(http.StatusOK)
+	enc := json.NewEncoder(w)
+	for _, ev := range events {
+		if err := enc.Encode(ev); err != nil {
+			return
+		}
+	}
+}

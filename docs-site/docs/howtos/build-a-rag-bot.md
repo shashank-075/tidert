@@ -30,16 +30,20 @@ unchanged.
   ```yaml title="config.yaml"
   knowledge:
     vector:
-      type: postgres        # the runtime's own Postgres, with pgvector
-      # type: qdrant
-      # url: http://127.0.0.1:6334
+      type: qdrant
+      url: http://127.0.0.1:6334
+      # type: postgres      # pgvector; add dsn: unless the runtime itself runs on Postgres
       # type: elasticsearch
       # url: http://127.0.0.1:9200
   ```
 
+  For a local try, Qdrant runs in one command:
+  `docker run -d -p 127.0.0.1:6333:6333 -p 127.0.0.1:6334:6334 qdrant/qdrant`.
   With `type: postgres` and no `dsn`, the runtime uses its own
-  database (`database.dsn`); it creates the `vector` extension, which
-  needs a role allowed to. Setting `knowledge.vector` also starts the
+  database, which only works when that database is Postgres; on the
+  default SQLite install the daemon refuses to start and says so. The
+  runtime creates the `vector` extension, which needs a role allowed
+  to. Setting `knowledge.vector` also starts the
   embeddings worker: release builds compute embeddings on your
   machine, with a model downloaded on first use into
   `~/.tide/models`.
@@ -151,61 +155,27 @@ defaults to whatever directory it's run from. Pass `-w`/`--workdir`
 explicitly (or `cd ./rag-data` first) so the session's workdir is
 the folder you want indexed.
 
-## Live transcript
+## What the tools return
 
-Three real turns against a running daemon. The agent created a
-fresh knowledge base, ingested the three markdown files, then
-answered two follow-up questions with citations.
+Run against a daemon with Qdrant, the three calls the prompt asks
+for return:
 
-### Turn 1 - index the folder
-
-```text
-> Index everything under ./rag-data into
-  a knowledge base called 'docs'.
-
-Done! I've indexed everything under
-`./rag-data` into the **docs** knowledge
-base. It found 3 documents (markdown files) and created 3 chunks.
-You can now ask me questions about the content and I'll retrieve
-answers from the knowledge base.
+```json
+{"created": true, "dimension": 384, "model": "minilm-l12", "name": "docs"}
+{"chunks": 3, "files": 3, "knowledge_base": "docs"}
 ```
 
-The agent fired three tool calls during this turn
-(`tool_calls_count: 3`): one `rag.create_knowledge_base`, one
-`rag.ingest_directory`, and one stats call to confirm the load.
+Each small file is one chunk. Asked *"What's the refund policy
+after 30 days?"*, `rag.query` returns `refunds.md` first, with a
+score of 1:
 
-### Turn 2 - retrieve from refunds.md
-
-```text
-> What's the refund policy after 30 days?
-
-Here's what the refund policy says for after 30 days (from
-**refunds.md**):
-
-- **Within 30 days**: Full refund, no questions asked.
-- **After 30 days**: Refunds are **pro-rated** for the unused
-  portion of the billing period.
-- **Annual plans** cancelled mid-year: You get a refund for the
-  remaining months **minus a 10% admin fee**.
+```json
+{"knowledge_base": "docs", "source": "refunds.md", "chunk": 0, "score": 1,
+ "text": "# Refund policy\n\nFull refunds are issued within 30 days of purchase, ..."}
 ```
 
-Five tool calls this turn (`tool_calls_count: 5`): the agent
-called `rag.query` once for the main question, then a few
-follow-up retrievals to enrich the answer with the within-30-day
-case and the annual-plan case.
-
-### Turn 3 - retrieve from pricing.md
-
-```text
-> How much is the Team plan?
-
-The **Team plan** is **$99/month** for up to **5 users** with all
-features included. If you go annual, you get **20% off**
-(from **pricing.md**).
-```
-
-One tool call (`tool_calls_count: 1`) - a single `rag.query`
-was enough to find the right chunk in `pricing.md`.
+The agent answers from that text and cites `refunds.md`. The
+`model` is whatever embeddings model the runtime is set to use.
 
 ## What's actually happening
 

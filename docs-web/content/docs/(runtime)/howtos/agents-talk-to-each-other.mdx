@@ -24,7 +24,7 @@ sequenceDiagram
 | | |
 |---|---|
 | Who can talk | The apps of **one owner**, on **one runtime**. A message to another owner's session is refused. |
-| Who can be reached | Any app of that owner, or only the apps in `messaging.allowed_targets`. A user of your API reaches only the apps of the key, or of the client token, they came through: create the key with every app the agent asks, `tided -config <file> key create --agent shop --agent stock`. Otherwise the ask fails with `app "stock" is not available in this workspace`. |
+| Who can be reached | Any app of that owner, or only the apps in `messaging.allowed_targets`. A user of your API reaches only the apps of the key, or of the client token, they came through: create the key with every app the agent asks, `tided -config <file> key create --agent shop --agent stock` (the [public API](/docs/api/api-index) must be on: `public_api.enabled: true`). Otherwise the ask fails with `app "stock" is not available in this workspace`. |
 | Approvals | Unchanged: a delegated agent runs its tools under its own grants and approvals. |
 | Loops | A chain of asks (A→B→A→…) stops after `runtime.agent_message_max_hops` hops. |
 | Silence | An ask with no answer after `runtime.agent_message_timeout` comes back to the asker as timed out. |

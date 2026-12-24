@@ -46,7 +46,7 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusNotFound)
 			case errors.Is(err, channelhost.ErrSenderID):
 				http.Error(w, err.Error(), http.StatusBadRequest)
-			case errors.Is(err, channelhost.ErrFileRefused), errors.Is(err, channelhost.ErrTemplateRefused):
+			case errors.Is(err, channelhost.ErrFileRefused), errors.Is(err, channelhost.ErrTemplateRefused), errors.Is(err, channelhost.ErrContextTooLarge):
 				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			case errors.Is(err, channelhost.ErrSeveralSenders), errors.Is(err, channelhost.ErrAskOpen):
 				http.Error(w, err.Error(), http.StatusConflict)

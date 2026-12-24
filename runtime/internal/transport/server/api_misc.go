@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -705,7 +706,9 @@ func (d *Daemon) appStatus(w http.ResponseWriter, r *http.Request) {
 			}
 			if _, ok := secrets.GetForUser(uid, appID, key); !ok {
 				keysSet = false
-				missing = append(missing, key)
+				if !slices.Contains(missing, key) {
+					missing = append(missing, key)
+				}
 			}
 		}
 	}

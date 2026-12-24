@@ -26,6 +26,8 @@ type Trigger struct {
 	// every enabledOnly=true dispatch reload. Manual fire still works.
 	TestOnly bool `gorm:"not null;default:false;index"`
 
+	AppPaused bool `gorm:"not null;default:false;index"`
+
 	BoundUserID  string `gorm:"size:128;index"`
 	CredentialID string `gorm:"size:64"`
 

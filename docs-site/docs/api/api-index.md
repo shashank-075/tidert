@@ -38,7 +38,7 @@ exact agent definition in one pass.
 | --- | --- | --- | --- |
 | **Project secret key** | `sk_...` | `tided key create` or dashboard | Your backend server only (`Runtime-User` selects the end user). |
 | **Client bearer token** | `eut_...` | `POST /v1/users/{id}/token` | Web browsers (checked against allowed `origins`), Desktop apps, and Terminal CLIs. |
-| **Exchanged IdP token** | `ut_...` | `POST /oauth/token` (RFC 8693) | Your backend or client after exchanging an upstream JWT (Auth0, Supabase, Keycloak, custom IdP). |
+| **Exchanged IdP token** | a signed JWT (`eyJ...`) | `POST /oauth/token` (RFC 8693) | Your backend or client after exchanging an upstream JWT (Auth0, Supabase, Keycloak, custom IdP). |
 
 ### 1. Project secret key (`sk_`)
 
@@ -119,7 +119,7 @@ The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
 `Runtime-User` header:
 
 - **Web browsers and Desktop WebViews**: configure allowed origins on your
-  project (`origins`, and `server.cors_origins` in `runtime.yaml` for local
+  project (`origins`, and `server.cors_origins` in the runtime's config for local
   development). Local defaults include `http://localhost:3000` and
   `http://localhost:5173`. A desktop app built on Tauri adds its own WebView
   origins (`tauri://localhost` on macOS/Linux, `http://tauri.localhost`, and
@@ -148,10 +148,11 @@ The client calls `/v1/*` with `Authorization: Bearer eut_...` and no
 ### 3. Identity provider token exchange (RFC 8693)
 
 If you prefer TideRT to verify JWTs from your identity provider directly,
-declare the issuer and client in `runtime.yaml`:
+declare the issuer and client in the runtime's config (`~/.tide/config.yaml`):
 
 ```yaml
 auth:
+  enabled: true
   issuers:
     - id: shop
       issuer: https://id.example.com
@@ -162,9 +163,17 @@ auth:
       apps: [my-shop-42be]
   token_exchange:
     enabled: true
+    issuer: https://agents.example.com
     clients:
       - { id: shop-backend, secret_sha256: "${SHOP_CLIENT_SECRET_SHA256}", issuers: [shop] }
 ```
+
+Every line above is required: the runtime refuses to start without
+`auth.enabled`, an issuer's `subject_prefix` (a lowercase name ending with
+`:`) and `apps`, or `token_exchange.issuer` (it defaults to
+`server.public_base_url` when that is set). `${SHOP_CLIENT_SECRET_SHA256}` is
+read from the environment; the client sends the secret itself, and the config
+keeps only its SHA-256 (`printf '%s' "$SECRET" | sha256sum`).
 
 Exchange a user JWT for a runtime token, optionally depositing upstream MCP
 OAuth tokens in the same call via `mcp_tokens` (JSON object):
@@ -258,9 +267,9 @@ Every error uses one JSON envelope and states whether the client may retry:
 | 401 | Missing, malformed, expired, or revoked credential (`unauthorized`). |
 | 403 | Credential lacks permission (`server_only`, `origin_not_allowed`, `user_disabled`, `project_key_required`, `insufficient_scope`). |
 | 404 | Unknown agent, conversation, file, user, or plan, or a resource owned by another user. |
-| 409 | State conflict (`conversation_busy`, `subagent_conversation`, `agent_ambiguous`, `idempotency_key_in_use`, `idempotency_key_reused`). |
-| 413 | Request body exceeds the endpoint limit. |
-| 422 | Validation failure; `error.fields` maps invalid field names to explanations. Unknown JSON fields are rejected. |
+| 409 | State conflict (`subagent_conversation`, `agent_ambiguous`, `idempotency_key_in_use`, `user_conflict`, `answer_pending`). |
+| 413 | Request body exceeds the endpoint limit (`body_too_large`). |
+| 422 | Validation failure (`invalid_request`, `user_required`, `idempotency_key_reused`). `error.fields` names each faulty field or header with the reason: `{"emial": "unknown field"}`, `{"name": "must be a string"}`, `{"Runtime-User": "required"}`. Unknown JSON fields are always rejected, so a typo never silently does nothing. |
 | 429 | Rate limit or plan quota reached (`error.quota` details the counter and reset time; `Retry-After` header is set). |
 | 503 | Temporary unavailability or graceful restart (`restarting`); retry after `Retry-After`. |
 
@@ -271,10 +280,16 @@ Every error uses one JSON envelope and states whether the client may retry:
 - **`Idempotency-Key`**: supported on `POST`, `PUT`, `PATCH`, and `DELETE`.
   Retrying the same request with the same key within 24 hours replays the
   original response (`Idempotent-Replayed: true`). Reusing a key with a
-  different payload returns `409 idempotency_key_reused`.
-- **Rate limits**: optional per-key rate limiting via
-  `TIDE_API_REQUESTS_PER_MIN` and `TIDE_LAUNCHES_PER_PROJECT_MIN`, emitting
-  `RateLimit-Limit`, `RateLimit-Remaining`, and `Retry-After`. Per-user plan
+  different payload returns `422 idempotency_key_reused`; a retry while the
+  first request still runs returns `409 idempotency_key_in_use` with
+  `Retry-After: 1`.
+- **Rate limits**: off by default. `TIDE_API_REQUESTS_PER_MIN` caps the
+  requests per minute of each secret key, and of each user holding client
+  tokens (bursts up to the same number), and
+  `TIDE_LAUNCHES_PER_PROJECT_MIN` caps `POST /v1/users/{id}/launch` per
+  project. Responses then carry `RateLimit-Limit` and `RateLimit-Remaining`;
+  a refused request gets `429 rate_limited` with `Retry-After` and
+  `RateLimit-Reset`. Per-user plan
   quotas enforce spend and message caps independently.
 - **Payload sizes and dates**: JSON request bodies are capped at 1 MB. File
   uploads (`POST /v1/files`) accept up to 32 MB, and audio transcription

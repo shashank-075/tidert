@@ -100,7 +100,7 @@ runtime:
     - id: a_module_action_inject
       "on": tool_end
       condition: { type: tool_name, match: "filesystem.write" }
-      action: { type: module_action_inject, action: "filesystem.read", params: { path: "x" }, role: user }
+      action: { type: module_action_inject, action: "filesystem.read", params: { path: "x" }, role: user, prefix: "Current file:" }
     - id: a_log
       "on": tool_start
       condition: { type: always }

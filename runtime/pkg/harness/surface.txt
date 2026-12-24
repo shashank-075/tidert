@@ -176,6 +176,7 @@ decide internal/application/decide
 
 docextract internal/application/docextract
 	ExtractNow
+	OCRNow
 
 embeddings internal/application/embeddings
 	Cosine
@@ -240,6 +241,7 @@ policy internal/application/policy
 	RedactedPlaceholder
 	ResolveAgentModules
 	RunGates
+	AgentAllows
 
 approval internal/application/policy/approval
 	NewRegistry

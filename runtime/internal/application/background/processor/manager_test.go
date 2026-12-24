@@ -294,3 +294,27 @@ func TestManager_ReArmDoesNotResurrectAPausedTrigger(t *testing.T) {
 		t.Fatalf("explicit resume must re-enable: enabled=%v err=%v", tr.Enabled, err)
 	}
 }
+
+func TestManager_ReArmKeepsADisabledAppsTriggersPaused(t *testing.T) {
+	st := newStore(t)
+	mgr := NewManager(st, adapter.NewRegistry())
+	ctx := context.Background()
+	spec := TriggerSpec{
+		AppID: "demo", Provider: "daily", Adapter: "cron", Schedule: "0 9 * * *",
+		Activation: channels.ActivationConfig{Message: "go", Session: channels.SessionPerEvent},
+	}
+	id, err := mgr.Arm(ctx, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetAppPaused(ctx, "demo", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Arm(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	tr, _ := st.GetTrigger(ctx, id)
+	if !tr.AppPaused || !tr.Enabled {
+		t.Fatalf("a redeploy of a disabled app keeps its trigger paused, and the user's own switch on: %+v", tr)
+	}
+}

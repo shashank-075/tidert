@@ -5,8 +5,8 @@ description: "Complete HTTP and SSE reference for conversations, assembled messa
 
 Every conversation belongs to one end user:
 
-- With a client bearer token (`eut_...`) or exchanged IdP token (`ut_...`), the
-  user is encoded in the token.
+- With a client bearer token (`eut_...`) or a token exchanged at
+  `POST /oauth/token` (a signed JWT), the user is encoded in the token.
 - With a project secret key (`sk_...`), pass `Runtime-User: <your-user-id>` on
   every request.
 
@@ -30,38 +30,48 @@ curl https://agents.example.com/v1/conversations \
   }'
 ```
 
+The answer is `201 Created`:
+
 ```json
 {
   "id": "34428ad3-7050-42e5-a939-dd5a7dfc933d",
   "agent": "my-shop-42be",
-  "title": "25 kg bags of rice",
+  "title": "",
   "status": "completed",
-  "last_seq": 14,
+  "last_seq": 1,
   "created_at": "2026-12-17T23:10:00Z",
+  "message": { "id": "2", "role": "user", "queued": false },
   "reply": "Yes, 25 kg bags are in stock at 18,000 FCFA.",
   "replies": [
-    { "id": "12", "role": "assistant", "content": "Yes, 25 kg bags are in stock at 18,000 FCFA." }
+    { "id": "7", "seq": 7, "role": "assistant", "content": "Yes, 25 kg bags are in stock at 18,000 FCFA.", "created_at": "2026-12-17T23:10:04Z" }
   ],
-  "pending_approvals": []
+  "pending_approvals": [],
+  "user": { "id": "user_482", "created": true, "...": "..." }
 }
 ```
+
+`message` is the opening message, `reply` the agent's last answer and
+`replies` every answer of the turn. `user` appears with a project secret key,
+`"created": true` when this request created the user. `title` is empty until
+the automatic title arrives (below). `last_seq` is read when the conversation
+is made, before the turn runs.
 
 | Field | Rules |
 | --- | --- |
 | `agent` | Required. Agent ID from `GET /v1/agents`. |
-| `model` | Optional model override. Server credentials (`sk_`, `ut_`) may select any gateway model; client tokens (`eut_`) may only select models declared by the agent (`403 model_not_allowed` otherwise). |
+| `model` | Optional model override. A project secret key (`sk_`) or a token exchanged at `POST /oauth/token` may select any gateway model; client tokens (`eut_`) may only select models declared by the agent (`403 model_not_allowed` otherwise). |
 | `title` | Optional conversation title, up to 200 characters. |
 | `workdir` | Optional absolute working directory path for local developer daemons, admin account keys (`dk_`), or local single-user operator client tokens minted with `"allow_workdir": true`. Rejected with `403 workdir_forbidden` for standard project or client tokens (`sk_`, `eut_`) and on multi-tenant cloud servers. |
 | `mode` | Optional initial mode ID dynamically declared in the agent's `app.yaml` (`runtime.modes`) and discovered from `GET /v1/agents/{agent}` (`interface.modes`). Rejected with `422 invalid_request` if the mode is not declared by the agent. |
 | `skill` | Optional skill name to activate explicitly on the opening turn. |
-| `message` | Optional opening user message, up to 100,000 characters. |
+| `message` | Optional opening user message, up to 100,000 characters. Without `message` or `attachments`, the conversation is created and no turn runs. |
 | `client_message_id` | Optional caller correlation ID (1 to 128 visible ASCII characters) for the opening message. |
-| `attachments` | Optional array of up to 10 uploaded blobs (`{ "hash": "...", "name": "..." }`) from `POST /v1/files`. |
+| `attachments` | Optional array of up to 10 files from `POST /v1/files` (`{ "hash": "...", "name": "...", "mime": "..." }`). Files alone, with no `message`, open the turn too: a user can send just a photo. `mime` is optional; without it the runtime reads the file's type from its content, so a photo reaches the model as an image. |
 | `context` | Optional JSON object (up to 16 KB) visible to the agent for this turn and forwarded to MCP tools with `forward_context: true`. |
 | `client` | Optional `{ "surface": "web" \| "desktop" \| "terminal" \| "mobile" \| "api", "tools": ["..."] }`. |
 | `focus` | Optional focus/skill narrowing request. |
 | `wait` | `0` to `100` seconds to wait for completion when `stream` is `false`. `0` returns immediately with `status: "running"`. |
-| `stream` | `true` streams `text/event-stream` directly on this response (requires `message`, mutually exclusive with `wait`). |
+| `stream` | `true` streams `text/event-stream` directly on this response (requires `message` or `attachments`, mutually exclusive with `wait`). |
 | `agents` | Set to `"all"` with `stream: true` to include sub-agent events on the same stream. |
 
 `status` is one of `idle`, `running`, `waiting_approval`, `completed`, or
@@ -84,7 +94,7 @@ opening turn finishes to update the sidebar title without a page reload.
 | `GET /v1/conversations/{id}` | Read conversation metadata: `status`, `title`, `model`, `mode`, `reasoning_effort`, `workdir` (local/admin host callers only), `last_seq`, `pending_approvals`, `context_window` (`used_tokens`, `max_tokens`, `limit`, `ratio`, `compact_at`, `window_known`, `compactions`, `breakdown`), `goal`, `todos`, `widgets`, `previews`, and `last_error`. |
 | `GET /v1/conversations/{id}/context` | Read how full the conversation's context is (`tokens`, `window`, `limit`, `available`, `pressure`, `compact_at`, `window_known`, `compactions`) and [what it is made of](/docs/language/context-management#what-the-context-is-made-of) (`breakdown`, including `tool_list` heaviest-first when work is visible). |
 | `PATCH /v1/conversations/{id}` | Update `title` (1 to 200 chars), `model`, and/or `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) on idle conversations. |
-| `DELETE /v1/conversations/{id}` | Permanently delete the conversation and all of its sub-agent conversations (`204` or `{"deleted": true}`). |
+| `DELETE /v1/conversations/{id}` | Permanently delete the conversation and all of its sub-agent conversations. Answers `200` with `{"id": "...", "deleted": true}`. |
 
 ## Send a message (`POST /v1/conversations/{id}/messages`)
 
@@ -106,7 +116,7 @@ curl -N https://agents.example.com/v1/conversations/34428ad3-.../messages \
 | `mode` | Optional dynamic mode ID from `interface.modes` to switch the conversation into on this turn. Rejected with `422 invalid_request` if the mode is not declared by the agent. |
 | `skill` | Optional skill name to invoke explicitly on this turn. |
 | `mid_turn_mode` | Optional behavior when a turn is already running: `"queue"` (run after current turn), `"inject"` (deliver into the running turn), or `"answer"` (answer a waiting question or approval card immediately). |
-| `attachments` | Up to 10 file references uploaded via `POST /v1/files`. |
+| `attachments` | Up to 10 files uploaded via `POST /v1/files`, as on creation. A message may be files alone. |
 | `context` | Optional per-turn JSON object (up to 16 KB). |
 | `client` | Optional `{ "surface": "...", "tools": [...] }`. |
 | `client_message_id` | Optional printable ASCII correlation ID (1 to 128 chars) echoed on the user `message` event and deduplicated across retries. |
@@ -122,8 +132,13 @@ until that queued turn executes and settles.
 
 ## Read messages and assembled UI parts (`GET /v1/conversations/{id}/messages`)
 
-By default, `GET /v1/conversations/{id}/messages` returns flat `{ id, role, content, attachments, from, created_at }`
-entries (`after=<message_id>`, `limit=1..100`).
+By default, `GET /v1/conversations/{id}/messages` returns flat `{ id, seq, role, content, attachments, from, created_at }`
+entries, oldest first (`after=<message_id>`, `limit=1..100`, 50 by default).
+`attachments` (`hash`, `mime`, `size`, `name`) appears on a message that
+carries files, and a message of files alone is listed with `content: ""`.
+`client_message_id` appears on a user message sent with one, so an interface
+that reloads after a lost connection knows which of its pending bubbles were
+recorded; it is the same with `include=parts`.
 
 Both forms list the whole conversation, also after its context was
 summarized: a summary shortens what the model reads, never what your users
@@ -206,7 +221,10 @@ includes aggregated per-turn `usage` (`input_tokens`, `output_tokens`,
 all model calls executed during that turn, while `context_window` reports the
 current prompt window occupancy (`used_tokens`, `max_tokens`, `ratio`,
 `compactions`, the number of times the conversation's context was
-summarized, and `"compacting": true` whenever compaction is in flight). On
+summarized, and `"compacting": true` whenever compaction is in flight).
+`max_tokens` and `ratio` appear only when the model's window is known
+(`window_known: true`): the window is the one the app sets, or the one the
+gateway's catalog lists for the model. On
 `approval` parts, `status` uses the same canonical values as
 `approval.resolved` (`"pending"`, `"approved"`, `"denied"`, or `"answered"`),
 and resolved `kind: "question"` parts preserve both `question` (the agent's
@@ -235,8 +253,9 @@ GET /v1/conversations/{id}/events?since=<seq>&until=<mode>&agents=all
 ### Follow all user conversations (`GET /v1/events`)
 
 `GET /v1/events` streams live events across every conversation belonging to the
-authenticated account or end user (supports `ak_`, `sk_ + Runtime-User`,
-`eut_`, and `ut_`). Each frame includes `conversation`, `agent`, and optional
+authenticated account or end user (an account key `dk_...`,
+`sk_` with `Runtime-User`, `eut_...`, or a token exchanged at
+`POST /oauth/token`). Each frame includes `conversation`, `agent`, and optional
 `parent`. Filter by `?agent=<id>` and pass `?deltas=true` to include live
 `text.delta` frames.
 
@@ -296,7 +315,9 @@ Download it with `GET /v1/files/{hash}?conversation={id}`.
 ## Sub-agents
 
 An agent can delegate parallel tasks to sub-agents. Each sub-agent run owns a
-conversation whose ID starts with `sub_`:
+conversation whose ID starts with `sub_`. `GET /v1/conversations/{id}/agents`
+lists the runs in the order they started (`limit` 1 to 200, 50 by default;
+`cursor` = `next_cursor`):
 
 ```bash
 curl https://agents.example.com/v1/conversations/34428ad3-.../agents \
@@ -324,7 +345,10 @@ curl https://agents.example.com/v1/conversations/34428ad3-.../agents \
 }
 ```
 
-`status` is `queued`, `running`, `completed`, `failed`, or `cancelled`. You can
+`status` is `queued`, `running`, `completed`, `failed`, or `cancelled`.
+`ended_at` and `result` appear once the run ends, `error` when it failed,
+`current_tool` while it runs a tool, and `parent_run` for a sub-agent started
+by another sub-agent. You can
 read a `sub_` conversation, inspect its `?include=parts` messages, approve its
 actions, or `POST /v1/conversations/{sub_id}/cancel` to stop that sub-agent
 alone. Sending new user messages to or deleting a `sub_` conversation directly
@@ -343,7 +367,7 @@ arrive inline on the parent stream with `conversation` (the `sub_` ID) and
 | `DELETE /v1/conversations/{id}/queue/{entry}` | Cancel and remove one queued message before it runs. |
 | `POST /v1/conversations/{id}/compact` | Trigger context window compaction (`keep_recent` optional) and return updated token metrics. |
 | `POST /v1/conversations/{id}/fork` | Branch a new conversation from the current state or before a journal sequence number (`message.seq`) with `{"before_seq": 24, "title": "Alternative branch"}`. Preserves explicit user repository `workdir` paths untouched while cloning auto-managed session folders. Returns the new conversation view (`201`) with `forked_from`. |
-| `GET /v1/conversations/{id}/export` | Download the conversation transcript (`?format=markdown` default, or `?format=json`). |
+| `GET /v1/conversations/{id}/export` | Download the conversation transcript (`?format=markdown` default, or `?format=json`), or with `?format=events` its recording: the session events of the conversation and of its sub-agents, one JSON object per line (`application/x-ndjson`), as `tided replay -events` reads them. |
 | `GET /v1/workspace` | Inspect a local working directory, child `directories`, `parent`, `home`, `is_project`, and `git` (`is_repo`, `branch`, `head`, `detached`, `root`) before opening a conversation (`allow_workdir: true` tokens only). |
 | `POST /v1/workspace/git-init` | Initialize a Git repository and diff baseline in a local working directory (`{"workdir": "/abs/path"}`, `allow_workdir: true` tokens only). |
 | `GET /v1/workspace/files` | List and search files (`?workdir=...&q=...`) in a local working directory before opening a conversation (`allow_workdir: true` tokens only). |
@@ -355,3 +379,7 @@ arrive inline on the parent stream with `conversation` (the `sub_` ID) and
 | `GET /v1/conversations/{id}/pins` | List pinned messages in the conversation (`message_id`, `text`, `author`, `pinned_at`). |
 | `POST /v1/conversations/{id}/pins` | Pin or unpin a message: `{"message_id": "27", "pinned": true, "text": "..."}`. |
 | `POST /v1/conversations/{id}/voice` | Open a real-time bidirectional voice room for voice-enabled agents. |
+| `POST /v1/conversations/{id}/replay` | Make a new conversation replay a recorded one: its tools answer from the recording. Project secret key only. See [Replay a conversation](/docs/howtos/replay-a-conversation). |
+| `POST /v1/conversations/{id}/replay/history?before=N` | Give a new conversation the recorded one's history up to its `N`-th message, so the replay starts there. |
+| `GET /v1/conversations/{id}/replay` | How the replayed calls found their answers so far. |
+| `DELETE /v1/conversations/{id}/replay` | Forget the recording (`204`). |

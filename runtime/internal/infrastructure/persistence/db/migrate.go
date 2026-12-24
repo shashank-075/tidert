@@ -68,6 +68,7 @@ func AutoMigrate(gdb *gorm.DB) error {
 		&models.PublicProjectKey{},
 		&models.PublicEndUser{},
 		&models.PublicSignInCode{},
+		&models.PublicUploadGrant{},
 		&models.PublicEndUserSession{},
 		&models.PublicPlan{},
 		&models.PublicUsage{},

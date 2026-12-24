@@ -30,7 +30,9 @@ curl -X PUT https://agents.example.com/v1/users/user_482 \
 ```
 
 Setting `"disabled": true` blocks all new and in-flight API calls for that user
-with `403 user_disabled`.
+with `403 user_disabled`, and the response shows `"disabled": true`. Set
+`"disabled": false` to let them back in; tokens issued before stay revoked, so
+mint new ones.
 
 ## Client tokens (`POST /v1/users/{id}/token`)
 
@@ -81,9 +83,10 @@ How the runtime validates `eut_...` tokens:
   ```
 - **Native processes and Terminal apps**: requests without an `Origin` header
   are accepted directly.
-- **Revocation**: calling `POST /v1/users/{id}/sign-out` increments the user's
-  token generation counter in memory, invalidating all previously issued
-  `eut_...` tokens immediately.
+- **Revocation**: `POST /v1/users/{id}/sign-out` invalidates every `eut_...`
+  token issued to the user before it, at once and for good: the revocation is
+  stored with the user, so a restart of the runtime does not bring a token
+  back. Disabling the user (`"disabled": true`) revokes them the same way.
 
 ## Verified claims (`claims`)
 
@@ -136,7 +139,7 @@ writing with the country code works: `+33 6 12 34 56 78` or `33612345678`.
 | `DELETE /v1/channels/{channel}/links/{sender}` | Remove a link. |
 | `POST /v1/channels/{channel}/link-codes` | Create a `code` for a `user`, with an optional `context` (`ttl` in seconds, 900 by default, 86400 at most). Whoever sends it on the channel, once, is linked to that user. Use it when you do not know the sender's id. |
 | `POST /v1/channels/{channel}/messages` | Send a `text`, `attachments` or both to a linked `user` or `sender` who is not writing, with an optional `template` (`name`, `language`, `params`) for when the platform takes no free message. `client_message_id` makes a retry safe. |
-| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` and `template` are optional. The same `client_message_id` runs once. `409 answer_pending` while a turn waits for this person's answer; a question whose turn has ended stays open and refuses nothing. |
+| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` (with the link's context, at most 16 KB of JSON, else `422` on `context`) and `template` are optional. The same `client_message_id` runs once. `409 answer_pending` while a turn waits for this person's answer; a question whose turn has ended stays open and refuses nothing. |
 | `GET /v1/channels/{channel}/messages/{id}` | Read its `status`: `queued`, `waiting` (for the person to write), `sent` or `failed`, with the `error`. |
 
 Only the project whose key the channel acts with can read or change its links, or send on it: any other gets

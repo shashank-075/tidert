@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,5 +91,19 @@ func TestStopWords(t *testing.T) {
 		if (InstanceSpec{}).isStop(ev) != (text == "/stop") {
 			t.Errorf("%q without stop words", text)
 		}
+	}
+}
+
+func TestATurnWhoseContextWithTheLinksWouldNotFitIsRefusedAtOnce(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(Turn) (string, error) { return "", nil })
+	half, _ := json.Marshal(map[string]any{"notes": strings.Repeat("a", 10<<10)})
+	link := cq.Link{Instance: "support", Sender: "lea", Context: half}
+	err := w.host.Ask(context.Background(), link, AskedTurn{ID: "big", Text: "work", Context: map[string]any{"history": strings.Repeat("b", 10<<10)}})
+	if !errors.Is(err, ErrContextTooLarge) {
+		t.Fatalf("each fits, both together do not, and the runtime refuses more than 16 KB on every message: %v", err)
+	}
+	if err := w.host.Ask(context.Background(), link, AskedTurn{ID: "small", Text: "work", Context: map[string]any{"source": "routine"}}); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -3,6 +3,7 @@ package docextract
 import (
 	"bytes"
 	"context"
+	"github.com/tidert/tidert/runtime/internal/platform/procattr"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 	"io"
 	"os"
@@ -91,6 +92,7 @@ func extractIsolated(k string, data []byte) string {
 	cmd.Stdout = out
 	cmd.Stderr = io.Discard
 	cmd.WaitDelay = 2 * time.Second
+	procattr.DieWithParent(cmd)
 	if err := cmd.Run(); err != nil {
 		return ""
 	}

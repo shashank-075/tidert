@@ -54,8 +54,21 @@ curl https://agents.example.com/v1/agents/classifier/invoke \
 }
 ```
 
-If the agent is configured for multi-turn chat rather than `one_shot`, the
-endpoint returns `422 not_one_shot`.
+- `input` is required, at most 100 000 characters. When the agent declares
+  `runtime.input.type: json`, it must hold valid JSON as a string.
+- `timeout_seconds` is optional, from 0 to 300; 0 or absent means the
+  runtime's default of 15 minutes.
+- `output` is the agent's final text, or the parsed JSON value when the agent
+  declares `runtime.output.type: json`.
+
+| Status | `error.code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id for this key. |
+| `422` | `not_one_shot` | The agent uses conversations; open one with `POST /v1/conversations`. |
+| `422` | `invalid_request` | `input` missing or too long, `timeout_seconds` out of range. |
+| `502` | `invoke_failed` | The run did not finish, or its output broke `runtime.output`. Retryable. |
+| `503` | `unavailable` | One-shot invocation is not ready yet; `Retry-After: 5`. |
+| `504` | `timeout` | The run took longer than the timeout. Retryable. |
 
 ## Deterministic screen functions (`POST /v1/agents/{agent}/functions/{function}`)
 
@@ -78,6 +91,11 @@ curl https://agents.example.com/v1/agents/my-shop-42be/functions/list_recent_ord
 }
 ```
 
+The body is the function's arguments as one JSON object; it may be empty.
+`output` is whatever the function returns. A function that is missing, or
+not marked `screen: true`, answers `404 function_not_found`; a function
+that raises an error answers `422 function_error` with its message.
+
 ## User skills and prompt snippets
 
 When an agent enables [user skills](/docs/reference/runtime/user-skills)
@@ -88,16 +106,33 @@ that the agent loads automatically when relevant:
 | --- | --- |
 | `GET /v1/agents/{agent}/skills` | List the current user's skills for this agent. |
 | `GET /v1/agents/{agent}/skills/{skill}` | Read one skill (`name`, `description`, `instructions`). |
-| `PUT /v1/agents/{agent}/skills/{skill}` | Create or update a user skill (`{"description": "...", "instructions": "..."}`). |
-| `DELETE /v1/agents/{agent}/skills/{skill}` | Delete a user skill. |
+| `PUT /v1/agents/{agent}/skills/{skill}` | Create (`201`) or update (`200`) a user skill (`{"description": "...", "instructions": "..."}`). |
+| `DELETE /v1/agents/{agent}/skills/{skill}` | Delete a user skill (`{"name", "deleted": true}`). |
+
+A skill is `{name, description, instructions, created_at, updated_at}`; the
+list leaves out `instructions`. Its name is 1 to 64 characters among `a-z`,
+`0-9` and `-`, starting with a letter or a digit; upper case is lowered.
+`description` is required, at most 300 characters: the agent reads it to
+decide when to load the skill. `instructions` is required. A project key
+names the user with the `Runtime-User` header. An agent without
+`dev.allow_user_skills: true` answers `403 user_skills_disabled`; an unknown
+skill `404 skill_not_found`; two writes of the same skill at once
+`409 skill_conflict`, to send again.
 
 Users can also save reusable prompt snippets for the composer:
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /v1/agents/{agent}/snippets` | List saved snippets for this user and agent. |
-| `PUT /v1/agents/{agent}/snippets/{snippet}` | Create or update a snippet (`{"title": "...", "body": "...", "emoji": "...", "tags": [...]}`). |
-| `DELETE /v1/agents/{agent}/snippets/{snippet}` | Delete a snippet. |
+| `PUT /v1/agents/{agent}/snippets/{snippet}` | Create (`201`) or update (`200`) a snippet (`{"title": "...", "body": "...", "emoji": "...", "tags": [...]}`). |
+| `DELETE /v1/agents/{agent}/snippets/{snippet}` | Delete a snippet (`{"id", "deleted": true}`); unknown answers `404 snippet_not_found`. |
+
+`{snippet}` is a name you choose, such as `greeting`, or the `id` the list
+gives. The same name always reaches the same snippet of that user, so
+sending a `PUT` again updates it instead of adding another. A snippet is
+`{id, app_id, title, body, emoji, tags, created_at, updated_at}`; its `id`
+is a UUID the runtime derives from the name. `title` (at most 200
+characters) and `body` are required; `emoji` takes at most 16 characters.
 
 ## User connectors
 
@@ -110,6 +145,27 @@ and connect accounts per user:
 | `GET /v1/agents/{agent}/connectors` | List per-user connectors required by this agent (`id`, `kind`, `provider`, `mode`: `oauth2` or `token_deposit`, `required`, `status`: `connected` or `disconnected`). |
 | `POST /v1/agents/{agent}/connectors/{connector}/connect` | Start an OAuth 2.0 flow (returns `{"id", "status": "pending", "authorize_url", "state", "expires_in": 600}`) or deposit a direct token (`{"access_token": "...", "refresh_token": "...", "expires_in": 3600}`). |
 | `DELETE /v1/agents/{agent}/connectors/{connector}` | Revoke and remove the user's stored credentials for this connector. |
+
+`DELETE` answers `{"id", "status": "disconnected", "deleted": true}`. An
+unknown connector answers `404 connector_not_found`; a runtime without
+connector authentication `503 oauth_unavailable`.
+
+The OAuth 2.0 flow, step by step:
+
+1. `POST .../connect` with no body answers `authorize_url`. Open it in a
+   popup, a redirect, or the system browser on a desktop or terminal.
+2. The user signs in at the provider, which sends them back to the runtime
+   at `{server.public_base_url}/api/oauth/mcp/callback`; register that
+   address as the redirect URI of your OAuth app at the provider. The page
+   says "Authorization complete. You can close this window."
+3. Your interface calls `GET .../connectors` until the connector's
+   `status` is `connected`. The link expires after `expires_in` seconds.
+
+A connector in `token_deposit` mode never opens a browser: `connect` without
+an `access_token` answers `422 invalid_request` on `access_token`. A deposit
+takes `access_token` and optionally `refresh_token`, `token_type`, `scope`,
+and either `expires_at` (Unix seconds) or `expires_in`; it answers
+`{"id", "status": "connected"}`.
 
 For products that already hold the user's upstream token on their backend, you
 can also deposit `mcp_tokens` in one round trip inside
@@ -124,8 +180,10 @@ Upload files up to 32 MB once and reference their SHA-256 `hash` in
 Only the caller that uploaded a file may attach it or index it, for 24 hours
 after the upload; a file your project's server key uploads may be used by that
 key for any of your users, but not by a token an end user holds. Knowing a
-file's hash is not enough. After 24 hours, or after the runtime restarts,
-upload the file again: the same content keeps the same hash and is stored once.
+file's hash is not enough. The right to use an upload is stored in the
+runtime's database, so it holds across restarts and on every server of the
+runtime that shares that database. After 24 hours, upload the file again: the
+same content keeps the same hash and is stored once.
 
 `POST /v1/files` accepts both `multipart/form-data` (standard browser
 `FormData` with a `file` field) and raw binary bodies (convenient from CLIs and
@@ -153,6 +211,11 @@ curl "https://agents.example.com/v1/files?name=rider.pdf" \
 }
 ```
 
+The upload answers `201`. `mime` is the part's or the body's `Content-Type`,
+`application/octet-stream` when there is none. An empty file answers
+`422 invalid_request`; a file over 32 MB `413 file_refused`; a multipart body
+without a `file` field `422 invalid_request` on `file`.
+
 Download a file of one of the user's conversations, whether the user attached it or a
 tool gave it to them:
 
@@ -168,7 +231,9 @@ belongs to that conversation before serving the bytes with
 
 Turn recorded voice dictation (up to 25 MB) into text for the composer using
 either `multipart/form-data` (`file` or `audio` field, optional `language` and
-`agent`) or raw audio bytes (`?name=clip.webm&language=fr`):
+`agent`) or raw audio bytes with an audio `Content-Type` such as `audio/webm`
+(`?name=clip.webm&language=fr`). Any other body, JSON for example, is refused
+with `415 unsupported_media_type`:
 
 ```bash
 curl https://agents.example.com/v1/audio/transcriptions \
@@ -184,23 +249,45 @@ curl https://agents.example.com/v1/audio/transcriptions \
 }
 ```
 
+`language` is in the answer only when the request gave one. `agent`, when
+given, must be an agent of the key, or the answer is `404 agent_not_found`.
+The model is `voice.stt_model` of the runtime's config (`whisper-1` when
+unset). Errors: `413 audio_too_large` over 25 MB, `422 invalid_request` on
+`file` for an empty or missing file, `502 transcription_failed` (retryable)
+when the model did not answer within 60 seconds or failed, and
+`503 transcription_unavailable` when the runtime has no transcription.
+
 ## Pre-conversation local workspace and Git initialization
 
-On a single-user local daemon (`server.profile: local`), a client holding an
-`eut_` token minted with `"allow_workdir": true` (or a local admin account key)
-can browse folders, inspect Git branch metadata, initialize Git on an
-unversioned project folder, and power `@file` autocomplete on an empty chat
-before any conversation is created:
+These routes read the machine the runtime runs on, so they answer only to:
+
+- an `eut_` token minted with `"allow_workdir": true` by a key made with
+  `tided key create`, on a runtime with `auth.enabled: false` and
+  `server.cloud: false`;
+- an account key, when `auth.enabled` is false or the account is an
+  administrator, and the account does not come from a trusted issuer
+  (`auth.issuers`).
+
+Any other caller gets `403 workdir_forbidden`. With them a client can browse
+folders, inspect Git branch metadata, initialize Git on an unversioned project
+folder, and power `@file` autocomplete on an empty chat before any
+conversation is created:
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /v1/workspace?workdir=<abs_path>` | Inspect `<abs_path>` (defaults to the user's home directory when omitted): returns `workdir`, `name`, `parent`, `home`, `is_project`, `directories: [{name, path, is_git_repo, is_project}]`, and optional `git: {is_repo, branch, head, detached, root}`. |
+| `GET /v1/workspace?workdir=<abs_path>` | Inspect `<abs_path>` (defaults to the user's home directory when omitted): returns `workdir`, `name`, `parent`, `home`, `is_project`, `directories: [{name, path, is_git_repo, is_project}]`, and `git: {is_repo, branch, head, root}` when the folder is in a Git repository, with `detached: true` on a detached head. |
 | `POST /v1/workspace/git-init` | Initialize a Git repository and workspace diff baseline in `{"workdir": "/abs/path"}`. Returns `201 Created` (`initialized: true`, `git`) when newly initialized, or `200 OK` (`initialized: false`, `git`) if already inside a Git repository. |
 | `GET /v1/workspace/files?workdir=<abs_path>&q=<filter>` | List and search regular files in `<abs_path>` (`workdir`, `data: [{path, size, type, modified_at}]`, `files`, `truncated`, optional `git`). |
 | `GET /v1/workspace/files/content?workdir=<abs_path>&path=<rel>` | Read a UTF-8 text file up to 200 KB (`workdir`, `path`, `size`, `type`, `content`). |
 
+`workdir` takes an absolute path, `~` or `~/...`; omitted, it is the home
+directory of the user the runtime runs as. A relative path or a file answers
+`422 invalid_request` on `workdir`, a missing folder `404 workdir_not_found`.
 Hidden directories (`~/.ssh`, `~/.config`, `.git`) and symlinks resolving
 through hidden directories are always refused with `403 workdir_forbidden`.
+A file's `type` comes from its extension through a table that is the same on
+every machine (`text/typescript`, `text/x-go`, `application/json`...); an
+unknown extension is `application/octet-stream`.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/v1/workspace/git-init \
@@ -236,6 +323,7 @@ review workflow:
 | `POST /v1/conversations/{id}/files/ops` | Move (`{"op": "move", "path": "a.txt", "to": "dir/b.txt"}`) or delete (`{"op": "delete", "path": "a.txt"}`) a workspace file. |
 | `POST /v1/conversations/{id}/files/link` | Issue a short-lived signed download URL (`{"path": "report.pdf"}` -> `{"url": "/s/files/...", "expires_in": 300}`) suitable for `<a href>` or binary downloads. |
 | `GET /v1/conversations/{id}/files/diff` | Inspect pending workspace changes (`?path=<rel>` for one file's unified diff, or omit `path` for `data: [{path, status, validation, additions, deletions, diff}]`, `files`, and combined `diff`). |
+| `GET /v1/conversations/{id}/files/history?path=<rel>` | List the approved revisions of one file, oldest first: `{path, data: [{revision, message, approved_at, additions, deletions, size}]}`. `revision` is the number `revert` takes. |
 | `POST /v1/conversations/{id}/files/review` | Review agent file edits: `{"action": "approve" \| "reject" \| "commit" \| "revert", "paths": ["src/app.ts"], "all": true, "message": "..."}` (omit `paths` on `approve` to accept all pending changes; `reject` requires explicit `paths`, or `"all": true` on auto-managed workspaces; `revert` takes `path` and 1-based `revision`). |
 
 Every workspace file operation is confined to the conversation root via
@@ -309,12 +397,30 @@ curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/
   -H "Content-Type: application/json" \
   -d '{"action":"reject","all":true}'
 
-# 4. Restore one file to a 1-based historical revision as a new pending change
+# 4. Restore one file to an approved revision as a new pending change
+curl "https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/history?path=src/token.mjs" \
+  -H "Authorization: Bearer $TOKEN"
 curl -X POST https://agents.example.com/v1/conversations/$CONVERSATION_ID/files/review \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"action":"revert","path":"src/token.mjs","revision":1}'
 ```
+
+`files/history` answers, for a file approved twice:
+
+```json
+{
+  "path": "src/token.mjs",
+  "data": [
+    { "revision": 1, "message": "Approve all changes", "approved_at": "2026-12-24T20:32:39Z", "additions": 1, "deletions": 0, "size": 10 },
+    { "revision": 2, "message": "Approve all changes", "approved_at": "2026-12-24T20:32:39Z", "additions": 1, "deletions": 1, "size": 10 }
+  ]
+}
+```
+
+`revert` answers `{"reverted": 1}`: the file holds the content of that
+revision again, and `files/diff` lists it as a pending change to approve or
+reject.
 
 Once `approve` or `reject` succeeds, a subsequent `GET .../files/diff` returns
 `data: []` (`count: 0`). Render an empty pending-changes state when `data` is
@@ -328,7 +434,21 @@ scopes can query and manage RAG knowledge bases:
 | Endpoint | Scope | Purpose |
 | --- | --- | --- |
 | `GET /v1/knowledge` | `knowledge:read` | List knowledge bases (`data: [{id, name, created_at}]`). |
-| `POST /v1/knowledge/{kb}/search` | `knowledge:read` | Semantic/hybrid search (`{"query": "...", "top_k": 8}`). |
-| `GET /v1/knowledge/{kb}/documents` | `knowledge:read` | List indexed documents in `{kb}`. |
-| `POST /v1/knowledge/{kb}/documents` | `knowledge:write` | Index an uploaded file (`{"file_hash": "...", "name": "guide.pdf", "folder": "..."}`) or crawl a URL (`{"url": "https://...", "folder": "..."}`). |
+| `POST /v1/knowledge/{kb}/search` | `knowledge:read` | Search (`{"query": "...", "top_k": 8}`): `data: [{text, source, chunk, score}]`, best first. |
+| `GET /v1/knowledge/{kb}/documents` | `knowledge:read` | List the documents of `{kb}`, newest first (`data: [{id, name, folder, source_type, status, chunks, bytes, created_at}]`). |
+| `POST /v1/knowledge/{kb}/documents` | `knowledge:write` | Index an uploaded file (`{"file_hash": "...", "name": "guide.pdf", "folder": "..."}`) or crawl a URL (`{"url": "https://...", "folder": "..."}`); answers `201` with the document. |
 | `DELETE /v1/knowledge/{kb}/documents/{document}` | `knowledge:write` | Remove a document and its chunks from `{kb}`. |
+
+These routes answer only to an account key or a connected application; a
+project key or an end user's token gets `403 account_only`.
+
+- `query` takes 1 to 2 000 characters. `top_k` takes 1 to 20; 0 or absent
+  means 8, and any other value answers `422 invalid_request` on `top_k`.
+- A document is indexed after the answer: its `status` is `indexing`, then
+  `ready` with its `chunks`, or `failed` with an `error`. Poll
+  `GET .../documents` until it leaves `indexing`.
+- `source_type` is `file` or `website`. A website adds its `url` and the
+  number of `pages` read.
+- Give either `file_hash` or `url`, not both. `file_hash` needs `name` with
+  its extension and an upload of yours from the last 24 hours (see
+  [File uploads](#file-uploads-and-attachment-downloads)).

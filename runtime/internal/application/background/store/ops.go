@@ -89,7 +89,7 @@ func (s *Store) AllTriggers(ctx context.Context, appID string, enabledOnly bool)
 		q = q.Where("app_id = ?", appID)
 	}
 	if enabledOnly {
-		q = q.Where("enabled = ?", true)
+		q = q.Where("enabled = ? AND app_paused = ?", true, false)
 	}
 	var out []Trigger
 	return out, q.Order("created_at desc").Find(&out).Error

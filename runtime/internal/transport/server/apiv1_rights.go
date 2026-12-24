@@ -103,6 +103,7 @@ var v1Rights = []v1ScopedRoute{
 	{http.MethodPost, "/v1/conversations/{conversation}/files/ops", v1AnyCaller, "agents:run"},
 	{http.MethodPost, "/v1/conversations/{conversation}/files/link", v1AnyCaller, "conversations:read"},
 	{http.MethodGet, "/v1/conversations/{conversation}/files/diff", v1AnyCaller, "conversations:read"},
+	{http.MethodGet, "/v1/conversations/{conversation}/files/history", v1AnyCaller, "conversations:read"},
 	{http.MethodPost, "/v1/conversations/{conversation}/files/review", v1AnyCaller, "agents:run"},
 
 	{http.MethodPost, "/v1/files", v1AnyCaller, "agents:run"},

@@ -64,7 +64,11 @@ func (d *Daemon) v1SearchKnowledge(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "query", "1 to 2000 characters")
 		return
 	}
-	if in.TopK <= 0 || in.TopK > 20 {
+	if in.TopK < 0 || in.TopK > 20 {
+		v1Invalid(w, r, "top_k", "1 to 20, or 0 for 8")
+		return
+	}
+	if in.TopK == 0 {
 		in.TopK = 8
 	}
 	kb := chi.URLParam(r, "kb")
@@ -73,12 +77,15 @@ func (d *Daemon) v1SearchKnowledge(w http.ResponseWriter, r *http.Request) {
 		v1Relay(w, r, x)
 		return
 	}
-	var out map[string]any
+	var out struct {
+		Hits []map[string]any `json:"hits"`
+	}
 	if x.decode(&out) != nil {
 		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "upstream", Message: "the search could not be read"})
 		return
 	}
-	v1OK(w, http.StatusOK, out)
+	hits := nonNil(out.Hits)
+	v1OK(w, http.StatusOK, map[string]any{"data": hits, "hits": hits})
 }
 
 func (d *Daemon) v1ListKnowledgeDocuments(w http.ResponseWriter, r *http.Request) {
@@ -144,7 +151,7 @@ func (d *Daemon) v1AddKnowledgeDocument(w http.ResponseWriter, r *http.Request) 
 		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "files_unavailable", Message: "file storage is not available"})
 		return
 	}
-	if !d.v1Uploads.allowed(req.FileHash, v1UploadOwners(v1PrincipalOf(r.Context()))...) {
+	if !d.v1UploadAllowed(r.Context(), req.FileHash, v1UploadOwners(v1PrincipalOf(r.Context()))...) {
 		v1Invalid(w, r, "file_hash", "no file with hash "+req.FileHash+": upload it with POST /v1/files first")
 		return
 	}

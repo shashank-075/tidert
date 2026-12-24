@@ -18,6 +18,10 @@ const eventAsked channel.EventType = "turn"
 
 var ErrAskOpen = errors.New("the person has a question or an approval to answer first")
 
+const maxTurnContext = 16 << 10
+
+var ErrContextTooLarge = errors.New("the context of the link and of this turn together exceed 16 KB of JSON")
+
 // AskedTurn has the agent work for a linked person who is not writing.
 type AskedTurn struct {
 	ID   string
@@ -46,6 +50,16 @@ func (h *Host) Ask(ctx context.Context, link cq.Link, t AskedTurn) error {
 	}
 	if t.Template != nil && !caps.Templates {
 		return ErrTemplateRefused
+	}
+	if len(t.Context) > 0 {
+		p := Person{}
+		if len(link.Context) > 0 {
+			_ = json.Unmarshal(link.Context, &p.Context)
+		}
+		(&askedEvent{About: t.Context}).joins(&p)
+		if raw, _ := json.Marshal(p.Context); len(raw) > maxTurnContext {
+			return ErrContextTooLarge
+		}
 	}
 	if openAskOf(&link) != nil {
 		// An ask stays open after its turn gave up waiting, for as long as the person takes. It holds nothing back then.

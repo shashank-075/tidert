@@ -21,7 +21,7 @@ func TestKeepRecentImages_AnImageCarriedTwiceCountsOnce(t *testing.T) {
 	}
 	msgs := []sessionstore.Message{{Role: "user", Content: "What colour?", Attachments: atts, Parts: parts}}
 
-	out := keepRecentImages(msgs, 2, names)
+	out := keepRecentImages(msgs, 2, names, true)
 
 	var sent []string
 	var note string

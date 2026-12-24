@@ -118,9 +118,10 @@ sessions each fire opens:
 tide sessions daily-monitor
 ```
 
-Then restore the weekday schedule, or `tide uninstall daily-monitor`:
-`tide disable` keeps the schedule firing, and each fire then fails
-because the app is off.
+Then restore the weekday schedule, or stop the app with
+`tide disable daily-monitor`: its schedules and other triggers pause until
+`tide enable daily-monitor`, which brings back each of them as it was (one
+you paused yourself stays paused). `tide uninstall` removes them.
 
 You can also keep a conversation-mode sibling app that uses
 `scheduler.schedule` from a chat turn (see

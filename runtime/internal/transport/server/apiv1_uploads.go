@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"strings"
 
@@ -55,7 +57,7 @@ func (d *Daemon) v1UploadFile(w http.ResponseWriter, r *http.Request) {
 			v1Invalid(w, r, "file", "the file is empty")
 			return
 		}
-		d.v1Uploads.grant(ref.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...)
+		d.v1GrantUpload(r.Context(), ref.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...)
 		v1OK(w, http.StatusCreated, v1Attachment{Hash: ref.Hash, Mime: ref.Mime, Size: ref.Size, Name: v1FileName(name)})
 		return
 	}
@@ -71,7 +73,7 @@ func (d *Daemon) v1UploadFile(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "body", "the file is empty")
 		return
 	}
-	d.v1Uploads.grant(ref.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...)
+	d.v1GrantUpload(r.Context(), ref.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...)
 	v1OK(w, http.StatusCreated, v1Attachment{Hash: ref.Hash, Mime: ref.Mime, Size: ref.Size, Name: v1FileName(name)})
 }
 
@@ -107,15 +109,27 @@ func (d *Daemon) v1Attachments(w http.ResponseWriter, r *http.Request, in []v1At
 			return nil, false
 		}
 		size, err := d.blobStore.Size(r.Context(), a.Hash)
-		if err != nil || !d.v1Uploads.allowed(a.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...) {
+		if err != nil || !d.v1UploadAllowed(r.Context(), a.Hash, v1UploadOwners(v1PrincipalOf(r.Context()))...) {
 			v1Invalid(w, r, "attachments", "no file with hash "+a.Hash+": upload it with POST /v1/files first")
 			return nil, false
 		}
 		mime := strings.TrimSpace(a.Mime)
 		if mime == "" {
-			mime = "application/octet-stream"
+			mime = d.v1SniffMime(r.Context(), a.Hash)
 		}
 		out = append(out, sessionstore.BlobRef{Hash: a.Hash, Mime: mime, Size: size, Name: v1FileName(a.Name)})
 	}
 	return out, true
+}
+
+func (d *Daemon) v1SniffMime(ctx context.Context, hash string) string {
+	rc, err := d.blobStore.Get(ctx, hash)
+	if err != nil {
+		return "application/octet-stream"
+	}
+	defer rc.Close()
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(rc, head)
+	mime, _, _ := strings.Cut(http.DetectContentType(head[:n]), ";")
+	return strings.TrimSpace(mime)
 }

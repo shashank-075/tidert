@@ -36,8 +36,10 @@ description: "From a fresh install to a first reply in a few minutes: you start 
    daemon is running at http://127.0.0.1:8000
    ```
 
-   `tide` talks to `http://127.0.0.1:8000`; set `TIDE_URL` to reach a
-   runtime elsewhere.
+   `tide` talks to the daemon at the `server.host` and `server.port` of
+   `~/.tide/config.yaml` (the same `${NAME}` values and `TIDE_SERVER__PORT`
+   override as `tided`), or to `http://127.0.0.1:8000` without that file;
+   set `TIDE_URL` to reach a runtime elsewhere.
 4. Pick a model. The example below runs one on your machine with
    [Ollama](https://ollama.com), so nothing leaves it:
 

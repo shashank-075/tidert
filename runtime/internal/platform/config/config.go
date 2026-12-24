@@ -831,6 +831,9 @@ func (c *Config) Validate() error {
 	if (!c.Auth.Enabled || c.Auth.DevMode) && !loopbackHost(c.Server.Host) {
 		return fmt.Errorf("config: server.host %q is reachable from the network while auth is off or in dev mode, so anyone could act as any user: enable auth (auth.enabled true, auth.dev_mode false) or listen on 127.0.0.1", c.Server.Host)
 	}
+	if err := c.Knowledge.Vector.validate(c.Database.Driver); err != nil {
+		return err
+	}
 	if c.MCP.IdleTimeout < 0 || c.MCP.MaxLocalProcesses < 0 || c.MCP.MaxRemoteConnections < 0 {
 		return fmt.Errorf("config: mcp.idle_timeout, mcp.max_local_processes and mcp.max_remote_connections cannot be negative (0 = no limit)")
 	}
@@ -922,6 +925,26 @@ type Knowledge struct {
 // VectorStore is a vector database the runtime connects to. Type is qdrant,
 // postgres (pgvector) or elasticsearch. A postgres store with no DSN uses the
 // runtime's own database.
+func (v VectorStore) validate(dbDriver string) error {
+	kind := strings.ToLower(strings.TrimSpace(v.Type))
+	switch kind {
+	case "":
+		return nil
+	case "postgres", "postgresql", "pg", "pgvector":
+		if strings.TrimSpace(v.DSN) == "" && strings.TrimSpace(v.URL) == "" {
+			switch strings.ToLower(strings.TrimSpace(dbDriver)) {
+			case "postgres", "postgresql", "pg", "pgvector":
+			default:
+				return fmt.Errorf("config: knowledge.vector.type is postgres with no dsn, so it would use the runtime's own database, which is %q, not Postgres: set knowledge.vector.dsn to a Postgres database with pgvector, or use qdrant or elasticsearch", dbDriver)
+			}
+		}
+	case "qdrant", "elasticsearch", "elastic", "es":
+	default:
+		return fmt.Errorf("config: knowledge.vector.type %q is not one of postgres, qdrant, elasticsearch", v.Type)
+	}
+	return nil
+}
+
 type VectorStore struct {
 	Type      string `koanf:"type"`
 	URL       string `koanf:"url"`

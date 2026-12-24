@@ -85,7 +85,7 @@ func (d *Daemon) v1EndUserPrincipal(r *http.Request, tok string) (*v1Principal, 
 
 func (d *Daemon) v1MintUserToken(w http.ResponseWriter, r *http.Request) {
 	var req v1MintTokenReq
-	if r.ContentLength > 0 && !v1Decode(w, r, &req) {
+	if requestHasBody(r) && !v1Decode(w, r, &req) {
 		return
 	}
 	ttl := req.TTL

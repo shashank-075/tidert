@@ -13,6 +13,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tidert/tidert/runtime/internal/platform/procattr"
 	"github.com/tidert/tidert/runtime/internal/platform/safehttp"
 	"github.com/tidert/tidert/runtime/pkg/module"
 )
@@ -70,6 +71,7 @@ func buildTransport(spec connectSpec) (mcpsdk.Transport, error) {
 		command, args := wrapPython(spec.Command, spec.Args)
 		cmd := exec.Command(command, args...)
 		cmd.Env = buildSafeEnv(spec.Env)
+		procattr.DieWithParent(cmd)
 		return &mcpsdk.CommandTransport{Command: cmd}, nil
 	case "streamable_http":
 		if spec.URL == "" {

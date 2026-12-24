@@ -80,6 +80,8 @@ func (d *Daemon) v1ChannelOp(w http.ResponseWriter, r *http.Request, p *v1Princi
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "message_not_found", Message: "no message with this id was sent on this channel, or it is too old"})
 	case err == nil && status == http.StatusBadRequest && strings.Contains(string(body), "country code"):
 		v1Invalid(w, r, "sender", strings.TrimSpace(string(body)))
+	case err == nil && status == http.StatusUnprocessableEntity && strings.Contains(string(body), "16 KB"):
+		v1Invalid(w, r, "context", "with the link's context, at most 16 KB of JSON")
 	case err == nil && status == http.StatusUnprocessableEntity && strings.Contains(string(body), "template"):
 		v1Invalid(w, r, "template", "this channel has no template messages")
 	case err == nil && status == http.StatusUnprocessableEntity:

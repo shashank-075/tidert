@@ -85,6 +85,8 @@ func Classify(err error) Info {
 	// First, because such a refusal states token counts, and 140200 reads as a 402 to the cases below.
 	case contextcompact.IsContextOverflow(err):
 		return Info{Error: "Message too long for the model's context window.", Code: "context_overflow", Category: "provider", Retry: false, Detail: detail}
+	case strings.Contains(low, "is not set for this app; set it with") || strings.Contains(low, "uses your own keys but you have no"):
+		return Info{Error: cleaned, Code: "model_key_missing", Category: "configuration", Retry: false, Detail: detail}
 	case strings.Contains(low, "model_not_provided_by_tide") || strings.Contains(low, "is not provided by tide"):
 		return Info{
 			Error: "This model is not provided by the gateway. Configure your own credentials for this provider, or use a supported model.",

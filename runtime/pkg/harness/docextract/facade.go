@@ -6,3 +6,4 @@ package docextract
 import "github.com/tidert/tidert/runtime/internal/application/docextract"
 
 var ExtractNow = docextract.ExtractNow
+var OCRNow = docextract.OCRNow

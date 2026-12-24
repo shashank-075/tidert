@@ -145,6 +145,7 @@ func (m *Manager) arm(ctx context.Context, spec TriggerSpec, kind string, enable
 	if prevErr == nil && !prev.Enabled {
 		enabled = false
 	}
+	appPaused := prevErr == nil && prev.AppPaused
 	cfg, err := json.Marshal(spec)
 	if err != nil {
 		return "", err
@@ -157,6 +158,7 @@ func (m *Manager) arm(ctx context.Context, spec TriggerSpec, kind string, enable
 		ConfigJSON:   string(cfg),
 		Enabled:      enabled,
 		TestOnly:     testOnly,
+		AppPaused:    appPaused,
 		Kind:         kind,
 		BoundUserID:  spec.BoundUserID,
 		CredentialID: spec.CredentialID,

@@ -424,6 +424,16 @@ func (s *SessionState) SeenClientMessage(id string) (uint64, bool) {
 	return seq, ok
 }
 
+func (s *SessionState) ClientMessageIDs() map[uint64]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[uint64]string, len(s.SeenClientMsgIDs))
+	for id, seq := range s.SeenClientMsgIDs {
+		out[seq] = id
+	}
+	return out
+}
+
 func (s *SessionState) CurrentRetrySnapshot() *RetryPayload {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

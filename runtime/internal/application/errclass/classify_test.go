@@ -84,3 +84,18 @@ func TestPermanent_MatchesTheClassifiersRetryVerdict(t *testing.T) {
 		}
 	}
 }
+
+func TestClassify_AMissingModelKeyIsAConfigurationErrorNotARetry(t *testing.T) {
+	for _, msg := range []string{
+		"runtime: the model key DEEPSEEK_API_KEY is not set for this app; set it with: tide secret set code-agent DEEPSEEK_API_KEY",
+		"runtime: this app uses your own keys but you have no deepseek credential — add one in Settings › Credentials, or turn BYOK off for this app",
+	} {
+		got := Classify(errors.New(msg))
+		if got.Code != "model_key_missing" || got.Retry || got.Category != "configuration" {
+			t.Fatalf("%q: %+v", msg, got)
+		}
+		if !strings.Contains(got.Error, "DEEPSEEK_API_KEY") && !strings.Contains(got.Error, "credential") {
+			t.Fatalf("the message keeps what to do: %q", got.Error)
+		}
+	}
+}

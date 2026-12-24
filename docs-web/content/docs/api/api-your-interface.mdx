@@ -157,8 +157,13 @@ Key request fields:
 
 - **`stream: true`**: responds directly as `text/event-stream`. On
   `POST /v1/conversations` and `POST .../messages`, the first SSE frame is
-  `event: conversation` carrying the conversation `id` and `message` metadata,
-  followed by live turn events until `turn.ended` or `approval.requested`.
+  `event: conversation`: the conversation as `GET /v1/conversations/{id}`
+  returns it, with `status: "running"` and `message` (`id`, `client_message_id`,
+  `role`, `queued`) for the message just sent. When it opens the conversation,
+  it also carries `user`. Live turn events follow until `turn.ended` or
+  `approval.requested`. If the message cannot be sent, the frame keeps the
+  conversation's own `status`, has no `message`, and an `event: error` ends the
+  stream; the conversation exists all the same.
 - **`supersede_approvals: true`**: if the conversation was paused on pending
   approvals or questions and the user types a new instruction instead of
   clicking Approve, the runtime declines the stale approvals automatically
@@ -181,34 +186,65 @@ conversation events also carry `id: <seq>` for `Last-Event-ID` resumption.
 
 | Event | Fields in `data` | UI action |
 | --- | --- | --- |
-| `conversation` | `id`, `agent`, `status`, `message` | Capture the conversation `id` (emitted first when `stream: true` opens or continues a conversation). |
+| `conversation` | `id`, `agent`, `status`, `title`, `created_at`, `last_seq`, `pending_approvals`, `context_window`, `usage`, `message`, `user` (on open only) | Capture the conversation `id` and reconcile the optimistic bubble with `message.client_message_id` (emitted first when `stream: true` opens or continues a conversation; never on `/events`). |
 | `turn.started` | `seq`, `at` | Show working indicator and enable the Stop button. |
 | `thinking.delta` | `text` | Append to a collapsible reasoning block (omitted when `show_work: false`). |
 | `text.delta` | `text` | Append streaming text to the active assistant message. |
-| `message` | `id`, `role`, `content`, `reasoning`, `client_message_id`, `attachments`, `from` | Finalize the user or assistant message (`content` holds the full text streamed by `text.delta`, and `reasoning` holds non-streamed thinking blocks when provided). |
+| `message` | `role`, `content`, `reasoning`, `client_message_id`, `attachments`, `from` | Finalize the user or assistant message (`content` holds the full text streamed by `text.delta`, and `reasoning` holds non-streamed thinking blocks when provided). |
 | `conversation.updated` | `title` | Update the conversation title in the sidebar as soon as auto-titling completes. |
 | `usage.updated` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens`, `used_tokens` | Update live step token counters and execution trace metrics during the turn. |
 | `context` | `tokens`, `window`, `limit`, `pressure`, `window_known`, `compact_at`, `breakdown` | Update the circular context window gauge and its [part-by-part breakdown](/docs/language/context-management#what-the-context-is-made-of) (`instructions`, `tools`, `summary`, `recalls`, `user`, `last_user`, `assistant`, `tool_calls`, `tool_results`, `media`, `framing`). Sent after each turn. |
 | `tool.call` | `id`, `name`, `tool`, `server`, `intent`, `arguments` | Finalize parsed tool arguments and mark execution active on step `id` (use `intent` when present, or `tool` and `server`). |
 | `tool.progress` | `id`, `name`, `tool`, `server`, `status`, `detail`, `output`, `live_tokens` | Upsert or update tool step `id` in real time: `status: "streaming"` arrives immediately as the model begins generating a tool call's JSON arguments (`detail`, `live_tokens`) before `tool.call`, and `status: "running"` streams live command `output` during execution. |
-| `tool.result` | `id`, `name`, `tool`, `server`, `status`, `duration_ms`, `output`, `result`, `diff`, `error` | Mark the tool step `completed` or `errored` using `duration_ms` for exact tool execution time. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. |
+| `tool.result` | `id`, `name`, `tool`, `server`, `status`, `duration_ms`, `output`, `result`, `diff`, `files`, `error` | Mark the tool step `completed` or `errored` using `duration_ms` for exact tool execution time. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. |
 | `turn.retry` | `attempt`, `max`, `message`, `retry_in_ms`, `code` | Update one transient retry banner in place and clear it as soon as the turn resumes or ends. |
 | `mode.changed` | `mode`, `label` | Update the active mode selector in the composer. |
 | `widget.updated` | `id`, `kind`, `state` | Render or update a declarative UI widget. |
 | `preview.updated` | `id`, `url`, `status`, `payload` | Open or refresh a live preview pane. |
 | `plan.updated` | `goal` or `todo` (`{id, status, title?}`) | Update the task checklist or goal banner (preserve existing `title` when status-only updates omit `title`). |
-| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `response_type` (`answer`, `approval`, `plan`), `action`, `tool`, `server`, `call_id`, `params`, `reason`, `card`, `guard`, `question`, `content`, `steps`, `approve_label`, `deny_label`, `choices`, `allow_custom`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, plan review document (`response_type: "plan"`), multiple-choice question, opt-out mode-switch bar, or run a client tool. Stream closes on blocking approvals (`tool_call`, `question`, `client_tool`) when `until=settled` or `stream: true`, and stays open across opt-out `mode_switch` windows. |
+| `approval.requested` | `id`, `kind` (`tool_call`, `question`, `client_tool`, `mode_switch`), `response_type` (`answer`, `approval`, `plan`), `action`, `tool`, `server`, `call_id`, `params`, `risk`, `reason`, `card`, `guard`, `question`, `content`, `steps`, `approve_label`, `deny_label`, `choices`, `recommended`, `allow_multiple`, `allow_custom`, `default`, `placeholder`, `multiline`, `form`, `from`, `to`, `from_label`, `to_label`, `timeout_ms` | Render an approval card, plan review document (`response_type: "plan"`), multiple-choice question, opt-out mode-switch bar, or run a client tool. Stream closes on blocking approvals (`tool_call`, `question`, `client_tool`) when `until=settled` or `stream: true`, and stays open across opt-out `mode_switch` windows. |
 | `approval.resolved` | `id`, `decision` (`approved`, `denied`, `answered`), `scope`, `reason` | Collapse the interactive controls and show the recorded outcome (`scope: "session"` when resolved with `approve_always`). |
-| `queue.updated` | `action` (`queued`, `started`, `cancelled`, `cleared`), `id`, `client_message_id`, `message`, `position`, `inject` | Update the live queued-messages bar above the composer; cancel any queued item mid-turn via `DELETE /v1/conversations/{id}/queue/{id}`. |
-| `agent.started` | `run`, `agent`, `conversation`, `task` | Show a sub-agent activity card. |
-| `agent.progress` | `run`, `status`, `current_tool`, `tool_calls`, `duration_ms`, `usage` | Update sub-agent tool count and elapsed duration. |
-| `agent.ended` | `run`, `status`, `result`, `error`, `duration_ms`, `usage` | Complete the sub-agent card. |
-| `task.updated` | `task_id`, `status`, `tool`, `label`, `elapsed_ms`, `error` | Update background job indicator. |
+| `queue.updated` | `action` (`queued`, `started`, `cancelled`, `cleared`), `id`, `client_message_id`, `message`, `position`, `inject`, `attachment_count` | Update the live queued-messages bar above the composer; cancel any queued item mid-turn via `DELETE /v1/conversations/{id}/queue/{id}`. |
+| `agent.started` | `run`, `agent`, `conversation`, `parent_run`, `task` | Show a sub-agent activity card. |
+| `agent.progress` | `run`, `agent`, `conversation`, `parent_run`, `status`, `current_tool`, `tool_calls`, `duration_ms`, `usage` | Update sub-agent tool count and elapsed duration. |
+| `agent.ended` | `run`, `agent`, `conversation`, `parent_run`, `status`, `result`, `error`, `tool_calls`, `duration_ms`, `usage` | Complete the sub-agent card. |
+| `task.updated` | `task_id`, `status`, `tool`, `label`, `error` | Update background job indicator. |
 | `file.changed` | `path`, `action` (`created`, `modified`, `deleted`), `size` | Refresh the workspace file tree or open preview pane. |
 | `context.compacting` | `cutoff_seq`, `reason`, `strategy`, `used_tokens` | Show an animated `Compacting context...` status step inside the active turn rollup header and composer status bar while compaction runs. |
 | `context.compacted` | `cutoff_seq`, `used_tokens`, `tokens_freed` | Clear the compacting spinner, record the completed compaction step, and update the context usage gauge. |
 | `error` | `code`, `message`, `retryable` | Show a user-safe failure notice (`message` is already sanitized for user display, e.g. `daemon_restarted`); offer a one-click Retry when `retryable` is `true`. |
 | `turn.ended` | `status` (`done`, `errored`, `interrupted`) | Hide the working indicator and re-enable input. |
+
+### Error codes on the `error` event
+
+`retryable` is `true` only for `rate_limited`, `service_unavailable`,
+`network_error`, `timeout`, `provider_error`, `session_busy`, `turn_stalled`
+and `daemon_restarted`: sending the same message again may work. Every other
+code needs a change first.
+
+| `code` | Meaning |
+| --- | --- |
+| `model_key_missing` | The agent's model key is not set: `tide secret set <agent> <NAME>`, or a BYOK credential is missing. |
+| `auth_error` | The provider refused the key or token. |
+| `insufficient_balance`, `subscription_required` | The account's balance or subscription stops the call. |
+| `model_not_found_at_provider`, `model_not_in_gateway_catalog`, `model_not_provided_by_tide`, `model_unavailable` | The model name is wrong, or the gateway or provider does not serve it. |
+| `context_overflow` | The conversation no longer fits the model's window. |
+| `invalid_argument` | The provider rejected the request's parameters. |
+| `permission_denied` | A permission check refused the step. |
+| `provider_refused`, `provider_error` | The provider refused the request or failed. |
+| `rate_limited` | The provider limits the rate; wait a moment. |
+| `network_error` | The provider could not be reached. |
+| `service_unavailable` | The service is unavailable for now. |
+| `session_busy` | Another turn holds the conversation. |
+| `turn_stalled` | A tool or model call made no progress within the safety window. |
+| `agent_loop_killed` | The agent kept calling the same failing tool; the turn was stopped. |
+| `daemon_restarted` | The runtime restarted before the turn finished. |
+| `join_refused`, `member_unavailable` | On a channel conversation, a member could not join or answer. |
+| `internal_error` | Anything else; `message` says what happened. |
+
+For an end user of a published agent, the `message` of a billing,
+configuration or authentication error is "This assistant is not available
+right now.", never its cause.
 
 ### Clean tool names and parsed results
 
@@ -414,8 +450,8 @@ its own `id`, status, and edited content in history.
   pass `"decision": "approve"`, optional `"answer"` containing the user's edited
   Markdown document, and optional `"mode"` (such as `"build"`) so the runtime
   switches modes and resumes execution immediately. `mode` is accepted only on a
-  plan approval (`422` on any other action), and the previous mode is restored
-  when the approval itself fails:
+  plan approval or a `mode_switch` (`422` on any other action), and the previous
+  mode is restored when the approval itself fails:
 
 ```json
 {
@@ -456,9 +492,17 @@ Execute the handler locally and return structured JSON (or string) in `output`:
 {"output": {"opened": true, "item_count": 3}, "stream": true}
 ```
 
-If the local handler fails, return `{"decision": "deny", "reason": "Cart unavailable", "stream": true}`.
-Tools declared with `display: true` render purely for display and do not block
-the agent.
+If the local handler fails, return `{"error": "Cart unavailable", "stream": true}`
+(the same as `{"decision": "deny", "reason": "Cart unavailable"}`): the agent
+reads that the tool failed and why. The agent waits `timeout` seconds (60 when
+unset); past it, the request is closed as `expired` and the agent goes on
+without the tool. `output` reaches the agent as text (a JSON value as its JSON
+text): it takes up to 100 000 characters (`422` beyond) and the agent reads the
+first 64 KB. `error` and `reason` take at most 1 000 characters.
+
+A tool declared with `display: true` asks nothing of your interface: no
+`approval.requested` is sent and the agent goes on at once. Render it from its
+`tool.call` event (`name`, `arguments`).
 
 ## 6. Stop or manage queued messages
 
@@ -484,7 +528,8 @@ GET /v1/conversations/{id}/messages?include=parts
 
 The response includes the conversation metadata (`status`, `last_seq`,
 `pending_approvals`, `context_window` with `compacting: true` when compaction is
-in flight, `goal`, `todos`) and `data`, where every user message carries per-turn
+in flight, `goal`, `todos`) and `data`, where every user message carries its
+`client_message_id` when it was sent with one, per-turn
 `usage` (`input_tokens`, `output_tokens`, `llm_calls`, optional
 `reasoning_tokens` and `cache_read_tokens`) and every message carries an ordered
 `parts` array (`thinking`, `tool` with parsed `result`, `subagent`, `text`,
@@ -512,19 +557,30 @@ calls:
      per-conversation workspace automatically.
    - On a local single-user daemon (`auth.enabled: false`, `server.cloud: false`),
      mint the local token with `"allow_workdir": true` on
-     `POST /v1/users/{id}/token` (`GET /v1/me` reports `"allow_workdir": true`
-     so your UI knows local directory inspection is enabled).
+     `POST /v1/users/{id}/token`, with a key made by `tided key create` on that
+     machine (`GET /v1/me` reports `"allow_workdir": true` so your UI knows
+     local directory inspection is enabled). Any other daemon or key answers
+     `403 workdir_forbidden`.
    - **Pre-conversation folder picker, Git branch badge, one-click `git init`, and empty-chat `@file` autocomplete**:
      Before any conversation exists, call:
      - `GET /v1/workspace?workdir=/Users/ada/projects/checkout` to list child
-       `directories` (`name`, `path`, `is_git_repo`, `is_project`), `parent`,
-       `home`, and `git` (`is_repo`, `branch`, `head`, `detached`, `root`).
+       `directories` (`name`, `path`, `is_git_repo`, `is_project`), with
+       `workdir`, `name`, `is_project`, `parent`, `home`, and `git` (`is_repo`,
+       `branch`, `head`, `root`, and `detached: true` on a detached head). `git`
+       is absent when the folder is not in a Git repository.
      - `POST /v1/workspace/git-init` with `{"workdir": "/Users/ada/projects/new-app"}`
        when `git` is absent so the user can initialize a Git repository and its
        diff baseline in one click (`201 Created`, returning `initialized: true`
        and `git`).
      - `GET /v1/workspace/files?workdir=/Users/ada/projects/checkout&q=...` to
        populate `@file` mentions and the workspace file tree on an empty chat.
+       Each file has `path`, `size`, `modified_at` and `type`, a media type
+       read from the extension by a table that is the same on every machine:
+       code and text files have a `text/...` type (`text/typescript`,
+       `text/x-go`, `text/markdown`...) or `application/json`,
+       `application/yaml` or `application/toml`; an unknown extension is
+       `application/octet-stream`. Paths with a hidden segment (`.env`,
+       `.git/...`) are never listed or read.
      - `GET /v1/workspace/files/content?workdir=/Users/ada/projects/checkout&path=src/index.ts`
        to preview source files before opening a session.
    - Pass `"workdir": "/path/to/repo"` and the selected `"mode"` on
@@ -546,10 +602,11 @@ calls:
 2. **Switch mode, model, reasoning effort, or compact context**:
    - Pass `"mode": "<mode_id>"` on `POST /v1/conversations/{id}/messages` to
      switch into any mode listed in `interface.modes` on the next turn.
-   - Call `PATCH /v1/conversations/{id}` while idle with
+   - Call `PATCH /v1/conversations/{id}` with
      `{"model": "...", "reasoning_effort": "high", "title": "..."}` to change
      model, reasoning effort (`none`, `minimal`, `low`, `medium`, `high`,
-     `xhigh`), or title.
+     `xhigh`), or title. It is accepted at any time: a turn already running
+     keeps its model, and the next turn uses the new one.
    - Call `POST /v1/conversations/{id}/compact` when `context_window.ratio`
      grows high to compact older turns and refresh `used_tokens`.
    - Drive your context gauge directly from `event: context` frames during
@@ -606,6 +663,12 @@ calls:
      (or pass `"paths": ["src/token.mjs"]` for specific files).
    - Commit pending workspace edits in Git: `{"action": "commit", "message": "feat: enforce token generation"}`
      (with optional `"paths"`).
+   - Bring one file back to an approved revision: `{"action": "revert", "path": "src/token.mjs", "revision": 2}`.
+     The content of that revision is written as a new pending change, which
+     the user then approves or rejects; the history is kept. The revisions
+     come from `GET /v1/conversations/{id}/files/history?path=src/token.mjs`:
+     `data` lists them oldest first, each with `revision` (the number `revert`
+     takes), `message`, `approved_at`, `additions` and `deletions`.
    - Re-fetch `GET /v1/conversations/{id}/files/diff` and
      `GET /v1/conversations/{id}/files` after the `200 OK` response.
 
@@ -639,7 +702,7 @@ without private endpoints:
 | **Live turn rollup, compaction & retry banners** | `stream: true` on `POST /v1/conversations`, `POST .../messages`, and `POST .../approvals/{id}`; `thinking.delta`, `tool.progress` (`streaming` / `running`), `tool.call`, `tool.result`, `context.compacting` / `context.compacted`, `turn.retry`, `mode.changed`, and opt-out `approval.requested` (`kind: "mode_switch"`). |
 | **Plan & Markdown artifact viewer** | `approval.requested` (`kind: "question"`, `response_type: "plan"`, `content`, `steps`) + historical `approval` parts in `?include=parts`; approve with edited Markdown `answer` and atomic `mode: "build"`. Dock live `plan.updated` (`goal`, `todo`) checklist above the composer during execution. |
 | **Context gauge & per-turn trace waterfall** | Live context ring from `event: context` + `GET /v1/conversations/{id}/context` (`breakdown.tool_list`); per-turn trace grouped by user turn using `usage.updated` (live) and `message.usage` (`input_tokens`, `output_tokens`, `llm_calls`) + `parts[]` tool `duration_ms` on `?include=parts`. |
-| **Workspace explorer & diff review** | `GET\|PUT /v1/conversations/{id}/files/content`, `POST .../files/ops`, `GET .../files/diff` (`data`, `files`, `diff`), and `POST .../files/review` (`approve`, `reject` with `paths` on user Git repos or `all: true` on managed workspaces, `commit`, `revert`). |
+| **Workspace explorer & diff review** | `GET\|PUT /v1/conversations/{id}/files/content`, `POST .../files/ops`, `GET .../files/diff` (`data`, `files`, `diff`), `GET .../files/history?path=...`, and `POST .../files/review` (`approve`, `reject` with `paths` on user Git repos or `all: true` on managed workspaces, `commit`, `revert` with a `revision` from `files/history`). |
 
 ### Packaging a Desktop sidecar (Tauri / Electron) or local Web broker
 
@@ -755,7 +818,6 @@ runtime:
   mode: conversation
   entry_agent: main
   workdir_mode: auto
-  workbench: true
   mid_turn_messages: inject
   default_mode: build
   agent_can_switch_mode: true

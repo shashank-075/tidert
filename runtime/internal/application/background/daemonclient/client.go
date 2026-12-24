@@ -28,9 +28,6 @@ type Client struct {
 
 	serviceToken func(ctx context.Context) string
 
-	// opsToken authenticates internal background→daemon callbacks (e.g.
-	// NotifyRun) against the shared ops trust boundary, distinct from the
-	// per-user jwt/actAs auth used by everything else.
 	opsToken string
 
 	pollEvery time.Duration
@@ -48,8 +45,6 @@ func (c *Client) SetUserTokenProvider(f func(ctx context.Context, userID string)
 
 func WithHTTPClient(hc *http.Client) Option { return func(c *Client) { c.hc = hc } }
 
-// WithOpsToken sets the shared ops token used for internal callbacks such as
-// NotifyRun. Same value the daemon checks in postAutomationRun.
 func WithOpsToken(tok string) Option { return func(c *Client) { c.opsToken = tok } }
 
 func WithServiceToken(f func(ctx context.Context) string) Option {
@@ -369,44 +364,6 @@ func (c *Client) PostMessage(ctx context.Context, appID, sessionID string, req P
 		return PostMessageResponse{}, err
 	}
 	return out, nil
-}
-
-// RunNotice is the live signal pushed to the daemon after each background run
-// (any channel), including a retry (Outcome "retrying", e.g. a rate limit). The
-// daemon fans it out to the run owner's room so a client's executions view updates
-// in real time instead of polling.
-type RunNotice struct {
-	UserID    string `json:"user_id"`
-	AppID     string `json:"app_id"`
-	TriggerID string `json:"trigger_id"`
-	Provider  string `json:"provider"`
-	Adapter   string `json:"adapter"`
-	Outcome   string `json:"outcome"`
-	Error     string `json:"error,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-	Attempt   int    `json:"attempt,omitempty"`
-}
-
-// NotifyRun tells the daemon a run just happened so it can emit a live event.
-// Best-effort: authenticated by the shared ops token; a failure here never
-// affects the run (the run is already persisted by the caller).
-func (c *Client) NotifyRun(ctx context.Context, n RunNotice) error {
-	b, err := json.Marshal(n)
-	if err != nil {
-		return &APIError{Op: "notify_run", Message: err.Error()}
-	}
-	headers := map[string]string{"Content-Type": "application/json"}
-	if c.opsToken != "" {
-		headers["Authorization"] = "Bearer " + c.opsToken
-	}
-	status, raw, err := c.do(ctx, http.MethodPost, "/api/internal/automation-run", bytes.NewReader(b), headers)
-	if err != nil {
-		return err
-	}
-	if status < 200 || status >= 300 {
-		return &APIError{Op: "notify_run", Status: status, Code: codeOf(raw), Message: messageOf(raw)}
-	}
-	return nil
 }
 
 func (c *Client) Abort(ctx context.Context, appID, sessionID string) error {

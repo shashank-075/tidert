@@ -58,9 +58,20 @@ curl http://127.0.0.1:8000/api/mcp/servers \
        "secrets":{"GITHUB_PERSONAL_ACCESS_TOKEN":"ghp_..."}}'
 ```
 
-`secrets` are stored sealed, never returned. For a remote server,
-send `url` instead of `command`; with `"auth_type":"oauth2"`, the
-answer carries a `connect_url` that finishes the browser round-trip.
+The install answers `201` with `server` and `requires_connect`.
+`secrets` are stored sealed, never returned.
+
+A server started with `command` (stdio) runs a program on the host, so
+only a caller who may act on the host installs one: anyone when
+authentication is off, an administrator when it is on. It is also refused
+with `403 module_disabled` when the runtime's config turns the `bash`
+module off.
+
+For a remote server, send `url` instead of `command`. With
+`"auth_type":"oauth2"` the answer also carries `connect_url`
+(`/api/mcp/servers/{id}/connect`): call it with `POST`, open the
+`auth_url` it returns, and the provider sends the user back to the
+runtime, which stores the token.
 `POST /api/mcp/servers/{id}/test` checks that the server starts and
 lists its tools.
 
@@ -81,14 +92,12 @@ installed, never another user's install, even with the same id. A
 user who has not installed it gets no tools from it.
 `GET /api/mcp/servers` lists the caller's installs.
 
-## Reasoning models - bump `max_tokens`
+## Reasoning models - keep `max_tokens` high enough
 
-If your agent uses an OpenAI reasoning model (`gpt-5*`, `o1`, `o3`), keep `max_tokens` ≥ `4096`. These models burn
-part of the budget on internal reasoning **before** producing
-visible output or tool calls; leave `max_tokens` unset or too low
-(the daemon doesn't apply its own default - an unset value is
-passed straight through, so the provider's own default applies)
-and you'll often see empty assistant turns and no tool invocation.
+OpenAI reasoning models (`gpt-5*`, `o1`, `o3`) spend part of the output
+budget on internal reasoning **before** they write text or call a tool.
+With `max_tokens` set too low, you see empty assistant turns and no tool
+call. Leave it unset, or keep it at `4096` or more:
 
 ```yaml
 agents:
@@ -99,9 +108,9 @@ agents:
       max_tokens: 4096     # don't go below this for MCP-heavy apps
 ```
 
-Non-reasoning models (Claude, GPT-4o, DeepSeek v3, Llama)
-are unaffected - they spend the budget on visible output directly,
-so a low or unset `max_tokens` doesn't starve them the same way.
+When `max_tokens` is unset, the runtime asks for up to 64,000 output
+tokens, lowered to the room left in the model's context window, so the
+provider's own default never cuts a turn short.
 
 ## When the install fails
 

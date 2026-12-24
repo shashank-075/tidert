@@ -166,8 +166,8 @@ func (d *Daemon) v1PutUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	fresh, err := st.EndUserByID(r.Context(), p.Project.ID, u.ID)
-	if err != nil {
+	fresh, err := st.FindEndUser(r.Context(), p.Project.ID, u.ExternalID)
+	if err != nil && !(errors.Is(err, publicapi.ErrDisabled) && fresh != nil) {
 		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
 		return
 	}
@@ -258,7 +258,7 @@ type v1LaunchReq struct {
 // connected accounts follow them from one device to another.
 func (d *Daemon) v1LaunchUser(w http.ResponseWriter, r *http.Request) {
 	var req v1LaunchReq
-	if r.ContentLength > 0 && !v1Decode(w, r, &req) {
+	if requestHasBody(r) && !v1Decode(w, r, &req) {
 		return
 	}
 	p, u, ok := d.v1PathUser(w, r, true)

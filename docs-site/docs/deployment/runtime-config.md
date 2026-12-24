@@ -382,7 +382,7 @@ uses. Setting it also starts the embeddings worker.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `knowledge.vector.type` | | `qdrant`, `postgres` (pgvector) or `elasticsearch`. |
-| `knowledge.vector.dsn` | `database.dsn` | `postgres`: the database. Empty, with `database.driver: postgres`, the runtime's own. |
+| `knowledge.vector.dsn` | `database.dsn` | `postgres`: the database. Empty, with `database.driver: postgres`, the runtime's own; empty on any other driver, the daemon refuses to start. |
 | `knowledge.vector.url` | | `qdrant` or `elasticsearch`: the address (`http://127.0.0.1:6334`). |
 | `knowledge.vector.api_key` | | Their key. |
 | `knowledge.vector.index_name` | | Name of the collection or index. |
