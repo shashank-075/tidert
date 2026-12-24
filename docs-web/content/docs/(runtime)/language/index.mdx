@@ -245,6 +245,7 @@ tide secret delete <app-id> <key>
 # Chat
 tide chat <app-id>
 tide chat <app-id> -s <sid>
+echo "Summarise README.md" | tide chat <app-id>   # no terminal: one turn per line, answers on stdout
 tide sessions <app-id>
 
 # Daemon reachability (CLI client)
@@ -252,6 +253,12 @@ tide status
 tide doctor
 tide daemon-stats
 ```
+
+Without a terminal (a pipe, a file, a CI job), `tide chat` sends each line of
+its input as a message, waits for the turn to end and writes the agent's
+answers to stdout; the session id goes to stderr. It exits with an error when
+a turn fails, or when the agent waits for an approval, which needs the
+interactive chat (`tide chat <app-id> -s <sid>`).
 
 Full flag lists: `tide --help`. For installing `tided` as a
 system service (`install` / `start` / `stop` / ...), see

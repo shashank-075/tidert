@@ -170,9 +170,15 @@ func (c *Client) Ping(ctx context.Context) error {
 		return err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("client: health %d", resp.StatusCode)
+	}
+	var health struct {
+		Service string `json:"service"`
+	}
+	if json.Unmarshal(raw, &health) != nil || health.Service != "tided" {
+		return fmt.Errorf("client: %s answers, but it is not a TideRT daemon", c.baseURL.Host)
 	}
 	return nil
 }

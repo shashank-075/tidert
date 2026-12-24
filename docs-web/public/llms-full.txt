@@ -1735,7 +1735,7 @@ Follow these eight rules in your client state reducer:
    a raw UUID). Each entry returned by `GET /v1/conversations` includes `status`
    (`"idle"`, `"running"`, or `"waiting_approval"`), and subscribing to
    `GET /v1/events` streams `turn.started`, `approval.requested`,
-   `approval.decided`, `conversation.updated`, and `turn.ended` tagged with
+   `approval.resolved`, `conversation.updated`, and `turn.ended` tagged with
    `"conversation": "<id>"` across all user sessions so your history sidebar
    keeps live running spinners and auto-generated titles updated even when the
    user switches to another conversation. Automatic session titling runs
@@ -7918,6 +7918,7 @@ tide secret delete <app-id> <key>
 # Chat
 tide chat <app-id>
 tide chat <app-id> -s <sid>
+echo "Summarise README.md" | tide chat <app-id>   # no terminal: one turn per line, answers on stdout
 tide sessions <app-id>
 
 # Daemon reachability (CLI client)
@@ -7925,6 +7926,12 @@ tide status
 tide doctor
 tide daemon-stats
 ```
+
+Without a terminal (a pipe, a file, a CI job), `tide chat` sends each line of
+its input as a message, waits for the turn to end and writes the agent's
+answers to stdout; the session id goes to stderr. It exits with an error when
+a turn fails, or when the agent waits for an approval, which needs the
+interactive chat (`tide chat <app-id> -s <sid>`).
 
 Full flag lists: `tide --help`. For installing `tided` as a
 system service (`install` / `start` / `stop` / ...), see
@@ -11043,7 +11050,6 @@ runtime:
   mode: one_shot
   input:
     type: text
-    description: A question or message
   output:
     type: text
 
@@ -14080,6 +14086,7 @@ app:
   app_id: coder
   name: Coder
 runtime:
+  mode: conversation
   entry_agent: main
   default_mode: plan
   agent_can_switch_mode: true
@@ -15996,6 +16003,7 @@ app:
   app_id: shell_runner
   name: Shell Runner
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -16071,6 +16079,7 @@ app:
   app_id: browser_pilot
   name: Browser Pilot
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -16135,6 +16144,7 @@ app:
   app_id: builder_helper
   name: Builder Helper
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -16271,6 +16281,7 @@ app:
   app_id: inbox_helper
   name: Inbox Helper
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -16382,6 +16393,7 @@ app:
   app_id: db_analyst
   name: Database Analyst
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -16617,6 +16629,7 @@ app:
   app_id: file_assistant
   name: File Assistant
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -16685,6 +16698,7 @@ app:
   app_id: api_caller
   name: API Caller
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -16780,6 +16794,7 @@ app:
   app_id: photo_studio
   name: Photo Studio
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -16891,6 +16906,7 @@ app:
   app_id: code_helper
   name: Code Helper
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -17095,6 +17111,7 @@ app:
   app_id: kb_assistant
   name: Knowledge Assistant
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -17277,6 +17294,7 @@ app:
   app_id: web_researcher
   name: Web Researcher
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main
@@ -19456,6 +19474,7 @@ app:
   version: "0.1.0"
 
 runtime:
+  mode: conversation
   tool_injection: discovery
 
 agents:

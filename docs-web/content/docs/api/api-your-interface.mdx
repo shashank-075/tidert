@@ -274,7 +274,7 @@ Follow these eight rules in your client state reducer:
    a raw UUID). Each entry returned by `GET /v1/conversations` includes `status`
    (`"idle"`, `"running"`, or `"waiting_approval"`), and subscribing to
    `GET /v1/events` streams `turn.started`, `approval.requested`,
-   `approval.decided`, `conversation.updated`, and `turn.ended` tagged with
+   `approval.resolved`, `conversation.updated`, and `turn.ended` tagged with
    `"conversation": "<id>"` across all user sessions so your history sidebar
    keeps live running spinners and auto-generated titles updated even when the
    user switches to another conversation. Automatic session titling runs

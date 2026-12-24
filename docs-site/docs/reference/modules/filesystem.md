@@ -67,6 +67,7 @@ app:
   app_id: file_assistant
   name: File Assistant
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main

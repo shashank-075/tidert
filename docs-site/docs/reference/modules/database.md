@@ -36,6 +36,7 @@ app:
   app_id: db_analyst
   name: Database Analyst
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main

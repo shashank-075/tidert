@@ -36,6 +36,7 @@ app:
   app_id: web_researcher
   name: Web Researcher
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main

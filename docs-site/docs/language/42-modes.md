@@ -108,6 +108,7 @@ app:
   app_id: coder
   name: Coder
 runtime:
+  mode: conversation
   entry_agent: main
   default_mode: plan
   agent_can_switch_mode: true

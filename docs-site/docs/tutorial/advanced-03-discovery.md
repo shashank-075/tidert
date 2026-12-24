@@ -44,6 +44,7 @@ app:
   version: "0.1.0"
 
 runtime:
+  mode: conversation
   tool_injection: discovery
 
 agents:

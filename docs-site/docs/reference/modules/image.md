@@ -67,6 +67,7 @@ app:
   app_id: photo_studio
   name: Photo Studio
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main

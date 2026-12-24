@@ -23,6 +23,10 @@ func runSecretSet(t *testing.T, stdin string) (string, error) {
 			got = body["value"]
 		}
 		w.WriteHeader(http.StatusOK)
+		if r.URL.Path == "/health" {
+			_, _ = w.Write([]byte(`{"status":"ok","service":"tided"}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer rt.Close()

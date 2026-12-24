@@ -160,10 +160,15 @@ app:
 
 runtime:
   mode: conversation
-  direct_modules:
-    - filesystem
-    - bash
-    - http
+
+tools:
+  modules:
+    filesystem: {}
+    bash: {}
+    http: {}
+  capabilities:
+    approve:
+      - module: bash
 
 agents:
   - id: main
@@ -180,7 +185,7 @@ agents:
       You are a helpful assistant with filesystem, shell, and HTTP tools.
 ```
 
-Install it with `tide install`, set its key with `tide secret set`, and talk to it. Extend with modules, skills, cron, RAG, channels, and more as you grow.
+Install it with `tide install`, set its key with `tide secret set`, and talk to it. It reads, writes and fetches on its own; each shell command waits for your approval, and without the `approve` line it would be refused, as a high-risk tool. Extend with modules, skills, cron, RAG, channels, and more as you grow.
 
 ## Configuration
 

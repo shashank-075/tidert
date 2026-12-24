@@ -36,6 +36,7 @@ app:
   app_id: builder_helper
   name: Builder Helper
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main

@@ -47,6 +47,7 @@ app:
   app_id: browser_pilot
   name: Browser Pilot
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main

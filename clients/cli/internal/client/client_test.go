@@ -83,11 +83,22 @@ func TestNew_RejectsMalformedURL(t *testing.T) {
 func TestPing_OK(t *testing.T) {
 	mux := newMux(t)
 	mux.Handle("GET", "/health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, 200, map[string]string{"status": "ok"})
+		writeJSON(t, w, 200, map[string]string{"status": "ok", "service": "tided"})
 	})
 	c, _ := newClientAgainst(t, mux)
 	if err := c.Ping(context.Background()); err != nil {
 		t.Errorf("Ping: %v", err)
+	}
+}
+
+func TestPing_AnotherProgramOnThePortIsNotTakenForTheDaemon(t *testing.T) {
+	mux := newMux(t)
+	mux.Handle("GET", "/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, 200, map[string]string{"status": "ok"})
+	})
+	c, _ := newClientAgainst(t, mux)
+	if err := c.Ping(context.Background()); err == nil || !strings.Contains(err.Error(), "not a TideRT daemon") {
+		t.Fatalf("got %v", err)
 	}
 }
 

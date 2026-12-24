@@ -38,6 +38,7 @@ app:
   app_id: api_caller
   name: API Caller
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main

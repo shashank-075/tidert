@@ -2,12 +2,14 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,10 +24,42 @@ func Discover() string {
 	if u := strings.TrimSpace(os.Getenv(EnvDaemonURL)); u != "" {
 		return u
 	}
+	if u := fromPortFile(); u != "" {
+		return u
+	}
 	if u := fromDaemonConfig(); u != "" {
 		return u
 	}
 	return DefaultDaemonURL
+}
+
+func fromPortFile() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".tide", "daemon.json"))
+	if err != nil {
+		return ""
+	}
+	var f struct {
+		Host string `json:"host"`
+		Port int    `json:"port"`
+		PID  int    `json:"pid"`
+	}
+	if json.Unmarshal(raw, &f) != nil || f.Port <= 0 || f.PID <= 0 || !processAlive(f.PID) {
+		return ""
+	}
+	return "http://" + net.JoinHostPort(localHost(f.Host), strconv.Itoa(f.Port))
+}
+
+func localHost(host string) string {
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	switch host {
+	case "", "0.0.0.0", "::":
+		return "127.0.0.1"
+	}
+	return host
 }
 
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(:-([^}]*))?\}`)
@@ -72,11 +106,7 @@ func fromDaemonConfig() string {
 	if port == "" {
 		return ""
 	}
-	switch host {
-	case "", "0.0.0.0", "::", "[::]":
-		host = "127.0.0.1"
-	}
-	return "http://" + net.JoinHostPort(strings.Trim(host, "[]"), port)
+	return "http://" + net.JoinHostPort(localHost(host), port)
 }
 
 func DiscoverAndPing(ctx context.Context, timeout time.Duration) (string, error) {

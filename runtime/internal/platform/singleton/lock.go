@@ -67,10 +67,13 @@ func (l *Lock) Release() {
 	l.f = nil
 }
 
-func WritePortFile(dir string, port int) error {
+func WritePortFile(dir, host string, port int) error {
 	path := filepath.Join(dir, "daemon.json")
 	tmp := path + fmt.Sprintf(".tmp.%d", os.Getpid())
-	body := []byte(fmt.Sprintf(`{"port":%d,"pid":%d}`, port, os.Getpid()))
+	body, err := json.Marshal(map[string]any{"host": host, "port": port, "pid": os.Getpid()})
+	if err != nil {
+		return err
+	}
 	if err := os.WriteFile(tmp, body, 0o644); err != nil {
 		return fmt.Errorf("singleton: write %s: %w", tmp, err)
 	}

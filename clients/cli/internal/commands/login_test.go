@@ -23,7 +23,7 @@ func TestLogin_SavesATokenTheRuntimeAccepts(t *testing.T) {
 	good := fakeToken(`{"sub":"user-7","email":"ada@example.com","exp":` + futureExp() + `}`)
 	rt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" {
-			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"ok","service":"tided"}`))
 			return
 		}
 		if r.Header.Get("Authorization") != "Bearer "+good {

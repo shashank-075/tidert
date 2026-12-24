@@ -38,6 +38,7 @@ app:
   app_id: shell_runner
   name: Shell Runner
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main

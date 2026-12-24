@@ -63,7 +63,6 @@ runtime:
   mode: one_shot
   input:
     type: text
-    description: A question or message
   output:
     type: text
 

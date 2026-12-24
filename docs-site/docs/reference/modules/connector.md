@@ -82,6 +82,7 @@ app:
   app_id: inbox_helper
   name: Inbox Helper
 runtime:
+  mode: conversation
   entry_agent: main
 agents:
   - id: main

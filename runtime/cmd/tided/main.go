@@ -82,7 +82,7 @@ func (p *program) Start(service.Service) error {
 	}
 	p.lock = lock
 	p.stateDir = dir
-	if err := singleton.WritePortFile(dir, cfg.Server.Port); err != nil {
+	if err := singleton.WritePortFile(dir, cfg.Server.Host, cfg.Server.Port); err != nil {
 		_ = p.logger.Warningf("port file: %v", err)
 	}
 	d, err := server.Build(cfg, hostwire.Build)

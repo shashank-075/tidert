@@ -88,8 +88,11 @@ func (d *Daemon) startOCR() {
 		return
 	}
 	docextract.SetOCR(be)
-	d.logger.Info("daemon: OCR backend enabled for scanned documents",
-		slog.String("backend", strings.ToLower(c.Backend)))
+	name := strings.ToLower(strings.TrimSpace(c.Backend))
+	if name == "" || name == "auto" {
+		name = "local (auto)"
+	}
+	d.logger.Info("daemon: OCR backend enabled for scanned documents", slog.String("backend", name))
 }
 
 func (d *Daemon) startServiceGateway() {

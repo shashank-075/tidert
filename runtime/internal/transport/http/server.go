@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	nethttp "net/http"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -194,8 +196,19 @@ func (s *Server) Router() chi.Router { return s.router }
 func (s *Server) HTTPServer() *nethttp.Server { return s.srv }
 
 func (s *Server) Start() error {
-	s.logger.Info("http: listening", slog.String("addr", s.opts.Addr))
-	if err := s.srv.ListenAndServe(); err != nil && !errors.Is(err, nethttp.ErrServerClosed) {
+	addr := s.srv.Addr
+	if addr == "" {
+		addr = ":http"
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("http: %s is already in use by another program: stop it, or start on another port with server.port (TIDE_SERVER__PORT=8100) and point the CLI at it with TIDE_URL", addr)
+		}
+		return fmt.Errorf("http: listen: %w", err)
+	}
+	s.logger.Info("http: listening", slog.String("addr", ln.Addr().String()))
+	if err := s.srv.Serve(ln); err != nil && !errors.Is(err, nethttp.ErrServerClosed) {
 		return fmt.Errorf("http: serve: %w", err)
 	}
 	return nil

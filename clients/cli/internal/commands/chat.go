@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/tidert/tidert/clients/cli/internal/client"
 	"github.com/tidert/tidert/clients/cli/internal/tui"
@@ -22,7 +24,9 @@ func NewChat() *cobra.Command {
 		Use:   "chat [app-id]",
 		Short: "Chat with an app in the terminal",
 		Long: "Open a chat with an installed app in the terminal. Without an app id, " +
-			"the only installed app is used.",
+			"the only installed app is used. When the input is not a terminal (a pipe or a file), " +
+			"each line is sent as a message and the agent's answers are written to the output, " +
+			"one turn after the other.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			appID := ""
@@ -86,6 +90,9 @@ func runChat(ctx context.Context, appID, resumeSessionID, workdir string) error 
 	app, err := pickChatApp(apps, appID)
 	if err != nil {
 		return err
+	}
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return runChatLines(ctx, c, app.AppID, resumeSessionID, workdir, os.Stdin, os.Stdout, os.Stderr, 300*time.Millisecond)
 	}
 	creds, err := loadFreshCreds(ctx)
 	if err != nil {

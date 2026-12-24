@@ -86,3 +86,25 @@ func (c *Client) AbortTurn(ctx context.Context, appID, sessionID string) error {
 	path := "/api/apps/" + url.PathEscape(appID) + "/sessions/" + url.PathEscape(sessionID) + "/abort"
 	return c.do(ctx, "POST", path, nil, nil, nil)
 }
+
+type SessionEvent struct {
+	Seq     uint64         `json:"seq"`
+	Type    string         `json:"type"`
+	Payload map[string]any `json:"payload"`
+}
+
+func (c *Client) Events(ctx context.Context, appID, sessionID string, since uint64) ([]SessionEvent, error) {
+	if appID == "" || sessionID == "" {
+		return nil, fmt.Errorf("client: appID and sessionID required")
+	}
+	q := url.Values{}
+	q.Set("since", strconv.FormatUint(since, 10))
+	var out struct {
+		Events []SessionEvent `json:"events"`
+	}
+	path := "/api/apps/" + url.PathEscape(appID) + "/sessions/" + url.PathEscape(sessionID) + "/events"
+	if err := c.do(ctx, "GET", path, q, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Events, nil
+}
