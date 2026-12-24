@@ -73,6 +73,8 @@ type Turn struct {
 	Texts Texts
 	// LastOnly leaves out what the agent says between its tool calls.
 	LastOnly bool
+	// Asked says that the app asks for the turn: its text answers nothing in the person's place.
+	Asked bool
 }
 
 // Runtime runs a turn to its end. An error is retried when channel.IsRetryable says so.
@@ -82,6 +84,8 @@ type Runtime interface {
 	Run(ctx context.Context, turn Turn) (Answer, error)
 	// Decide answers an ask and waits for the turn it frees. ErrAskClosed means that nothing waits for this decision.
 	Decide(ctx context.Context, turn Turn, ask string, d Decision) (Answer, error)
+	// Waits says whether a turn of the person's conversation is stopped until they answer an ask.
+	Waits(ctx context.Context, instance string, person Person) (bool, error)
 	// Cancel stops the turn of a conversation, if there is one.
 	Cancel(ctx context.Context, instance string, person Person) error
 	// Upload gives the runtime a file of this person, to send with a message.
@@ -735,11 +739,11 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 		return nil, nil
 	}
 	open := openAskOf(it.Link)
-	turn := Turn{Instance: spec.ID, App: spec.App, Person: person, MessageID: fmt.Sprintf("channel-%d", it.ID), Text: text, Files: files, Texts: texts, LastOnly: spec.LastOnly}
-	if asked != nil && open != nil {
-		return nil, ErrAskOpen // asked after the turn was stored: running it would answer in the person's place
+	turn := Turn{Instance: spec.ID, App: spec.App, Person: person, MessageID: fmt.Sprintf("channel-%d", it.ID), Text: text, Files: files, Texts: texts, LastOnly: spec.LastOnly, Asked: asked != nil}
+	reply, err := Answer{}, errNoDecision
+	if asked == nil {
+		reply, err = h.decide(ctx, ev, open, turn)
 	}
-	reply, err := h.decide(ctx, ev, open, turn)
 	if errors.Is(err, errNoDecision) {
 		var told []byte
 		if it.Link != nil {
@@ -758,9 +762,15 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	asks, err := h.showAsk(ctx, it, ev.Sender.ID, caps, open, reply.Asks, texts)
-	if err != nil {
-		return nil, err
+	if asked != nil {
+		reply.Asks = slices.DeleteFunc(reply.Asks, func(a Ask) bool { return a.Ended })
+	}
+	var asks []cq.NewItem
+	// The ask that the person already had stays theirs when the app's turn asks nothing.
+	if asked == nil || len(reply.Asks) > 0 {
+		if asks, err = h.showAsk(ctx, it, ev.Sender.ID, caps, open, reply.Asks, texts); err != nil {
+			return nil, err
+		}
 	}
 	turned := h.turnEnded(spec, it, turn.Person.UserID, text, reply)
 	if asked == nil && reply.Text == "" && len(reply.Files) == 0 && len(reply.Asks) == 0 {

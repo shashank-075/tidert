@@ -48,7 +48,14 @@ func (h *Host) Ask(ctx context.Context, link cq.Link, t AskedTurn) error {
 		return ErrTemplateRefused
 	}
 	if openAskOf(&link) != nil {
-		return ErrAskOpen
+		// An ask stays open after its turn gave up waiting, for as long as the person takes. It holds nothing back then.
+		waits, err := h.waits(ctx, link)
+		if err != nil {
+			return err
+		}
+		if waits {
+			return ErrAskOpen
+		}
 	}
 	chat := cmp.Or(link.Chat, link.Sender)
 	payload, err := json.Marshal(askedEvent{About: t.Context, Template: t.Template, Event: channel.Event{
@@ -63,6 +70,16 @@ func (h *Host) Ask(ctx context.Context, link cq.Link, t AskedTurn) error {
 	}
 	h.nudge(cq.Inbound)
 	return nil
+}
+
+// waits says whether a turn of the person's conversation is stopped until they answer.
+func (h *Host) waits(ctx context.Context, link cq.Link) (bool, error) {
+	person := Person{UserID: link.UserID, Conversation: link.Conversation, App: link.App, Sender: link.Sender}
+	var err error
+	if person.Token, err = h.Renew(ctx, link.Instance, person); err != nil {
+		return false, err
+	}
+	return h.runtime.Waits(ctx, link.Instance, person)
 }
 
 // askedOf reads the turn an item holds, or nil when the item is what a person did.

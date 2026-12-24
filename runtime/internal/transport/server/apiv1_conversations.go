@@ -99,6 +99,22 @@ type v1Approval struct {
 	ToLabel       string         `json:"to_label,omitempty"`
 	TimeoutMs     int64          `json:"timeout_ms,omitempty"`
 	CreatedAt     string         `json:"created_at,omitempty"`
+	// TurnEnded says that no turn waits for this decision any more. It can still be given: it starts a new turn.
+	TurnEnded bool `json:"turn_ended,omitempty"`
+
+	requestSeq uint64
+}
+
+// v1WaitedFor leaves out the approvals that an earlier turn asked for and stopped waiting on: what came after seq does
+// not depend on them.
+func v1WaitedFor(pending []v1Approval, seq uint64) []v1Approval {
+	var out []v1Approval
+	for _, a := range pending {
+		if !a.TurnEnded || seq == 0 || a.requestSeq > seq {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // v1Caller is the internal user id conversations belong to; empty when a
@@ -225,7 +241,9 @@ func (d *Daemon) v1Progress(sid string, after uint64) (running bool, replies []v
 		folder := d.sessionFolder(sid)
 		pending = make([]v1Approval, 0, len(rawPending))
 		for _, a := range rawPending {
-			pending = append(pending, v1BuildApprovalView(a, folder))
+			view := v1BuildApprovalView(a, folder)
+			view.TurnEnded, view.requestSeq = !d.approvalRegistry.Live(a.ID), a.RequestSeq
+			pending = append(pending, view)
 		}
 		sort.Slice(pending, func(i, j int) bool { return pending[i].CreatedAt < pending[j].CreatedAt })
 	}
@@ -534,9 +552,10 @@ func (d *Daemon) v1Await(r *http.Request, sid string, seq uint64, clientID strin
 			running = running || queued
 		}
 		settled := !running && (len(replies) > 0 || time.Since(started) > 3*time.Second)
-		if len(pending) > 0 || settled || time.Now().After(deadline) || r.Context().Err() != nil {
-			out := map[string]any{"status": v1Status(running, pending), "replies": nonNil(replies), "pending_approvals": nonNil(pending)}
-			if settled && len(pending) == 0 {
+		waitedFor := v1WaitedFor(pending, seq)
+		if len(waitedFor) > 0 || settled || time.Now().After(deadline) || r.Context().Err() != nil {
+			out := map[string]any{"status": v1Status(running, waitedFor), "replies": nonNil(replies), "pending_approvals": nonNil(pending)}
+			if settled && len(waitedFor) == 0 {
 				out["status"] = "completed"
 				if failure := d.v1LastError(sid, seq, replies); failure != nil && (seq > 0 || clientID == "") {
 					out["status"], out["error"] = "failed", failure
@@ -1070,6 +1089,7 @@ type v1SendReq struct {
 	Client             *v1ClientInfo         `json:"client"`
 	ClientMessageID    string                `json:"client_message_id"`
 	SupersedeApprovals bool                  `json:"supersede_approvals"`
+	KeepApprovals      bool                  `json:"keep_approvals"`
 	Wait               int                   `json:"wait"`
 	Stream             bool                  `json:"stream"`
 	Agents             string                `json:"agents"`
@@ -1081,6 +1101,7 @@ type v1PostOpts struct {
 	Mode            string
 	Skill           string
 	MidTurnMode     string
+	KeepApprovals   bool
 }
 
 func (d *Daemon) v1Post(r *http.Request, sid, agent, content, clientMsgID string, ctx map[string]any, focus *harness.FocusRequest, wait int, files []sessionstore.BlobRef) (map[string]any, map[string]any) {
@@ -1101,6 +1122,9 @@ func (d *Daemon) v1PostWithOpts(r *http.Request, sid, agent, content string, opt
 	}
 	if opts.MidTurnMode != "" {
 		body["mid_turn_mode"] = opts.MidTurnMode
+	}
+	if opts.KeepApprovals {
+		body["keep_approvals"] = true
 	}
 	if len(files) > 0 {
 		body["attachments"] = files
@@ -1294,6 +1318,9 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 	case req.MidTurnMode != "" && req.MidTurnMode != "queue" && req.MidTurnMode != "inject" && req.MidTurnMode != "answer":
 		v1Invalid(w, r, "mid_turn_mode", "queue, inject or answer")
 		return
+	case req.KeepApprovals && (req.SupersedeApprovals || req.MidTurnMode == "answer"):
+		v1Invalid(w, r, "keep_approvals", "not with a message that answers or closes the approvals")
+		return
 	case !v1ValidateClient(w, r, req.Client):
 		return
 	case !v1Context(w, r, v1MergeClientContext(req.Context, req.Client)):
@@ -1308,6 +1335,12 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 	if !d.v1ValidateAgentMode(w, r, agent, strings.TrimSpace(req.Mode)) {
 		return
 	}
+	if req.KeepApprovals && !d.v1MessageKnown(sid, req.ClientMessageID) {
+		if _, _, pending := d.v1Progress(sid, 0); slices.ContainsFunc(pending, func(a v1Approval) bool { return !a.TurnEnded }) {
+			v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "answer_pending", Message: "a turn waits for a decision: send this message again once it is given, or once the turn has ended"})
+			return
+		}
+	}
 	mergedCtx := v1MergeClientContext(req.Context, req.Client)
 	if req.SupersedeApprovals && !d.v1MessageKnown(sid, req.ClientMessageID) {
 		d.v1SupersedePendingApprovals(r, sid, agent)
@@ -1317,6 +1350,7 @@ func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 		Mode:            strings.TrimSpace(req.Mode),
 		Skill:           strings.TrimSpace(req.Skill),
 		MidTurnMode:     strings.TrimSpace(req.MidTurnMode),
+		KeepApprovals:   req.KeepApprovals,
 	}
 	if req.Stream {
 		family := req.Agents == "all" || r.URL.Query().Get("agents") == "all"

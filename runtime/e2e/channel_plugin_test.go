@@ -612,6 +612,46 @@ func TestChannelPlugin_AnActionIsApprovedFromTheChat(t *testing.T) {
 	}
 }
 
+func TestChannelPlugin_ATurnOfTheAppRunsBesideAnAskLeftOpen(t *testing.T) {
+	g := startChannelsWith(t, "mode: linked", approveWrites)
+	g.llm.setRules(writeRule("save the rule", "everywhere"), writeRule("save the plan", "paris"), writeRule("Run exactly that action now", "everywhere"))
+	owner := call{key: g.key}
+	file := func() string { body, _ := written(g.home, "note.txt"); return body }
+	ask := func(id, text string) (int, map[string]any) {
+		return g.do(owner, "POST", "/v1/channels/support.chat/turns", map[string]any{"user": "sam", "text": text, "client_message_id": id})
+	}
+	g.do(owner, "PUT", "/v1/channels/support.chat/links/33612", map[string]any{"user": "sam"})
+	g.say(`{"id":"1","from":"33612","text":"save the rule"}`)
+	waitFor(t, "the buttons", func() bool { return g.platform.button(1) != "" })
+	if code, out := ask("r1", "list the shows"); code != http.StatusConflict {
+		t.Fatalf("a turn waits for the person, and another was taken: %d %v", code, out)
+	}
+
+	// The turn that asked is gone, and its card stays.
+	g.killBackground()
+	g.crash()
+	g.launch()
+	g.waitOpen()
+	if code, out := ask("r1", "list the shows"); code != http.StatusOK {
+		t.Fatalf("nothing waits any more, and the turn is refused: %d %v", code, out)
+	}
+	waitFor(t, "the answer of the app's turn", func() bool { return g.platform.count("list the shows") == 1 })
+	if file() != "" || g.platform.button(2) != "" {
+		t.Fatalf("the app's turn answered for the person, or showed the card again: %q", g.platform.all())
+	}
+
+	// The app's turn asks something itself: one card at a time, and the first one comes back.
+	if code, out := ask("r2", "save the plan"); code != http.StatusOK {
+		t.Fatalf("the second turn: %d %v", code, out)
+	}
+	waitFor(t, "the card of the app's turn", func() bool { return g.platform.button(3) != "" })
+	g.say(fmt.Sprintf(`{"id":"2","from":"33612","choice":%q}`, g.platform.button(2)))
+	waitFor(t, "the write of the app's turn", func() bool { return file() == "paris" })
+	waitFor(t, "the first card again", func() bool { return g.platform.button(5) != "" })
+	g.say(fmt.Sprintf(`{"id":"3","from":"33612","choice":%q}`, g.platform.button(4)))
+	waitFor(t, "the write approved late", func() bool { return file() == "everywhere" })
+}
+
 func TestChannelPlugin_MessagesSentTogetherAreOneTurn(t *testing.T) {
 	g := startChannels(t, "mode: open}\n              batch: {idle: 1s, max: 10s")
 	g.say(`{"id":"1","from":"p","text":"hello"}`)

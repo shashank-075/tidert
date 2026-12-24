@@ -1131,6 +1131,8 @@ type postMessageRequest struct {
 	// instead of queuing behind the turn. Asked by a screen with no other way
 	// to answer (a guided setup, for instance).
 	MidTurnMode string `json:"mid_turn_mode,omitempty"`
+	// KeepApprovals: these are not the words of the person, so they answer no question and close no card.
+	KeepApprovals bool `json:"keep_approvals,omitempty"`
 	// ClientContext: latest host-app context for this session (visitor/page/state).
 	ClientContext map[string]any        `json:"client_context,omitempty"`
 	Focus         *harness.FocusRequest `json:"focus,omitempty"`
@@ -1266,14 +1268,14 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	d.rememberQuotes(r.Context(), sid, userIDOf(r.Context()), quotes)
-	if !d.sessionRunner.IsRunning(sid) {
+	if !d.sessionRunner.IsRunning(sid) && !req.KeepApprovals {
 		d.closeOrphanQuestions(r.Context(), appID, sid, userIDOf(r.Context()), content)
 	}
 	speaker := ""
 	if req.TriggerEvent != nil {
 		speaker = sessionstore.SpeakerTrigger
 	}
-	if !d.sessionRunner.IsRunning(sid) {
+	if !d.sessionRunner.IsRunning(sid) && !req.KeepApprovals {
 		d.closeParkedApprovals(r.Context(), appID, sid, userIDOf(r.Context()), speaker)
 	}
 	effectiveMidTurn := d.midTurnMode(r.Context(), appID)
@@ -1297,7 +1299,7 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A card waits for this message: it is read in the running turn, with its files, whatever the app's mode.
-	answersCard := d.sessionRunner.IsRunning(sid) && d.approvalWaitsForMessage(r.Context(), appID, sid, speaker)
+	answersCard := !req.KeepApprovals && d.sessionRunner.IsRunning(sid) && d.approvalWaitsForMessage(r.Context(), appID, sid, speaker)
 	if (effectiveMidTurn == schema.MidTurnInject || answersCard) && d.sessionRunner.IsRunning(sid) {
 		var files []sessionstore.BlobRef
 		if answersCard {
@@ -1311,7 +1313,9 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 			writeError(w, appendErrStatus(ierr), "append_failed", ierr.Error())
 			return
 		}
-		d.answerWaitingApprovals(r.Context(), appID, sid, userIDOf(r.Context()), speaker)
+		if !req.KeepApprovals {
+			d.answerWaitingApprovals(r.Context(), appID, sid, userIDOf(r.Context()), speaker)
+		}
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"session_id":     sid,
 			"role":           role,
@@ -1356,7 +1360,9 @@ func (d *Daemon) postMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if queued {
-		d.answerWaitingApprovals(r.Context(), appID, sid, userIDOf(r.Context()), speaker)
+		if !req.KeepApprovals {
+			d.answerWaitingApprovals(r.Context(), appID, sid, userIDOf(r.Context()), speaker)
+		}
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"session_id":     sid,
 			"role":           role,

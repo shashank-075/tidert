@@ -195,6 +195,7 @@ func applyLocked(s *SessionState, ev *Event) {
 			Reason:        ev.Approval.Reason,
 			RequestReason: ev.Approval.Reason,
 			CreatedAt:     ev.TsUnixNano,
+			RequestSeq:    ev.Seq,
 			AgentID:       ev.Approval.AgentID,
 			ToolName:      ev.Approval.ToolName,
 			ToolParams:    ev.Approval.ToolParams,

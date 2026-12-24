@@ -84,6 +84,8 @@ func (noMedia) Decide(context.Context, Turn, string, Decision) (Answer, error) {
 	return Answer{}, errors.New("no decision expected")
 }
 
+func (noMedia) Waits(context.Context, string, Person) (bool, error) { return true, nil }
+
 func (noMedia) Cancel(context.Context, string, Person) error { return errors.New("no stop expected") }
 
 type fakeRuntime struct {

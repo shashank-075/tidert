@@ -201,6 +201,7 @@ type ApprovalState struct {
 	CreatedAt      int64          `json:"created_at"`
 	ResolvedAt     int64          `json:"resolved_at,omitempty"`
 	ResolvedSeq    uint64         `json:"resolved_seq,omitempty"`
+	RequestSeq     uint64         `json:"request_seq,omitempty"`
 
 	AgentID    string         `json:"agent_id,omitempty"`
 	ToolName   string         `json:"tool_name,omitempty"`

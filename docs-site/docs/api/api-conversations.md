@@ -114,6 +114,7 @@ curl -N https://agents.example.com/v1/conversations/34428ad3-.../messages \
 | `client` | Optional `{ "surface": "...", "tools": [...] }`. |
 | `client_message_id` | Optional printable ASCII correlation ID (1 to 128 chars) echoed on the user `message` event and deduplicated across retries. |
 | `supersede_approvals` | When `true`, automatically denies any open `pending_approvals` on the conversation before dispatching the new turn. A message sent again with the same `client_message_id` leaves them open. |
+| `keep_approvals` | When `true`, the message answers no question and closes no approval: for text your server sends, not the person. Refused with `409 answer_pending` while a turn waits for a decision. Approvals whose turn has ended (`turn_ended: true` in `pending_approvals`) stay open. Not with `supersede_approvals`. |
 | `wait` | `0` to `100` seconds when `stream` is `false`. |
 | `stream` | `true` streams SSE events directly on this response (`event: conversation` first, then turn events until `turn.ended` or `approval.requested`). |
 | `agents` | `"all"` multiplexes sub-agent events when `stream: true`. |

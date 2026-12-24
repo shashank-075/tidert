@@ -22,6 +22,8 @@ type Ask struct {
 	Question bool     `json:"question,omitempty"`
 	Multiple bool     `json:"multiple,omitempty"`
 	Options  []Option `json:"options,omitempty"`
+	// Ended says that the turn that asked is over: an answer starts another one.
+	Ended bool `json:"-"`
 }
 
 type Option struct {
@@ -239,10 +241,11 @@ type apiAsk struct {
 	DenyLabel     string         `json:"deny_label"`
 	Choices       []string       `json:"choices"`
 	AllowMultiple bool           `json:"allow_multiple"`
+	TurnEnded     bool           `json:"turn_ended"`
 }
 
 func (t Texts) ask(a apiAsk) (Ask, bool) {
-	out := Ask{ID: a.ID, Text: strings.TrimSpace(a.Question + "\n\n" + a.Content)}
+	out := Ask{ID: a.ID, Text: strings.TrimSpace(a.Question + "\n\n" + a.Content), Ended: a.TurnEnded}
 	approve, deny := t.Approve, t.Deny
 	if a.ApproveLabel != "" {
 		approve = a.ApproveLabel

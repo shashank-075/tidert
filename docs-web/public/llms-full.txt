@@ -523,6 +523,7 @@ curl -N https://agents.example.com/v1/conversations/34428ad3-.../messages \
 | `client` | Optional `{ "surface": "...", "tools": [...] }`. |
 | `client_message_id` | Optional printable ASCII correlation ID (1 to 128 chars) echoed on the user `message` event and deduplicated across retries. |
 | `supersede_approvals` | When `true`, automatically denies any open `pending_approvals` on the conversation before dispatching the new turn. A message sent again with the same `client_message_id` leaves them open. |
+| `keep_approvals` | When `true`, the message answers no question and closes no approval: for text your server sends, not the person. Refused with `409 answer_pending` while a turn waits for a decision. Approvals whose turn has ended (`turn_ended: true` in `pending_approvals`) stay open. Not with `supersede_approvals`. |
 | `wait` | `0` to `100` seconds when `stream` is `false`. |
 | `stream` | `true` streams SSE events directly on this response (`event: conversation` first, then turn events until `turn.ended` or `approval.requested`). |
 | `agents` | `"all"` multiplexes sub-agent events when `stream: true`. |
@@ -1193,7 +1194,7 @@ writing with the country code works: `+33 6 12 34 56 78` or `33612345678`.
 | `DELETE /v1/channels/{channel}/links/{sender}` | Remove a link. |
 | `POST /v1/channels/{channel}/link-codes` | Create a `code` for a `user`, with an optional `context` (`ttl` in seconds, 900 by default, 86400 at most). Whoever sends it on the channel, once, is linked to that user. Use it when you do not know the sender's id. |
 | `POST /v1/channels/{channel}/messages` | Send a `text`, `attachments` or both to a linked `user` or `sender` who is not writing, with an optional `template` (`name`, `language`, `params`) for when the platform takes no free message. `client_message_id` makes a retry safe. |
-| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` and `template` are optional. The same `client_message_id` runs once. `409 answer_pending` while the agent waits for this person's answer. |
+| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` and `template` are optional. The same `client_message_id` runs once. `409 answer_pending` while a turn waits for this person's answer; a question whose turn has ended stays open and refuses nothing. |
 | `GET /v1/channels/{channel}/messages/{id}` | Read its `status`: `queued`, `waiting` (for the person to write), `sent` or `failed`, with the `error`. |
 
 Only the project whose key the channel acts with can read or change its links, or send on it: any other gets
@@ -5377,8 +5378,10 @@ ends with no text and no file, nothing is sent.
 
 - The turn waits behind the messages of the person, so it never cuts an answer.
 - `context` is added to what the agent knows of the person, for this turn only.
-- While the agent waits for an approval or an answer, the request is refused with `409 answer_pending`: the turn must not
-  answer in the person's place. Ask again later with the same `client_message_id`.
+- While the agent waits for an approval or an answer, the request is refused with `409 answer_pending`. Ask again later
+  with the same `client_message_id`. The agent waits for `approval_timeout` at most, one hour by default.
+- After that, the question stays open and your turns run. They never answer in the person's place: the person can still
+  decide later, and the agent then goes on with what it had asked for.
 - Give a `template` where the platform refuses free messages, as above. The answer then waits for the person to write.
 - If the turn fails, the person is not told. Your server is, with the event `turn.failed`.
 - With a [resolver](#decide-on-each-message), your server is asked about this turn too. The `type` of its message is `turn`.

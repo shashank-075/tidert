@@ -126,6 +126,7 @@ func v1OpenAPISchemas() map[string]any {
 			"to_label":     str,
 			"timeout_ms":   num,
 			"created_at":   str,
+			"turn_ended":   boolean,
 		}, "id", "action"),
 		"Conversation": obj(map[string]any{
 			"id":                str,

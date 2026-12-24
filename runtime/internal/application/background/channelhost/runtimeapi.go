@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -86,6 +87,20 @@ func (a *API) Decide(ctx context.Context, turn Turn, ask string, d Decision) (An
 	return a.follow(ctx, turn, body, "/v1/conversations/"+url.PathEscape(turn.Person.Conversation)+"/approvals/"+url.PathEscape(ask))
 }
 
+func (a *API) Waits(ctx context.Context, instance string, person Person) (bool, error) {
+	if person.Conversation == "" {
+		return false, nil
+	}
+	var now struct {
+		Pending []apiAsk `json:"pending_approvals"`
+	}
+	err := a.call(ctx, http.MethodGet, instance, person, "/v1/conversations/"+url.PathEscape(person.Conversation), "", nil, &now)
+	if errors.Is(err, ErrNoConversation) {
+		return false, nil
+	}
+	return slices.ContainsFunc(now.Pending, func(p apiAsk) bool { return !p.TurnEnded }), err
+}
+
 func (a *API) Cancel(ctx context.Context, instance string, person Person) error {
 	var out struct{}
 	return a.post(ctx, instance, person, "/v1/conversations/"+url.PathEscape(person.Conversation)+"/cancel", map[string]any{}, &out)
@@ -94,8 +109,13 @@ func (a *API) Cancel(ctx context.Context, instance string, person Person) error 
 // follow sends a message, or the decision of an ask, and waits until its turn ends or asks something.
 func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path string) (Answer, error) {
 	message := func(id, text string) {
-		// A message sent instead of a decision closes the ask: its action is not run.
-		body = map[string]any{"content": text, "client_message_id": id, "wait": int(apiWait.Seconds()), "supersede_approvals": true}
+		body = map[string]any{"content": text, "client_message_id": id, "wait": int(apiWait.Seconds())}
+		if turn.Asked {
+			body["keep_approvals"] = true
+		} else {
+			// A message sent instead of a decision closes the ask: its action is not run.
+			body["supersede_approvals"] = true
+		}
 		if len(turn.Person.Context) > 0 {
 			body["context"] = turn.Person.Context
 		}
@@ -149,14 +169,22 @@ func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path s
 		}
 		answer := Answer{Text: strings.Join(said, "\n\n"), Files: append(given, out.Files...), Tools: append(called, out.Tools...), User: turn.Person.UserID, Conversation: turn.Person.Conversation, App: turn.Person.App, Sender: turn.Person.Sender}
 		switch out.Status {
-		case "completed":
-			return answer, nil
-		case "waiting_approval":
+		case "completed", "waiting_approval":
 			for _, p := range out.Pending {
 				if ask, ok := turn.Texts.withDefaults().ask(p); ok {
 					answer.Asks = append(answer.Asks, ask)
 				}
 			}
+			// What a turn waits for comes before what an earlier one left open.
+			slices.SortStableFunc(answer.Asks, func(x, y Ask) int {
+				switch {
+				case x.Ended == y.Ended:
+					return 0
+				case y.Ended:
+					return -1
+				}
+				return 1
+			})
 			return answer, nil
 		case "running", "idle":
 			// Not settled yet: wait again.
@@ -299,6 +327,9 @@ func (a *API) do(ctx context.Context, method, instance string, person Person, pa
 	_ = json.Unmarshal(answer, &refused)
 	if refused.Error.Code == "conversation_not_found" {
 		return nil, ErrNoConversation
+	}
+	if refused.Error.Code == "answer_pending" {
+		return nil, ErrAskOpen
 	}
 	if refused.Error.Code == "approval_not_found" {
 		return nil, ErrAskClosed

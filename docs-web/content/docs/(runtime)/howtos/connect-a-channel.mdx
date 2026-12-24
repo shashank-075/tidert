@@ -208,8 +208,10 @@ ends with no text and no file, nothing is sent.
 
 - The turn waits behind the messages of the person, so it never cuts an answer.
 - `context` is added to what the agent knows of the person, for this turn only.
-- While the agent waits for an approval or an answer, the request is refused with `409 answer_pending`: the turn must not
-  answer in the person's place. Ask again later with the same `client_message_id`.
+- While the agent waits for an approval or an answer, the request is refused with `409 answer_pending`. Ask again later
+  with the same `client_message_id`. The agent waits for `approval_timeout` at most, one hour by default.
+- After that, the question stays open and your turns run. They never answer in the person's place: the person can still
+  decide later, and the agent then goes on with what it had asked for.
 - Give a `template` where the platform refuses free messages, as above. The answer then waits for the person to write.
 - If the turn fails, the person is not told. Your server is, with the event `turn.failed`.
 - With a [resolver](#decide-on-each-message), your server is asked about this turn too. The `type` of its message is `turn`.
