@@ -85,9 +85,19 @@ servers:
     url: https://mcp.example.com/mcp
 ```
 
-For production, keep secrets in the
-[credentials vault](../reference/runtime/credentials.md)
-(`credential:` block on the server entry).
+Keep the secret values out of the YAML: set them with
+`tide secret set <app_id> GITHUB_TOKEN`, and `{{secret.GITHUB_TOKEN}}`
+in `env` passes the value to the server's process. For a server
+that signs in its users with OAuth, the server entry takes an
+`auth:` block instead, described in the
+[mcp module](../reference/modules/mcp.md) reference.
+
+A local server starts in the runtime's own folder, and the
+runtime does not pass variables that change how a program loads
+its code (`PYTHONPATH`, `PYTHONHOME`, `LD_*`, ...), even when
+`env` declares them. Give the script by its absolute path, or
+install the package where its interpreter finds it, so that
+`python -m my_mcp_server` works.
 
 ## The agent's view
 

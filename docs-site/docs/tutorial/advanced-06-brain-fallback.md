@@ -5,40 +5,36 @@ sidebar_label: "Advanced 6: Fallback"
 ---
 
 The most common reason a production agent app stops working
-mid-conversation isn't a bug - it's the LLM provider returning a
-billing error. The user's credit ran out, the team's monthly cap
-was reached, the API key was suspended. The turn fails and the
-session dies.
+mid-conversation isn't a bug - it's the LLM provider refusing the
+call. The user's credit ran out, the team's monthly cap was
+reached, or the provider is rate-limiting or down. The turn fails
+and the session dies.
 
 **Brain fallback** is the answer. Each agent's brain can declare a
 `fallback:` block - a complete second brain config - that the
-runtime swaps to the moment the primary fails with a billing
-error. The fallback is typically a different provider entirely (a
+runtime swaps to when the primary cannot be billed, or keeps
+refusing. The fallback is typically a different provider entirely (a
 free local model, a backup API key, a cheaper plan), so the
 session keeps running.
 
 ## When the failover triggers
 
-The runtime swaps to the fallback brain on **billing-class errors
-only** - the primary's error message matching any of `insufficient`,
-`quota`, `balance`, `billing`, `payment`, `402`, `exceeded your
-current quota`, or `budget`. Everything else takes its normal path
-instead of triggering a fallback:
+The runtime swaps to the fallback brain in two cases:
 
-- **Rate limits** (429, "too many requests") get retried against
-  the *primary* with exponential backoff - a rate limit clears on
-  its own, so there's nothing to fail over to.
-- **Auth errors** (401, invalid API key), **configuration errors**
-  (unknown model, bad request shape), and **context-overflow**
-  errors fail immediately, with no retry and no fallback - these
-  are all cases where the fallback brain would fail identically
-  (a bad key stays bad, an unknown model stays unknown).
+- **Billing errors, at once.** The primary's error matches any of
+  `insufficient`, `quota`, `balance`, `billing`, `payment`, `402`,
+  `exceeded your current quota`, or `budget`: waiting would not
+  help, so the switch happens on the first failure.
+- **A provider that keeps refusing, after two retries.** Rate
+  limits (429), overload and outages (503, provider errors) are
+  first retried against the *primary* with backoff; if the
+  primary still refuses after two retries, the turn moves to the
+  fallback.
 
-The intent is narrow: this failover is for **soft-fail billing
-situations**, not disaster recovery. For DR you want a different
-mechanism (a load balancer, a multi-region daemon, a circuit
-breaker). For "the account ran out of credit", brain fallback is
-exactly the right shape.
+Everything else takes its normal path: **auth errors** (401,
+invalid API key), **configuration errors** (unknown model, bad
+request shape) and **context-overflow** errors never trigger the
+fallback.
 
 ## The YAML
 
@@ -61,7 +57,7 @@ agents:
         model: claude-haiku-4-5
         backend: anthropic
         config:
-          api_key: claude-code               # uses the local OAuth file
+          api_key: "{{secret.ANTHROPIC_API_KEY}}"
         temperature: 0
         max_tokens: 64
 ```
@@ -71,24 +67,21 @@ agents:
 settings. Whatever it declares is what runs once it's switched to.
 
 The example above pairs DeepSeek (cheap, fast, sometimes runs dry)
-with Claude Haiku via the Claude Code OAuth alias (no extra key
-needed, billed against the local Claude Code subscription). A
-common alternative is **the same provider with a different key** -
+with Claude Haiku on its own key; set both with `tide secret set`.
+A common alternative is **the same provider with a different key** -
 your team's shared backup key takes over when the per-user key
 empties.
 
 ## What the runtime actually does
 
-Inside the turn's retry loop, the moment a call to the primary
-brain returns a billing-classified error - and only then - the
-runtime:
+Inside the turn's retry loop, when a call to the primary brain
+fails in one of the two cases above, the runtime:
 
-1. Logs the switch (`llm_billing_exhausted`, naming the primary and
-   the fallback).
+1. Logs the switch (`runtime: llm_fallback`, naming the primary,
+   the fallback and the error).
 2. Rebuilds the outgoing request around the fallback's provider,
    model, and backend (re-resolving its own API key for BYOK apps).
-3. Retries immediately - no backoff, since this isn't a transient
-   failure to wait out.
+3. Calls the fallback immediately, without waiting.
 
 This happens **at most once per turn**: if the fallback brain also
 fails, that failure takes its own normal path (retried if
@@ -99,15 +92,11 @@ fresh if the primary is still failing.
 
 ## Verified
 
-The switch itself is covered by a dedicated test at the exact
-boundary where the runtime hands a request to the LLM client: a
-fake client fails every call carrying the primary's model and
-succeeds on the fallback's, so the test proves the request was
-actually rebuilt around `fallback:` - not just retried against the
-same, still-broken primary - and that the switch happens with zero
-backoff delay. A second test confirms nothing changes for an agent
-that never declared a `fallback:` - the same billing error surfaces
-immediately, exactly as it did before this existed.
+With a primary whose endpoint always answers `402 Insufficient
+Balance` and a local Ollama model as the fallback, the reply comes
+from the fallback and the daemon log shows `runtime: llm_fallback`.
+With a primary that always answers `429`, the runtime retries it,
+then switches, and the reply again comes from the fallback.
 
 ## Picking the right fallback
 
@@ -133,7 +122,8 @@ fallback:
 **Cheaper model, same provider.** The primary is a flagship
 model; the fallback is the cheapest model on the same provider.
 If billing fails (rare but possible), at least the session
-keeps running with reduced quality.
+keeps running with reduced quality. It does not help with a rate
+limit or an outage, which hit every model of the provider.
 
 ```yaml
 fallback:
@@ -166,22 +156,15 @@ against provider failures. The full stack:
 | Layer                    | Catches                                                | Lives in              |
 |--------------------------|--------------------------------------------------------|-----------------------|
 | Daemon retry loop        | Rate limits and other transient failures - exponential backoff against the *same* brain | The turn's own retry loop |
-| **Brain fallback**       | **Billing / quota / payment errors**                   | **`brain.fallback` in YAML** |
+| **Brain fallback**       | **Billing errors at once; rate limits and outages after two retries** | **`brain.fallback` in YAML** |
 | Capability deny          | Action-level rejection (not LLM-related)               | Capability gate 4      |
 | Session-level abort       | User-triggered or daemon-triggered cancellation        | `/sessions/{sid}/abort` |
 
-Each layer handles a distinct failure class. They don't
-substitute for each other - brain fallback won't help on a
-rate limit; the retry loop won't help on a drained billing account.
+The retry loop rides out short refusals; brain fallback takes
+over when the account is drained or the provider keeps refusing.
 
 ## Going further
 
 - The full agent brain reference, including the fallback schema:
   [Agents](../language/03-agents.md).
-- The `claude-code` API key alias (used in the fallback
-  example to read from `~/.claude/.credentials.json` without
-  declaring a credential):
-  [llm_provider module](../reference/modules/llm_provider.md).
-- For multi-app **call chaining** as a different kind of
-  resilience pattern (one app's output drives another):
-  [Composition](../language/22-composition.md).
+- Model keys stored for an app: [Credentials](../reference/runtime/credentials.md).

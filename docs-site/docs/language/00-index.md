@@ -213,9 +213,7 @@ Three backends are supported via `agents[].brain.backend`:
 - `openai_compat` - any OpenAI-compatible `/v1` endpoint
   (OpenAI, DeepSeek, Groq, Mistral, Together, Ollama, vLLM, LM Studio,
   OpenRouter, Cerebras, Perplexity, Fireworks, xAI, Gemini, ...).
-- `anthropic` - Anthropic SDK (also accepts the `claude-code` API-key
-  alias for Claude Code OAuth tokens, see
-  [llm_provider module](../reference/modules/llm_provider.md)).
+- `anthropic` - Anthropic SDK.
 - `github_copilot` - uses your GitHub Copilot subscription.
 
 Tool schemas always go out through the API's native `tools=`

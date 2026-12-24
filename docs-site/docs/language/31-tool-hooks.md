@@ -86,7 +86,7 @@ Every condition and its parameters (required ones marked **·**):
 | `turn_count` | **·**`threshold` (int), `every` (int) | `turn == threshold`; with `every`, `turn ≥ threshold && turn % every == 0`. |
 | `tool_calls` | **·**`threshold` (int) | Tool calls so far ≥ `threshold`. |
 | `message_count` | **·**`threshold` (int) | Messages so far ≥ `threshold`. |
-| `tool_name` | **·**`match` (string or list) | The invoked tool matches. Glob: `*`, `?`, and `a\|b\|c` alternation. |
+| `tool_name` | **·**`match` (string or list) | The invoked tool matches, by its full name (`bash.run`, `context_builder.background_run`). Glob: `*`, `?`, and `a\|b\|c` alternation. |
 | `tool_failed` | — | The tool that just ran errored. |
 | `content_contains` | **·**`keyword` (string) | `keyword` is a substring of the model text, the user message, the tool's `command` arg, or the tool error. |
 | `error_type` | **·**`match` (regex) | The error type matches the regex. |

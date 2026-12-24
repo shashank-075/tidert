@@ -44,7 +44,14 @@ func wrapPython(command string, args []string) (string, []string) {
 		return command, args
 	}
 	if isPythonCommand(base) {
-		return command, append([]string{wrapper}, args...)
+		at, ok := pythonScriptIndex(args)
+		if !ok {
+			return command, args
+		}
+		out := make([]string, 0, len(args)+1)
+		out = append(out, args[:at]...)
+		out = append(out, wrapper)
+		return command, append(out, args[at:]...)
 	}
 	if isPythonScript(command) {
 		py := pythonExe()
@@ -54,6 +61,25 @@ func wrapPython(command string, args []string) (string, []string) {
 		return py, append([]string{wrapper, command}, args...)
 	}
 	return command, args
+}
+
+func pythonScriptIndex(args []string) (int, bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			return i + 1, i+1 < len(args)
+		}
+		if a == "-" || !strings.HasPrefix(a, "-") {
+			return i, a != "-"
+		}
+		if strings.HasPrefix(a, "-m") || strings.HasPrefix(a, "-c") || strings.HasPrefix(a, "--") {
+			return 0, false
+		}
+		if a == "-X" || a == "-W" {
+			i++
+		}
+	}
+	return 0, false
 }
 
 func isPythonCommand(base string) bool {

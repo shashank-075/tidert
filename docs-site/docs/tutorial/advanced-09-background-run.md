@@ -22,11 +22,15 @@ The core operating modes:
 
 | Mode               | Call shape                                        | Returns                            |
 |--------------------|---------------------------------------------------|------------------------------------|
-| Launch             | `background_run(name="Bash", params={...})`         | `{task_id, status: "running"}`     |
-| Status check       | `background_run(task_id="abc")`                   | `{task_id, status, elapsed_seconds}` |
-| Wait for one       | `background_run(task_id="abc", wait=true, timeout=30)` | `{task_id, status, result}`   |
-| Cancel             | `background_run(task_id="abc", cancel=true)`      | `{cancelled: true}`                |
-| List all           | `background_run(list_tasks=true)`                 | List of every active task          |
+| Launch             | `background_run(name="bash.run", params={...})`   | `{task_id, state: "running", note}`, or the finished result if the tool ends within 2 seconds |
+| Status check       | `background_run(task_id="abc")`                   | `{task_id, name, state, started_at_unix, log}` |
+| Wait for one       | `background_run(task_id="abc", wait=true, timeout=30)` | the status plus `result`, the tool's own output |
+| Cancel             | `background_run(task_id="abc", cancel=true)`      | `{cancelled: "abc"}`               |
+| List all           | `background_run(list_tasks=true)`                 | `{tasks: [...]}`, this session's tasks |
+
+`wait=true` needs a `task_id`: launching and waiting are two
+calls. A launch with `wait=true` is refused with
+`background_run wait: 'task_id' is required`.
 
 The launch mode is the canonical "fire and continue" pattern.
 Wait + status give the agent the building blocks for any flow
@@ -40,11 +44,11 @@ background command:
 |------|------------|--------|
 | Signal | `background_run(task_id="abc", signal="SIGTERM")` | Sends `SIGTERM` or `SIGINT` (also accepts `"TERM"`/`"15"`, `"INT"`/`"2"`) to the process tree instead of a hard kill. |
 | Stdin | `background_run(task_id="abc", stdin="y\n")` | Feeds text into the running process's stdin - for a task that prompts interactively after launch. |
-| Watch loop | `background_run(command="tail -f app.log", watch=true, interval=2, until="ready")` | Re-runs `command` on a poll interval and streams output back, until the output matches `until` (a regex) or the task is cancelled. |
+| Watch loop | `background_run(command="curl -s localhost:8080/health", watch=true, interval=2, until="ok")` | Re-runs `command` every `interval` seconds as a background task. With `until` (plain text, not a regex), the call waits up to `timeout` seconds (300 by default) for that text and returns the matching output; otherwise it returns the `task_id`. |
 
 ## The YAML
 
-Save as `bg-bot.yaml`. The agent gets `bash.run` (gated normally,
+Save as `bg-bot/app.yaml`. The agent gets `bash.run` (gated normally,
 so it needs a `grant` row) plus the always-available
 `background_run` primitive - meta-tools like it bypass the gate
 chain entirely (`meta_tool_bypass`, see
@@ -53,6 +57,8 @@ so they can't be restricted via `grant`/`deny` either. The row
 below is harmless but not load-bearing.
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: bg-bot
   name: Background Bot
@@ -76,9 +82,9 @@ agents:
       max_tokens: 300
     system_prompt: |
       You can launch long-running shell commands in the background
-      using background_run(name='Bash', params={...}, wait=true).
-      Setting wait=true blocks until completion. Reply concisely
-      with the captured output.
+      with background_run(name='bash.run', params={...}), then wait
+      for one with background_run(task_id=..., wait=true). Reply
+      concisely with the captured output.
 
 tools:
   modules:
@@ -95,27 +101,24 @@ tools:
 
 ## Live transcript
 
-The user asks the agent to run a 2-second sleep + echo in
-background and wait for the output. Real session captured:
+The agent runs `sleep 4 && echo COMPLETED_AFTER_4S` in the
+background. The tool results recorded in the session, on v0.6.0:
 
 ```text
-> Run this in background and wait for completion:
-  bash -c "sleep 2 && echo COMPLETED_AFTER_2S".
-  Use background_run with wait=true.
+background_run(name="bash.run", params={command: ...})
+  → {"state": "running", "task_id": "e94a89e4-…", "note": "started — still running after the start-up window, …"}
 
-Done! The background task completed successfully with:
-- Exit code: 0
-- Stdout: COMPLETED_AFTER_2S
-- Duration: ~2.3 seconds
+background_run(task_id="e94a89e4-…")
+  → {"name": "bash.run", "state": "running", "started_at_unix": 1798085330, "task_id": "e94a89e4-…"}
+
+background_run(task_id="e94a89e4-…", wait=true, timeout=30)
+  → {"log": "COMPLETED_AFTER_4S\n", "result": "{\"stdout\": \"COMPLETED_AFTER_4S\", \"exit_code\": 0, …}", "state": …}
 ```
 
-The session log shows **three tool calls** (`tool_calls_count: 3`):
-
-The agent followed the right pattern: launch → wait →
-fetch-output. The model figured out by itself that it needed a
-final `Bash(task_id=...)` to actually grab stdout - the
-`background_run` wait mode returns task metadata, not the stdout
-of the underlying tool.
+The launch comes back as soon as the start-up window (2 seconds,
+`settle_seconds`) is over; a command that ends inside it comes
+back finished. `wait` returns the tool's own output in `result`,
+so no extra call is needed to read stdout.
 
 ## Why decouple
 
@@ -134,26 +137,24 @@ in milliseconds and can:
   status." The user keeps chatting; later they ask "is it
   done?" and the agent calls
   `background_run(task_id="abc")` to check.
-- **Spawn one task that **survives** turn boundaries**. A long
-  analysis can outlive the conversation that started it; the
-  task_id is the handle.
+- **Keep a task across turns**. A task launched in one turn
+  keeps running into the next ones; the task_id is the handle.
 
 ## Cancellation and listing
 
-The agent (or a hook) can call:
-
-Cancellation is **cooperative** for module actions but **hard**
-for shell - a Bash background task gets a real `SIGKILL` if it
-doesn't terminate within a 3-second grace period after the
-cancellation signal. The session-end abort path also cancels every
-task that's still alive at the moment the session closes.
+`cancel=true` kills a Bash task and the processes it started
+with `SIGKILL`, at once. For a graceful stop, send `signal="SIGTERM"`
+or `signal="SIGINT"` first. Interrupting the session
+(`POST /sessions/{sid}/abort`) also cancels every background task
+of that session that is still running.
 
 ## Compose with hooks
 
-`background_run` pairs cleanly with hooks. A
-`tool_end` hook on the launch mode can auto-record the
-task_id into memory; a periodic hook can poll every active
-background task and notify when one completes.
+`background_run` pairs with hooks. A `tool_end` hook can record
+each task_id into memory. The hook matches the tool's full name,
+`context_builder.background_run`, and fires after every
+`background_run` call (launch, status, wait), so a status call
+records its task_id too.
 
 ```yaml
 runtime:
@@ -162,7 +163,7 @@ runtime:
       "on": tool_end
       condition:
         type: tool_name
-        match: background_run
+        match: context_builder.background_run
       action:
         type: pipe
         to: memory.remember

@@ -1,6 +1,9 @@
 package mcp
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestWrapPython_SkipsNonPython(t *testing.T) {
 	cmd, args := wrapPython("npx", []string{"-y", "@x/server"})
@@ -21,6 +24,30 @@ func TestIsPythonCommand(t *testing.T) {
 	for in, want := range cases {
 		if got := isPythonCommand(in); got != want {
 			t.Errorf("isPythonCommand(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+func TestWrapPython_InterpreterOptionsStayBeforeTheWrapper(t *testing.T) {
+	w := ensureWrapper()
+	if w == "" {
+		t.Skip("no wrapper")
+	}
+	cases := []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"server.py", "--port", "1"}, []string{w, "server.py", "--port", "1"}},
+		{[]string{"-I", "server.py"}, []string{"-I", w, "server.py"}},
+		{[]string{"-u", "-X", "dev", "server.py", "-v"}, []string{"-u", "-X", "dev", w, "server.py", "-v"}},
+		{[]string{"-m", "my_mcp_server"}, []string{"-m", "my_mcp_server"}},
+		{[]string{"-u", "-m", "my_mcp_server"}, []string{"-u", "-m", "my_mcp_server"}},
+		{[]string{"-c", "print(1)"}, []string{"-c", "print(1)"}},
+	}
+	for _, c := range cases {
+		cmd, got := wrapPython("python3", c.args)
+		if cmd != "python3" || strings.Join(got, " ") != strings.Join(c.want, " ") {
+			t.Errorf("wrapPython(python3, %v) = %s %v, want %v", c.args, cmd, got, c.want)
 		}
 	}
 }

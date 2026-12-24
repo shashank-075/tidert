@@ -39,11 +39,13 @@ usual; the pipe is invisible to the LLM.
 
 ## The YAML
 
-Save as `pipe-bot.yaml`. After **every** Bash call, the daemon
+Save as `pipe-bot/app.yaml`. After **every** Bash call, the daemon
 auto-writes the result to `audit-log.txt` in the workspace.
 The agent runs Bash; it does not need to call Write.
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: pipe-bot
   name: Pipe Bot
@@ -113,45 +115,57 @@ Sample transcript:
 Done. Output: `hello pipe demo`
 ```
 
-`tool_calls_count: 1` (only the Bash call - the pipe doesn't
-count as an agent tool call).
-
-After the turn, the workspace API returns `audit-log.txt` with
-the auto-written content:
+The session shows one tool call, the Bash one: the pipe is not
+an agent tool call. After the turn, `audit-log.txt` is in the
+session's workspace:
 
 ```json
-{
-  "stdout": "hello pipe demo\n",
-  "stderr": "",
-  "exit_code": 0,
-  "cwd": "/home/user/.tide/workdirs/pipe-bot/<user>/<session>",
-  "shell": "sh",
-  "duration_ms": 6
-}
+{"error":"","status":"completed","text":"{\n  \"stdout\": \"hello pipe demo\",\n  \"stderr\": \"\",\n  \"exit_code\": 0,\n  \"cwd\": \".\",\n  \"shell\": \"bash\",\n  \"duration_ms\": 3\n}"}
 ```
 
-The full bash result object landed in the file because
-`{{tool.result}}` serialises the whole object. For a clean
-stdout-only audit you narrow with a path:
+`{{tool.result}}` is the whole result: its `status`, its `error`
+and, in `text`, what the tool returned. For a clean stdout-only
+audit you name the field:
 
 ```yaml
 content: "{{tool.result.stdout}}"
 ```
 
-The dotted path walks the result object field by field
-(`tool_result.stdout`) and emits just that value. Combine with
-`extra: {append: true}` (if the destination tool supports it) to
-accumulate logs across multiple Bash calls in the same file.
+A dotted path reads a field of the tool's output when that output
+is JSON, as Bash's is, and the file then holds just
+`hello pipe demo`. `{{tool.result.status}}`,
+`{{tool.result.error}}` and `{{tool.result.text}}` read the
+result itself.
+
+`filesystem.write` replaces the file each time. To accumulate
+one line per Bash call, pipe to `filesystem.edit` with
+`append: true` instead (grant `edit` too). It appends to a file
+that already exists, so create `audit-log.txt` once first:
+
+```yaml
+      action:
+        type: pipe
+        to: filesystem.edit
+        map:
+          path: "audit-log.txt"
+          new_string: "{{tool.result.stdout}}"
+        extra:
+          append: true
+        on_error: log
+```
 
 ## What you can pipe to
 
 The `to` field accepts any tool the daemon can dispatch:
 
-- **Native modules**: `filesystem.write`, `memory.remember`,
+- **Native modules**: `filesystem.write`, `filesystem.edit`,
   `database.query`, `http.request`.
 - **MCP tools**: any tool exposed by a connected MCP server,
   by its full id.
-- **Sub-agents**: `agent_spawn.agent` (not `agent_spawn.spawn`).
+
+When the destination fails, `on_error` decides: `log` (the default) writes a
+`hook: pipe action failed` line in the daemon log, `ignore` drops
+it silently, `raise` passes the error on instead of swallowing it.
 
 The pipe's `to:` is a fixed string in the app's own YAML - never
 templated from agent or tool output - so it isn't something the
@@ -216,9 +230,8 @@ middleware. **Around a tool call** → hooks. They compose, not compete.
   store-after-fetch the daemon's responsibility.
 
 The pattern matters because the agent **cannot forget** the
-chained step. A pipe that writes audit logs runs every time;
-relying on the system prompt to tell the agent "always log
-after Bash" loses about 5-10% of the time.
+chained step. A pipe that writes audit logs runs every time,
+which a line in the system prompt cannot promise.
 
 ## Going further
 

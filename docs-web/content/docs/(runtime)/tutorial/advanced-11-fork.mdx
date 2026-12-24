@@ -38,10 +38,24 @@ the other.
 
 ## How to fork
 
-In the TideRT UI, use **Fork session** (or the equivalent
-session menu action) on an existing chat. You get a new session
-that starts with a copy of the parent's history up to that
-point. From then on parent and fork evolve independently.
+Call the fork endpoint on an existing session. With the
+developer API:
+
+```bash
+curl -X POST https://your-runtime/v1/conversations/$CONVERSATION/fork \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"title": "Try option B"}'
+```
+
+Add `"before_seq": 24` to fork from an earlier point: the fork
+keeps the events before that `seq` (a message's `seq`) and drops
+the rest. On a local runtime the same call is
+`POST /api/apps/{app_id}/sessions/{session_id}/fork`, with
+`?before_seq=24` in the query.
+
+You get a new session that starts with a copy of the parent's
+history up to that point. From then on parent and fork evolve
+independently.
 
 ## Live transcript
 
@@ -63,8 +77,9 @@ color is purple")` before replying.
 
 ### Step 2 - fork
 
-`message_count: 3` = the system prompt + the one user message
-+ the one assistant reply that existed at fork time.
+The fork call answers with the new `session_id`, its title
+(`Fork of …`), `events_copied`, and `message_count`: the user
+and assistant messages copied, here 2.
 
 ### Step 3 - the fork remembers
 
@@ -101,24 +116,26 @@ the moment the fork happens.
 
 ## What gets forked
 
-The fork copies **all** session-scoped state:
+The fork copies the parent's event log, up to `before_seq` when
+it is given. Everything the session keeps as events comes with
+it:
 
-- Message history (every turn so far)
+- Message history and tool calls
 - Memory state (goal, todos, facts)
-- Workspace contents (every file the agent wrote)
-- Per-session widget state
-- Per-session approval queue (resolved approvals stay; pending
-  approvals are dropped because they belong to the parent's
-  paused agent loop)
 - Token / cost counters, carried over from the copied history - a
   fork starts showing the same running total its parent had at
-  the fork point, not zero, since the same historical usage
-  events are what it's computed from
+  the fork point, not zero
 
-What does **not** get copied: per-app shared state (the rag
-knowledge base, the shared queue, channel subscriptions). Two
-forks of the same parent see the same shared state, but
-neither sees the other's changes to it.
+The workspace depends on the app's workdir. With
+`workdir_mode: auto`, where each session has its own folder,
+the fork gets a new folder with a copy of the parent's files.
+With a fixed workdir, parent and fork share the same folder:
+a file one of them writes, the other sees.
+
+Per-app state is not session state and is never copied: the
+knowledge base, the shared queue, channel subscriptions. Parent
+and fork both use the one copy, so a change made from either
+side is seen by both.
 
 ## Compose with other primitives
 
@@ -130,8 +147,7 @@ conversation from the fork point.
 
 ## Persistence
 
-Forks are **persisted to the database** alongside their
-parents. They show up in `GET /api/apps/{app_id}/sessions` for the
+Forks are stored like any other session. They show up in `GET /api/apps/{app_id}/sessions` for the
 same app and the same user, like any other session. There's no
 automatic expiry or cleanup of old forks - they stick around until
 explicitly removed.
@@ -145,7 +161,7 @@ For test scaffolding or manual cleanup,
 - The full session API surface (create, send, fork, compact,
   abort, delete):
   [API integration](/docs/language/api-integration).
-- The companion **`compact_session`** call that runs context
+- The companion **compact** call (`POST /v1/conversations/{id}/compact`) that runs context
   compaction on a session without forking - useful when a
   long thread needs to shrink in place:
   [Context management](/docs/language/context-management).

@@ -74,7 +74,10 @@ func resolvePath(path string, p Payload) (any, bool) {
 			b, _ := json.Marshal(p.ToolResult)
 			return string(b), true
 		}
-		return walk(p.ToolResult, parts[2:])
+		if v, ok := walk(p.ToolResult, parts[2:]); ok {
+			return v, true
+		}
+		return walk(toolOutput(p.ToolResult), parts[2:])
 	case "params":
 		if len(parts) == 2 {
 			b, _ := json.Marshal(p.ToolArgs)
@@ -131,4 +134,17 @@ func stringify(v any) string {
 		return string(b)
 	}
 	return fmt.Sprintf("%v", v)
+}
+
+func toolOutput(result map[string]any) any {
+	text, _ := result["text"].(string)
+	text = strings.TrimSpace(text)
+	if text == "" || (text[0] != '{' && text[0] != '[') {
+		return nil
+	}
+	var out any
+	if json.Unmarshal([]byte(text), &out) != nil {
+		return nil
+	}
+	return out
 }

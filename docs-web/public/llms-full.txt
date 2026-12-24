@@ -7674,9 +7674,7 @@ Three backends are supported via `agents[].brain.backend`:
 - `openai_compat` - any OpenAI-compatible `/v1` endpoint
   (OpenAI, DeepSeek, Groq, Mistral, Together, Ollama, vLLM, LM Studio,
   OpenRouter, Cerebras, Perplexity, Fireworks, xAI, Gemini, ...).
-- `anthropic` - Anthropic SDK (also accepts the `claude-code` API-key
-  alias for Claude Code OAuth tokens, see
-  [llm_provider module](/docs/reference/modules/llm_provider)).
+- `anthropic` - Anthropic SDK.
 - `github_copilot` - uses your GitHub Copilot subscription.
 
 Tool schemas always go out through the API's native `tools=`
@@ -7783,7 +7781,7 @@ nested under anything.
 | `reasoning_effort` | Forwarded verbatim to the provider (`minimal`/`low`/`medium`/`high` on OpenAI reasoning models; other providers vary) - only the default a fresh session starts with, a live session can override it. |
 | `timeout` | Per-call timeout, seconds. |
 | `context` | Brain-level context window policy. |
-| `fallback` | A full nested `Brain` the runtime switches to, for the rest of the turn, the moment this one fails with a billing/quota error - see [Brain fallback](/docs/tutorial/advanced-06-fallback). |
+| `fallback` | A full nested `Brain` the runtime switches to, for the rest of the turn, at once when this one fails with a billing/quota error, and after two retries when its provider keeps refusing (rate limit, overload, outage) - see [Brain fallback](/docs/tutorial/advanced-06-fallback). |
 | `vision`, `image_detail`, `max_images_per_turn` | Multimodal image input controls. |
 
 ### Where the model runs: directly, or through your gateway
@@ -12459,14 +12457,6 @@ brain:
   config:
     api_key: "{{secret.ANTHROPIC_API_KEY}}"
 
-# Anthropic via Claude Code OAuth
-brain:
-  provider: anthropic
-  model: claude-sonnet-4-5
-  backend: anthropic
-  config:
-    api_key: "claude-code"          # alias - reads ~/.claude/.credentials.json
-
 # Groq (fast inference)
 brain:
   provider: groq
@@ -14987,7 +14977,7 @@ Every condition and its parameters (required ones marked **·**):
 | `turn_count` | **·**`threshold` (int), `every` (int) | `turn == threshold`; with `every`, `turn ≥ threshold && turn % every == 0`. |
 | `tool_calls` | **·**`threshold` (int) | Tool calls so far ≥ `threshold`. |
 | `message_count` | **·**`threshold` (int) | Messages so far ≥ `threshold`. |
-| `tool_name` | **·**`match` (string or list) | The invoked tool matches. Glob: `*`, `?`, and `a\|b\|c` alternation. |
+| `tool_name` | **·**`match` (string or list) | The invoked tool matches, by its full name (`bash.run`, `context_builder.background_run`). Glob: `*`, `?`, and `a\|b\|c` alternation. |
 | `tool_failed` | — | The tool that just ran errored. |
 | `content_contains` | **·**`keyword` (string) | `keyword` is a substring of the model text, the user message, the tool's `command` arg, or the tool error. |
 | `error_type` | **·**`match` (regex) | The error type matches the regex. |
@@ -19468,33 +19458,29 @@ Source: https://tidert.dev/docs/tutorial/advanced-06-fallback
 
 **Brain fallback** is the answer. Each agent's brain can declare a
 `fallback:` block - a complete second brain config - that the
-runtime swaps to the moment the primary fails with a billing
-error. The fallback is typically a different provider entirely (a
+runtime swaps to when the primary cannot be billed, or keeps
+refusing. The fallback is typically a different provider entirely (a
 free local model, a backup API key, a cheaper plan), so the
 session keeps running.
 
 ## When the failover triggers
 
-The runtime swaps to the fallback brain on **billing-class errors
-only** - the primary's error message matching any of `insufficient`,
-`quota`, `balance`, `billing`, `payment`, `402`, `exceeded your
-current quota`, or `budget`. Everything else takes its normal path
-instead of triggering a fallback:
+The runtime swaps to the fallback brain in two cases:
 
-- **Rate limits** (429, "too many requests") get retried against
-  the *primary* with exponential backoff - a rate limit clears on
-  its own, so there's nothing to fail over to.
-- **Auth errors** (401, invalid API key), **configuration errors**
-  (unknown model, bad request shape), and **context-overflow**
-  errors fail immediately, with no retry and no fallback - these
-  are all cases where the fallback brain would fail identically
-  (a bad key stays bad, an unknown model stays unknown).
+- **Billing errors, at once.** The primary's error matches any of
+  `insufficient`, `quota`, `balance`, `billing`, `payment`, `402`,
+  `exceeded your current quota`, or `budget`: waiting would not
+  help, so the switch happens on the first failure.
+- **A provider that keeps refusing, after two retries.** Rate
+  limits (429), overload and outages (503, provider errors) are
+  first retried against the *primary* with backoff; if the
+  primary still refuses after two retries, the turn moves to the
+  fallback.
 
-The intent is narrow: this failover is for **soft-fail billing
-situations**, not disaster recovery. For DR you want a different
-mechanism (a load balancer, a multi-region daemon, a circuit
-breaker). For "the account ran out of credit", brain fallback is
-exactly the right shape.
+Everything else takes its normal path: **auth errors** (401,
+invalid API key), **configuration errors** (unknown model, bad
+request shape) and **context-overflow** errors never trigger the
+fallback.
 
 ## The YAML
 
@@ -19517,7 +19503,7 @@ agents:
         model: claude-haiku-4-5
         backend: anthropic
         config:
-          api_key: claude-code               # uses the local OAuth file
+          api_key: "{{secret.ANTHROPIC_API_KEY}}"
         temperature: 0
         max_tokens: 64
 ```
@@ -19527,24 +19513,21 @@ agents:
 settings. Whatever it declares is what runs once it's switched to.
 
 The example above pairs DeepSeek (cheap, fast, sometimes runs dry)
-with Claude Haiku via the Claude Code OAuth alias (no extra key
-needed, billed against the local Claude Code subscription). A
-common alternative is **the same provider with a different key** -
+with Claude Haiku on its own key; set both with `tide secret set`.
+A common alternative is **the same provider with a different key** -
 your team's shared backup key takes over when the per-user key
 empties.
 
 ## What the runtime actually does
 
-Inside the turn's retry loop, the moment a call to the primary
-brain returns a billing-classified error - and only then - the
-runtime:
+Inside the turn's retry loop, when a call to the primary brain
+fails in one of the two cases above, the runtime:
 
-1. Logs the switch (`llm_billing_exhausted`, naming the primary and
-   the fallback).
+1. Logs the switch (`runtime: llm_fallback`, naming the primary,
+   the fallback and the error).
 2. Rebuilds the outgoing request around the fallback's provider,
    model, and backend (re-resolving its own API key for BYOK apps).
-3. Retries immediately - no backoff, since this isn't a transient
-   failure to wait out.
+3. Calls the fallback immediately, without waiting.
 
 This happens **at most once per turn**: if the fallback brain also
 fails, that failure takes its own normal path (retried if
@@ -19555,15 +19538,11 @@ fresh if the primary is still failing.
 
 ## Verified
 
-The switch itself is covered by a dedicated test at the exact
-boundary where the runtime hands a request to the LLM client: a
-fake client fails every call carrying the primary's model and
-succeeds on the fallback's, so the test proves the request was
-actually rebuilt around `fallback:` - not just retried against the
-same, still-broken primary - and that the switch happens with zero
-backoff delay. A second test confirms nothing changes for an agent
-that never declared a `fallback:` - the same billing error surfaces
-immediately, exactly as it did before this existed.
+With a primary whose endpoint always answers `402 Insufficient
+Balance` and a local Ollama model as the fallback, the reply comes
+from the fallback and the daemon log shows `runtime: llm_fallback`.
+With a primary that always answers `429`, the runtime retries it,
+then switches, and the reply again comes from the fallback.
 
 ## Picking the right fallback
 
@@ -19589,7 +19568,8 @@ fallback:
 **Cheaper model, same provider.** The primary is a flagship
 model; the fallback is the cheapest model on the same provider.
 If billing fails (rare but possible), at least the session
-keeps running with reduced quality.
+keeps running with reduced quality. It does not help with a rate
+limit or an outage, which hit every model of the provider.
 
 ```yaml
 fallback:
@@ -19622,25 +19602,18 @@ against provider failures. The full stack:
 | Layer                    | Catches                                                | Lives in              |
 |--------------------------|--------------------------------------------------------|-----------------------|
 | Daemon retry loop        | Rate limits and other transient failures - exponential backoff against the *same* brain | The turn's own retry loop |
-| **Brain fallback**       | **Billing / quota / payment errors**                   | **`brain.fallback` in YAML** |
+| **Brain fallback**       | **Billing errors at once; rate limits and outages after two retries** | **`brain.fallback` in YAML** |
 | Capability deny          | Action-level rejection (not LLM-related)               | Capability gate 4      |
 | Session-level abort       | User-triggered or daemon-triggered cancellation        | `/sessions/{sid}/abort` |
 
-Each layer handles a distinct failure class. They don't
-substitute for each other - brain fallback won't help on a
-rate limit; the retry loop won't help on a drained billing account.
+The retry loop rides out short refusals; brain fallback takes
+over when the account is drained or the provider keeps refusing.
 
 ## Going further
 
 - The full agent brain reference, including the fallback schema:
   [Agents](/docs/language/agents).
-- The `claude-code` API key alias (used in the fallback
-  example to read from `~/.claude/.credentials.json` without
-  declaring a credential):
-  [llm_provider module](/docs/reference/modules/llm_provider).
-- For multi-app **call chaining** as a different kind of
-  resilience pattern (one app's output drives another):
-  [Composition](/docs/language/composition).
+- Model keys stored for an app: [Credentials](/docs/reference/runtime/credentials).
 
 
 ========================================================================
@@ -19684,11 +19657,13 @@ usual; the pipe is invisible to the LLM.
 
 ## The YAML
 
-Save as `pipe-bot.yaml`. After **every** Bash call, the daemon
+Save as `pipe-bot/app.yaml`. After **every** Bash call, the daemon
 auto-writes the result to `audit-log.txt` in the workspace.
 The agent runs Bash; it does not need to call Write.
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: pipe-bot
   name: Pipe Bot
@@ -19758,45 +19733,57 @@ Sample transcript:
 Done. Output: `hello pipe demo`
 ```
 
-`tool_calls_count: 1` (only the Bash call - the pipe doesn't
-count as an agent tool call).
-
-After the turn, the workspace API returns `audit-log.txt` with
-the auto-written content:
+The session shows one tool call, the Bash one: the pipe is not
+an agent tool call. After the turn, `audit-log.txt` is in the
+session's workspace:
 
 ```json
-{
-  "stdout": "hello pipe demo\n",
-  "stderr": "",
-  "exit_code": 0,
-  "cwd": "/home/user/.tide/workdirs/pipe-bot/<user>/<session>",
-  "shell": "sh",
-  "duration_ms": 6
-}
+{"error":"","status":"completed","text":"{\n  \"stdout\": \"hello pipe demo\",\n  \"stderr\": \"\",\n  \"exit_code\": 0,\n  \"cwd\": \".\",\n  \"shell\": \"bash\",\n  \"duration_ms\": 3\n}"}
 ```
 
-The full bash result object landed in the file because
-`{{tool.result}}` serialises the whole object. For a clean
-stdout-only audit you narrow with a path:
+`{{tool.result}}` is the whole result: its `status`, its `error`
+and, in `text`, what the tool returned. For a clean stdout-only
+audit you name the field:
 
 ```yaml
 content: "{{tool.result.stdout}}"
 ```
 
-The dotted path walks the result object field by field
-(`tool_result.stdout`) and emits just that value. Combine with
-`extra: {append: true}` (if the destination tool supports it) to
-accumulate logs across multiple Bash calls in the same file.
+A dotted path reads a field of the tool's output when that output
+is JSON, as Bash's is, and the file then holds just
+`hello pipe demo`. `{{tool.result.status}}`,
+`{{tool.result.error}}` and `{{tool.result.text}}` read the
+result itself.
+
+`filesystem.write` replaces the file each time. To accumulate
+one line per Bash call, pipe to `filesystem.edit` with
+`append: true` instead (grant `edit` too). It appends to a file
+that already exists, so create `audit-log.txt` once first:
+
+```yaml
+      action:
+        type: pipe
+        to: filesystem.edit
+        map:
+          path: "audit-log.txt"
+          new_string: "{{tool.result.stdout}}"
+        extra:
+          append: true
+        on_error: log
+```
 
 ## What you can pipe to
 
 The `to` field accepts any tool the daemon can dispatch:
 
-- **Native modules**: `filesystem.write`, `memory.remember`,
+- **Native modules**: `filesystem.write`, `filesystem.edit`,
   `database.query`, `http.request`.
 - **MCP tools**: any tool exposed by a connected MCP server,
   by its full id.
-- **Sub-agents**: `agent_spawn.agent` (not `agent_spawn.spawn`).
+
+When the destination fails, `on_error` decides: `log` (the default) writes a
+`hook: pipe action failed` line in the daemon log, `ignore` drops
+it silently, `raise` passes the error on instead of swallowing it.
 
 The pipe's `to:` is a fixed string in the app's own YAML - never
 templated from agent or tool output - so it isn't something the
@@ -19861,9 +19848,8 @@ middleware. **Around a tool call** → hooks. They compose, not compete.
   store-after-fetch the daemon's responsibility.
 
 The pattern matters because the agent **cannot forget** the
-chained step. A pipe that writes audit logs runs every time;
-relying on the system prompt to tell the agent "always log
-after Bash" loses about 5-10% of the time.
+chained step. A pipe that writes audit logs runs every time,
+which a line in the system prompt cannot promise.
 
 ## Going further
 
@@ -19900,11 +19886,15 @@ The core operating modes:
 
 | Mode               | Call shape                                        | Returns                            |
 |--------------------|---------------------------------------------------|------------------------------------|
-| Launch             | `background_run(name="Bash", params={...})`         | `{task_id, status: "running"}`     |
-| Status check       | `background_run(task_id="abc")`                   | `{task_id, status, elapsed_seconds}` |
-| Wait for one       | `background_run(task_id="abc", wait=true, timeout=30)` | `{task_id, status, result}`   |
-| Cancel             | `background_run(task_id="abc", cancel=true)`      | `{cancelled: true}`                |
-| List all           | `background_run(list_tasks=true)`                 | List of every active task          |
+| Launch             | `background_run(name="bash.run", params={...})`   | `{task_id, state: "running", note}`, or the finished result if the tool ends within 2 seconds |
+| Status check       | `background_run(task_id="abc")`                   | `{task_id, name, state, started_at_unix, log}` |
+| Wait for one       | `background_run(task_id="abc", wait=true, timeout=30)` | the status plus `result`, the tool's own output |
+| Cancel             | `background_run(task_id="abc", cancel=true)`      | `{cancelled: "abc"}`               |
+| List all           | `background_run(list_tasks=true)`                 | `{tasks: [...]}`, this session's tasks |
+
+`wait=true` needs a `task_id`: launching and waiting are two
+calls. A launch with `wait=true` is refused with
+`background_run wait: 'task_id' is required`.
 
 The launch mode is the canonical "fire and continue" pattern.
 Wait + status give the agent the building blocks for any flow
@@ -19918,11 +19908,11 @@ background command:
 |------|------------|--------|
 | Signal | `background_run(task_id="abc", signal="SIGTERM")` | Sends `SIGTERM` or `SIGINT` (also accepts `"TERM"`/`"15"`, `"INT"`/`"2"`) to the process tree instead of a hard kill. |
 | Stdin | `background_run(task_id="abc", stdin="y\n")` | Feeds text into the running process's stdin - for a task that prompts interactively after launch. |
-| Watch loop | `background_run(command="tail -f app.log", watch=true, interval=2, until="ready")` | Re-runs `command` on a poll interval and streams output back, until the output matches `until` (a regex) or the task is cancelled. |
+| Watch loop | `background_run(command="curl -s localhost:8080/health", watch=true, interval=2, until="ok")` | Re-runs `command` every `interval` seconds as a background task. With `until` (plain text, not a regex), the call waits up to `timeout` seconds (300 by default) for that text and returns the matching output; otherwise it returns the `task_id`. |
 
 ## The YAML
 
-Save as `bg-bot.yaml`. The agent gets `bash.run` (gated normally,
+Save as `bg-bot/app.yaml`. The agent gets `bash.run` (gated normally,
 so it needs a `grant` row) plus the always-available
 `background_run` primitive - meta-tools like it bypass the gate
 chain entirely (`meta_tool_bypass`, see
@@ -19931,6 +19921,8 @@ so they can't be restricted via `grant`/`deny` either. The row
 below is harmless but not load-bearing.
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: bg-bot
   name: Background Bot
@@ -19954,9 +19946,9 @@ agents:
       max_tokens: 300
     system_prompt: |
       You can launch long-running shell commands in the background
-      using background_run(name='Bash', params={...}, wait=true).
-      Setting wait=true blocks until completion. Reply concisely
-      with the captured output.
+      with background_run(name='bash.run', params={...}), then wait
+      for one with background_run(task_id=..., wait=true). Reply
+      concisely with the captured output.
 
 tools:
   modules:
@@ -19973,27 +19965,24 @@ tools:
 
 ## Live transcript
 
-The user asks the agent to run a 2-second sleep + echo in
-background and wait for the output. Real session captured:
+The agent runs `sleep 4 && echo COMPLETED_AFTER_4S` in the
+background. The tool results recorded in the session, on v0.6.0:
 
 ```text
-> Run this in background and wait for completion:
-  bash -c "sleep 2 && echo COMPLETED_AFTER_2S".
-  Use background_run with wait=true.
+background_run(name="bash.run", params={command: ...})
+  → {"state": "running", "task_id": "e94a89e4-…", "note": "started — still running after the start-up window, …"}
 
-Done! The background task completed successfully with:
-- Exit code: 0
-- Stdout: COMPLETED_AFTER_2S
-- Duration: ~2.3 seconds
+background_run(task_id="e94a89e4-…")
+  → {"name": "bash.run", "state": "running", "started_at_unix": 1798085330, "task_id": "e94a89e4-…"}
+
+background_run(task_id="e94a89e4-…", wait=true, timeout=30)
+  → {"log": "COMPLETED_AFTER_4S\n", "result": "{\"stdout\": \"COMPLETED_AFTER_4S\", \"exit_code\": 0, …}", "state": …}
 ```
 
-The session log shows **three tool calls** (`tool_calls_count: 3`):
-
-The agent followed the right pattern: launch → wait →
-fetch-output. The model figured out by itself that it needed a
-final `Bash(task_id=...)` to actually grab stdout - the
-`background_run` wait mode returns task metadata, not the stdout
-of the underlying tool.
+The launch comes back as soon as the start-up window (2 seconds,
+`settle_seconds`) is over; a command that ends inside it comes
+back finished. `wait` returns the tool's own output in `result`,
+so no extra call is needed to read stdout.
 
 ## Why decouple
 
@@ -20012,26 +20001,24 @@ in milliseconds and can:
   status." The user keeps chatting; later they ask "is it
   done?" and the agent calls
   `background_run(task_id="abc")` to check.
-- **Spawn one task that **survives** turn boundaries**. A long
-  analysis can outlive the conversation that started it; the
-  task_id is the handle.
+- **Keep a task across turns**. A task launched in one turn
+  keeps running into the next ones; the task_id is the handle.
 
 ## Cancellation and listing
 
-The agent (or a hook) can call:
-
-Cancellation is **cooperative** for module actions but **hard**
-for shell - a Bash background task gets a real `SIGKILL` if it
-doesn't terminate within a 3-second grace period after the
-cancellation signal. The session-end abort path also cancels every
-task that's still alive at the moment the session closes.
+`cancel=true` kills a Bash task and the processes it started
+with `SIGKILL`, at once. For a graceful stop, send `signal="SIGTERM"`
+or `signal="SIGINT"` first. Interrupting the session
+(`POST /sessions/{sid}/abort`) also cancels every background task
+of that session that is still running.
 
 ## Compose with hooks
 
-`background_run` pairs cleanly with hooks. A
-`tool_end` hook on the launch mode can auto-record the
-task_id into memory; a periodic hook can poll every active
-background task and notify when one completes.
+`background_run` pairs with hooks. A `tool_end` hook can record
+each task_id into memory. The hook matches the tool's full name,
+`context_builder.background_run`, and fires after every
+`background_run` call (launch, status, wait), so a status call
+records its task_id too.
 
 ```yaml
 runtime:
@@ -20040,7 +20027,7 @@ runtime:
       "on": tool_end
       condition:
         type: tool_name
-        match: background_run
+        match: context_builder.background_run
       action:
         type: pipe
         to: memory.remember
@@ -20097,10 +20084,12 @@ fan-out.
 
 ## The YAML
 
-Save as `parallel-bot.yaml`. The agent gets `bash.run` plus
+Save as `parallel-bot/app.yaml`. The agent gets `bash.run` plus
 the `run_parallel` primitive.
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: parallel-bot
   name: Parallel Bot
@@ -20151,40 +20140,32 @@ callable.
 
 ## What the call looks like
 
-The user asks the agent to fire three Bash echoes in parallel:
-
-```text
-> Use run_parallel to fire THREE Bash calls at once:
-  echo ONE, echo TWO, echo THREE. Then list each output.
-```
-
-The agent makes a single tool call - `tool_calls_count: 1` from its
-own perspective, even though three Bash processes actually run:
+The agent makes a single tool call, even though three Bash
+processes run. Two of them take 2 seconds, the third fails:
 
 ```json
 run_parallel(tasks=[
-  {"tool": "bash.run", "args": {"command": "echo ONE"}},
-  {"tool": "bash.run", "args": {"command": "echo TWO"}},
-  {"tool": "bash.run", "args": {"command": "echo THREE"}}
+  {"tool": "bash.run", "args": {"command": "sleep 2; echo ONE"}},
+  {"tool": "bash.run", "args": {"command": "sleep 2; echo TWO"}},
+  {"tool": "bash.run", "args": {"command": "exit 3"}}
 ])
 ```
+
+The result, as recorded on v0.6.0 (Bash's output shortened):
 
 ```json
 {
   "results": [
-    { "name": "bash.run", "status": "completed", "content": "ONE\n" },
-    { "name": "bash.run", "status": "completed", "content": "TWO\n" },
-    { "name": "bash.run", "status": "completed", "content": "THREE\n" }
+    { "name": "bash.run", "status": "completed", "content": "{\"stdout\": \"ONE\", \"exit_code\": 0, …}" },
+    { "name": "bash.run", "status": "completed", "content": "{\"stdout\": \"TWO\", \"exit_code\": 0, …}" },
+    { "name": "bash.run", "status": "errored", "error": "tool=bash.run: exit code 3", "content": "{\"stdout\": \"\", \"exit_code\": 3, …}" }
   ]
 }
 ```
 
-All three ran concurrently - the runtime doesn't wait for `echo
-ONE` to finish before starting `echo TWO`. For three near-instant
-echoes the wall-clock difference against running them one at a
-time is negligible; the win compounds with slower calls (a handful
-of HTTP requests, several file reads) where the batch takes roughly
-as long as the *slowest* single call instead of the sum of all of
+The whole call took 2 seconds, not 4: the runtime does not wait
+for one command before starting the next, so the batch takes
+about as long as its *slowest* call instead of the sum of all of
 them.
 
 ## Anatomy of the result
@@ -20205,7 +20186,9 @@ mirrors the input list **in order**:
   alias used to call it)
 - **`status`** - `"completed"` or `"errored"`
 - **`error`** - present only when `status` is `"errored"`
-- **`content`** - the tool's text output, present when there is any
+- **`content`** - the tool's own output, present when there is
+  any (for `bash.run`, its JSON object with `stdout`, `stderr`
+  and `exit_code`)
 
 There's no separate aggregate summary (no total/succeeded/failed
 counts, no elapsed-time field) - the agent checks `status` on each
@@ -20299,10 +20282,24 @@ the other.
 
 ## How to fork
 
-In the TideRT UI, use **Fork session** (or the equivalent
-session menu action) on an existing chat. You get a new session
-that starts with a copy of the parent's history up to that
-point. From then on parent and fork evolve independently.
+Call the fork endpoint on an existing session. With the
+developer API:
+
+```bash
+curl -X POST https://your-runtime/v1/conversations/$CONVERSATION/fork \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"title": "Try option B"}'
+```
+
+Add `"before_seq": 24` to fork from an earlier point: the fork
+keeps the events before that `seq` (a message's `seq`) and drops
+the rest. On a local runtime the same call is
+`POST /api/apps/{app_id}/sessions/{session_id}/fork`, with
+`?before_seq=24` in the query.
+
+You get a new session that starts with a copy of the parent's
+history up to that point. From then on parent and fork evolve
+independently.
 
 ## Live transcript
 
@@ -20324,8 +20321,9 @@ color is purple")` before replying.
 
 ### Step 2 - fork
 
-`message_count: 3` = the system prompt + the one user message
-+ the one assistant reply that existed at fork time.
+The fork call answers with the new `session_id`, its title
+(`Fork of …`), `events_copied`, and `message_count`: the user
+and assistant messages copied, here 2.
 
 ### Step 3 - the fork remembers
 
@@ -20362,24 +20360,26 @@ the moment the fork happens.
 
 ## What gets forked
 
-The fork copies **all** session-scoped state:
+The fork copies the parent's event log, up to `before_seq` when
+it is given. Everything the session keeps as events comes with
+it:
 
-- Message history (every turn so far)
+- Message history and tool calls
 - Memory state (goal, todos, facts)
-- Workspace contents (every file the agent wrote)
-- Per-session widget state
-- Per-session approval queue (resolved approvals stay; pending
-  approvals are dropped because they belong to the parent's
-  paused agent loop)
 - Token / cost counters, carried over from the copied history - a
   fork starts showing the same running total its parent had at
-  the fork point, not zero, since the same historical usage
-  events are what it's computed from
+  the fork point, not zero
 
-What does **not** get copied: per-app shared state (the rag
-knowledge base, the shared queue, channel subscriptions). Two
-forks of the same parent see the same shared state, but
-neither sees the other's changes to it.
+The workspace depends on the app's workdir. With
+`workdir_mode: auto`, where each session has its own folder,
+the fork gets a new folder with a copy of the parent's files.
+With a fixed workdir, parent and fork share the same folder:
+a file one of them writes, the other sees.
+
+Per-app state is not session state and is never copied: the
+knowledge base, the shared queue, channel subscriptions. Parent
+and fork both use the one copy, so a change made from either
+side is seen by both.
 
 ## Compose with other primitives
 
@@ -20391,8 +20391,7 @@ conversation from the fork point.
 
 ## Persistence
 
-Forks are **persisted to the database** alongside their
-parents. They show up in `GET /api/apps/{app_id}/sessions` for the
+Forks are stored like any other session. They show up in `GET /api/apps/{app_id}/sessions` for the
 same app and the same user, like any other session. There's no
 automatic expiry or cleanup of old forks - they stick around until
 explicitly removed.
@@ -20406,7 +20405,7 @@ For test scaffolding or manual cleanup,
 - The full session API surface (create, send, fork, compact,
   abort, delete):
   [API integration](/docs/language/api-integration).
-- The companion **`compact_session`** call that runs context
+- The companion **compact** call (`POST /v1/conversations/{id}/compact`) that runs context
   compaction on a session without forking - useful when a
   long thread needs to shrink in place:
   [Context management](/docs/language/context-management).
@@ -20500,9 +20499,19 @@ servers:
     url: https://mcp.example.com/mcp
 ```
 
-For production, keep secrets in the
-[credentials vault](/docs/reference/runtime/credentials)
-(`credential:` block on the server entry).
+Keep the secret values out of the YAML: set them with
+`tide secret set <app_id> GITHUB_TOKEN`, and `{{secret.GITHUB_TOKEN}}`
+in `env` passes the value to the server's process. For a server
+that signs in its users with OAuth, the server entry takes an
+`auth:` block instead, described in the
+[mcp module](/docs/reference/modules/mcp) reference.
+
+A local server starts in the runtime's own folder, and the
+runtime does not pass variables that change how a program loads
+its code (`PYTHONPATH`, `PYTHONHOME`, `LD_*`, ...), even when
+`env` declares them. Give the script by its absolute path, or
+install the package where its interpreter finds it, so that
+`python -m my_mcp_server` works.
 
 ## The agent's view
 

@@ -252,14 +252,6 @@ brain:
   config:
     api_key: "{{secret.ANTHROPIC_API_KEY}}"
 
-# Anthropic via Claude Code OAuth
-brain:
-  provider: anthropic
-  model: claude-sonnet-4-5
-  backend: anthropic
-  config:
-    api_key: "claude-code"          # alias - reads ~/.claude/.credentials.json
-
 # Groq (fast inference)
 brain:
   provider: groq

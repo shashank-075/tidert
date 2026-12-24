@@ -35,10 +35,12 @@ fan-out.
 
 ## The YAML
 
-Save as `parallel-bot.yaml`. The agent gets `bash.run` plus
+Save as `parallel-bot/app.yaml`. The agent gets `bash.run` plus
 the `run_parallel` primitive.
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: parallel-bot
   name: Parallel Bot
@@ -89,40 +91,32 @@ callable.
 
 ## What the call looks like
 
-The user asks the agent to fire three Bash echoes in parallel:
-
-```text
-> Use run_parallel to fire THREE Bash calls at once:
-  echo ONE, echo TWO, echo THREE. Then list each output.
-```
-
-The agent makes a single tool call - `tool_calls_count: 1` from its
-own perspective, even though three Bash processes actually run:
+The agent makes a single tool call, even though three Bash
+processes run. Two of them take 2 seconds, the third fails:
 
 ```json
 run_parallel(tasks=[
-  {"tool": "bash.run", "args": {"command": "echo ONE"}},
-  {"tool": "bash.run", "args": {"command": "echo TWO"}},
-  {"tool": "bash.run", "args": {"command": "echo THREE"}}
+  {"tool": "bash.run", "args": {"command": "sleep 2; echo ONE"}},
+  {"tool": "bash.run", "args": {"command": "sleep 2; echo TWO"}},
+  {"tool": "bash.run", "args": {"command": "exit 3"}}
 ])
 ```
+
+The result, as recorded on v0.6.0 (Bash's output shortened):
 
 ```json
 {
   "results": [
-    { "name": "bash.run", "status": "completed", "content": "ONE\n" },
-    { "name": "bash.run", "status": "completed", "content": "TWO\n" },
-    { "name": "bash.run", "status": "completed", "content": "THREE\n" }
+    { "name": "bash.run", "status": "completed", "content": "{\"stdout\": \"ONE\", \"exit_code\": 0, …}" },
+    { "name": "bash.run", "status": "completed", "content": "{\"stdout\": \"TWO\", \"exit_code\": 0, …}" },
+    { "name": "bash.run", "status": "errored", "error": "tool=bash.run: exit code 3", "content": "{\"stdout\": \"\", \"exit_code\": 3, …}" }
   ]
 }
 ```
 
-All three ran concurrently - the runtime doesn't wait for `echo
-ONE` to finish before starting `echo TWO`. For three near-instant
-echoes the wall-clock difference against running them one at a
-time is negligible; the win compounds with slower calls (a handful
-of HTTP requests, several file reads) where the batch takes roughly
-as long as the *slowest* single call instead of the sum of all of
+The whole call took 2 seconds, not 4: the runtime does not wait
+for one command before starting the next, so the batch takes
+about as long as its *slowest* call instead of the sum of all of
 them.
 
 ## Anatomy of the result
@@ -143,7 +137,9 @@ mirrors the input list **in order**:
   alias used to call it)
 - **`status`** - `"completed"` or `"errored"`
 - **`error`** - present only when `status` is `"errored"`
-- **`content`** - the tool's text output, present when there is any
+- **`content`** - the tool's own output, present when there is
+  any (for `bash.run`, its JSON object with `stdout`, `stderr`
+  and `exit_code`)
 
 There's no separate aggregate summary (no total/succeeded/failed
 counts, no elapsed-time field) - the agent checks `status` on each

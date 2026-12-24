@@ -57,7 +57,7 @@ nested under anything.
 | `reasoning_effort` | Forwarded verbatim to the provider (`minimal`/`low`/`medium`/`high` on OpenAI reasoning models; other providers vary) - only the default a fresh session starts with, a live session can override it. |
 | `timeout` | Per-call timeout, seconds. |
 | `context` | Brain-level context window policy. |
-| `fallback` | A full nested `Brain` the runtime switches to, for the rest of the turn, the moment this one fails with a billing/quota error - see [Brain fallback](../tutorial/advanced-06-brain-fallback.md). |
+| `fallback` | A full nested `Brain` the runtime switches to, for the rest of the turn, at once when this one fails with a billing/quota error, and after two retries when its provider keeps refusing (rate limit, overload, outage) - see [Brain fallback](../tutorial/advanced-06-brain-fallback.md). |
 | `vision`, `image_detail`, `max_images_per_turn` | Multimodal image input controls. |
 
 ### Where the model runs: directly, or through your gateway
