@@ -24,6 +24,7 @@ import (
 	"github.com/tidert/tidert/gateway/internal/metrics"
 	"github.com/tidert/tidert/gateway/internal/models"
 	"github.com/tidert/tidert/gateway/internal/quota"
+	"github.com/tidert/tidert/gateway/internal/server/apiutil"
 	"github.com/tidert/tidert/gateway/internal/transcribe"
 	"github.com/tidert/tidert/gateway/internal/usage"
 )
@@ -129,6 +130,9 @@ func (h *AudioHandler) Transcriptions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resolved, modelEntry, dispatchErr := h.resolveAudio(r, model)
+	if apiutil.WriteIfUnavailable(w, dispatchErr) {
+		return
+	}
 	if dispatchErr != nil {
 		writeJSON(w, http.StatusNotFound, map[string]any{
 			"detail": map[string]any{

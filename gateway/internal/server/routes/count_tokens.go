@@ -14,6 +14,7 @@ import (
 	"github.com/tidert/tidert/gateway/internal/credentials"
 	"github.com/tidert/tidert/gateway/internal/models"
 	"github.com/tidert/tidert/gateway/internal/ratelimit"
+	"github.com/tidert/tidert/gateway/internal/server/apiutil"
 )
 
 type CountTokensHandler struct {
@@ -74,9 +75,12 @@ func (h *CountTokensHandler) CountTokens(w http.ResponseWriter, r *http.Request)
 	providerFallback := req.Provider
 	catalogRealModelID := ""
 	if h.Models != nil {
-		if m, merr := h.Models.Get(r.Context(), req.Alias); merr == nil {
+		m, merr := h.Models.Get(r.Context(), req.Alias)
+		if merr == nil {
 			providerFallback = m.ProviderSlug
 			catalogRealModelID = m.RealModelID
+		} else if apiutil.WriteIfUnavailable(w, merr) {
+			return
 		}
 	}
 	if providerFallback == "" {
@@ -88,6 +92,9 @@ func (h *CountTokensHandler) CountTokens(w http.ResponseWriter, r *http.Request)
 	switch providerFallback {
 	case "featherless", "moonshot":
 		creds, lerr := h.Credentials.ListActiveForProvider(r.Context(), providerFallback)
+		if apiutil.WriteIfUnavailable(w, lerr) {
+			return
+		}
 		if lerr != nil || len(creds) == 0 {
 			writeError(w, http.StatusNotFound, "no_credential", "no active credential for provider "+providerFallback)
 			return
@@ -95,6 +102,9 @@ func (h *CountTokensHandler) CountTokens(w http.ResponseWriter, r *http.Request)
 		resolved = creds[0]
 	default:
 		r, rerr := h.Credentials.ResolveForProvider(r.Context(), req.Alias, providerFallback)
+		if apiutil.WriteIfUnavailable(w, rerr) {
+			return
+		}
 		if rerr != nil {
 			writeError(w, http.StatusNotFound, "no_credential", rerr.Error())
 			return

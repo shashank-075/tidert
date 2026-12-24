@@ -69,11 +69,7 @@ func (h *DecisionsHandler) Decide(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	resolved, err := h.Registry.ResolveDecision(ctx, req.Model)
 	if err != nil {
-		if modal.IsUnsupported(err) {
-			writeJSON(w, http.StatusBadRequest, errPayload("model_unsupported", err.Error()))
-			return
-		}
-		writeJSON(w, http.StatusBadRequest, errPayload("model_resolve_failed", err.Error()))
+		writeResolveError(w, err)
 		return
 	}
 	if !reserveMedia(w, r, modelsOf(h.Models), req.Model, func(models.Model) models.Usage {

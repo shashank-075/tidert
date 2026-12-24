@@ -101,7 +101,10 @@ type planBlockInfo struct {
 
 type ctxKey int
 
-const routeBlockedByPlanKey ctxKey = 1
+const (
+	routeBlockedByPlanKey ctxKey = 1
+	lookupOutageKey       ctxKey = 2
+)
 
 type ChatHandler struct {
 	Content       ContentSink
@@ -392,7 +395,7 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// and dispatch against the first one that resolves cleanly. Lets
 	// clients survive a stale primary alias without round-tripping a
 	// 400.
-	if provider == "" || ctxOut.Value(routeBlockedByPlanKey) != nil {
+	if unroutable(provider, ctxOut) {
 		if len(req.Models) > 0 {
 			for _, alt := range req.Models {
 				alt = strings.TrimSpace(alt)
@@ -400,7 +403,7 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				altProvider, altModel, altResolved, altCtx := h.resolveModel(r, alt)
-				if altProvider == "" || altCtx.Value(routeBlockedByPlanKey) != nil {
+				if unroutable(altProvider, altCtx) {
 					continue
 				}
 				provider = altProvider
@@ -411,6 +414,11 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+	}
+	if h.refuseOnLookupOutage(w, r, ctxOut, provider, req.Model, resolvedModel, func(status int, code, message string) {
+		writeError(w, status, code, message)
+	}) {
+		return
 	}
 	if provider == "" {
 		writeError(w, http.StatusBadRequest, "invalid_model",
@@ -639,8 +647,11 @@ func applyOAuthHeaders(bfCtx *schemas.BifrostContext, parent context.Context) {
 
 func (h *ChatHandler) resolveModel(r *http.Request, requestedModel string) (schemas.ModelProvider, string, *models.Model, context.Context) {
 	ctx := r.Context()
+	var modelErr error
 	if h.Models != nil {
-		if m, err := h.Models.Get(ctx, requestedModel); err == nil {
+		m, err := h.Models.Get(ctx, requestedModel)
+		modelErr = err
+		if err == nil {
 			resolved := m
 			if h.Credentials != nil {
 				// Load-aware multi-route pick. When the alias resolves to
@@ -739,6 +750,7 @@ func (h *ChatHandler) resolveModel(r *http.Request, requestedModel string) (sche
 					return schemas.ModelProvider(m.ProviderSlug), realModel, &resolved, ctx
 				} else {
 					log.Warn().Err(cerr).Str("alias", requestedModel).Msg("credential resolve failed — falling back to env keys")
+					ctx = withLookupOutage(ctx, schemas.ModelProvider(m.ProviderSlug), cerr)
 				}
 			}
 			return schemas.ModelProvider(m.ProviderSlug), m.RealModelID, &resolved, ctx
@@ -750,7 +762,7 @@ func (h *ChatHandler) resolveModel(r *http.Request, requestedModel string) (sche
 			ctx = credentials.WithResolved(ctx, cred)
 		}
 	}
-	return provider, real, nil, ctx
+	return provider, real, nil, withLookupOutage(ctx, provider, modelErr)
 }
 
 func (h *ChatHandler) handleUnary(w http.ResponseWriter, r *http.Request, ctx *schemas.BifrostContext, req *schemas.BifrostChatRequest, started time.Time, resolved *models.Model, attr chatAttr, rawBody []byte, clientFallbacks []string) {
@@ -1714,8 +1726,9 @@ func (h *ChatHandler) tryAlternativeAlias(r *http.Request, alias string, rawBody
 	}
 	// Plan gate sentinel: resolveModel stashed a planBlockInfo if the
 	// alias was knocked out by FilterByCategory. We treat that as
-	// "skip" rather than "fail" so the next fallback gets a shot.
-	if v := ctxOut.Value(routeBlockedByPlanKey); v != nil {
+	// "skip" rather than "fail" so the next fallback gets a shot. An
+	// alias the database could not answer for is skipped too.
+	if unroutable(provider, ctxOut) {
 		return nil, nil, "", 0, nil, nil, false
 	}
 

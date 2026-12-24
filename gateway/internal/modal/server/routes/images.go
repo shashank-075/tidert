@@ -62,11 +62,7 @@ func (h *ImagesHandler) Generate(w http.ResponseWriter, r *http.Request) {
 
 	resolved, err := h.Registry.ResolveImage(upstreamCtx, req.Model)
 	if err != nil {
-		if modal.IsUnsupported(err) {
-			writeJSON(w, http.StatusBadRequest, errPayload("model_unsupported", err.Error()))
-			return
-		}
-		writeJSON(w, http.StatusBadRequest, errPayload("model_resolve_failed", err.Error()))
+		writeResolveError(w, err)
 		return
 	}
 
@@ -175,11 +171,7 @@ func (h *ImagesHandler) Edit(w http.ResponseWriter, r *http.Request) {
 
 	resolved, err := h.Registry.ResolveImageEditor(upstreamCtx, model)
 	if err != nil {
-		if modal.IsUnsupported(err) {
-			writeJSON(w, http.StatusBadRequest, errPayload("model_unsupported", err.Error()))
-			return
-		}
-		writeJSON(w, http.StatusBadRequest, errPayload("model_resolve_failed", err.Error()))
+		writeResolveError(w, err)
 		return
 	}
 

@@ -72,14 +72,14 @@ func (h *ChatHandler) Embeddings(w http.ResponseWriter, r *http.Request) {
 
 	requestedModel := req.Model
 	provider, model, resolvedModel, ctxOut := h.resolveModel(r, req.Model)
-	if provider == "" || ctxOut.Value(routeBlockedByPlanKey) != nil {
+	if unroutable(provider, ctxOut) {
 		for _, alt := range req.Models {
 			alt = strings.TrimSpace(alt)
 			if alt == "" {
 				continue
 			}
 			altProvider, altModel, altResolved, altCtx := h.resolveModel(r, alt)
-			if altProvider == "" || altCtx.Value(routeBlockedByPlanKey) != nil {
+			if unroutable(altProvider, altCtx) {
 				continue
 			}
 			provider = altProvider
@@ -90,6 +90,11 @@ func (h *ChatHandler) Embeddings(w http.ResponseWriter, r *http.Request) {
 			requestedModel = alt
 			break
 		}
+	}
+	if h.refuseOnLookupOutage(w, r, ctxOut, provider, req.Model, resolvedModel, func(status int, code, message string) {
+		writeError(w, status, code, message)
+	}) {
+		return
 	}
 	if provider == "" {
 		writeError(w, http.StatusBadRequest, "invalid_model",

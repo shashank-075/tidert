@@ -239,14 +239,14 @@ func (h *ChatHandler) Messages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	provider, model, resolvedModel, ctxOut := h.resolveModel(r, chatReq.Model)
-	if provider == "" || ctxOut.Value(routeBlockedByPlanKey) != nil {
+	if unroutable(provider, ctxOut) {
 		for _, alt := range chatReq.Models {
 			alt = strings.TrimSpace(alt)
 			if alt == "" {
 				continue
 			}
 			altProvider, altModel, altResolved, altCtx := h.resolveModel(r, alt)
-			if altProvider == "" || altCtx.Value(routeBlockedByPlanKey) != nil {
+			if unroutable(altProvider, altCtx) {
 				continue
 			}
 			provider = altProvider
@@ -257,6 +257,11 @@ func (h *ChatHandler) Messages(w http.ResponseWriter, r *http.Request) {
 			requestedModel = alt
 			break
 		}
+	}
+	if h.refuseOnLookupOutage(w, r, ctxOut, provider, chatReq.Model, resolvedModel, func(status int, _, message string) {
+		writeAnthropicError(w, status, "api_error", message)
+	}) {
+		return
 	}
 	if provider == "" {
 		writeAnthropicError(w, http.StatusBadRequest, "invalid_request_error",

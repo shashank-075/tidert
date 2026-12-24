@@ -2,10 +2,12 @@ package modal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/tidert/tidert/gateway/internal/credentials"
+	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/models"
 )
 
@@ -73,7 +75,11 @@ func (r *Registry) resolveCreds(ctx context.Context, alias string) (credentials.
 	providerSlug := ""
 	realModelID := ""
 	if r.models != nil {
-		if m, err := r.models.Get(ctx, alias); err == nil {
+		m, err := r.models.Get(ctx, alias)
+		if errors.Is(err, db.ErrUnavailable) {
+			return credentials.Resolved{}, err
+		}
+		if err == nil {
 			providerSlug = m.ProviderSlug
 			realModelID = m.RealModelID
 		}

@@ -86,7 +86,7 @@ func Load() Config {
 		ListenAddr:           getString("TIDE_MODAL_ADDR", ":8003"),
 		LogLevel:             getString("TIDE_MODAL_LOG_LEVEL", "info"),
 		DatabaseURL:          getString("TIDE_GATEWAY_DATABASE_URL", ""),
-		DBMaxConns:           int32(getInt("TIDE_MODAL_DB_MAX_CONNS", 5)),
+		DBMaxConns:           int32(getInt("TIDE_MODAL_DB_MAX_CONNS", getInt("TIDE_GATEWAY_DB_MAX_CONNS", 0))),
 		JWKSURL:              getString("TIDE_GATEWAY_AUTH_JWKS_URL", ""),
 		JWTIssuer:            getString("TIDE_GATEWAY_AUTH_ISSUER", "tide"),
 		JWTAcceptIssuers:     parseJSONStringList(getString("TIDE_GATEWAY_AUTH_ACCEPT_ISSUERS", "")),

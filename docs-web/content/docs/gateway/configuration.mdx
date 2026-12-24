@@ -132,10 +132,15 @@ those that drifted.
 
 | Variable | Default | |
 | --- | --- | --- |
-| `TIDE_GATEWAY_DB_MAX_CONNS` | 200 | PostgreSQL connections per instance. Lower it for a small database; put PgBouncer in front above about 10,000 requests per second. |
+| `TIDE_GATEWAY_DB_MAX_CONNS` | two fifths of the server's `max_connections`, 200 at most | PostgreSQL connections per instance. The default lets the gateway and `gateway-modal` share one server. Lower it when more services or instances use the same database; put PgBouncer in front above about 10,000 requests per second. |
 | `TIDE_GATEWAY_USAGE_WORKERS` | 8 or the CPU count | Workers writing each call's usage and cost. |
 | `TIDE_GATEWAY_USAGE_QUEUE_SIZE` | 65536 | Calls waiting to be recorded. |
 | `TIDE_GATEWAY_CACHE_REDIS_URL`, `TIDE_GATEWAY_QUOTA_REDIS_URL` | | Not used in this version: quotas and caches work from the database alone. The admin settings page only shows whether they are set. |
+
+When the database does not answer and a model's settings or key are not in
+memory, the call is refused with `503 Service Unavailable`, a `Retry-After`
+header and the code `gateway_database_unavailable`. Nothing was sent to the
+provider: the same call can be sent again.
 
 ## Network safety
 
@@ -170,7 +175,7 @@ gateway at it:
 | `TIDE_GATEWAY_MODAL_PROXY_URL` | `http://127.0.0.1:8003` | Where the gateway forwards those routes. Empty turns them off. |
 | `TIDE_MODAL_ADDR` | `:8003` | `gateway-modal`'s listen address. |
 | `TIDE_MODAL_LOG_LEVEL` | `info` | Its log level. |
-| `TIDE_MODAL_DB_MAX_CONNS` | 5 | Its database connections. |
+| `TIDE_MODAL_DB_MAX_CONNS` | `TIDE_GATEWAY_DB_MAX_CONNS`, with the same default | Its database connections. |
 | `TIDE_MODAL_AUDIO_MAX_INFLIGHT` | 5000 | Audio requests in flight. |
 | `TIDE_MODAL_IMAGE_MAX_INFLIGHT` | 1000 | Image requests in flight. |
 | `TIDE_MODAL_VIDEO_MAX_INFLIGHT` | 200 | Video requests in flight. |

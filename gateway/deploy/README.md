@@ -149,7 +149,7 @@ quota, not the gateway.
 | Upstream provider workers / buffer | `TIDE_GATEWAY_PROVIDER_CONCURRENCY` / `_BUFFER_SIZE` | 1000 / 5000 | >5K stream-opens/s against a single provider |
 | Per-user RPS / burst | `TIDE_GATEWAY_USER_RPS` / `_BURST` | 5000 / 10000 | Shared dashboards behind one user |
 | Per-IP RPS / burst (pre-auth) | `TIDE_GATEWAY_PREAUTH_IP_RPS` / `_BURST` | 200 / 400 | Large NAT (mobile carrier) → 1000 / 2000 |
-| DB pool max conns | `TIDE_GATEWAY_DB_MAX_CONNS` | 200 | >10K req/s: 800 + PgBouncer |
+| DB pool max conns | `TIDE_GATEWAY_DB_MAX_CONNS` | 2/5 of the server's `max_connections`, 200 at most | >10K req/s: 800 + PgBouncer |
 | Read / Write / Idle timeout | `TIDE_GATEWAY_READ_S` / `_WRITE_S` / `_IDLE_S` | 60 / 600 / 300 | Long streaming responses: raise WRITE_S |
 | Max request body | `TIDE_GATEWAY_MAX_REQUEST_BYTES` | 20 MB | Multi-image vision payloads exceeding 20 MB |
 | systemd FD limit | unit `LimitNOFILE` | 1 048 576 | almost never |
