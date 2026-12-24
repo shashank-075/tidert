@@ -173,7 +173,8 @@ type indexKey struct {
 }
 
 type cacheEntry struct {
-	used      atomic.Int64 // unix nanoseconds of the last turn
+	used      atomic.Int64                           // unix nanoseconds of the last turn
+	in        atomic.Pointer[runtime.ContextRequest] // the app, the agent and the switches it was built for, no user
 	once      sync.Once
 	idx       *index.ToolIndex
 	tools     []llm.ToolSpec
@@ -196,20 +197,7 @@ func (b *Builder) BuildFor(ctx context.Context, in runtime.ContextRequest) (runt
 		universe = b.universeFor(in.App.Meta.AppID, in.UserID)
 	}
 	key.Toolset = toolsetFingerprint(universe)
-	loaded, known := b.cache.LoadOrStore(key, &cacheEntry{})
-	entry := loaded.(*cacheEntry)
-	entry.used.Store(time.Now().UnixNano())
-	if !known {
-		b.dropIdle()
-	}
-	entry.once.Do(func() {
-		b.builds.Add(1)
-		entry.idx, entry.tools, entry.focus, entry.mode, entry.sections, entry.dynamic, entry.err = b.buildArtifacts(ctx, in, universe)
-		entry.reachable = injection.SpecsOf(entry.focus)
-	})
-	if !known && entry.err == nil && entry.idx != nil {
-		b.latest.Store(indexKey{key.AppID, key.AgentID, key.Toolset}, entry)
-	}
+	entry := b.entryFor(ctx, key, in, universe)
 	if entry.err != nil {
 		return runtime.ContextResult{}, entry.err
 	}
@@ -259,6 +247,32 @@ func (b *Builder) BuildFor(ctx context.Context, in runtime.ContextRequest) (runt
 		Reachable:    reachable,
 		UnknownFocus: unknown,
 	}, nil
+}
+
+// entryFor is the built toolset of a key, built now when no turn has needed it yet.
+func (b *Builder) entryFor(ctx context.Context, key cacheKey, in runtime.ContextRequest, universe []policy.AvailableAction) *cacheEntry {
+	loaded, known := b.cache.LoadOrStore(key, &cacheEntry{})
+	entry := loaded.(*cacheEntry)
+	entry.used.Store(time.Now().UnixNano())
+	if !known {
+		b.dropIdle()
+	}
+	entry.once.Do(func() {
+		b.builds.Add(1)
+		entry.idx, entry.tools, entry.focus, entry.mode, entry.sections, entry.dynamic, entry.err = b.buildArtifacts(ctx, in, universe)
+		entry.reachable = injection.SpecsOf(entry.focus)
+		entry.in.Store(&runtime.ContextRequest{
+			App: in.App, Agent: in.Agent,
+			MemoryEnabled: in.MemoryEnabled, HistoryEnabled: in.HistoryEnabled, AgentEnabled: in.AgentEnabled,
+			CallAppEnabled: in.CallAppEnabled, AskUserEnabled: in.AskUserEnabled, UseSkillEnabled: in.UseSkillEnabled,
+			AgentMsgEnabled: in.AgentMsgEnabled, RequestConnectionEnabled: in.RequestConnectionEnabled,
+			RequestSecretEnabled: in.RequestSecretEnabled, ReportProblemEnabled: in.ReportProblemEnabled,
+		})
+	})
+	if !known && entry.err == nil && entry.idx != nil {
+		b.latest.Store(indexKey{key.AppID, key.AgentID, key.Toolset}, entry)
+	}
+	return entry
 }
 
 func focusTools(in runtime.ContextRequest, e *cacheEntry, tools []llm.ToolSpec) (loaded, reachable []llm.ToolSpec, unknown []string) {
@@ -660,30 +674,36 @@ func buildCacheKey(in runtime.ContextRequest) cacheKey {
 	return k
 }
 
-// IndexFor is the tool index of this agent for this user: the one built from the tools the user may reach. It is
-// nil until a turn of that user has built it.
+// IndexFor is the tool index of this agent for this user: the one of the tools the user may reach now. A user's tools
+// can change while a turn runs (an MCP server lists others, or stops answering), so a toolset no turn has started with
+// is built here, once, from the user's own tools; otherwise the agent could search nothing until its next turn. It is
+// nil for a user without tools, and for an agent no turn has run yet.
 func (b *Builder) IndexFor(appID, agentID, userID string) *index.ToolIndex {
 	if b == nil {
 		return nil
 	}
-	toolset := toolsetFingerprint(b.universeFor(appID, userID))
+	universe := b.universeFor(appID, userID)
+	toolset := toolsetFingerprint(universe)
 	if e, ok := b.latest.Load(indexKey{appID, agentID, toolset}); ok {
 		return e.(*cacheEntry).idx
 	}
-	var found *index.ToolIndex
+	var newest *cacheEntry
+	var key cacheKey
 	b.cache.Range(func(k, v any) bool {
-		ck := k.(cacheKey)
-		if ck.AppID != appID || ck.AgentID != agentID || ck.Toolset != toolset {
+		ck, entry := k.(cacheKey), v.(*cacheEntry)
+		if ck.AppID != appID || ck.AgentID != agentID || entry.in.Load() == nil {
 			return true
 		}
-		entry := v.(*cacheEntry)
-		if entry.err != nil || entry.idx == nil {
-			return true
+		if newest == nil || entry.used.Load() > newest.used.Load() {
+			newest, key = entry, ck
 		}
-		found = entry.idx
-		return false
+		return true
 	})
-	return found
+	if newest == nil || len(universe) == 0 {
+		return nil
+	}
+	key.Toolset = toolset
+	return b.entryFor(context.Background(), key, *newest.in.Load(), universe).idx
 }
 
 // dropIdle frees the toolsets no turn used for EntryIdle. It runs when a new one is built, the only time the cache
