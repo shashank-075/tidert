@@ -154,6 +154,7 @@ runtime:
     core: [search_entities, open_page]
     budget: 12000          # tokens the loaded tools may take
     add_used: at_compaction  # found tools join the list at the next compaction (default: immediately)
+    max_idle_searches: 4     # stop searching after 4 searches that led to no call (default: 0, no limit)
 ```
 
 `add_used: at_compaction` keeps the list the same for the whole turn, so the

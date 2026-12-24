@@ -12,6 +12,7 @@ func (v *validator) checkBounds() {
 	v.checkRuntimeBounds()
 	for i, a := range v.def.Agents {
 		v.checkBrainBounds(a.Brain, fmt.Sprintf("agents.%d.brain", i))
+		v.checkToolFocus(a.ToolFocus, fmt.Sprintf("agents.%d.tool_focus", i))
 		if a.Pool != nil {
 			v.checkPool(*a.Pool, fmt.Sprintf("agents.%d.pool", i))
 		}
@@ -53,6 +54,7 @@ func (v *validator) checkRuntimeBounds() {
 	if rt == nil {
 		return
 	}
+	v.checkToolFocus(rt.ToolFocus, "runtime.tool_focus")
 	if rt.MaxTurns != 0 && rt.MaxTurns < 1 {
 		v.errf(diagnostic.CodeOutOfRange, "runtime.max_turns",
 			"max_turns must be >= 1 (got %d)", rt.MaxTurns)
@@ -87,6 +89,13 @@ func (v *validator) checkRuntimeBounds() {
 			v.errf(diagnostic.CodeOutOfRange, "runtime.sub_agents.run_timeout",
 				"run_timeout must be >= 0 seconds, 0 meaning none (got %g)", sa.RunTimeout)
 		}
+	}
+}
+
+func (v *validator) checkToolFocus(f *schema.ToolFocus, base string) {
+	if f != nil && f.MaxIdleSearches < 0 {
+		v.errf(diagnostic.CodeOutOfRange, base+".max_idle_searches",
+			"max_idle_searches must be >= 0, 0 meaning no limit (got %d)", f.MaxIdleSearches)
 	}
 }
 

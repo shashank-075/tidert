@@ -130,6 +130,20 @@ func (i *ToolIndex) SearchWithInfo(query string, limit int) ([]SearchResult, Sea
 	return out, info
 }
 
+// NamesTool reports whether the query names one of the tools.
+func (i *ToolIndex) NamesTool(query string) bool {
+	if i == nil {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(query))
+	for _, t := range i.Tools {
+		if t != nil && namesTool(lower, t) {
+			return true
+		}
+	}
+	return false
+}
+
 // namesTool reports whether the query is, or contains as a whole word, the tool's full name or its action name. A
 // one-word action ("search") must be the whole query: as a word inside a sentence it says nothing.
 func namesTool(query string, t *IndexedTool) bool {

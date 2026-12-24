@@ -1150,6 +1150,8 @@ func (e *Engine) runPhases(
 	var toolsMemo toolsPiece
 	injCount := 0
 	promoted := 0 // tools found by search this turn and now offered directly (promoteFound)
+	var idle idleSearches
+	maxIdle := schema.MaxIdleSearchesOf(appRuntime(app), agent)
 	for iter := 0; iter < maxIter; iter++ {
 		if err := ctx.Err(); err != nil {
 			return nil, hooks.Payload{}, fmt.Errorf("runtime: turn cancelled at iter %d: %w", iter, err)
@@ -1417,7 +1419,14 @@ func (e *Engine) runPhases(
 
 		readable := canReadSpilledFiles(tools, reachable)
 		batch := e.newToolBatch(tr, in, resp.ToolCalls, readable)
-		outcomes := e.dispatchToolsParallel(WithOfferedTools(withToolBatch(ctx, batch), tools), tr, in, app, agent, resp.ToolCalls, metrics, modeGate)
+		dispatchCtx := WithOfferedTools(withToolBatch(ctx, batch), tools)
+		if maxIdle > 0 && idle.count >= maxIdle {
+			dispatchCtx = WithSearchesStopped(dispatchCtx, idle.count)
+		}
+		outcomes := e.dispatchToolsParallel(dispatchCtx, tr, in, app, agent, resp.ToolCalls, metrics, modeGate)
+		if maxIdle > 0 {
+			idle.step(resp.ToolCalls, outcomes)
+		}
 		if !agentHasTools {
 			explainNoToolsDeclared(outcomes, resp.ToolCalls)
 		}

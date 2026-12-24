@@ -27,7 +27,8 @@ type Reranker interface {
 
 // SearchInfo says how a search was ranked, for the trace.
 type SearchInfo struct {
-	// Ranking is "semantic", "keyword" or "decision" (a decision model reordered the semantic or keyword ranking).
+	// Ranking is "semantic", "keyword" or "decision" (a decision model reordered the semantic or keyword ranking), or
+	// "stopped" when the search was not run (tool_focus.max_idle_searches).
 	Ranking string
 	// Decision is "", "ok", "timeout" or "error": what the decision model did, when one is configured.
 	Decision   string

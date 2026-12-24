@@ -61,6 +61,20 @@ type ToolFocus struct {
 	// next step), or at_compaction. Each change of the list makes the provider read the whole prompt again, uncached;
 	// until then the agent calls the tool through execute_tool.
 	AddUsed ToolFocusAddUsed `yaml:"add_used,omitempty" json:"add_used,omitempty"`
+	// MaxIdleSearches is how many searches in a row, in one turn, may lead to no call of a tool they found. Past it,
+	// search_tools tells the agent that no tool does the job. 0, the default, sets no limit.
+	MaxIdleSearches int `yaml:"max_idle_searches,omitempty" json:"max_idle_searches,omitempty"`
+}
+
+// MaxIdleSearchesOf is the agent's setting, else the app's; 0 means no limit.
+func MaxIdleSearchesOf(rt *RuntimeBlock, agent *Agent) int {
+	if agent != nil && agent.ToolFocus != nil && agent.ToolFocus.MaxIdleSearches > 0 {
+		return agent.ToolFocus.MaxIdleSearches
+	}
+	if rt != nil && rt.ToolFocus != nil {
+		return rt.ToolFocus.MaxIdleSearches
+	}
+	return 0
 }
 
 // ToolFocusAddUsed is when a tool the conversation ran joins the model's tool list.
