@@ -384,6 +384,18 @@ uses. Setting it also starts the embeddings worker.
 | `knowledge.vector.api_key` | | Their key. |
 | `knowledge.vector.index_name` | | Name of the collection or index. |
 
+## `mcp`
+
+Connections to the [MCP servers](/docs/language/mcp) the apps
+declare. Each user of each app gets their own connection, so what a
+server keeps between calls stays theirs.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `mcp.idle_timeout` | `30m` | Close a connection unused for this long. It reopens on the next call, and the server starts fresh. `0` keeps every connection open. A connection with a call in progress is never closed. |
+| `mcp.max_local_processes` | `0` | Most local server processes open at once, `0` = no cap. Past it, the least recently used is closed. |
+| `mcp.max_remote_connections` | `0` | Same, for remote servers. |
+
 ## `tool_search`
 
 An optional decision model reorders the best results of each

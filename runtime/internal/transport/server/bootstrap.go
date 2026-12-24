@@ -458,6 +458,11 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 		return nil, fmt.Errorf("bootstrap: appmgr: %w", err)
 	}
 	database.Setup(am)
+	mcp.SetLimits(mcp.Limits{
+		IdleTimeout:          cfg.MCP.IdleTimeout,
+		MaxLocalProcesses:    cfg.MCP.MaxLocalProcesses,
+		MaxRemoteConnections: cfg.MCP.MaxRemoteConnections,
+	})
 
 	var mcpOAuth *mcpoauth.Service
 	var mcpSrvStore *mcpservers.Store

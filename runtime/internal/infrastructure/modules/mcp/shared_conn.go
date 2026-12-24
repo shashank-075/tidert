@@ -62,6 +62,12 @@ func (s *sharedConn) readResource(ctx context.Context, uri string) (*mcpsdk.Read
 	return s.mcpConn.readResource(ctx, uri)
 }
 
+func (s *sharedConn) busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inflight > 0
+}
+
 func (s *sharedConn) close() error {
 	s.mu.Lock()
 	s.retiring = true

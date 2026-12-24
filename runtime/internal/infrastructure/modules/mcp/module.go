@@ -36,12 +36,32 @@ const (
 	appKeySep      = "\x02"
 	// specKeySep separates the server's name from the digest of its settings.
 	specKeySep = "@"
-
-	// Connections kept per daemon: a local process is costly, a remote
-	// connection is not.
-	maxUserPools     = 20
-	maxUserHTTPConns = 1000
 )
+
+type Limits struct {
+	IdleTimeout          time.Duration
+	MaxLocalProcesses    int
+	MaxRemoteConnections int
+}
+
+var DefaultLimits = Limits{IdleTimeout: 30 * time.Minute}
+
+var (
+	limitsMu sync.Mutex
+	limits   = DefaultLimits
+)
+
+func SetLimits(l Limits) {
+	limitsMu.Lock()
+	defer limitsMu.Unlock()
+	limits = l
+}
+
+func currentLimits() Limits {
+	limitsMu.Lock()
+	defer limitsMu.Unlock()
+	return limits
+}
 
 var virtualRe = regexp.MustCompile(`^mcp_([^_]+(?:_[^_]+)*)__(.+)$`)
 
@@ -426,15 +446,19 @@ func (m *Module) ensureConnected(ctx context.Context, onlyServer string) map[str
 		}
 
 		existing, known := m.pool.get(key)
+		if known {
+			m.pool.touch(key)
+		}
+		lim := currentLimits()
 		switch {
 		case known && !perUser:
 			continue
 		case known && existing.spec.AuthFP == spec.AuthFP && existing.status == statusConnected:
 			continue
 		case !known && strings.Contains(key, userKeySep):
-			m.pool.evictOldestUserConn(userKeySep, maxUserPools)
+			m.pool.evictOldestUserConn(userKeySep, lim.MaxLocalProcesses)
 		case !known && strings.Contains(key, userHTTPKeySep):
-			m.pool.evictOldestUserConn(userHTTPKeySep, maxUserHTTPConns)
+			m.pool.evictOldestUserConn(userHTTPKeySep, lim.MaxRemoteConnections)
 		}
 		if _, err := m.pool.connect(ctx, key, spec); err != nil {
 			slog.Warn("mcp: the agent cannot reach this server, its tools are left out", "server", id, "err", err)
@@ -481,6 +505,9 @@ func (m *Module) startHealth() {
 					pool.reconnect(hctx, id)
 				}
 				pool.refreshTools(hctx, toolsRefreshEvery)
+				if closed := pool.closeIdle(currentLimits().IdleTimeout); len(closed) > 0 {
+					slog.Info("mcp: idle connections closed", "count", len(closed))
+				}
 				cancel()
 			}
 		}

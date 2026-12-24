@@ -3275,6 +3275,18 @@ uses. Setting it also starts the embeddings worker.
 | `knowledge.vector.api_key` | | Their key. |
 | `knowledge.vector.index_name` | | Name of the collection or index. |
 
+## `mcp`
+
+Connections to the [MCP servers](/docs/language/mcp) the apps
+declare. Each user of each app gets their own connection, so what a
+server keeps between calls stays theirs.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `mcp.idle_timeout` | `30m` | Close a connection unused for this long. It reopens on the next call, and the server starts fresh. `0` keeps every connection open. A connection with a call in progress is never closed. |
+| `mcp.max_local_processes` | `0` | Most local server processes open at once, `0` = no cap. Past it, the least recently used is closed. |
+| `mcp.max_remote_connections` | `0` | Same, for remote servers. |
+
 ## `tool_search`
 
 An optional decision model reorders the best results of each
@@ -22347,9 +22359,10 @@ servers:
   one connection per server, app and user: a local server runs
   one process for each user of each app, so what a server keeps
   between calls stays with that user. A user's conversations in
-  the same app share it. The daemon keeps at most 20 such local
-  processes and 1000 remote connections, closing the least
-  recently used first.
+  the same app share it. A connection unused for 30 minutes is
+  closed and reopens on the next call; the delay and optional caps
+  are set under [`mcp:`](/docs/deployment/runtime-config#mcp) in
+  the daemon's config.
 - You need the LLM to call a tool that's already well-defined
   by an external spec (MCP enforces JSON-RPC schema, so the
   tool's params are typed and validated upstream).

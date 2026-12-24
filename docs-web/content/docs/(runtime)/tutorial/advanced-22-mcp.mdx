@@ -224,9 +224,10 @@ servers:
   one connection per server, app and user: a local server runs
   one process for each user of each app, so what a server keeps
   between calls stays with that user. A user's conversations in
-  the same app share it. The daemon keeps at most 20 such local
-  processes and 1000 remote connections, closing the least
-  recently used first.
+  the same app share it. A connection unused for 30 minutes is
+  closed and reopens on the next call; the delay and optional caps
+  are set under [`mcp:`](/docs/deployment/runtime-config#mcp) in
+  the daemon's config.
 - You need the LLM to call a tool that's already well-defined
   by an external spec (MCP enforces JSON-RPC schema, so the
   tool's params are typed and validated upstream).

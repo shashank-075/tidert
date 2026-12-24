@@ -40,6 +40,13 @@ type Config struct {
 	Knowledge  Knowledge       `koanf:"knowledge"`
 	ToolSearch ToolSearch      `koanf:"tool_search"`
 	Guard      Guard           `koanf:"guard"`
+	MCP        MCP             `koanf:"mcp"`
+}
+
+type MCP struct {
+	IdleTimeout          time.Duration `koanf:"idle_timeout"`
+	MaxLocalProcesses    int           `koanf:"max_local_processes"`
+	MaxRemoteConnections int           `koanf:"max_remote_connections"`
 }
 
 // Replay lets a conversation be run again against recorded tool results, to
@@ -590,6 +597,7 @@ func defaultDSN() string          { return filepath.Join(defaultDataDir(), "tide
 func Defaults() Config {
 	return Config{
 		Replay: Replay{Enabled: true},
+		MCP:    MCP{IdleTimeout: 30 * time.Minute},
 		Server: Server{
 			Host:             "127.0.0.1",
 			Port:             8000,
@@ -822,6 +830,9 @@ func (c *Config) Validate() error {
 	}
 	if (!c.Auth.Enabled || c.Auth.DevMode) && !loopbackHost(c.Server.Host) {
 		return fmt.Errorf("config: server.host %q is reachable from the network while auth is off or in dev mode, so anyone could act as any user: enable auth (auth.enabled true, auth.dev_mode false) or listen on 127.0.0.1", c.Server.Host)
+	}
+	if c.MCP.IdleTimeout < 0 || c.MCP.MaxLocalProcesses < 0 || c.MCP.MaxRemoteConnections < 0 {
+		return fmt.Errorf("config: mcp.idle_timeout, mcp.max_local_processes and mcp.max_remote_connections cannot be negative (0 = no limit)")
 	}
 	if err := c.Auth.validateIssuers(); err != nil {
 		return err

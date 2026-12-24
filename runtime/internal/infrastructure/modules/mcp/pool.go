@@ -360,12 +360,66 @@ func (p *pool) live() []liveServer {
 	return out
 }
 
+func (e *serverEntry) lastUsed() time.Time {
+	last := e.createdAt
+	if u := e.usedAt.Load(); u > last.UnixNano() {
+		last = time.Unix(0, u)
+	}
+	return last
+}
+
+func (e *serverEntry) busy() bool {
+	s, ok := e.conn.(*sharedConn)
+	return ok && s.busy()
+}
+
+func openedOnDemand(id string) bool {
+	return strings.ContainsAny(id, appKeySep+userKeySep+userHTTPKeySep)
+}
+
+func (p *pool) touch(id string) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if e := p.entries[id]; e != nil {
+		e.usedAt.Store(p.now().UnixNano())
+	}
+}
+
+func (p *pool) closeIdle(idle time.Duration) []string {
+	if idle <= 0 {
+		return nil
+	}
+	cutoff := p.now().Add(-idle)
+	p.connMu.Lock()
+	defer p.connMu.Unlock()
+	p.mu.Lock()
+	var gone []*serverEntry
+	for id, e := range p.entries {
+		if openedOnDemand(id) && e.lastUsed().Before(cutoff) && !e.busy() {
+			gone = append(gone, e)
+			delete(p.entries, id)
+		}
+	}
+	p.mu.Unlock()
+	ids := make([]string, 0, len(gone))
+	for _, e := range gone {
+		if e.conn != nil {
+			_ = e.conn.close()
+		}
+		ids = append(ids, e.id)
+	}
+	return ids
+}
+
 func (p *pool) get(id string) (*serverEntry, bool) {
 	ent := p.getEntry(id)
 	return ent, ent != nil
 }
 
 func (p *pool) evictOldestUserConn(sep string, max int) {
+	if max <= 0 {
+		return
+	}
 	p.connMu.Lock()
 	defer p.connMu.Unlock()
 	p.mu.RLock()
@@ -377,10 +431,7 @@ func (p *pool) evictOldestUserConn(sep string, max int) {
 			continue
 		}
 		count++
-		last := e.createdAt
-		if u := e.usedAt.Load(); u > last.UnixNano() {
-			last = time.Unix(0, u)
-		}
+		last := e.lastUsed()
 		if oldestID == "" || last.Before(oldestAt) {
 			oldestID, oldestAt = id, last
 		}
