@@ -25,14 +25,14 @@ and the other two values compile without error but don't change
 resolution - there's no system-wide or app-shared credential store
 behind them yet.
 
-Resolution for a `brain.credential` is by `(user_id, provider)`,
-not by `ref`: at session start the daemon looks up the signed-in
-user's vault entry for that provider name and takes the most
-recently updated one. `ref` and `scope` are accepted in the YAML
-(and shown back in the UI) but aren't consulted during lookup - if
-a user stores two credentials for the same provider, whichever was
-saved or edited most recently wins, regardless of which `ref` the
-app declared.
+Resolution for a brain is by the user and the brain's `provider`,
+not by `ref`: at each turn the daemon looks up the signed-in user's
+vault entry for `brain.provider` and takes the most recently
+updated one. `ref`, `scope` and `credential.provider` are accepted
+in the YAML but aren't consulted during lookup - if a user stores
+two credentials for the same provider, whichever was saved or
+edited most recently wins, regardless of which `ref` the app
+declared.
 
 ```yaml
 agents:
@@ -46,12 +46,9 @@ agents:
         provider: deepseek
 ```
 
-## The schema's other job
+## `credentials_schema`
 
-`security.credentials_schema` declares what an app *expects* -
-the client (chat UI, install flow) reads it and renders a typed
-form so a user installing the app can fill in exactly the secrets
-it needs:
+`security.credentials_schema` declares what an app *expects*:
 
 ```yaml
 security:
@@ -61,29 +58,23 @@ security:
         label: "Notion workspace"
         type: oauth2
         scope: per_user
-        oauth_provider: notion          # pre-registered OAuth flow
       - name: stripe_secret
         label: "Stripe API key"
         type: api_key
-        scope: per_app_shared
+        scope: per_user
         fields:
           - name: api_key
             type: secret
             required: true
-            validation_regex: "^sk_(live|test)_[a-zA-Z0-9]{24,}$"
 ```
 
-The user sees an install page with two fields: an OAuth button for
-Notion and a text input for the Stripe key, validated against the
-regex before it's submitted. `type: oauth2` skips field rendering
-entirely - the client opens the provider's authorization page and
-the daemon handles the token exchange.
-
-There's no compile-time cross-check between an agent's
-`credential.ref` and the names declared in `credentials_schema` -
-the two are independent; a typo'd `ref` surfaces at runtime, as a
-"credential missing" resolution failure when the session starts,
-not as a compile error.
+Today it is only checked when the app compiles: `type`, `scope` and
+each field's `type` must be known values, and a provider of type
+`mcp_server` must name a server the app declares. Neither the
+daemon nor the clients in this repository read it yet: no install
+form is generated from it. Users add their keys in Settings ›
+Credentials; an app's owner sets the keys behind `{{secret.X}}`
+with `tide secret set`.
 
 ## Encryption
 
@@ -98,16 +89,21 @@ for the exact format.
 
 ## Resolution at runtime
 
-When a session starts, the daemon resolves the brain's credential
-by looking up `(user_id, provider)` in the vault and taking the
-most recently updated matching entry. If nothing matches, the
-session fails with a structured "credential missing" error instead
-of attempting the LLM call and hitting a cryptic 401.
+An agent whose brain declares a `credential`, a `config.api_key` or
+a `config.base_url` brings its own model key. At each turn the
+daemon looks up the user's vault entry for `brain.provider`. When
+one exists, its key is used, even over a key written in the app; its
+`base_url` fills in only when the app set none. When none exists
+and the app gives no key either, the turn stops before any model
+call with:
 
-It's resolved at session start and hot-swapped onto the live LLM
-provider instance; the agent loop never sees a stale key. This
-path is the same regardless of which `scope` the YAML declares -
-see [Scopes](#scopes) above.
+```text
+runtime: this app uses your own keys but you have no deepseek credential — add one in Settings › Credentials, or turn BYOK off for this app
+```
+
+A key rotated in the vault applies from the next turn. This path is
+the same regardless of which `scope` the YAML declares - see
+[Scopes](#scopes) above.
 
 The full lifecycle - OAuth refresh, the built-in provider catalog,
 the credential type list - is documented in

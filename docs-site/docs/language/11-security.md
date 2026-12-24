@@ -54,7 +54,7 @@ compile error.
 | `deny` | list[CapabilityGrant] | `[]` | Hard block. |
 | `approval_timeout` | int [30, 3600] | `3600` | Seconds the turn waits for an answer. Past it the request stays pending and the turn ends; it is not denied. |
 | `approval_on_message` | `wait` \| `answer` | `wait` | What a message the user writes does to a card that waits. `wait`: the message is held until they decide. `answer`: the card closes, the action is not run, and the agent reads the message at once. |
-| `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from setup steps / hooks / channels. |
+| `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from hooks. |
 | `hidden_actions` | list[CapabilityGrant] | `[]` | Specific actions hidden but executable internally. |
 
 `CapabilityGrant` is `{module: str, actions: list[str], reason:
@@ -119,6 +119,13 @@ gate 0:
 | `system_module_bypass` | `context_builder`, `llm_provider`, `index` | Internal infrastructure, not user-facing tools. |
 | `runtime_internal_bypass` | `memory`, `agent_spawn` | Runtime-internal subsystems, intercepted by the dispatcher before capability checks apply. |
 | `meta_tool_bypass` | `search_tools`, `get_tool`, `execute_tool`, `run_parallel`, `background_run`, `use_skill`, `ask_user`, `agent` | Meta-tools dispatched by the runtime itself. The gates apply to the **target** tool reached via `execute_tool`, not to the dispatcher call. |
+
+A hook's own tool calls (`module_action`, `module_action_inject`)
+do not go through the gate chain either. They run in the session's
+workspace like the agent's calls, and an action in
+`tools.capabilities.deny` is refused to them; `grant`, `approve`,
+`hidden_*` and `max_risk_level` do not apply, since the app's
+author wrote the hook.
 
 If you need to restrict memory or agent-spawn behavior, do it via
 module absence, module-level constraints,
@@ -185,9 +192,9 @@ configurations) without an explicit grant is denied at gate 2.
 
 | | `hidden_modules` / `hidden_actions` | `deny` |
 |-|------------------------------------|--------|
-| Visible to the agent | No (not in the tool index) | Yes (the agent can try) |
-| Callable from setup steps / hooks / channels | Yes | No (gate 4 blocks) |
-| Audit log entry on attempt | Filtered before reaching the audit | `denied` event with `gate1` or `gate4_policy` |
+| Visible to the agent | No (not in the tool index) | No (not in the tool index) |
+| Callable from a hook | Yes | No |
+| If the model calls it anyway | Refused; `security_decision` event, gate `gate1b_hidden` | Refused; `security_decision` event, gate `gate4_policy` |
 
 Use `hidden_*` to declutter the agent's toolset without breaking
 internal automation. Use `deny` when the action must NEVER fire,
@@ -205,12 +212,14 @@ tool calls, not a separate global table:
 | `app_id` | Identifier of the deployed app. |
 | `agent_id` | Which agent the call was on. |
 | `session_id` | Active session. |
+| `user_id` | The user the call ran for. |
 | `module` / `action` | The (module, action) pair. |
 | `risk_level` | Effective risk level used during gating. |
-| `params_redacted` | Sanitised parameters (secrets redacted). |
+| `params` | The call's parameters, secrets redacted. |
 | `decision` | `allow`, `deny`, or `needs_approval`. |
 | `gate` | The gate that produced the decision. |
 | `reason` | Human-readable explanation. |
+| `caller` | `llm` for a call the model made. |
 
 There's no admin-wide audit query API - a decision lives in the
 session it happened in, reviewed the same way as any other event

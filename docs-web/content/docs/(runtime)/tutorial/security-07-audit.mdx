@@ -13,7 +13,7 @@ attempted, when, and why it was refused.
 |-------|----------------|
 | Session transcript | The tool call, the rejection / gate message, later turns |
 | Session activity / events in the TideRT UI | Ordered tool and hook activity for that chat |
-| Credential settings (operators) | Who created or refreshed vault entries |
+| Settings › Credentials | Your own vault entries, with when each was created and last updated |
 
 You do not need HTTP tooling for day-to-day app debugging: open
 the session that failed and read the rejected tool call.
@@ -38,8 +38,20 @@ runtime:
         reason: "Remove specific paths, not the tree."
 ```
 
-Reinstall it, then ask the agent to run `rm -rf ./build`. In the
-session UI you should see the attempted `bash.run` and the hook's `reason`.
+Reinstall it, then ask the agent to run `rm -rf ./build`. The
+session records three things about the attempt:
+
+- the `bash.run` call, with its result `errored` and the error
+  `blocked by hook gate: Remove specific paths, not the tree.`;
+- a `hook_fired` event: `hook_id: no-rm-rf`, `event: tool_start`,
+  `action: gate`, `blocked: true`;
+- a `security_decision` event for the gate chain, which let the
+  call through before the hook stopped it: `module: bash`,
+  `action: run`, `risk_level: high`, the call's `params`,
+  `decision: allow`, `caller: llm`.
+
+A call the gate chain itself refuses has `decision: deny` and the
+refusing gate in `gate`, with its message in `reason`.
 
 ## What to put in YAML for clearer audits
 

@@ -22,7 +22,7 @@ a fallback).
 
 ```mermaid
 flowchart LR
-    yaml["<b>YAML</b><br/>credential: { ref, scope, provider }"] --> session["<b>Session start</b><br/>resolves per_user by (user_id, provider)<br/>hot-swaps live providers"]
+    yaml["<b>YAML</b><br/>credential: { ref, scope, provider }"] --> session["<b>Each turn</b><br/>resolves per_user by (user_id, brain.provider)"]
     classDef step fill:#1a1a1a,stroke:#A78BFA,stroke-width:1.5px,color:#E6E6E6;
     classDef leaf fill:#0d0d0d,stroke:#3B82F6,stroke-width:1.5px,color:#E6E6E6;
     class yaml step;
@@ -42,27 +42,13 @@ The schema accepts three scope values on `credential.scope`:
 There's no system-wide or app-shared credential store behind the
 latter two today; every vault row belongs to one user, keyed by
 `(user_id, provider_name)`. `ref` isn't part of the lookup either -
-at session start the daemon takes that user's most recently
+at each turn the daemon takes that user's most recently
 updated vault entry for the brain's `provider`, not a specific
 named `ref`. OAuth flows go through the same per-user path.
 
 ## YAML reference
 
-Two equivalent shapes:
-
 ```yaml
-# Compact form (defaults to scope: per_user)
-agents:
-  - id: assistant
-    brain:
-      provider: openai
-      model: gpt-4o
-      backend: openai_compat
-      credential: openai_main
-```
-
-```yaml
-# Explicit form (recommended)
 agents:
   - id: assistant
     brain:
@@ -75,9 +61,15 @@ agents:
         provider: openai
 ```
 
-`credential.ref` and `credential.scope` parse and are shown back
-in the UI, but the actual lookup at session start ignores both -
-see [Scopes](#scopes) above for what really drives resolution.
+`credential.ref`, `credential.scope` and `credential.provider`
+parse, but the lookup ignores them and uses `brain.provider` - see
+[Scopes](#scopes) above for what really drives resolution.
+
+`credential` can also be a plain string, but then it is not a
+reference: the string is sent as the API key itself (or, written
+as `{{secret.X}}`, the app secret `X`). `credential: openai_main`
+sends `Bearer openai_main` when the user has no vault entry for the
+provider.
 
 ## Modules expose slots
 
@@ -180,9 +172,11 @@ server, that last step reads only the variables listed in
 it; a user who sets their own key uses theirs. A user never reads
 another user's value.
 
-App credential *schema* (what keys an app expects) is declared in YAML
-under `security.credentials_schema`. Values are stored with
-`tide secret`, not inlined in the manifest.
+An app can declare what keys it expects under
+`security.credentials_schema`; today that is only checked at
+compile time, and no install form is generated from it. Values are
+stored with `tide secret` or in the vault, not inlined in the
+manifest.
 
 ## Migration from `{{secret.X}}` / `{{env.X}}`
 

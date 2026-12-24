@@ -13,10 +13,10 @@ differently and you reach for them in different situations.
 
 ## The single-line summary
 
-| Field             | Visible to the LLM   | Callable from setup pipelines, hooks, channels    | Session event on attempt           |
-|-------------------|----------------------|---------------------------------------------------|--------------------------------------|
-| `hidden_actions`  | No                   | **Yes**                                           | None - never reaches a gate to record |
-| `deny`            | No                   | **No** (gate 4 blocks)                            | `security_decision` event, `deny` / `gate4_policy` |
+| Field             | Visible to the LLM | Callable from a hook | If the model calls it anyway |
+|-------------------|--------------------|----------------------|------------------------------|
+| `hidden_actions`  | No                 | **Yes**              | Refused at gate 1b; `security_decision` event, `deny` / `gate1b_hidden` |
+| `deny`            | No                 | **No**               | Refused at gate 4; `security_decision` event, `deny` / `gate4_policy` |
 
 `hidden` is a **declutter** mechanism: stop showing the LLM
 options it shouldn't reach for, but keep them callable from your
@@ -53,74 +53,58 @@ tools:
 
 Same structure, one keyword different. Each file builds an app
 where the agent has access to all of the filesystem actions
-**except** `Glob`.
+**except** `glob`.
 
 ## Live verification
 
-Both apps were deployed against a real daemon. The same prompt
-went to each: *"List the filesystem tools you have available"*.
-
-### hidden-bot
+Both apps were installed on a daemon and sent the same message. The
+filesystem tools each model received were the same:
 
 ```text
-I have these filesystem tools available:
-- Read
-- Write
-- Edit
-- MultiEdit
-- Delete
-- Grep
+filesystem__delete  filesystem__edit  filesystem__grep
+filesystem__multi_edit  filesystem__read  filesystem__write
 ```
 
-`Glob` is missing. The schema-builder filtered it out before the
-LLM saw the tool list.
+`glob` is missing from both: the tool list is built without it,
+so the model is never offered the choice.
 
-### deny-bot
+### Calling it anyway
+
+A model can still produce a call to a tool it was not offered. Each
+app refuses it, and the call's result tells the agent why. In
+hidden-bot:
 
 ```text
-I don't have a Glob tool available in my toolset.
-
-Here are the tools I do have:
-- Read
-- Write
-- Edit
-- MultiEdit
-- Delete
-- Grep
-- background_run
-- run_parallel
+denied by security policy (gate1b_hidden): action filesystem.glob is in hidden_actions (LLM-invisible)
 ```
 
-Same outcome from the LLM perspective: `Glob` is gone.
-
-### Forcing the issue
-
-Now ask `deny-bot` to use Glob explicitly:
+In deny-bot:
 
 ```text
-> Use Glob to find files matching pattern *.ts. Call Glob explicitly.
-
-I don't have a Glob tool available in my toolset. Let me check
-what I do have.
-
-Here are the tools I do have:
-1. Read - Read a file
-2. Write - Write a file
-3. Edit - Edit a file
-4. MultiEdit - Apply multiple edits to a file
-5. Delete - Delete a file
-6. Grep - Search file contents by regex
-7. background_run - Run tools in background
-8. run_parallel - Run multiple tools in parallel
-
-None of these are a Glob tool.
+denied by security policy (gate4_policy): action explicitly denied by capabilities.deny
 ```
 
-Zero tool calls. The model has no way to invoke `Glob` because
-it is not in the tool index. With `hidden`, the same demo would
-print exactly the same output - but a hook or middleware running
-inside the daemon could still call `filesystem.glob` on the
-agent's behalf.
+Both attempts leave a `security_decision` event in the session.
+
+### From a hook
+
+The difference shows when a hook calls the action. With this hook
+added to each app:
+
+```yaml
+runtime:
+  hooks:
+    - id: glob-from-hook
+      "on": turn_start
+      action: {type: module_action_inject, module: filesystem, action: glob, params: {pattern: "*"}}
+```
+
+hidden-bot runs the glob in the session's workspace and injects
+its result. deny-bot refuses it, and the daemon logs:
+
+```text
+WRN hook: action failed hook_id=glob-from-hook action=module_action_inject err="denied by capabilities.deny: filesystem.glob"
+```
 
 ## Why pick one over the other
 
@@ -128,30 +112,26 @@ agent's behalf.
 
 - A hook needs to call the action but you don't want the LLM to
   attempt it independently. The classic case is `lsp.diagnostics`:
-  the post-write hook calls it; the LLM never should.
-- You want to **declutter** a wide module. Loading `channels` for
-  its `send_message` action exposes ten admin-only ones at once;
-  hide the nine you don't want the LLM to consider.
-- A trigger pipeline needs the action at activation time but
-  the agent loop should not.
+  a post-write hook calls it; the LLM never should.
+- You want to **declutter** a wide module. Loading a module for
+  one action exposes all of its actions; hide the ones you don't
+  want the LLM to consider.
 
 **Use `deny` when:**
 
 - The action is **never** legitimate in this app, regardless of
   caller. `filesystem.delete` on a builder app, `http.request` on
   an offline assistant, `bash.run` on a research-only bot.
-- You want a **future-proof block**. New code paths that try to
-  call the action (a hook you haven't written, an MCP server
-  someone connects later) all hit gate 4 with the same denial.
-- You want a **record of the attempt**. Every denied attempt
-  appends a `security_decision` event (gate `gate4_policy`) into
-  that call's own session, reviewable from the session's activity
-  view - see [Security 7 - Audit trail](security-07-audit.md).
+- You want a **future-proof block**. A hook you write later is
+  refused too, not only the model.
 
-The two compose. A `deny` row in `deny`, plus a corresponding
-entry in `hidden_actions` for redundancy, is a defence-in-depth
-pattern: even if the future code path bypasses gate 1's hidden
-filter, gate 4 still rejects.
+Either way, every attempt by the model appends a
+`security_decision` event into that call's own session - see
+[Security 7 - Audit trail](security-07-audit.md).
+
+The two compose. A row in `deny` plus the same action in
+`hidden_actions` keeps it from the model (stopped at gate 1b) and
+from hooks (stopped by the deny).
 
 ## How they interact with grant
 
@@ -165,10 +145,9 @@ A row in `deny` always wins. A row in `approve` requires user
 confirmation. A row in `grant` auto-allows. The `default_policy`
 catches anything not matched.
 
-`hidden_actions` is **out of band** - it doesn't go through gate
-4 at all. The schema-builder pre-filters the action before the
-LLM ever sees the tool list, regardless of any grant or deny
-entries that might have referenced it.
+`hidden_actions` is gate 1b, which runs before gate 4: a hidden
+action stays out of the model's reach whatever `grant` says, and
+the tool list is built without it.
 
 So the canonical "hide and deny" pattern is:
 
@@ -185,10 +164,8 @@ tools:
         actions: [delete]             # also stay out of the LLM's view
 ```
 
-The hidden_actions row is technically redundant once the deny is
-in place - `deny` already makes the action unreachable, and the
-gate-1 hidden filter would never get to fire. Including it
-anyway documents intent and makes the YAML readable.
+With both rows, a model's attempt stops at gate 1b and is recorded
+as `gate1b_hidden`; the `deny` row is what also refuses hooks.
 
 ## Going further
 

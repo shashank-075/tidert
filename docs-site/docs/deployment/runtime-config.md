@@ -497,5 +497,9 @@ ignore `voice.livekit`.
 | --- | --- |
 | `TIDE_GATEWAY_SERVICE_SECRET` | Shared with the gateway; see `auth.gateway_tokens`. |
 | `TIDE_CONTEXT_<NAME>` | One [context setting](../language/06-context-management.md#daemon-settings-config-file-or-environment); wins over `runtime.context`. |
+| `TIDE_SANDBOX` | `bwrap` runs agent commands in a bubblewrap sandbox (Linux); unset runs them as is. See [Security 6](../tutorial/security-06-sandbox.md). |
+| `TIDE_SANDBOX_NETWORK_APPS` | With the sandbox: the only apps whose commands reach the network, comma-separated; unset lets all. |
+| `TIDE_SANDBOX_PROBE_ADDR` | With the sandbox: an internal address networked commands must not reach; commands are refused if they can. |
+| `TIDE_SANDBOX_LIMITS` | With the sandbox: `prlimit` options for each command, replacing `--fsize=2147483648 --nofile=4096 --core=0`. |
 | `GOMEMLIMIT`, `GOGC` | Go's memory settings; replace the `local` profile's. |
 | `HTTPS_PROXY`, `HF_ENDPOINT` | Used to download the embeddings model. |

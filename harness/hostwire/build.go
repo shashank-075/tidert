@@ -188,7 +188,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 		}
 	}
 	if h.Hooks != nil {
-		eng.Hooks = h.Hooks(eng.Dispatcher)
+		eng.Hooks = h.Hooks(runtime.HookDispatcher{Engine: eng, Next: eng.Dispatcher})
 	}
 
 	if bg, ok := h.Background.(*bgtask.Manager); ok && bg != nil {

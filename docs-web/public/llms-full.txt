@@ -3386,6 +3386,10 @@ ignore `voice.livekit`.
 | --- | --- |
 | `TIDE_GATEWAY_SERVICE_SECRET` | Shared with the gateway; see `auth.gateway_tokens`. |
 | `TIDE_CONTEXT_<NAME>` | One [context setting](/docs/language/context-management#daemon-settings-config-file-or-environment); wins over `runtime.context`. |
+| `TIDE_SANDBOX` | `bwrap` runs agent commands in a bubblewrap sandbox (Linux); unset runs them as is. See [Security 6](/docs/tutorial/security-06-sandbox). |
+| `TIDE_SANDBOX_NETWORK_APPS` | With the sandbox: the only apps whose commands reach the network, comma-separated; unset lets all. |
+| `TIDE_SANDBOX_PROBE_ADDR` | With the sandbox: an internal address networked commands must not reach; commands are refused if they can. |
+| `TIDE_SANDBOX_LIMITS` | With the sandbox: `prlimit` options for each command, replacing `--fsize=2147483648 --nofile=4096 --core=0`. |
 | `GOMEMLIMIT`, `GOGC` | Go's memory settings; replace the `local` profile's. |
 | `HTTPS_PROXY`, `HF_ENDPOINT` | Used to download the embeddings model. |
 
@@ -14483,7 +14487,7 @@ compile error.
 | `deny` | list[CapabilityGrant] | `[]` | Hard block. |
 | `approval_timeout` | int [30, 3600] | `3600` | Seconds the turn waits for an answer. Past it the request stays pending and the turn ends; it is not denied. |
 | `approval_on_message` | `wait` \| `answer` | `wait` | What a message the user writes does to a card that waits. `wait`: the message is held until they decide. `answer`: the card closes, the action is not run, and the agent reads the message at once. |
-| `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from setup steps / hooks / channels. |
+| `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from hooks. |
 | `hidden_actions` | list[CapabilityGrant] | `[]` | Specific actions hidden but executable internally. |
 
 `CapabilityGrant` is `{module: str, actions: list[str], reason:
@@ -14548,6 +14552,13 @@ gate 0:
 | `system_module_bypass` | `context_builder`, `llm_provider`, `index` | Internal infrastructure, not user-facing tools. |
 | `runtime_internal_bypass` | `memory`, `agent_spawn` | Runtime-internal subsystems, intercepted by the dispatcher before capability checks apply. |
 | `meta_tool_bypass` | `search_tools`, `get_tool`, `execute_tool`, `run_parallel`, `background_run`, `use_skill`, `ask_user`, `agent` | Meta-tools dispatched by the runtime itself. The gates apply to the **target** tool reached via `execute_tool`, not to the dispatcher call. |
+
+A hook's own tool calls (`module_action`, `module_action_inject`)
+do not go through the gate chain either. They run in the session's
+workspace like the agent's calls, and an action in
+`tools.capabilities.deny` is refused to them; `grant`, `approve`,
+`hidden_*` and `max_risk_level` do not apply, since the app's
+author wrote the hook.
 
 If you need to restrict memory or agent-spawn behavior, do it via
 module absence, module-level constraints,
@@ -14614,9 +14625,9 @@ configurations) without an explicit grant is denied at gate 2.
 
 | | `hidden_modules` / `hidden_actions` | `deny` |
 |-|------------------------------------|--------|
-| Visible to the agent | No (not in the tool index) | Yes (the agent can try) |
-| Callable from setup steps / hooks / channels | Yes | No (gate 4 blocks) |
-| Audit log entry on attempt | Filtered before reaching the audit | `denied` event with `gate1` or `gate4_policy` |
+| Visible to the agent | No (not in the tool index) | No (not in the tool index) |
+| Callable from a hook | Yes | No |
+| If the model calls it anyway | Refused; `security_decision` event, gate `gate1b_hidden` | Refused; `security_decision` event, gate `gate4_policy` |
 
 Use `hidden_*` to declutter the agent's toolset without breaking
 internal automation. Use `deny` when the action must NEVER fire,
@@ -14634,12 +14645,14 @@ tool calls, not a separate global table:
 | `app_id` | Identifier of the deployed app. |
 | `agent_id` | Which agent the call was on. |
 | `session_id` | Active session. |
+| `user_id` | The user the call ran for. |
 | `module` / `action` | The (module, action) pair. |
 | `risk_level` | Effective risk level used during gating. |
-| `params_redacted` | Sanitised parameters (secrets redacted). |
+| `params` | The call's parameters, secrets redacted. |
 | `decision` | `allow`, `deny`, or `needs_approval`. |
 | `gate` | The gate that produced the decision. |
 | `reason` | Human-readable explanation. |
+| `caller` | `llm` for a call the model made. |
 
 There's no admin-wide audit query API - a decision lives in the
 session it happened in, reviewed the same way as any other event
@@ -17177,7 +17190,7 @@ a fallback).
 
 ```mermaid
 flowchart LR
-    yaml["<b>YAML</b><br/>credential: { ref, scope, provider }"] --> session["<b>Session start</b><br/>resolves per_user by (user_id, provider)<br/>hot-swaps live providers"]
+    yaml["<b>YAML</b><br/>credential: { ref, scope, provider }"] --> session["<b>Each turn</b><br/>resolves per_user by (user_id, brain.provider)"]
     classDef step fill:#1a1a1a,stroke:#A78BFA,stroke-width:1.5px,color:#E6E6E6;
     classDef leaf fill:#0d0d0d,stroke:#3B82F6,stroke-width:1.5px,color:#E6E6E6;
     class yaml step;
@@ -17197,27 +17210,13 @@ The schema accepts three scope values on `credential.scope`:
 There's no system-wide or app-shared credential store behind the
 latter two today; every vault row belongs to one user, keyed by
 `(user_id, provider_name)`. `ref` isn't part of the lookup either -
-at session start the daemon takes that user's most recently
+at each turn the daemon takes that user's most recently
 updated vault entry for the brain's `provider`, not a specific
 named `ref`. OAuth flows go through the same per-user path.
 
 ## YAML reference
 
-Two equivalent shapes:
-
 ```yaml
-# Compact form (defaults to scope: per_user)
-agents:
-  - id: assistant
-    brain:
-      provider: openai
-      model: gpt-4o
-      backend: openai_compat
-      credential: openai_main
-```
-
-```yaml
-# Explicit form (recommended)
 agents:
   - id: assistant
     brain:
@@ -17230,9 +17229,15 @@ agents:
         provider: openai
 ```
 
-`credential.ref` and `credential.scope` parse and are shown back
-in the UI, but the actual lookup at session start ignores both -
-see [Scopes](#scopes) above for what really drives resolution.
+`credential.ref`, `credential.scope` and `credential.provider`
+parse, but the lookup ignores them and uses `brain.provider` - see
+[Scopes](#scopes) above for what really drives resolution.
+
+`credential` can also be a plain string, but then it is not a
+reference: the string is sent as the API key itself (or, written
+as `{{secret.X}}`, the app secret `X`). `credential: openai_main`
+sends `Bearer openai_main` when the user has no vault entry for the
+provider.
 
 ## Modules expose slots
 
@@ -17335,9 +17340,11 @@ server, that last step reads only the variables listed in
 it; a user who sets their own key uses theirs. A user never reads
 another user's value.
 
-App credential *schema* (what keys an app expects) is declared in YAML
-under `security.credentials_schema`. Values are stored with
-`tide secret`, not inlined in the manifest.
+An app can declare what keys it expects under
+`security.credentials_schema`; today that is only checked at
+compile time, and no install form is generated from it. Values are
+stored with `tide secret` or in the vault, not inlined in the
+manifest.
 
 ## Migration from `{{secret.X}}` / `{{env.X}}`
 
@@ -22919,10 +22926,10 @@ differently and you reach for them in different situations.
 
 ## The single-line summary
 
-| Field             | Visible to the LLM   | Callable from setup pipelines, hooks, channels    | Session event on attempt           |
-|-------------------|----------------------|---------------------------------------------------|--------------------------------------|
-| `hidden_actions`  | No                   | **Yes**                                           | None - never reaches a gate to record |
-| `deny`            | No                   | **No** (gate 4 blocks)                            | `security_decision` event, `deny` / `gate4_policy` |
+| Field             | Visible to the LLM | Callable from a hook | If the model calls it anyway |
+|-------------------|--------------------|----------------------|------------------------------|
+| `hidden_actions`  | No                 | **Yes**              | Refused at gate 1b; `security_decision` event, `deny` / `gate1b_hidden` |
+| `deny`            | No                 | **No**               | Refused at gate 4; `security_decision` event, `deny` / `gate4_policy` |
 
 `hidden` is a **declutter** mechanism: stop showing the LLM
 options it shouldn't reach for, but keep them callable from your
@@ -22959,74 +22966,58 @@ tools:
 
 Same structure, one keyword different. Each file builds an app
 where the agent has access to all of the filesystem actions
-**except** `Glob`.
+**except** `glob`.
 
 ## Live verification
 
-Both apps were deployed against a real daemon. The same prompt
-went to each: *"List the filesystem tools you have available"*.
-
-### hidden-bot
+Both apps were installed on a daemon and sent the same message. The
+filesystem tools each model received were the same:
 
 ```text
-I have these filesystem tools available:
-- Read
-- Write
-- Edit
-- MultiEdit
-- Delete
-- Grep
+filesystem__delete  filesystem__edit  filesystem__grep
+filesystem__multi_edit  filesystem__read  filesystem__write
 ```
 
-`Glob` is missing. The schema-builder filtered it out before the
-LLM saw the tool list.
+`glob` is missing from both: the tool list is built without it,
+so the model is never offered the choice.
 
-### deny-bot
+### Calling it anyway
+
+A model can still produce a call to a tool it was not offered. Each
+app refuses it, and the call's result tells the agent why. In
+hidden-bot:
 
 ```text
-I don't have a Glob tool available in my toolset.
-
-Here are the tools I do have:
-- Read
-- Write
-- Edit
-- MultiEdit
-- Delete
-- Grep
-- background_run
-- run_parallel
+denied by security policy (gate1b_hidden): action filesystem.glob is in hidden_actions (LLM-invisible)
 ```
 
-Same outcome from the LLM perspective: `Glob` is gone.
-
-### Forcing the issue
-
-Now ask `deny-bot` to use Glob explicitly:
+In deny-bot:
 
 ```text
-> Use Glob to find files matching pattern *.ts. Call Glob explicitly.
-
-I don't have a Glob tool available in my toolset. Let me check
-what I do have.
-
-Here are the tools I do have:
-1. Read - Read a file
-2. Write - Write a file
-3. Edit - Edit a file
-4. MultiEdit - Apply multiple edits to a file
-5. Delete - Delete a file
-6. Grep - Search file contents by regex
-7. background_run - Run tools in background
-8. run_parallel - Run multiple tools in parallel
-
-None of these are a Glob tool.
+denied by security policy (gate4_policy): action explicitly denied by capabilities.deny
 ```
 
-Zero tool calls. The model has no way to invoke `Glob` because
-it is not in the tool index. With `hidden`, the same demo would
-print exactly the same output - but a hook or middleware running
-inside the daemon could still call `filesystem.glob` on the
-agent's behalf.
+Both attempts leave a `security_decision` event in the session.
+
+### From a hook
+
+The difference shows when a hook calls the action. With this hook
+added to each app:
+
+```yaml
+runtime:
+  hooks:
+    - id: glob-from-hook
+      "on": turn_start
+      action: {type: module_action_inject, module: filesystem, action: glob, params: {pattern: "*"}}
+```
+
+hidden-bot runs the glob in the session's workspace and injects
+its result. deny-bot refuses it, and the daemon logs:
+
+```text
+WRN hook: action failed hook_id=glob-from-hook action=module_action_inject err="denied by capabilities.deny: filesystem.glob"
+```
 
 ## Why pick one over the other
 
@@ -23034,30 +23025,26 @@ agent's behalf.
 
 - A hook needs to call the action but you don't want the LLM to
   attempt it independently. The classic case is `lsp.diagnostics`:
-  the post-write hook calls it; the LLM never should.
-- You want to **declutter** a wide module. Loading `channels` for
-  its `send_message` action exposes ten admin-only ones at once;
-  hide the nine you don't want the LLM to consider.
-- A trigger pipeline needs the action at activation time but
-  the agent loop should not.
+  a post-write hook calls it; the LLM never should.
+- You want to **declutter** a wide module. Loading a module for
+  one action exposes all of its actions; hide the ones you don't
+  want the LLM to consider.
 
 **Use `deny` when:**
 
 - The action is **never** legitimate in this app, regardless of
   caller. `filesystem.delete` on a builder app, `http.request` on
   an offline assistant, `bash.run` on a research-only bot.
-- You want a **future-proof block**. New code paths that try to
-  call the action (a hook you haven't written, an MCP server
-  someone connects later) all hit gate 4 with the same denial.
-- You want a **record of the attempt**. Every denied attempt
-  appends a `security_decision` event (gate `gate4_policy`) into
-  that call's own session, reviewable from the session's activity
-  view - see [Security 7 - Audit trail](/docs/tutorial/security-07-audit).
+- You want a **future-proof block**. A hook you write later is
+  refused too, not only the model.
 
-The two compose. A `deny` row in `deny`, plus a corresponding
-entry in `hidden_actions` for redundancy, is a defence-in-depth
-pattern: even if the future code path bypasses gate 1's hidden
-filter, gate 4 still rejects.
+Either way, every attempt by the model appends a
+`security_decision` event into that call's own session - see
+[Security 7 - Audit trail](/docs/tutorial/security-07-audit).
+
+The two compose. A row in `deny` plus the same action in
+`hidden_actions` keeps it from the model (stopped at gate 1b) and
+from hooks (stopped by the deny).
 
 ## How they interact with grant
 
@@ -23071,10 +23058,9 @@ A row in `deny` always wins. A row in `approve` requires user
 confirmation. A row in `grant` auto-allows. The `default_policy`
 catches anything not matched.
 
-`hidden_actions` is **out of band** - it doesn't go through gate
-4 at all. The schema-builder pre-filters the action before the
-LLM ever sees the tool list, regardless of any grant or deny
-entries that might have referenced it.
+`hidden_actions` is gate 1b, which runs before gate 4: a hidden
+action stays out of the model's reach whatever `grant` says, and
+the tool list is built without it.
 
 So the canonical "hide and deny" pattern is:
 
@@ -23091,10 +23077,8 @@ tools:
         actions: [delete]             # also stay out of the LLM's view
 ```
 
-The hidden_actions row is technically redundant once the deny is
-in place - `deny` already makes the action unreachable, and the
-gate-1 hidden filter would never get to fire. Including it
-anyway documents intent and makes the YAML readable.
+With both rows, a model's attempt stops at gate 1b and is recorded
+as `gate1b_hidden`; the `deny` row is what also refuses hooks.
 
 ## Going further
 
@@ -23134,14 +23118,14 @@ and the other two values compile without error but don't change
 resolution - there's no system-wide or app-shared credential store
 behind them yet.
 
-Resolution for a `brain.credential` is by `(user_id, provider)`,
-not by `ref`: at session start the daemon looks up the signed-in
-user's vault entry for that provider name and takes the most
-recently updated one. `ref` and `scope` are accepted in the YAML
-(and shown back in the UI) but aren't consulted during lookup - if
-a user stores two credentials for the same provider, whichever was
-saved or edited most recently wins, regardless of which `ref` the
-app declared.
+Resolution for a brain is by the user and the brain's `provider`,
+not by `ref`: at each turn the daemon looks up the signed-in user's
+vault entry for `brain.provider` and takes the most recently
+updated one. `ref`, `scope` and `credential.provider` are accepted
+in the YAML but aren't consulted during lookup - if a user stores
+two credentials for the same provider, whichever was saved or
+edited most recently wins, regardless of which `ref` the app
+declared.
 
 ```yaml
 agents:
@@ -23155,12 +23139,9 @@ agents:
         provider: deepseek
 ```
 
-## The schema's other job
+## `credentials_schema`
 
-`security.credentials_schema` declares what an app *expects* -
-the client (chat UI, install flow) reads it and renders a typed
-form so a user installing the app can fill in exactly the secrets
-it needs:
+`security.credentials_schema` declares what an app *expects*:
 
 ```yaml
 security:
@@ -23170,29 +23151,23 @@ security:
         label: "Notion workspace"
         type: oauth2
         scope: per_user
-        oauth_provider: notion          # pre-registered OAuth flow
       - name: stripe_secret
         label: "Stripe API key"
         type: api_key
-        scope: per_app_shared
+        scope: per_user
         fields:
           - name: api_key
             type: secret
             required: true
-            validation_regex: "^sk_(live|test)_[a-zA-Z0-9]{24,}$"
 ```
 
-The user sees an install page with two fields: an OAuth button for
-Notion and a text input for the Stripe key, validated against the
-regex before it's submitted. `type: oauth2` skips field rendering
-entirely - the client opens the provider's authorization page and
-the daemon handles the token exchange.
-
-There's no compile-time cross-check between an agent's
-`credential.ref` and the names declared in `credentials_schema` -
-the two are independent; a typo'd `ref` surfaces at runtime, as a
-"credential missing" resolution failure when the session starts,
-not as a compile error.
+Today it is only checked when the app compiles: `type`, `scope` and
+each field's `type` must be known values, and a provider of type
+`mcp_server` must name a server the app declares. Neither the
+daemon nor the clients in this repository read it yet: no install
+form is generated from it. Users add their keys in Settings ›
+Credentials; an app's owner sets the keys behind `{{secret.X}}`
+with `tide secret set`.
 
 ## Encryption
 
@@ -23207,16 +23182,21 @@ for the exact format.
 
 ## Resolution at runtime
 
-When a session starts, the daemon resolves the brain's credential
-by looking up `(user_id, provider)` in the vault and taking the
-most recently updated matching entry. If nothing matches, the
-session fails with a structured "credential missing" error instead
-of attempting the LLM call and hitting a cryptic 401.
+An agent whose brain declares a `credential`, a `config.api_key` or
+a `config.base_url` brings its own model key. At each turn the
+daemon looks up the user's vault entry for `brain.provider`. When
+one exists, its key is used, even over a key written in the app; its
+`base_url` fills in only when the app set none. When none exists
+and the app gives no key either, the turn stops before any model
+call with:
 
-It's resolved at session start and hot-swapped onto the live LLM
-provider instance; the agent loop never sees a stale key. This
-path is the same regardless of which `scope` the YAML declares -
-see [Scopes](#scopes) above.
+```text
+runtime: this app uses your own keys but you have no deepseek credential — add one in Settings › Credentials, or turn BYOK off for this app
+```
+
+A key rotated in the vault applies from the next turn. This path is
+the same regardless of which `scope` the YAML declares - see
+[Scopes](#scopes) above.
 
 The full lifecycle - OAuth refresh, the built-in provider catalog,
 the credential type list - is documented in
@@ -23263,14 +23243,69 @@ in-process and are described in full in
    [Tool hooks](/docs/language/tool-hooks).
 
 Both run as regular Go code in the same process as the agent loop.
-A bug in either, or an exploit chain that defeats both, reaches the
-underlying OS without further checks. For a process/kernel
-isolation boundary on top of that, run the daemon itself inside a
-container, VM, or your own sandboxing wrapper.
+Two more layers sit below them.
+
+## The workspace
 
 `runtime.workdir_mode` (see
 [App Configuration](/docs/language/app-config)) resolves and
-creates the directory an agent's filesystem tools default to.
+creates the directory an agent's tools work in. The filesystem
+tools stay inside it: a path outside is refused, absolute or
+relative. An agent asking for a file of the daemon's own directory
+gets:
+
+```text
+tool=filesystem.read: zz-probe.txt: no such file under the workspace — run glob to find the exact path first
+```
+
+A hook's tool calls run in the same workspace. `bash.run` starts
+in it too, and refuses a command that names the daemon's `.tide`
+directory. Without the sandbox below, though, a shell command can
+still read anything the daemon's user can.
+
+## The command sandbox (Linux)
+
+On Linux, the daemon can run every agent command - `bash.run`,
+and the git, language-server and function processes the modules
+start - inside [bubblewrap](https://github.com/containers/bubblewrap)
+with a seccomp filter. It is off by default. Turn it on before
+starting the daemon:
+
+```bash
+export TIDE_SANDBOX=bwrap
+```
+
+`bwrap` must be installed. If the sandbox cannot start, commands
+are refused instead of running without it. Inside, a command:
+
+- sees the system's programs (`/usr`, a few files of `/etc`)
+  read-only, and none of the users' directories;
+- can write only to the session's workspace and a private `/tmp`,
+  as uid 1000 with `HOME=/tmp/home` and a cleared environment;
+- runs under resource limits (by default 2 GB per file, 4096 open
+  files, no core dumps; `TIDE_SANDBOX_LIMITS` replaces them, in
+  `prlimit` syntax).
+
+With the sandbox on and network allowed only to other apps, a
+probe command run by an agent printed:
+
+```text
+uid=1000
+home=/tmp/home
+ls: cannot access '/home': No such file or directory
+touch: cannot touch '/usr/x': Read-only file system
+net=no
+```
+
+Commands reach the internet unless `TIDE_SANDBOX_NETWORK_APPS`
+lists the only apps that may (comma-separated, `*` for all).
+`TIDE_SANDBOX_PROBE_ADDR` names an internal address, such as the
+daemon's own; if a command with network access could connect to
+it, commands are refused, so a missing firewall rule is caught
+instead of leaving the server's internal services reachable.
+
+For a boundary around the daemon itself, run it inside a
+container or a VM as well.
 
 
 ========================================================================
@@ -23288,7 +23323,7 @@ attempted, when, and why it was refused.
 |-------|----------------|
 | Session transcript | The tool call, the rejection / gate message, later turns |
 | Session activity / events in the TideRT UI | Ordered tool and hook activity for that chat |
-| Credential settings (operators) | Who created or refreshed vault entries |
+| Settings › Credentials | Your own vault entries, with when each was created and last updated |
 
 You do not need HTTP tooling for day-to-day app debugging: open
 the session that failed and read the rejected tool call.
@@ -23313,8 +23348,20 @@ runtime:
         reason: "Remove specific paths, not the tree."
 ```
 
-Reinstall it, then ask the agent to run `rm -rf ./build`. In the
-session UI you should see the attempted `bash.run` and the hook's `reason`.
+Reinstall it, then ask the agent to run `rm -rf ./build`. The
+session records three things about the attempt:
+
+- the `bash.run` call, with its result `errored` and the error
+  `blocked by hook gate: Remove specific paths, not the tree.`;
+- a `hook_fired` event: `hook_id: no-rm-rf`, `event: tool_start`,
+  `action: gate`, `blocked: true`;
+- a `security_decision` event for the gate chain, which let the
+  call through before the hook stopped it: `module: bash`,
+  `action: run`, `risk_level: high`, the call's `params`,
+  `decision: allow`, `caller: llm`.
+
+A call the gate chain itself refuses has `decision: deny` and the
+refusing gate in `gate`, with its message in `reason`.
 
 ## What to put in YAML for clearer audits
 
