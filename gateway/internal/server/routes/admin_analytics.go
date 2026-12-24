@@ -82,7 +82,7 @@ func (h *AdminHandler) UsageSummaryV2(w http.ResponseWriter, r *http.Request) {
 	}
 
 	totals := map[string]any{}
-	var requests, tokens, activeUsers, cacheRead, cacheWrite, promptTotal, completionTotal, transcriptions, estimated int64
+	var requests, tokens, activeUsers, cacheRead, cacheWrite, promptTotal, completionTotal, transcriptions, estimated, cacheable int64
 	var audioSecs, audioCost, billed, upstream float64
 	if err := h.DB.QueryRow(r.Context(), `
 		SELECT
@@ -98,10 +98,11 @@ func (h *AdminHandler) UsageSummaryV2(w http.ResponseWriter, r *http.Request) {
 			COALESCE(SUM(total_cost_usd) FILTER (WHERE kind='transcription'), 0)::float8,
 			COALESCE(SUM(total_cost_usd), 0)::float8,
 			COALESCE(SUM(upstream_cost_usd), 0)::float8,
-			COUNT(*) FILTER (WHERE usage_source = 'estimate')
+			COUNT(*) FILTER (WHERE usage_source = 'estimate'),
+			COALESCE(SUM(prompt_tokens) FILTER (WHERE kind IS DISTINCT FROM 'decision'), 0)
 		FROM gateway_usage_events
 		WHERE created_at >= $1 AND created_at < $2
-	`, win.From, win.To).Scan(&requests, &tokens, &activeUsers, &cacheRead, &cacheWrite, &promptTotal, &completionTotal, &audioSecs, &transcriptions, &audioCost, &billed, &upstream, &estimated); err != nil {
+	`, win.From, win.To).Scan(&requests, &tokens, &activeUsers, &cacheRead, &cacheWrite, &promptTotal, &completionTotal, &audioSecs, &transcriptions, &audioCost, &billed, &upstream, &estimated, &cacheable); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
 		return
 	}
@@ -120,8 +121,9 @@ func (h *AdminHandler) UsageSummaryV2(w http.ResponseWriter, r *http.Request) {
 	totals["cache_read_tokens"] = float64(cacheRead)
 	totals["cache_write_tokens"] = float64(cacheWrite)
 	hit := 0.0
-	if promptTotal > 0 {
-		hit = float64(cacheRead) / float64(promptTotal)
+	// A decision model has no prompt cache: its tokens would lower the rate of the models that have one.
+	if cacheable > 0 {
+		hit = float64(cacheRead) / float64(cacheable)
 	}
 	totals["cache_hit_rate"] = round4(hit)
 	totals["audio_seconds"] = round2(audioSecs)

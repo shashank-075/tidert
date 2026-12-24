@@ -163,7 +163,7 @@ func (h *UserHandler) UsageMeSummary(w http.ResponseWriter, r *http.Request) {
 		}
 		label = "period"
 	}
-	var requests, tokens, cacheRead, cacheWrite, promptTotal, completionTotal, transcriptions, estimated int64
+	var requests, tokens, cacheRead, cacheWrite, promptTotal, completionTotal, transcriptions, estimated, cacheable int64
 	var audioSecs, audioCost, billed float64
 	if err := h.DB.QueryRow(r.Context(), `
 		SELECT
@@ -177,16 +177,17 @@ func (h *UserHandler) UsageMeSummary(w http.ResponseWriter, r *http.Request) {
 			COUNT(*) FILTER (WHERE kind='transcription'),
 			COALESCE(SUM(total_cost_usd) FILTER (WHERE kind='transcription'), 0)::float8,
 			COALESCE(SUM(total_cost_usd), 0)::float8,
-			COUNT(*) FILTER (WHERE usage_source = 'estimate')
+			COUNT(*) FILTER (WHERE usage_source = 'estimate'),
+			COALESCE(SUM(prompt_tokens) FILTER (WHERE kind IS DISTINCT FROM 'decision'), 0)
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3
-	`, uid, win.From, win.To).Scan(&requests, &tokens, &cacheRead, &cacheWrite, &promptTotal, &completionTotal, &audioSecs, &transcriptions, &audioCost, &billed, &estimated); err != nil {
+	`, uid, win.From, win.To).Scan(&requests, &tokens, &cacheRead, &cacheWrite, &promptTotal, &completionTotal, &audioSecs, &transcriptions, &audioCost, &billed, &estimated, &cacheable); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not load usage summary"))
 		return
 	}
 	hit := 0.0
-	if promptTotal > 0 {
-		hit = float64(cacheRead) / float64(promptTotal)
+	if cacheable > 0 {
+		hit = float64(cacheRead) / float64(cacheable)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"window": map[string]any{
