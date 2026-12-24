@@ -67,19 +67,22 @@ func TestConnKey(t *testing.T) {
 	stdioAuth := oauthStdioServer("TOK")
 	here, there := connectSpec{URL: "https://x"}, connectSpec{URL: "https://y"}
 
-	if connKey("s", web, here, "userA") != connKey("s", web, here, "userB") {
-		t.Error("a server without user tokens is shared between users")
+	for name, sc := range map[string]schema.MCPServerConfig{"stdio": stdioPlain, "http": web, "stdio oauth": stdioAuth, "http oauth": webAuth} {
+		if connKey("s", sc, here, "app1", "userA") == connKey("s", sc, here, "app1", "userB") {
+			t.Errorf("%s: two users never share a connection, so a server's state stays theirs", name)
+		}
+		if connKey("s", sc, here, "app1", "userA") == connKey("s", sc, here, "app2", "userA") {
+			t.Errorf("%s: two apps never share a connection", name)
+		}
+		if connKey("s", sc, here, "app1", "userA") != connKey("s", sc, here, "app1", "userA") {
+			t.Errorf("%s: one user of one app keeps the same connection", name)
+		}
 	}
-	if connKey("s", stdioPlain, here, "userA") != connKey("s", stdioPlain, here, "") {
-		t.Error("a process without user tokens is shared between users")
-	}
-	if connKey("s", web, here, "userA") == connKey("s", web, there, "userA") {
+	if connKey("s", web, here, "app1", "userA") == connKey("s", web, there, "app1", "userA") {
 		t.Error("two servers of the same name are never the same connection")
 	}
-	for name, sc := range map[string]schema.MCPServerConfig{"stdio": stdioAuth, "http": webAuth} {
-		if connKey("s", sc, here, "userA") == connKey("s", sc, here, "userB") {
-			t.Errorf("%s: a server that takes user tokens has one connection per user", name)
-		}
+	if serverName(connKey("files", stdioPlain, here, "app1", "userA")) != "files" {
+		t.Error("the server's name is read back from its key")
 	}
 }
 
@@ -138,15 +141,34 @@ func TestEnsureConnected_ReconnectsOnTokenChange(t *testing.T) {
 	}
 }
 
-func TestEnsureConnected_HttpSharedAcrossUsers(t *testing.T) {
+func TestEnsureConnected_EachUserGetsItsOwnConnection(t *testing.T) {
 	m := New()
 	m.pool.dialFn = func(_ context.Context, _ connectSpec) (mcpConn, error) { return &fakeConn{}, nil }
 	servers := map[string]any{"web": map[string]any{"transport": "streamable_http", "url": "https://x"}}
 
 	m.ensureConnected(callCtx("userA", "", "", servers), "")
 	m.ensureConnected(callCtx("userB", "", "", servers), "")
-	if len(m.pool.servers()) != 1 {
-		t.Fatalf("expected exactly 1 shared http entry, got %d", len(m.pool.servers()))
+	m.ensureConnected(callCtx("userA", "", "", servers), "")
+	if len(m.pool.servers()) != 2 {
+		t.Fatalf("one connection per user, got %d", len(m.pool.servers()))
+	}
+}
+
+func TestEvictOldestUserConn_KeepsTheOneStillInUse(t *testing.T) {
+	p := newPool(2)
+	base := time.Now().Add(-time.Hour)
+	for i, id := range []string{"s\x00u1", "s\x00u2", "s\x00u3"} {
+		p.putEntry(&serverEntry{id: id, conn: &fakeConn{}, status: statusConnected, createdAt: base.Add(time.Duration(i) * time.Second)})
+	}
+	if _, release, ok := p.acquire("s\x00u1"); ok {
+		release()
+	}
+	p.evictOldestUserConn(userKeySep, 3)
+	if _, ok := p.get("s\x00u1"); !ok {
+		t.Fatal("the connection used last must survive, even if it is the oldest")
+	}
+	if _, ok := p.get("s\x00u2"); ok {
+		t.Fatal("the least recently used connection goes")
 	}
 }
 

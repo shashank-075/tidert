@@ -207,7 +207,7 @@ result:
       "text": "# Hooks in TideRT\n\nThe Hooks V2 engine intercepts every tool call before and after execution. Each hook declares an event (tool_start, tool_end, turn_start, turn_end, session_start, session_end, pre_compact, error, approval_request, agent_spawn, agent_complete), a condition, and an action.",
       "source": "hooks.md",
       "chunk": 0,
-      "score": 0.0328,
+      "score": 1,
       "knowledge_base": "default"
     },
     ...
@@ -219,6 +219,10 @@ result:
 `results[]` entries carry `source` (the citation label - the
 filename by default) and `chunk` (its index within that file),
 which is what the agent cites from.
+`score` ranks the hits of one search: the best scores 1. Replayed on
+v0.6.0 with a local Qdrant and three short files, the next two came
+back at 0.5 and 0.33, so compare scores within a search, not across
+searches.
 
 **Assistant's final reply**:
 

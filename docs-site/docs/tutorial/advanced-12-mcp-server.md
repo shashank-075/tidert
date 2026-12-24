@@ -189,10 +189,12 @@ MCP servers can flood the agent's tool schema with 50+
 entries - that's where
 [discovery mode](advanced-03-discovery.md) starts to pay off.
 
-**Per-app isolation**. Each app gets its own `mcp` module
-instance. Two apps both connecting to `filesystem` get two
-separate subprocesses - no shared state. Disconnect on app
-unload is handled automatically.
+**Isolation**. A connection belongs to one server, one app and
+one user: two apps both connecting to `filesystem` get two
+separate subprocesses, and so do two users of the same app, so a
+server's state never crosses between them. A user's conversations
+in one app share their process. Disconnect on app unload is
+handled automatically.
 
 **Trust boundary**. MCP servers run as subprocesses with the
 daemon's permissions. The

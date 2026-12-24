@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -55,6 +56,7 @@ type serverEntry struct {
 	status    serverStatus
 	errMsg    string
 	createdAt time.Time
+	usedAt    atomic.Int64
 	lastPing  time.Time
 	toolsAt   time.Time
 	failures  int
@@ -240,7 +242,7 @@ func (p *pool) backoff(attempt int) time.Duration {
 // serverName is the name of a server as the app wrote it: a pool key also
 // holds a digest and a user id, which no message shows.
 func serverName(key string) string {
-	if i := strings.IndexAny(key, specKeySep+userKeySep+userHTTPKeySep); i >= 0 {
+	if i := strings.IndexAny(key, specKeySep+userKeySep+userHTTPKeySep+appKeySep); i >= 0 {
 		return key[:i]
 	}
 	return key
@@ -299,6 +301,7 @@ func (p *pool) acquire(id string) (mcpConn, func(), bool) {
 	if e == nil || e.status != statusConnected || e.conn == nil {
 		return nil, nil, false
 	}
+	e.usedAt.Store(p.now().UnixNano())
 	if s, ok := e.conn.(*sharedConn); ok {
 		s.hold()
 		return s.mcpConn, s.done, true
@@ -374,8 +377,12 @@ func (p *pool) evictOldestUserConn(sep string, max int) {
 			continue
 		}
 		count++
-		if oldestID == "" || e.createdAt.Before(oldestAt) {
-			oldestID, oldestAt = id, e.createdAt
+		last := e.createdAt
+		if u := e.usedAt.Load(); u > last.UnixNano() {
+			last = time.Unix(0, u)
+		}
+		if oldestID == "" || last.Before(oldestAt) {
+			oldestID, oldestAt = id, last
 		}
 	}
 	p.mu.RUnlock()

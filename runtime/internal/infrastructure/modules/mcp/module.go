@@ -33,6 +33,7 @@ const (
 	// userKeySep for a local process, after userHTTPKeySep for a remote server.
 	userKeySep     = "\x00"
 	userHTTPKeySep = "\x01"
+	appKeySep      = "\x02"
 	// specKeySep separates the server's name from the digest of its settings.
 	specKeySep = "@"
 
@@ -310,16 +311,15 @@ func isStdioOAuth(sc schema.MCPServerConfig) bool {
 	return normTransport(string(sc.Transport)) == "stdio" && sc.Auth != nil && sc.Auth.Type == "oauth2"
 }
 
-// connKey is the pool key of a server. Two apps that give the same name to
-// different servers never share a connection, and a server that takes a
-// user's token has one connection per user: a connection carries the token it
-// was opened with.
-func connKey(serverID string, sc schema.MCPServerConfig, spec connectSpec, userID string) string {
+func connKey(serverID string, sc schema.MCPServerConfig, spec connectSpec, appID, userID string) string {
 	key := serverID + specKeySep + spec.digest()
-	if userID == "" || !sc.Auth.PerUser() {
+	if appID != "" {
+		key += appKeySep + appID
+	}
+	if userID == "" {
 		return key
 	}
-	if isStdioOAuth(sc) {
+	if normTransport(string(sc.Transport)) == "stdio" {
 		return key + userKeySep + userID
 	}
 	return key + userHTTPKeySep + userID
@@ -328,6 +328,13 @@ func connKey(serverID string, sc schema.MCPServerConfig, spec connectSpec, userI
 func callerUserID(ctx context.Context) string {
 	if id, ok := tool.IdentityFromContext(ctx); ok {
 		return id.UserID
+	}
+	return ""
+}
+
+func callerAppID(ctx context.Context) string {
+	if id, ok := tool.IdentityFromContext(ctx); ok {
+		return id.AppID
 	}
 	return ""
 }
@@ -383,7 +390,7 @@ func (m *Module) ensureConnected(ctx context.Context, onlyServer string) map[str
 	cfg := module.ModuleConfigFrom(ctx)
 	if len(cfg) == 0 {
 		for _, srv := range m.pool.live() {
-			if !strings.ContainsAny(srv.id, specKeySep+userKeySep+userHTTPKeySep) {
+			if !strings.ContainsAny(srv.id, specKeySep+userKeySep+userHTTPKeySep+appKeySep) {
 				keys[srv.id] = srv.id
 			}
 		}
@@ -391,6 +398,7 @@ func (m *Module) ensureConnected(ctx context.Context, onlyServer string) map[str
 	}
 	servers, _ := schema.NormalizeServers(cfg["servers"])
 	userID := callerUserID(ctx)
+	appID := callerAppID(ctx)
 	authCtx, _ := module.AuthContextFrom(ctx)
 	listingAuth := module.ListingAuthFrom(ctx)
 	for id, sc := range servers {
@@ -401,7 +409,7 @@ func (m *Module) ensureConnected(ctx context.Context, onlyServer string) map[str
 		if !ok {
 			continue
 		}
-		key := connKey(id, sc, spec, userID)
+		key := connKey(id, sc, spec, appID, userID)
 		keys[id] = key
 
 		perUser := sc.Auth.PerUser() && userID != ""
@@ -423,9 +431,9 @@ func (m *Module) ensureConnected(ctx context.Context, onlyServer string) map[str
 			continue
 		case known && existing.spec.AuthFP == spec.AuthFP && existing.status == statusConnected:
 			continue
-		case !known && perUser && isStdioOAuth(sc):
+		case !known && strings.Contains(key, userKeySep):
 			m.pool.evictOldestUserConn(userKeySep, maxUserPools)
-		case !known && perUser:
+		case !known && strings.Contains(key, userHTTPKeySep):
 			m.pool.evictOldestUserConn(userHTTPKeySep, maxUserHTTPConns)
 		}
 		if _, err := m.pool.connect(ctx, key, spec); err != nil {
