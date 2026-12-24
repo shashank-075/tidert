@@ -48,7 +48,7 @@ jobs:
       - run: for m in . ../harness cmd/tided; do go test -C $m -short -timeout 100m ./... || exit 1; done
       - name: No statement on the hot path, SQLite then Postgres
         run: |
-          go test -C ../harness -run 'TestHotPath_' -count=1 ./integration/
+          go test -C ../harness -run 'TestHotPath_|TestToolFocus_' -count=1 ./integration/
           TIDE_HOT_PATH_PG_DSN="$TIDE_TEST_PG_DSN" go test -C ../harness -run 'TestHotPath_' -count=1 ./integration/
 
   gateway:
