@@ -1695,8 +1695,9 @@ func obsUnderPressure(p contextcompact.ObsParams, pressure int) contextcompact.O
 	p.MinChars = min(p.MinChars, 1000)
 	p.HeadChars = min(p.HeadChars, 800>>(pressure-1))
 	p.TailChars = min(p.TailChars, 300>>(pressure-1))
-	// Under pressure the context must shrink now: no batching.
+	// Under pressure the context must shrink now: no batching, no waiting for a pause.
 	p.ClearBatch = 1
+	p.IdleGap = 0
 	return p
 }
 

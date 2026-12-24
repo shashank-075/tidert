@@ -2,7 +2,9 @@ package contextcompact
 
 import (
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
@@ -17,12 +19,17 @@ import (
 // only grows at its end, so the provider's prompt cache keeps every earlier
 // message, and each batch rewrites the cached prefix once instead of on every
 // new result.
+//
+// With IdleGap set, no batch is due while the conversation goes on: results are
+// condensed only behind a pause that long, when the provider has dropped its
+// cache and reads the whole prompt again anyway.
 type ObsParams struct {
 	KeepRecent int
 	MinChars   int
 	HeadChars  int
 	TailChars  int
 	ClearBatch int
+	IdleGap    time.Duration
 	Note       bool
 }
 
@@ -38,6 +45,7 @@ func ObsParamsOf(c *schema.ContextConfig) ObsParams {
 		HeadChars:  c.ObsHeadChars,
 		TailChars:  c.ObsTailChars,
 		ClearBatch: c.ObsClearBatch,
+		IdleGap:    time.Duration(max(c.ObsIdleMinutes, 0)) * time.Minute,
 		Note:       c.ObsOldResults == schema.ObsOldResultsNote,
 	})
 }
@@ -67,8 +75,11 @@ func MicroCompact(msgs []sessionstore.Message, p ObsParams) []sessionstore.Messa
 			resultIdx = append(resultIdx, i)
 		}
 	}
+	if p.IdleGap > 0 {
+		resultIdx = resultIdx[:sort.SearchInts(resultIdx, lastPause(msgs, p.IdleGap))]
+	}
 	condenseBefore := len(resultIdx) - p.KeepRecent
-	if p.ClearBatch > 1 {
+	if p.IdleGap <= 0 && p.ClearBatch > 1 {
 		condenseBefore = condenseBefore / p.ClearBatch * p.ClearBatch
 	}
 	if condenseBefore <= 0 {
@@ -99,6 +110,24 @@ func MicroCompact(msgs []sessionstore.Message, p ObsParams) []sessionstore.Messa
 		}
 	}
 	return out
+}
+
+// lastPause is the index of the first message after the latest pause of at least
+// gap, 0 when there is none. A message without a time, such as the summary of
+// a compaction, neither starts nor ends a pause.
+func lastPause(msgs []sessionstore.Message, gap time.Duration) int {
+	after, before := 0, int64(0)
+	for i := range msgs {
+		ts := msgs[i].TsUnixNano
+		if ts <= 0 {
+			continue
+		}
+		if before > 0 && ts-before >= int64(gap) {
+			after = i
+		}
+		before = ts
+	}
+	return after
 }
 
 // Daemon defaults for observation masking when the app YAML doesn't set them.

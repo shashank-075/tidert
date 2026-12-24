@@ -272,6 +272,7 @@ the compiler knows.
 | `runtime.context.obs_head_chars` | int | Characters kept at the start of a shortened result. Default `1200`. |
 | `runtime.context.obs_tail_chars` | int | Characters kept at its end. Default `600`. |
 | `runtime.context.obs_clear_batch` | int | Results shortened together. Default: `obs_keep_recent`. |
+| `runtime.context.obs_idle_minutes` | int | Shorten only behind a pause this long, when the provider's cache has expired. Replaces `obs_clear_batch`. Default `0`, off. |
 | `runtime.context.obs_old_results` | `excerpt`, `note` | What stays of an older result: its start and end, or one line telling the agent to call the tool again. Default `excerpt`. |
 
 ### `runtime.tool_focus`

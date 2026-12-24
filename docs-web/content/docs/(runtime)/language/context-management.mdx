@@ -395,6 +395,7 @@ new tool result.
 | `obs_head_chars` / `obs_tail_chars` | 1200 / 600 | Characters kept at the start and end of a shortened result. |
 | `obs_old_results` | `excerpt` | What stays of an older result. `excerpt`: its start and end. `note`: one line that tells the agent to call the tool again. |
 | `obs_clear_batch` | `obs_keep_recent` | Results shortened together. Larger: fewer cache rewrites, more whole results in the view. `1`: one at a time, as before. |
+| `obs_idle_minutes` | 0 (off) | Shorten only behind a pause this long. It replaces `obs_clear_batch`. |
 
 ```yaml title="app.yaml"
 brain:
@@ -417,6 +418,24 @@ brain:
     obs_old_results: note
     obs_clear_batch: 16
 ```
+
+A long task calls many tools, and each batch still costs one full read of
+what follows it. With `obs_idle_minutes`, nothing is shortened while the
+conversation goes on. When the user comes back after a pause that long, the
+provider has dropped its cache and reads the whole prompt again anyway: the
+results from before the pause are shortened then, at no extra cost.
+
+```yaml title="app.yaml"
+brain:
+  context:
+    obs_keep_recent: 8
+    obs_min_chars: 12000
+    obs_idle_minutes: 240  # how long your provider keeps its cache
+```
+
+Set it to the time your provider keeps a prompt in its cache. The view is
+larger during a long task, so use it with a provider that charges little for
+cached tokens, and keep `auto_compact` on.
 
 When the context nears its limit, results are shortened one at a time
 again, since the context has to shrink now.

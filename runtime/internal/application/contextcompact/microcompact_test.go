@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
@@ -263,5 +264,50 @@ func TestObsParamsOf(t *testing.T) {
 	got := ObsParamsOf(&schema.ContextConfig{ObsKeepRecent: 8, ObsMinChars: 1000, ObsHeadChars: 5, ObsTailChars: 6, ObsClearBatch: 16, ObsOldResults: schema.ObsOldResultsNote})
 	if want := (ObsParams{KeepRecent: 8, MinChars: 1000, HeadChars: 5, TailChars: 6, ClearBatch: 16, Note: true}); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// A provider reads a prompt from its cache up to the first change, so shortening an old result in the middle of a task
+// bills everything after it again. After a long pause the cache is gone, and shortening costs nothing.
+func TestMicroCompact_WithAnIdleGapNothingChangesDuringATask(t *testing.T) {
+	p := ObsParamsOf(&schema.ContextConfig{ObsKeepRecent: 2, ObsMinChars: 100, ObsHeadChars: 20, ObsTailChars: 10, ObsIdleMinutes: 60})
+	clock := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	var msgs []sessionstore.Message
+	add := func(m sessionstore.Message, after time.Duration) {
+		clock = clock.Add(after)
+		m.TsUnixNano = clock.UnixNano()
+		msgs = append(msgs, m)
+	}
+	// The summary of a compaction carries no time: it is not the start of a pause.
+	msgs = append(msgs, msgText(0, "system", "summary"))
+	shortened := func() string {
+		var ids []string
+		for _, m := range MicroCompact(msgs, p) {
+			if isToolResultMessage(m) && isElidedRef(m.Content) {
+				ids = append(ids, m.ToolCallIDs[0])
+			}
+		}
+		return strings.Join(ids, " ")
+	}
+	for i := range 40 {
+		add(bigToolResult(uint64(i+1), fmt.Sprintf("a%d", i), 500), time.Minute)
+		if got := shortened(); got != "" {
+			t.Fatalf("result %d: %q were shortened during the task", i, got)
+		}
+	}
+	add(msgText(100, "user", "I am back"), 59*time.Minute)
+	if got := shortened(); got != "" {
+		t.Fatalf("%q were shortened while the cache still holds", got)
+	}
+	add(msgText(101, "user", "good morning"), 2*time.Hour)
+	want := shortened()
+	if n := len(strings.Fields(want)); n != 38 {
+		t.Fatalf("%d results shortened after the pause, want 38: all but the 2 most recent", n)
+	}
+	for i := range 20 {
+		add(bigToolResult(uint64(i+200), fmt.Sprintf("b%d", i), 500), time.Minute)
+		if got := shortened(); got != want {
+			t.Fatalf("the shortened results changed during the next task: %q", got)
+		}
 	}
 }

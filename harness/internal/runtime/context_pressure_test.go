@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tidert/tidert/runtime/pkg/harness/contextcompact"
 	"github.com/tidert/tidert/runtime/pkg/harness/schema"
@@ -90,4 +91,15 @@ func equalInts(a, b []int) bool {
 		}
 	}
 	return true
+}
+
+// obs_idle_minutes waits for a pause before it shortens anything; near the limit the context has to shrink at once.
+func TestObsUnderPressure_DoesNotWaitForAPause(t *testing.T) {
+	p := contextcompact.ObsParams{KeepRecent: 3, MinChars: 2500, HeadChars: 1200, TailChars: 600, IdleGap: time.Hour}
+	if got := obsUnderPressure(p, 0); got.IdleGap != time.Hour {
+		t.Fatalf("without pressure the pause is still awaited: %+v", got)
+	}
+	if got := obsUnderPressure(p, 1); got.IdleGap != 0 || got.ClearBatch != 1 {
+		t.Fatalf("under pressure results are shortened one at a time, at once: %+v", got)
+	}
 }

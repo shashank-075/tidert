@@ -178,11 +178,14 @@ type ContextConfig struct {
 	// ObsHeadChars / ObsTailChars: kept head + tail of a condensed result.
 	// ObsClearBatch: results condensed together (default: ObsKeepRecent), so the
 	// provider's prompt cache is rewritten once per batch, not on every result.
-	ObsKeepRecent int `yaml:"obs_keep_recent,omitempty" json:"obs_keep_recent,omitempty"`
-	ObsMinChars   int `yaml:"obs_min_chars,omitempty" json:"obs_min_chars,omitempty"`
-	ObsHeadChars  int `yaml:"obs_head_chars,omitempty" json:"obs_head_chars,omitempty"`
-	ObsTailChars  int `yaml:"obs_tail_chars,omitempty" json:"obs_tail_chars,omitempty"`
-	ObsClearBatch int `yaml:"obs_clear_batch,omitempty" json:"obs_clear_batch,omitempty"`
+	// ObsIdleMinutes: condense only behind a pause this long, when the provider's
+	// cache has expired. It replaces ObsClearBatch.
+	ObsKeepRecent  int `yaml:"obs_keep_recent,omitempty" json:"obs_keep_recent,omitempty"`
+	ObsMinChars    int `yaml:"obs_min_chars,omitempty" json:"obs_min_chars,omitempty"`
+	ObsHeadChars   int `yaml:"obs_head_chars,omitempty" json:"obs_head_chars,omitempty"`
+	ObsTailChars   int `yaml:"obs_tail_chars,omitempty" json:"obs_tail_chars,omitempty"`
+	ObsClearBatch  int `yaml:"obs_clear_batch,omitempty" json:"obs_clear_batch,omitempty"`
+	ObsIdleMinutes int `yaml:"obs_idle_minutes,omitempty" json:"obs_idle_minutes,omitempty"`
 	// ObsOldResults says what stays of a condensed result: its start and end
 	// (excerpt, the default), or one line that tells the agent to call the tool
 	// again (note).
