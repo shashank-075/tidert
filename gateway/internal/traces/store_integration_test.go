@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/db/dbtest"
 	"github.com/tidert/tidert/gateway/internal/traces"
 )
@@ -68,6 +69,39 @@ func TestStore_ATraceIsReadBackWholeWithItsTreeAndCost(t *testing.T) {
 	}
 	if p := page[0]; p.Spans != 3 || p.Errors != 1 || p.CostUSD != 0.02 || p.AppID != "support" || p.EndNs-p.StartNs != int64(5*time.Second) {
 		t.Fatalf("%+v", p)
+	}
+}
+
+func TestStore_AnApplicationsTurnIsKeptBesideTheCallsItMadeAsItsUser(t *testing.T) {
+	now := time.Now().UTC()
+	s, ctx := newStore(t, now)
+	tid, turn := trace(0), "0000000000000001"
+	call := traces.FromUsage(db.UsageEvent{CallID: "00000000000000a1", UserID: "customer", Model: "m", At: now, TraceID: &tid, ParentSpanID: &turn})
+	s.Record([]traces.Span{call})
+	waitWritten(t, s, 1)
+
+	report := span(tid, "0000000000000002", turn, now.Add(-30*time.Second), 2, 0, false)
+	report.Name, report.OwnerID = "tool report_problem", "app-key"
+	report.Attributes = map[string]any{"tide.report.summary": "a hotel cannot be added", "tide.report.severity": "high"}
+	root := span(tid, turn, "", now.Add(-time.Minute), 5000, 0, false)
+	root.OwnerID = "app-key"
+	s.Record([]traces.Span{root, report})
+	waitWritten(t, s, 3)
+
+	stranger := span(tid, "0000000000000003", turn, now, 1, 0, false)
+	stranger.OwnerID = "stranger"
+	s.Record([]traces.Span{stranger})
+	waitWritten(t, s, 4)
+
+	if got, _, err := s.Get(ctx, tid); err != nil || len(got) != 3 {
+		t.Fatalf("the trace holds %d spans, want the turn, its report and its model call: %+v %v", len(got), got, err)
+	}
+	if owner, _, _, _, err := s.TraceOwner(ctx, tid); err != nil || owner != "app-key" {
+		t.Errorf("the trace belongs to %q, %v", owner, err)
+	}
+	causes, _, err := s.Failures(ctx, now.Add(-time.Hour).UnixNano(), now.Add(time.Hour).UnixNano(), 100)
+	if err != nil || len(causes) != 1 || causes[0].Kind != "reported" || causes[0].Message != "a hotel cannot be added" {
+		t.Errorf("the failures view shows %+v %v", causes, err)
 	}
 }
 

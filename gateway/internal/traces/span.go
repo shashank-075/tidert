@@ -15,6 +15,9 @@ const (
 	StatusError = 2
 )
 
+// gatewayService is the service of the spans the gateway makes itself.
+const gatewayService = "gateway"
+
 type Span struct {
 	TraceID       string         `json:"trace_id"`
 	SpanID        string         `json:"span_id"`
@@ -36,6 +39,8 @@ type Span struct {
 	// later adds what takes time to compute, on the trace store's own workers, never on the request or on the usage
 	// recorder's.
 	later func(map[string]any)
+	// recorded says that the gateway made this span itself, from a call it served.
+	recorded bool
 }
 
 // finish computes what the span left for later.
@@ -90,12 +95,13 @@ func FromUsage(e db.UsageEvent) Span {
 	}
 	start := end.Add(-time.Duration(e.LatencyMS) * time.Millisecond)
 	s := Span{
-		SpanID:  e.CallID,
-		OwnerID: e.UserID,
-		Service: "gateway",
-		Name:    "chat " + e.Model,
-		StartNs: start.UnixNano(),
-		EndNs:   end.UnixNano(),
+		SpanID:   e.CallID,
+		OwnerID:  e.UserID,
+		Service:  gatewayService,
+		recorded: true,
+		Name:     "chat " + e.Model,
+		StartNs:  start.UnixNano(),
+		EndNs:    end.UnixNano(),
 		Attributes: map[string]any{
 			"gen_ai.system":                    e.Provider,
 			"gen_ai.request.model":             e.Model,
