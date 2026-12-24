@@ -80,6 +80,43 @@ func Merge(app, agent *schema.ContextBlock) []schema.ContextSection {
 	return out
 }
 
+// turnBuiltins change from one message of the user to the next.
+var turnBuiltins = map[string]bool{
+	"datetime": true, "date": true, "session": true, "client_context": true, "attachments": true,
+	"task_context": true, "project_context": true,
+}
+
+// turnVars are the placeholders whose value changes from one message of the user to the next.
+var turnVars = map[string]bool{
+	"date": true, "time": true, "datetime": true, "weekday": true, "session": true, "client": true, "task": true,
+}
+
+func changesEachTurn(s schema.ContextSection) bool {
+	if b := strings.TrimSpace(s.Builtin); b != "" {
+		return turnBuiltins[strings.ToLower(b)]
+	}
+	for _, m := range placeholder.FindAllStringSubmatch(s.Template, -1) {
+		if head, _, _ := strings.Cut(m[1], "."); turnVars[head] && m[1] != "session.workdir" {
+			return true
+		}
+	}
+	return false
+}
+
+// Split separates the sections that stay the same through a conversation from those that change at each message. The
+// first belong in the system prompt. The others go next to the message they describe: ahead of the conversation, each
+// change would make the provider read the whole conversation again instead of taking it from its cache.
+func Split(sections []schema.ContextSection) (stable, turn []schema.ContextSection) {
+	for _, s := range sections {
+		if changesEachTurn(s) {
+			turn = append(turn, s)
+		} else {
+			stable = append(stable, s)
+		}
+	}
+	return stable, turn
+}
+
 func Render(sections []schema.ContextSection, d Data) string {
 	if len(sections) == 0 {
 		return ""

@@ -12,6 +12,21 @@ func isVolatileRecap(m *llm.ChatMessage) bool {
 	return m.Role == "system" && strings.Contains(m.Content, recapSentinel)
 }
 
+// selfCachingModels name the model families whose providers cache the longest prefix they have already read, with no
+// marker. A marker does harm there: the marked message is sent as content blocks and the others as a plain string, so a
+// marker that moves as the conversation grows rewrites the message it leaves, and the cache stops at that message.
+var selfCachingModels = []string{"deepseek"}
+
+func cachesPrefixesByItself(model string) bool {
+	model = strings.ToLower(model)
+	for _, family := range selfCachingModels {
+		if strings.Contains(model, family) {
+			return true
+		}
+	}
+	return false
+}
+
 var ephemeralCC = &llm.CacheControl{Type: "ephemeral"}
 
 const (

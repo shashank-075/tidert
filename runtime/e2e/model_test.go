@@ -291,6 +291,9 @@ func (m *model) serve(w http.ResponseWriter, r *http.Request) {
 		last = req.Messages[n-1]
 	}
 	text := textOf(last.Content)
+	if _, words, ok := strings.Cut(text, "</turn_context>"); ok {
+		text = strings.TrimLeft(words, "\n") // a model answers what the user wrote, not the context in front of it
+	}
 	reply, tool, args := "Echo: "+text, "", map[string]any{}
 	if last.Role == "tool" {
 		reply = "Done: " + text

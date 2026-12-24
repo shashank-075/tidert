@@ -164,6 +164,20 @@ sees. Both can be present at once - app-level sections apply everywhere,
 agent-level sections add to them, and a section with a matching `id` on
 the agent overrides the app-level one with the same `id`.
 
+Where a section goes depends on how often it changes:
+
+- A section that stays the same through the conversation is part of the system
+  prompt.
+- A section that changes with each message - `datetime`, `session`, the context
+  the host app sends, the attached files, a task's context, and a `template`
+  that uses `date`, `time`, `datetime`, `weekday`, `client.*` or `session.*`
+  (other than `session.workdir`) - goes at the head of the user's last message,
+  in a `<turn_context>` block.
+
+A model provider keeps the start of a request it has already read in a cache,
+up to the first difference. Something that changes in the system prompt would
+make it read the whole conversation again at every message.
+
 Each entry picks exactly one content source:
 
 - **`builtin`** - a name from a fixed list, each producing a real string

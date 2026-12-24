@@ -12,13 +12,16 @@ import (
 
 	"github.com/tidert/tidert/harness/internal/runtime/context/ctxinject"
 	"github.com/tidert/tidert/runtime/pkg/harness/appmgr"
+	"github.com/tidert/tidert/runtime/pkg/harness/llm"
 	"github.com/tidert/tidert/runtime/pkg/harness/schema"
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 )
 
-func (e *Engine) contextSectionsText(in TurnInput, agent *schema.Agent, app *appmgr.RuntimeApp, snap sessionstore.SessionSnapshot) string {
+// contextSections renders the app's context: the part that stays the same through the conversation, for the system
+// prompt, and the part that describes this message only (see ctxinject.Split).
+func (e *Engine) contextSections(in TurnInput, agent *schema.Agent, app *appmgr.RuntimeApp, snap sessionstore.SessionSnapshot) (stable, turn string) {
 	if app == nil || app.Definition == nil {
-		return ""
+		return "", ""
 	}
 	var agentCtx *schema.ContextBlock
 	if agent != nil {
@@ -69,7 +72,7 @@ func (e *Engine) contextSectionsText(in TurnInput, agent *schema.Agent, app *app
 		}
 	}
 	if len(sections) == 0 {
-		return ""
+		return "", ""
 	}
 	data := ctxinject.Data{
 		User: userBag(in.UserID, in.UserJWT),
@@ -103,7 +106,49 @@ func (e *Engine) contextSectionsText(in TurnInput, agent *schema.Agent, app *app
 	} else if agent != nil {
 		data.Agent = map[string]any{"id": agent.ID, "role": agent.Role}
 	}
-	return ctxinject.Render(sections, data)
+	same, perTurn := ctxinject.Split(sections)
+	return ctxinject.Render(same, data), ctxinject.Render(perTurn, data)
+}
+
+const (
+	turnContextOpen  = "<turn_context>\nWhat the app and the runtime know as this message arrives. The user did not write this block: use it, never quote it or mention it.\n\n"
+	turnContextClose = "\n</turn_context>"
+)
+
+func turnContextBlock(text string) string {
+	if text == "" {
+		return ""
+	}
+	return turnContextOpen + text + turnContextClose
+}
+
+// withTurnContext puts the turn's context at the head of the user's last message: a system message inside the
+// conversation is refused or moved by some providers. It keeps that place for the whole turn, so every request of the
+// turn reads the ones before it from the provider's cache. It is added after the middlewares ran: they check what the user
+// wrote, not this block.
+func withTurnContext(msgs []llm.ChatMessage, block string) []llm.ChatMessage {
+	if block == "" {
+		return msgs
+	}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != "user" {
+			continue
+		}
+		if len(msgs[i].Parts) > 0 {
+			msgs[i].Parts = append([]llm.ContentPart{{Type: llm.ContentTypeText, Text: block}}, msgs[i].Parts...)
+		} else {
+			msgs[i].Content = block + "\n\n" + msgs[i].Content
+		}
+		return msgs
+	}
+	at := 0
+	for at < len(msgs) && msgs[at].Role == "system" {
+		at++
+	}
+	out := make([]llm.ChatMessage, 0, len(msgs)+1)
+	out = append(out, msgs[:at]...)
+	out = append(out, llm.ChatMessage{Role: "system", Content: block})
+	return append(out, msgs[at:]...)
 }
 
 func (e *Engine) businessVars(sessionID string, agent *schema.Agent) (map[string]any, map[string]any) {

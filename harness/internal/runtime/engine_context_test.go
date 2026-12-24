@@ -14,6 +14,11 @@ func fakeJWT(payloadJSON string) string {
 	return "h." + base64.RawURLEncoding.EncodeToString([]byte(payloadJSON)) + ".s"
 }
 
+func allSections(e *Engine, in TurnInput, agent *schema.Agent, app *appmgr.RuntimeApp, snap sessionstore.SessionSnapshot) string {
+	stable, turn := e.contextSections(in, agent, app, snap)
+	return strings.TrimSpace(stable + "\n\n" + turn)
+}
+
 func TestDecodeJWTClaims(t *testing.T) {
 	jwt := fakeJWT(`{"sub":"u1","name":"Alex","region":"EU-West","roles":["admin","billing"]}`)
 	c := decodeJWTClaims(jwt)
@@ -44,7 +49,7 @@ func TestContextSectionsText_EndToEnd(t *testing.T) {
 	snap := sessionstore.SessionSnapshot{Goal: "ship it", ActiveMode: "build", TurnCount: 2}
 	in := TurnInput{UserID: "u1", UserJWT: jwt}
 
-	out := (&Engine{}).contextSectionsText(in, agent, app, snap)
+	out := allSections(&Engine{}, in, agent, app, snap)
 	for _, w := range []string{"Alex", "EU-West", "fr-FR", "Demo", "GDPR applies.", "Be concise."} {
 		if !strings.Contains(out, w) {
 			t.Errorf("rendered context missing %q:\n%s", w, out)
@@ -58,7 +63,7 @@ func TestContextSectionsText_EndToEnd(t *testing.T) {
 
 func TestContextSectionsText_NoBlockEmpty(t *testing.T) {
 	app := &appmgr.RuntimeApp{Definition: &schema.AppDefinition{App: schema.AppMeta{AppID: "a"}}}
-	out := (&Engine{}).contextSectionsText(TurnInput{UserID: "u"}, &schema.Agent{ID: "main"}, app, sessionstore.SessionSnapshot{})
+	out := allSections(&Engine{}, TurnInput{UserID: "u"}, &schema.Agent{ID: "main"}, app, sessionstore.SessionSnapshot{})
 	if out != "" {
 		t.Errorf("no context block → empty, got %q", out)
 	}
@@ -74,7 +79,7 @@ func TestContextSectionsText_WhenGateDropsWhenAbsent(t *testing.T) {
 			{ID: "user", Builtin: "user"},
 		}},
 	}}
-	out := (&Engine{}).contextSectionsText(TurnInput{UserID: "u1", UserJWT: jwt}, &schema.Agent{ID: "m"}, app, sessionstore.SessionSnapshot{})
+	out := allSections(&Engine{}, TurnInput{UserID: "u1", UserJWT: jwt}, &schema.Agent{ID: "m"}, app, sessionstore.SessionSnapshot{})
 	if strings.Contains(out, "GDPR") {
 		t.Errorf("when-absent section must drop:\n%s", out)
 	}
@@ -100,11 +105,11 @@ func TestContextSectionsText_TheAgentSeesItsUsersTimeZone(t *testing.T) {
 		}
 		return ""
 	}}
-	out := e.contextSectionsText(TurnInput{UserID: "u1", UserJWT: fakeJWT(`{"sub":"u1","name":"Alex"}`)}, nil, app, sessionstore.SessionSnapshot{})
+	out := allSections(e, TurnInput{UserID: "u1", UserJWT: fakeJWT(`{"sub":"u1","name":"Alex"}`)}, nil, app, sessionstore.SessionSnapshot{})
 	if !strings.Contains(out, "Pacific/Auckland") || !strings.Contains(out, "Timezone: Pacific/Auckland") {
 		t.Fatalf("the date and the user block follow the user's own time zone:\n%s", out)
 	}
-	other := e.contextSectionsText(TurnInput{UserID: "u2", UserJWT: fakeJWT(`{"sub":"u2"}`)}, nil, app, sessionstore.SessionSnapshot{})
+	other := allSections(e, TurnInput{UserID: "u2", UserJWT: fakeJWT(`{"sub":"u2"}`)}, nil, app, sessionstore.SessionSnapshot{})
 	if strings.Contains(other, "Auckland") {
 		t.Fatalf("one user's time zone never leaks to another:\n%s", other)
 	}

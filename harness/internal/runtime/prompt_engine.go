@@ -57,6 +57,7 @@ func (t *toolsPiece) of(tools []llm.ToolSpec) []promptPiece {
 type promptInput struct {
 	conv         *adapter.Converter
 	systemPrompt string
+	turnContext  string
 	tools        []llm.ToolSpec
 	toolsMemo    *toolsPiece
 	guard        bool
@@ -69,8 +70,10 @@ func (e *Engine) preparePrompt(ctx context.Context, in TurnInput, agent *schema.
 	brain := agent.Brain
 	l := e.ledger(in.SessionID, brain.Model)
 	var fixed []promptPiece
-	if pi.systemPrompt != "" {
-		fixed = append(fixed, textPiece(pi.systemPrompt))
+	for _, text := range []string{pi.systemPrompt, pi.turnContext} {
+		if text != "" {
+			fixed = append(fixed, textPiece(text))
+		}
 	}
 	system := len(fixed)
 	if pi.toolsMemo != nil {

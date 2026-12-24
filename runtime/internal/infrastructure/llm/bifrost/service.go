@@ -731,7 +731,7 @@ var runtimeDecides = map[string]bool{
 }
 
 func (s *Service) buildChatRequest(req *llm.ChatRequest) *schemas.BifrostChatRequest {
-	if req.OneShot {
+	if req.OneShot || cachesPrefixesByItself(req.Model) {
 		clearCacheMarks(req)
 	} else {
 		tail := -1
