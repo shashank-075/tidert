@@ -2665,13 +2665,18 @@ func (e *Engine) awaitApproval(
 		// can never actually resolve the approval - it just sits until a
 		// human acts or the timeout denies it.
 		if arRes.Gate != nil {
-			result := approval.ResultDenied
+			result, ev, status := approval.ResultDenied, sessionstore.EventApprovalDenied, "denied"
 			if arRes.Gate.Allow {
-				result = approval.ResultApproved
+				result, ev, status = approval.ResultApproved, sessionstore.EventApprovalGranted, "granted"
 			}
-			e.ApprovalRegistry.Resolve(requestID, approval.Resolution{
+			if e.ApprovalRegistry.Resolve(requestID, approval.Resolution{
 				Result: result, Reason: arRes.Gate.Reason,
-			})
+			}) {
+				_, _ = e.Sessions.AppendDurable(ctx, sessionstore.Event{
+					Type: ev, SessionID: sessionID, AppID: appID, UserID: userID, CorrelationID: correlationID,
+					Approval: &sessionstore.ApprovalPayload{ID: requestID, Status: status, Reason: arRes.Gate.Reason},
+				})
+			}
 		}
 		_ = tr.TransitionTo(ctx, turn.PhaseWaitingApproval)
 	}

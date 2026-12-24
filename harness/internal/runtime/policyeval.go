@@ -2,6 +2,9 @@ package runtime
 
 import (
 	"context"
+	"fmt"
+	"sort"
+	"strings"
 	"sync"
 
 	"github.com/tidert/tidert/runtime/pkg/harness/appmgr"
@@ -59,10 +62,12 @@ func (e *DefaultPolicyEvaluator) sessionGrants(sessionID, module string) bool {
 	return false
 }
 
+type appLimiter struct {
+	sig string
+	lim *policy.RateLimiter
+}
+
 func (e *DefaultPolicyEvaluator) limiterFor(appID string, caps *schema.CapabilitiesConfig, app *appmgr.RuntimeApp) *policy.RateLimiter {
-	if v, ok := e.limiters.Load(appID); ok {
-		return v.(*policy.RateLimiter)
-	}
 	merged := map[string]int{}
 	if caps != nil {
 		for k, v := range caps.RateLimits {
@@ -72,9 +77,35 @@ func (e *DefaultPolicyEvaluator) limiterFor(appID string, caps *schema.Capabilit
 	for k, v := range mcpServerRateLimits(app) {
 		merged[k] = v
 	}
-	lim := policy.NewRateLimiter(merged)
-	actual, _ := e.limiters.LoadOrStore(appID, lim)
-	return actual.(*policy.RateLimiter)
+	keys := make([]string, 0, len(merged))
+	for k := range merged {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		fmt.Fprintf(&b, "%s=%d;", k, merged[k])
+	}
+	sig := b.String()
+	for {
+		v, ok := e.limiters.Load(appID)
+		if ok && v.(appLimiter).sig == sig {
+			return v.(appLimiter).lim
+		}
+		next := appLimiter{sig: sig, lim: policy.NewRateLimiter(merged)}
+		if !ok {
+			if actual, loaded := e.limiters.LoadOrStore(appID, next); loaded {
+				if actual.(appLimiter).sig == sig {
+					return actual.(appLimiter).lim
+				}
+				continue
+			}
+			return next.lim
+		}
+		if e.limiters.CompareAndSwap(appID, v, next) {
+			return next.lim
+		}
+	}
 }
 
 func mcpServerRateLimits(app *appmgr.RuntimeApp) map[string]int {

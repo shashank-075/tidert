@@ -7,9 +7,8 @@ sidebar_label: "Security 1: Approval"
 A capability `grant` says "the agent may call this without
 asking". A capability `deny` says "never". Between the two sits
 **`approve`**: the agent may try, but the call **pauses** until a
-human (or a programmatic supervisor) authorises it. The pause is
-synchronous - the agent loop blocks on the approval queue, the
-turn waits, and the user sees a pending dialog in the client.
+human (or an `approval_request` hook) authorises it. The turn
+waits, and the user sees a pending approval in the client.
 
 This is the default story for **shell access**, **destructive
 operations**, **outbound network calls** in regulated apps. The
@@ -23,7 +22,8 @@ Three pieces compose:
 - **`tools.capabilities.approve`** declares which actions need
   permission.
 - **`approval_timeout`** (seconds, 30-3600, default 3600) caps how
-  long TideRT waits before auto-denying.
+  long the turn waits. Past it, the request stays pending and the
+  turn ends; see [Timeout behaviour](#timeout-behaviour).
 - **The TideRT UI** shows a pending approval dialog; the user
   approves or denies, then the agent continues.
 
@@ -80,7 +80,7 @@ is the standard chat scaffolding from the basic tutorials.
 ## Live transcript
 
 Sample transcript. The user asks the agent to run
-Bash; an SDK supervisor polls the approval queue and confirms.
+Bash and approves the call.
 
 ### Step 1 - the agent attempts Bash
 
@@ -88,7 +88,17 @@ Bash; an SDK supervisor polls the approval queue and confirms.
 > Run Bash to print "hello world".
 ```
 
-The agent issues the tool call and the security gate intercepts:
+The agent issues the tool call and the security gate intercepts
+it. The session records an `approval_request` event carrying the
+call and the rule's reason:
+
+```json
+{"type": "approval_request",
+ "approval": {"kind": "tool_call", "status": "pending",
+   "tool_name": "bash.run",
+   "tool_params": {"command": "echo hello world"},
+   "reason": "Shell commands need explicit approval before running."}}
+```
 
 The agent loop is **paused** on this request. No tokens get
 billed, no further LLM call happens until the queue resolves.
@@ -113,24 +123,33 @@ calls.
 
 ## Denying instead of approving
 
-The agent receives an `approval denied: <reason>` error in place
-of the tool result and the next turn picks an alternative path -
-or gives up and tells the user it was blocked. Either response is
-fine; the system prompt usually frames the fallback.
+The command does not run. In place of its result the agent
+receives:
+
+```text
+The person declined this action, so it was not run. Do not retry it
+and do not try another way to do it. Tell them it was not done and
+ask what they want instead. Their reason: not now
+```
+
+The last sentence appears only when the person gave a reason. The
+agent then tells the user the action was not done.
 
 ## Timeout behaviour
 
-Set `approval_timeout` to bound the wait. Once the deadline lapses,
-the daemon records the same approval-denied event an explicit
-`deny` would produce, tagged with status `auto_denied` so it's
-distinguishable in the log; the agent receives the same denial
-response either way. Useful for unattended sessions: a cron-driven agent that
-hits an approve-only tool at 03:00 fails fast instead of holding
-a worker forever.
+`approval_timeout` bounds how long the turn waits, not the request.
+When it lapses, nothing is denied: the request stays pending with
+no deadline, the agent is told the person has not answered yet and
+to stop there, and the turn ends. The worker is freed.
 
-The minimum is 30 s, the maximum is 3600 s. Lower is better for
-interactive apps; higher is right for human-review flows where a
-real reviewer is on shift.
+The person can approve or deny at any time afterwards, even the
+next day. Approving then starts a new turn in the same session,
+and the agent is told to run exactly the approved action and carry
+on. Denying gives the agent the declined message above.
+
+The minimum is 30 s, the maximum is 3600 s. A short wait frees the
+worker sooner when nobody is watching; a long one keeps the turn
+going while a reviewer is on shift.
 
 ## Mixing grant / approve / deny
 
@@ -151,7 +170,7 @@ tools:
         actions: [run]                  # any shell command needs OK
     deny:
       - module: filesystem
-        actions: []                      # would deny everything
+        actions: [delete]                # never, even with approval
 ```
 
 Resolution order is **deny > approve > grant > default_policy**.
@@ -180,8 +199,9 @@ feel paralysed - calibrate.
 
 - The full security reference covering the gate chain:
   [Security architecture](../language/11-security.md).
-- Programmatic approval workflows (channels module → approval
-  queue, scheduled triggers + auto-approval logic):
-  [Channels](../language/40-channels.md).
+- To approve or deny from your own code: the approvals endpoint of
+  the [Conversations API](../api/api-conversations.md#resolve-approvals-questions-and-client-tools),
+  or a `gate` action on the `approval_request` hook event
+  ([Tool hooks](../language/31-tool-hooks.md)).
 - To refuse a shell command by its text instead of asking, gate
   it from a hook: [Tool hooks](../language/31-tool-hooks.md).

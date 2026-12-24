@@ -14478,7 +14478,7 @@ compile error.
 | `grant` | list[CapabilityGrant] | `[]` | Explicit allows. |
 | `approve` | list[CapabilityGrant] | `[]` | Each call pauses for user approval. |
 | `deny` | list[CapabilityGrant] | `[]` | Hard block. |
-| `approval_timeout` | int [30, 3600] | `3600` | Seconds before an unanswered approval auto-denies. |
+| `approval_timeout` | int [30, 3600] | `3600` | Seconds the turn waits for an answer. Past it the request stays pending and the turn ends; it is not denied. |
 | `approval_on_message` | `wait` \| `answer` | `wait` | What a message the user writes does to a card that waits. `wait`: the message is held until they decide. `answer`: the card closes, the action is not run, and the agent reads the message at once. |
 | `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from setup steps / hooks / channels. |
 | `hidden_actions` | list[CapabilityGrant] | `[]` | Specific actions hidden but executable internally. |
@@ -14492,24 +14492,23 @@ the module". `reason` is human-readable, surfaced on `deny` events.
 
 Every tool call not otherwise bypassed (see below) passes through
 the same in-order gate sequence; the first `deny` decision stops the
-chain, and a resolved `approve` at gate 4 raises
-`ApprovalRequiredError` instead of denying. The audit log records
+chain, and a resolved `approve` at gate 4 pauses the call for
+approval instead of denying. The audit log records
 the decision with the gate name.
 
-Real order - note **1c and 1d run between 1a and 1b**, not after:
+Real order - note **1c runs between 1a and 1b**, not after:
 
 | Gate | Code label | Triggers when... |
 |------|------------|-------------------|
-| 0 | `gate0_inactive` | The app is deployed but not active (`app.enabled: false`). No admin bypass - `Gate0Inactive` checks `AppActive` unconditionally. |
-| 1a | `gate1a_module` | The agent's profile can't access the module (`hidden_modules` or per-agent `modules` restriction filters it out). |
+| 0 | `gate0_inactive` | The app is installed but disabled (`tide disable <app>`). |
+| 1a | `gate1a_module` | The agent's per-agent `modules` restriction leaves the module out. |
 | 1c | `gate1c_mcp_server` | Module is `mcp_<server>` and the app has an `allowed_servers` list that doesn't include `<server>`. No-op if the app declares no MCP server allowlist. |
-| 1d | `gate1d_connector` | Module is `connector` and the user hasn't connected + associated that connector in Settings → Connectors. No-op if the app uses no connectors. |
-| 1b | `gate1b_hidden` | The action is in `hidden_actions` for this module. |
+| 1b | `gate1b_hidden` | The action is in `hidden_actions`, or its module in `hidden_modules`. |
 | 2 | `gate2_risk` | Action's declared risk exceeds `max_risk_level`, with no explicit grant or per-action policy. |
-| 3 | `gate3_permissions` | Action declares `required_permissions` (symbolic, e.g. `fs.write`, `net.http`) and the profile lacks them. |
+| 3 | `gate3_permissions` | Action declares a required permission and no `grant` or `approve` entry names it. Among the built-in modules only `bash.run` declares one. |
 | 4 | `gate4_policy` | Resolved action policy is `block` (denied) or `approve` (paused for HITL). |
-| 5 | `gate5_classification` | Per-tool data-classification rule rejects the params (e.g. PII detected in a non-PII-allowed channel). |
-| 6 | `gate6_rate_limit` | Checked separately, after the gate chain passes: per-action rate limit window exceeded (`PolicyContext.RateLimiter`). |
+| 5 | `gate5_classification` | The tool's declared `data_classification` ranks above `max_data_classification`. A static comparison, not a scan of the params; no built-in module declares one. |
+| 6 | `gate6_rate_limit` | Checked after the chain passes, and when gate 4 asks for approval: the `rate_limits` window is exceeded. |
 
 > **Common gotcha — declaring a module is not granting it.** Putting a module
 > under `tools.modules` makes it *available*; it does NOT permit its actions.
@@ -14570,12 +14569,14 @@ There is no per-grant override of the app-level default - a
 `CapabilityGrant` only has `module`, `tools`/`actions`, and `reason`;
 matching one always resolves to `auto`.
 
-When the resolved policy is `approve`, the gate raises
-`ApprovalRequiredError` and the runtime enqueues an entry in the
-the approval queue. The user picks `approve` / `deny` (or the app's
-custom choices); the runtime resumes the turn with the choice
-threaded back into the agent's context. If no answer comes within
-`approval_timeout` seconds, the call auto-denies.
+When the resolved policy is `approve`, the session records an
+`approval_request` and the turn waits. The user approves or denies;
+on approval the call runs, on denial the agent is told the action
+was not done. An `approval_request` hook with a `gate` action can
+decide instead of a person. If no answer comes within
+`approval_timeout` seconds, nothing is denied: the request stays
+pending, the agent stops, and the turn ends. Approving it later,
+even the next day, starts a new turn that runs the action.
 
 People often type instead of clicking ("yes, but only for this
 client"). With `approval_on_message: answer`, that message is the
@@ -22479,9 +22480,8 @@ Source: https://tidert.dev/docs/tutorial/security-01-approval
 A capability `grant` says "the agent may call this without
 asking". A capability `deny` says "never". Between the two sits
 **`approve`**: the agent may try, but the call **pauses** until a
-human (or a programmatic supervisor) authorises it. The pause is
-synchronous - the agent loop blocks on the approval queue, the
-turn waits, and the user sees a pending dialog in the client.
+human (or an `approval_request` hook) authorises it. The turn
+waits, and the user sees a pending approval in the client.
 
 This is the default story for **shell access**, **destructive
 operations**, **outbound network calls** in regulated apps. The
@@ -22495,7 +22495,8 @@ Three pieces compose:
 - **`tools.capabilities.approve`** declares which actions need
   permission.
 - **`approval_timeout`** (seconds, 30-3600, default 3600) caps how
-  long TideRT waits before auto-denying.
+  long the turn waits. Past it, the request stays pending and the
+  turn ends; see [Timeout behaviour](#timeout-behaviour).
 - **The TideRT UI** shows a pending approval dialog; the user
   approves or denies, then the agent continues.
 
@@ -22552,7 +22553,7 @@ is the standard chat scaffolding from the basic tutorials.
 ## Live transcript
 
 Sample transcript. The user asks the agent to run
-Bash; an SDK supervisor polls the approval queue and confirms.
+Bash and approves the call.
 
 ### Step 1 - the agent attempts Bash
 
@@ -22560,7 +22561,17 @@ Bash; an SDK supervisor polls the approval queue and confirms.
 > Run Bash to print "hello world".
 ```
 
-The agent issues the tool call and the security gate intercepts:
+The agent issues the tool call and the security gate intercepts
+it. The session records an `approval_request` event carrying the
+call and the rule's reason:
+
+```json
+{"type": "approval_request",
+ "approval": {"kind": "tool_call", "status": "pending",
+   "tool_name": "bash.run",
+   "tool_params": {"command": "echo hello world"},
+   "reason": "Shell commands need explicit approval before running."}}
+```
 
 The agent loop is **paused** on this request. No tokens get
 billed, no further LLM call happens until the queue resolves.
@@ -22585,24 +22596,33 @@ calls.
 
 ## Denying instead of approving
 
-The agent receives an `approval denied: <reason>` error in place
-of the tool result and the next turn picks an alternative path -
-or gives up and tells the user it was blocked. Either response is
-fine; the system prompt usually frames the fallback.
+The command does not run. In place of its result the agent
+receives:
+
+```text
+The person declined this action, so it was not run. Do not retry it
+and do not try another way to do it. Tell them it was not done and
+ask what they want instead. Their reason: not now
+```
+
+The last sentence appears only when the person gave a reason. The
+agent then tells the user the action was not done.
 
 ## Timeout behaviour
 
-Set `approval_timeout` to bound the wait. Once the deadline lapses,
-the daemon records the same approval-denied event an explicit
-`deny` would produce, tagged with status `auto_denied` so it's
-distinguishable in the log; the agent receives the same denial
-response either way. Useful for unattended sessions: a cron-driven agent that
-hits an approve-only tool at 03:00 fails fast instead of holding
-a worker forever.
+`approval_timeout` bounds how long the turn waits, not the request.
+When it lapses, nothing is denied: the request stays pending with
+no deadline, the agent is told the person has not answered yet and
+to stop there, and the turn ends. The worker is freed.
 
-The minimum is 30 s, the maximum is 3600 s. Lower is better for
-interactive apps; higher is right for human-review flows where a
-real reviewer is on shift.
+The person can approve or deny at any time afterwards, even the
+next day. Approving then starts a new turn in the same session,
+and the agent is told to run exactly the approved action and carry
+on. Denying gives the agent the declined message above.
+
+The minimum is 30 s, the maximum is 3600 s. A short wait frees the
+worker sooner when nobody is watching; a long one keeps the turn
+going while a reviewer is on shift.
 
 ## Mixing grant / approve / deny
 
@@ -22623,7 +22643,7 @@ tools:
         actions: [run]                  # any shell command needs OK
     deny:
       - module: filesystem
-        actions: []                      # would deny everything
+        actions: [delete]                # never, even with approval
 ```
 
 Resolution order is **deny > approve > grant > default_policy**.
@@ -22652,9 +22672,10 @@ feel paralysed - calibrate.
 
 - The full security reference covering the gate chain:
   [Security architecture](/docs/language/security).
-- Programmatic approval workflows (channels module → approval
-  queue, scheduled triggers + auto-approval logic):
-  [Channels](/docs/language/channels).
+- To approve or deny from your own code: the approvals endpoint of
+  the [Conversations API](/docs/api/api-conversations#resolve-approvals-questions-and-client-tools),
+  or a `gate` action on the `approval_request` hook event
+  ([Tool hooks](/docs/language/tool-hooks)).
 - To refuse a shell command by its text instead of asking, gate
   it from a hook: [Tool hooks](/docs/language/tool-hooks).
 
@@ -22675,7 +22696,6 @@ flowchart TD
     G0{Gate 0: inactive<br/>App deployed and active?}
     G1a{Gate 1a: module<br/>Agent profile can access<br/>this module?}
     G1c{Gate 1c: mcp_server<br/>Server on the app's<br/>MCP allowlist, if any?}
-    G1d{Gate 1d: connector<br/>Connector associated<br/>in Settings, if applicable?}
     G1b{Gate 1b: hidden<br/>Action in hidden_actions?}
     G2{Gate 2: risk_level<br/>Action risk &le; max_risk_level?}
     G3{Gate 3: permissions<br/>Declared permissions granted?}
@@ -22689,8 +22709,7 @@ flowchart TD
     LLM --> G0
     G0 -- yes --> G1a
     G1a -- yes --> G1c
-    G1c -- yes --> G1d
-    G1d -- yes --> G1b
+    G1c -- yes --> G1b
     G1b -- not hidden --> G2
     G2 -- yes --> G3
     G3 -- yes --> G4
@@ -22701,7 +22720,6 @@ flowchart TD
     G0 -- no --> DENY
     G1a -- no --> DENY
     G1c -- no --> DENY
-    G1d -- no --> DENY
     G1b -- hidden --> DENY
     G2 -- exceeds --> DENY
     G3 -- missing --> DENY
@@ -22711,17 +22729,16 @@ flowchart TD
     G6 -- exceeded --> DENY
 ```
 
-Higher-numbered gates only run if every lower-numbered gate passed.
-Gate 6 (rate limit) is checked as a separate step right after the
-chain, not technically part of it, but it behaves the same way from
-an app author's perspective: it can still deny the call.
+Each gate runs only if every gate before it passed. Gate 6 (rate
+limit) is checked as a separate step after the chain, and also
+when gate 4 asks for approval, so a call that needs approval still
+counts against the limit.
 
 ## What each gate checks
 
-**Gate 0 - inactive.** The app must be deployed and active
-(`app.enabled: false` fails this unconditionally - there's no admin
-bypass here). Useful for putting an app into a "soft-undeploy"
-state without deleting its bundle.
+**Gate 0 - inactive.** The app must be enabled. `tide disable
+<app>` turns it off without uninstalling it, and `tide enable
+<app>` turns it back on.
 
 **Gate 1a - module.** The agent's profile lists which modules it
 can call. If the action's module isn't there, the call is blocked.
@@ -22733,21 +22750,18 @@ relies on.
 if the app declares an MCP server allowlist, a server not on it is
 blocked. A no-op for every app that doesn't declare one.
 
-**Gate 1d - connector association.** Only relevant to the `connector`
-module: a connector's tools are callable only once the user has connected
-that account and associated it with the app in Settings → Connectors. A
-no-op for apps that use no connectors.
-
 **Gate 1b - hidden.** `tools.capabilities.hidden_actions` lists
-actions the agent **cannot** see in its tool index. Different
-from `deny`: a hidden action can still be called from setup
-steps, hooks, or channel pipelines; it's only invisible to the
-LLM.
+actions, and `hidden_modules` whole modules, the agent **cannot**
+see in its tool index. Different from `deny`: a hidden action can
+still be called by a hook or another caller that is not the model;
+it's only invisible to the LLM.
 
 **Gate 2 - risk level.** Every tool declares a
 `risk_level: low | medium | high`. `max_risk_level` caps the
-ceiling. Actions above the ceiling are filtered out when the tool
-index is built, before the LLM ever sees them. **Demonstrated
+ceiling (`medium` when unset). Actions above the ceiling are
+filtered out when the tool index is built, before the LLM ever
+sees them, unless a `grant` or `approve` entry names them: an
+explicit entry lets an action past the ceiling. **Demonstrated
 below.**
 
 **Gate 3 - permissions.** A tool can declare `required_permissions`
@@ -22770,10 +22784,13 @@ a classification today, so this gate is a no-op unless you set one
 yourself on a custom tool.
 
 **Gate 6 - rate limit.** Configured via
-`tools.capabilities.rate_limits: { "module.action": N }` (a `"*"`
-key sets a default for anything not listed). A sliding one-minute
-window; bursting past `N` calls in that window denies the call
-without consuming further budget.
+`tools.capabilities.rate_limits: { "module.action": N }`. A
+`"module"` key caps all of a module's actions together, and a
+`"*"` key sets the per-action default for anything not listed. A
+sliding one-minute window, shared by every user of the app;
+bursting past `N` calls in that window denies the call without
+consuming further budget. A change to the limits applies as soon
+as the app is reinstalled.
 
 ## Live demo - gate 2 in action
 
@@ -22835,9 +22852,9 @@ Gates 0-1 are the **deployment surface**: is this app running, can
 this agent reach this module or server, is this action hidden?
 
 Gate 2 is the **risk ceiling**: a coarse cap that says "no
-high-risk actions in this tier", regardless of which specific
-actions you remembered to list. New high-risk actions added to the
-toolbox later are auto-blocked.
+high-risk actions in this tier" unless you list them. New
+high-risk actions added to the toolbox later are blocked until a
+`grant` or `approve` names them.
 
 Gate 3 is a narrower **permission escape hatch** for the rare tool
 that declares one - most apps never interact with it directly since
@@ -22870,8 +22887,8 @@ Reach for the others when:
 
 - You want to **expose** an action only to setup pipelines,
   not the LLM (move it to `hidden_actions`, gate 1b).
-- An app connects to multiple MCP servers or connectors and
-  needs to restrict which ones an agent can reach (gates 1c/1d).
+- An app connects to several MCP servers and needs to restrict
+  which ones an agent can reach (gate 1c).
 - You're running a public-facing app and want per-action rate
   limits on expensive tools (gate 6).
 

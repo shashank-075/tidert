@@ -15,7 +15,6 @@ flowchart TD
     G0{Gate 0: inactive<br/>App deployed and active?}
     G1a{Gate 1a: module<br/>Agent profile can access<br/>this module?}
     G1c{Gate 1c: mcp_server<br/>Server on the app's<br/>MCP allowlist, if any?}
-    G1d{Gate 1d: connector<br/>Connector associated<br/>in Settings, if applicable?}
     G1b{Gate 1b: hidden<br/>Action in hidden_actions?}
     G2{Gate 2: risk_level<br/>Action risk &le; max_risk_level?}
     G3{Gate 3: permissions<br/>Declared permissions granted?}
@@ -29,8 +28,7 @@ flowchart TD
     LLM --> G0
     G0 -- yes --> G1a
     G1a -- yes --> G1c
-    G1c -- yes --> G1d
-    G1d -- yes --> G1b
+    G1c -- yes --> G1b
     G1b -- not hidden --> G2
     G2 -- yes --> G3
     G3 -- yes --> G4
@@ -41,7 +39,6 @@ flowchart TD
     G0 -- no --> DENY
     G1a -- no --> DENY
     G1c -- no --> DENY
-    G1d -- no --> DENY
     G1b -- hidden --> DENY
     G2 -- exceeds --> DENY
     G3 -- missing --> DENY
@@ -51,17 +48,16 @@ flowchart TD
     G6 -- exceeded --> DENY
 ```
 
-Higher-numbered gates only run if every lower-numbered gate passed.
-Gate 6 (rate limit) is checked as a separate step right after the
-chain, not technically part of it, but it behaves the same way from
-an app author's perspective: it can still deny the call.
+Each gate runs only if every gate before it passed. Gate 6 (rate
+limit) is checked as a separate step after the chain, and also
+when gate 4 asks for approval, so a call that needs approval still
+counts against the limit.
 
 ## What each gate checks
 
-**Gate 0 - inactive.** The app must be deployed and active
-(`app.enabled: false` fails this unconditionally - there's no admin
-bypass here). Useful for putting an app into a "soft-undeploy"
-state without deleting its bundle.
+**Gate 0 - inactive.** The app must be enabled. `tide disable
+<app>` turns it off without uninstalling it, and `tide enable
+<app>` turns it back on.
 
 **Gate 1a - module.** The agent's profile lists which modules it
 can call. If the action's module isn't there, the call is blocked.
@@ -73,21 +69,18 @@ relies on.
 if the app declares an MCP server allowlist, a server not on it is
 blocked. A no-op for every app that doesn't declare one.
 
-**Gate 1d - connector association.** Only relevant to the `connector`
-module: a connector's tools are callable only once the user has connected
-that account and associated it with the app in Settings → Connectors. A
-no-op for apps that use no connectors.
-
 **Gate 1b - hidden.** `tools.capabilities.hidden_actions` lists
-actions the agent **cannot** see in its tool index. Different
-from `deny`: a hidden action can still be called from setup
-steps, hooks, or channel pipelines; it's only invisible to the
-LLM.
+actions, and `hidden_modules` whole modules, the agent **cannot**
+see in its tool index. Different from `deny`: a hidden action can
+still be called by a hook or another caller that is not the model;
+it's only invisible to the LLM.
 
 **Gate 2 - risk level.** Every tool declares a
 `risk_level: low | medium | high`. `max_risk_level` caps the
-ceiling. Actions above the ceiling are filtered out when the tool
-index is built, before the LLM ever sees them. **Demonstrated
+ceiling (`medium` when unset). Actions above the ceiling are
+filtered out when the tool index is built, before the LLM ever
+sees them, unless a `grant` or `approve` entry names them: an
+explicit entry lets an action past the ceiling. **Demonstrated
 below.**
 
 **Gate 3 - permissions.** A tool can declare `required_permissions`
@@ -110,10 +103,13 @@ a classification today, so this gate is a no-op unless you set one
 yourself on a custom tool.
 
 **Gate 6 - rate limit.** Configured via
-`tools.capabilities.rate_limits: { "module.action": N }` (a `"*"`
-key sets a default for anything not listed). A sliding one-minute
-window; bursting past `N` calls in that window denies the call
-without consuming further budget.
+`tools.capabilities.rate_limits: { "module.action": N }`. A
+`"module"` key caps all of a module's actions together, and a
+`"*"` key sets the per-action default for anything not listed. A
+sliding one-minute window, shared by every user of the app;
+bursting past `N` calls in that window denies the call without
+consuming further budget. A change to the limits applies as soon
+as the app is reinstalled.
 
 ## Live demo - gate 2 in action
 
@@ -175,9 +171,9 @@ Gates 0-1 are the **deployment surface**: is this app running, can
 this agent reach this module or server, is this action hidden?
 
 Gate 2 is the **risk ceiling**: a coarse cap that says "no
-high-risk actions in this tier", regardless of which specific
-actions you remembered to list. New high-risk actions added to the
-toolbox later are auto-blocked.
+high-risk actions in this tier" unless you list them. New
+high-risk actions added to the toolbox later are blocked until a
+`grant` or `approve` names them.
 
 Gate 3 is a narrower **permission escape hatch** for the rare tool
 that declares one - most apps never interact with it directly since
@@ -210,8 +206,8 @@ Reach for the others when:
 
 - You want to **expose** an action only to setup pipelines,
   not the LLM (move it to `hidden_actions`, gate 1b).
-- An app connects to multiple MCP servers or connectors and
-  needs to restrict which ones an agent can reach (gates 1c/1d).
+- An app connects to several MCP servers and needs to restrict
+  which ones an agent can reach (gate 1c).
 - You're running a public-facing app and want per-action rate
   limits on expensive tools (gate 6).
 

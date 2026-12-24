@@ -50,7 +50,7 @@ compile error.
 | `grant` | list[CapabilityGrant] | `[]` | Explicit allows. |
 | `approve` | list[CapabilityGrant] | `[]` | Each call pauses for user approval. |
 | `deny` | list[CapabilityGrant] | `[]` | Hard block. |
-| `approval_timeout` | int [30, 3600] | `3600` | Seconds before an unanswered approval auto-denies. |
+| `approval_timeout` | int [30, 3600] | `3600` | Seconds the turn waits for an answer. Past it the request stays pending and the turn ends; it is not denied. |
 | `approval_on_message` | `wait` \| `answer` | `wait` | What a message the user writes does to a card that waits. `wait`: the message is held until they decide. `answer`: the card closes, the action is not run, and the agent reads the message at once. |
 | `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from setup steps / hooks / channels. |
 | `hidden_actions` | list[CapabilityGrant] | `[]` | Specific actions hidden but executable internally. |
@@ -64,24 +64,23 @@ the module". `reason` is human-readable, surfaced on `deny` events.
 
 Every tool call not otherwise bypassed (see below) passes through
 the same in-order gate sequence; the first `deny` decision stops the
-chain, and a resolved `approve` at gate 4 raises
-`ApprovalRequiredError` instead of denying. The audit log records
+chain, and a resolved `approve` at gate 4 pauses the call for
+approval instead of denying. The audit log records
 the decision with the gate name.
 
-Real order - note **1c and 1d run between 1a and 1b**, not after:
+Real order - note **1c runs between 1a and 1b**, not after:
 
 | Gate | Code label | Triggers when... |
 |------|------------|-------------------|
-| 0 | `gate0_inactive` | The app is deployed but not active (`app.enabled: false`). No admin bypass - `Gate0Inactive` checks `AppActive` unconditionally. |
-| 1a | `gate1a_module` | The agent's profile can't access the module (`hidden_modules` or per-agent `modules` restriction filters it out). |
+| 0 | `gate0_inactive` | The app is installed but disabled (`tide disable <app>`). |
+| 1a | `gate1a_module` | The agent's per-agent `modules` restriction leaves the module out. |
 | 1c | `gate1c_mcp_server` | Module is `mcp_<server>` and the app has an `allowed_servers` list that doesn't include `<server>`. No-op if the app declares no MCP server allowlist. |
-| 1d | `gate1d_connector` | Module is `connector` and the user hasn't connected + associated that connector in Settings → Connectors. No-op if the app uses no connectors. |
-| 1b | `gate1b_hidden` | The action is in `hidden_actions` for this module. |
+| 1b | `gate1b_hidden` | The action is in `hidden_actions`, or its module in `hidden_modules`. |
 | 2 | `gate2_risk` | Action's declared risk exceeds `max_risk_level`, with no explicit grant or per-action policy. |
-| 3 | `gate3_permissions` | Action declares `required_permissions` (symbolic, e.g. `fs.write`, `net.http`) and the profile lacks them. |
+| 3 | `gate3_permissions` | Action declares a required permission and no `grant` or `approve` entry names it. Among the built-in modules only `bash.run` declares one. |
 | 4 | `gate4_policy` | Resolved action policy is `block` (denied) or `approve` (paused for HITL). |
-| 5 | `gate5_classification` | Per-tool data-classification rule rejects the params (e.g. PII detected in a non-PII-allowed channel). |
-| 6 | `gate6_rate_limit` | Checked separately, after the gate chain passes: per-action rate limit window exceeded (`PolicyContext.RateLimiter`). |
+| 5 | `gate5_classification` | The tool's declared `data_classification` ranks above `max_data_classification`. A static comparison, not a scan of the params; no built-in module declares one. |
+| 6 | `gate6_rate_limit` | Checked after the chain passes, and when gate 4 asks for approval: the `rate_limits` window is exceeded. |
 
 > **Common gotcha — declaring a module is not granting it.** Putting a module
 > under `tools.modules` makes it *available*; it does NOT permit its actions.
@@ -142,12 +141,14 @@ There is no per-grant override of the app-level default - a
 `CapabilityGrant` only has `module`, `tools`/`actions`, and `reason`;
 matching one always resolves to `auto`.
 
-When the resolved policy is `approve`, the gate raises
-`ApprovalRequiredError` and the runtime enqueues an entry in the
-the approval queue. The user picks `approve` / `deny` (or the app's
-custom choices); the runtime resumes the turn with the choice
-threaded back into the agent's context. If no answer comes within
-`approval_timeout` seconds, the call auto-denies.
+When the resolved policy is `approve`, the session records an
+`approval_request` and the turn waits. The user approves or denies;
+on approval the call runs, on denial the agent is told the action
+was not done. An `approval_request` hook with a `gate` action can
+decide instead of a person. If no answer comes within
+`approval_timeout` seconds, nothing is denied: the request stays
+pending, the agent stops, and the turn ends. Approving it later,
+even the next day, starts a new turn that runs the action.
 
 People often type instead of clicking ("yes, but only for this
 client"). With `approval_on_message: answer`, that message is the

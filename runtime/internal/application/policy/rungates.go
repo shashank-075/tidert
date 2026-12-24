@@ -96,6 +96,11 @@ func RunGates(inv Invocation, pc PolicyContext) Decision {
 	var last Decision
 	for _, g := range gateChain {
 		d := g(inv, pc)
+		if d.Kind == DecisionNeedsApproval && pc.RateLimiter != nil {
+			if reason := pc.RateLimiter.Check(inv.Module, inv.Action); reason != "" {
+				return deny(GateRateLimit, reason)
+			}
+		}
 		if d.IsBlocking() {
 			return d
 		}

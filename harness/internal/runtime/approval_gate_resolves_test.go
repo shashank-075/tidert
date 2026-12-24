@@ -9,6 +9,7 @@ import (
 	"github.com/tidert/tidert/runtime/pkg/harness/approval"
 	"github.com/tidert/tidert/runtime/pkg/harness/hooks"
 	"github.com/tidert/tidert/runtime/pkg/harness/schema"
+	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 )
 
 // Reproduces the h15 hook-stress finding: a gate hook on approval_request
@@ -56,4 +57,52 @@ func TestAwaitApproval_SyncGateGrantsWithoutAHuman(t *testing.T) {
 	if res.Result != approval.ResultApproved {
 		t.Fatalf("result = %v (%s), want ResultApproved - the sync gate's allow:true was never wired to the pending approval", res.Result, res.Reason)
 	}
+	if st := hookResolvedStatus(sink); st != "granted" {
+		t.Fatalf("the hook's decision is not in the session (status %q): the approval would stay pending for the client and the audit", st)
+	}
+}
+
+func TestAwaitApproval_SyncGateDenialIsRecorded(t *testing.T) {
+	sink := &capturingSink{}
+	hookEngine := hooks.New([]schema.Hook{{
+		ID: "refuse", On: schema.HookEventApprovalRequest,
+		Action: schema.HookAction{Type: schema.ActionGate, Params: map[string]any{"reason": "never", "allow": false}},
+	}}, hooks.ActionDeps{Sink: sink})
+	e := &Engine{Sessions: sink, Hooks: staticHookSource{eng: hookEngine}, ApprovalRegistry: approval.NewRegistry()}
+	tr, err := turn.New(turn.Options{SessionID: "s1", AppID: "a1", Pool: turn.NewPool(turn.PoolConfig{}), Sink: sink, IDGen: func() string { return "turn-1" }})
+	if err != nil {
+		t.Fatalf("turn.New: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	res := e.awaitApproval(ctx, "s1", "a1", "u1", "corr-1", nil, &schema.Agent{ID: "main"},
+		"bash.run", "call-1", "bash", "run", map[string]any{"command": "x"}, "needs approval", tr, &TurnInput{AppID: "a1", SessionID: "s1", UserID: "u1"})
+	if res.Result != approval.ResultDenied {
+		t.Fatalf("result = %v, want ResultDenied", res.Result)
+	}
+	if st := hookResolvedStatus(sink); st != "denied" {
+		t.Fatalf("the hook's refusal is not in the session (status %q)", st)
+	}
+}
+
+func hookResolvedStatus(sink *capturingSink) string {
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	var reqID string
+	for _, ev := range sink.events {
+		if ev.Type == sessionstore.EventApprovalRequest && ev.Approval != nil {
+			reqID = ev.Approval.ID
+		}
+	}
+	for _, ev := range sink.events {
+		if ev.Approval != nil && ev.Approval.ID == reqID && reqID != "" {
+			switch ev.Type {
+			case sessionstore.EventApprovalGranted:
+				return "granted"
+			case sessionstore.EventApprovalDenied:
+				return "denied"
+			}
+		}
+	}
+	return ""
 }
