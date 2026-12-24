@@ -23,11 +23,13 @@ tool-level analogue).
 
 ## The YAML
 
-Save as `tuto-parallel-spawn.yaml`. Two agents are declared: the
+Save as `tuto-parallel-spawn/app.yaml`. Two agents are declared: the
 `coordinator` (assistant-facing) and the `analyst` specialist
 (invoked via `specialist='analyst'`).
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-parallel-spawn
   name: Tuto - Parallel Sub-Agent Spawn
@@ -66,8 +68,7 @@ agents:
 
       Hard rules:
       1. EVERY Agent() call MUST include `specialist='analyst'`.
-         Omitting it triggers an ad-hoc spawn this app does NOT
-         support and the call fails with "No coordinator provider".
+         Without it the call is refused: 'agent' is required.
       2. Pass only the topic and the specific angle to the
          analyst. Do NOT re-write its persona in the prompt.
       3. Use `wait=true` so each spawn returns the analyst's
@@ -121,16 +122,17 @@ tools:
 
 Three details that matter:
 
-- **`role: coordinator`** on the main agent is required. Any
-  agent whose role isn't `coordinator` gets `"the \`agent\` tool
-  requires a coordinator-role agent"` back the moment it tries to
-  spawn.
+- **`role: coordinator`** on the main agent is required. The
+  `agent` tool is offered to coordinator agents only; another
+  role does not see it.
 - **The spawn target must be listed in the coordinator's own
   `delegate_to`.** `specialist='analyst'` works here because
   `analyst` is both a real agent id in `agents:` *and* present in
   the coordinator's `delegate_to` above - drop it from that list and
-  the same call is rejected at runtime, even though `agent_spawn` is
-  granted and `analyst` still exists in the file. This is a fail-closed
+  the same call is rejected at runtime with
+  `agent spawn: "analyst" is not in this agent's delegate_to`, even
+  though `agent_spawn` is granted and `analyst` still exists in the
+  file. This is a fail-closed
   authorization check, not just a lookup by id.
 - `role: specialist` itself isn't checked at spawn time - it's
   `delegate_to` membership that gates the call. `specialty:` and
@@ -234,8 +236,18 @@ round-trip depends on its tool-calling discipline. Models that
 batch multiple tool calls per assistant message parallelise the
 workload; models that emit one tool per round-trip serialise it.
 
-If you want guaranteed parallelism on a non-batching model, use
-the `wait=false` + collect flow:
+If you want guaranteed parallelism on a non-batching model, start
+them all in one call with an `agents` list. Each analyst is
+started at once, and `wait=true` returns their reports together
+under `agents`:
+
+```
+Agent(agents=[{agent: 'analyst', task: 'Topic: PostgreSQL. Angle: data model.'},
+              {agent: 'analyst', task: 'Topic: Redis. Angle: data model.'}],
+      wait=true)
+```
+
+Or use the `wait=false` + collect flow:
 
 ```
 Agent(prompt='...', specialist='analyst', wait=false) -> run_id_1

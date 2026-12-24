@@ -15,6 +15,8 @@ with citations** loop.
 ## The YAML
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-rag-kb
   name: Tuto - Knowledge Base Query
@@ -64,10 +66,7 @@ tools:
         embedding_model: minilm-l12
         backend:
           type: qdrant
-          # Empty path = in-memory (no disk persistence).
-          # Production sets a path under the workspace for
-          # durability.
-          path: ""
+          url: localhost:6334
         sources:
           - type: file
             path: "./rag-kb"
@@ -89,24 +88,42 @@ tools:
           - create_knowledge_base
 ```
 
-Four pitfalls to know:
+## What it needs to run
 
-- **`config:` wrapper is mandatory.** The rag module's
-  schema is unknown keys forbidden on top-level fields; anything
-  under `rag:` that is not `config: ...`, `setup:`, `constraints:`, or `middleware:` is silently dropped.
+- **A vector store.** `qdrant` talks to a Qdrant server at
+  `backend.url` (gRPC, `localhost:6334` when omitted; a `6333`
+  port is mapped to `6334`). There is no in-memory mode: with no
+  server running, every rag tool fails with `connection refused`.
+  For a local try, `docker run -p 6334:6334 qdrant/qdrant`.
+  `pgvector` and `elasticsearch` are the other backends.
+- **The embeddings worker.** `tide-worker-embeddings` turns text
+  into vectors. The Linux release ships it next to `tided`;
+  without it, ingesting fails with `embed: embeddings unavailable`
+  and so does a query.
+
+## Pitfalls to know
+
+- **`config:` is optional.** A key written directly under `rag:`
+  (anything other than `setup:`, `constraints:`, `middleware:`,
+  `credential:` or `editable:`) is read as part of `config:`; if
+  both carry the same key, the one under `config:` wins.
+- **Relative paths start from the app's folder** when the app has
+  no workdir (`workdir_mode: none`): `./rag-kb` is the folder
+  next to `app.yaml`. A folder that is not there is refused:
+  `directory "./rag-kb" not found`.
 - **`auto_index.on_start: true` fires lazily, per app, the
-  first time the rag engine is actually built for that app**
-  (its first rag tool call in a session) - not at daemon boot,
-  and not for every app that merely declares `sources:`. If
-  nothing has touched `rag` yet for an app this session, the
+  first time the rag engine is built for that app** (its first
+  rag tool call in a session), not at daemon boot. Until then the
   configured sources have not been synced, so the tutorial's
-  agent-driven ingest is still the reliable path rather than
-  something to rely on sight-unseen.
+  agent-driven ingest is the reliable path.
 - **Ingesting auto-creates the knowledge base.**
   `rag.ingest_directory` (and `rag.ingest`/`rag.ingest_file`)
-  create the target knowledge base if it doesn't exist yet -
-  there's no ordering requirement against
-  `rag.create_knowledge_base`.
+  create the target knowledge base if it doesn't exist yet.
+- **A failed search is an error, not an empty result.** When the
+  store or the embeddings cannot be reached, `rag.query` fails
+  with `search failed: ...`, so the agent does not answer "nothing
+  found" by mistake. With several knowledge bases, the ones that
+  failed are listed under `failed_knowledge_bases`.
 - **Grant the right actions.** Agents need `ingest_directory`
   in addition to `query` to run this tutorial's bootstrap. The
   default direct-tools build only exposes what
@@ -114,8 +131,8 @@ Four pitfalls to know:
 
 ## Sample knowledge base
 
-Three small Markdown files under
-`./rag-kb/`:
+Three small Markdown files in a `rag-kb/` folder next to
+`app.yaml`:
 
 - `hooks.md`: how the Hooks V2 engine works, the list of
   events, condition types, action types.
@@ -128,7 +145,7 @@ Three small Markdown files under
 ## Deploy and run
 
 ```bash
-tide install tuto-rag-kb.yaml
+tide install tuto-rag-kb/   # the folder holding app.yaml and rag-kb/
 tide chat tuto-rag-kb
 ```
 
@@ -169,7 +186,7 @@ result:
 ```
 
 3 files ingested, chunked into 10 passages, written to the
-in-memory Qdrant collection (created on the fly - there was no
+Qdrant collection (created on the fly - there was no
 `default` collection before this call).
 
 **Tool call 2: `rag.query`**
@@ -247,9 +264,10 @@ file path inline.
   can verify.
 - Compliance / audit: ground every answer in a primary
   reference so the auditor can re-read the cited passage.
-- Long-running projects: an agent that re-indexes
-  changing files (set `sources[0].watch: true`) so its
-  knowledge stays fresh without manual re-ingest.
+- Long-running projects: re-index the configured `sources`
+  on a schedule (`auto_index.schedule: 10m`, or a cron
+  expression) so the knowledge stays fresh without manual
+  re-ingest.
 
 For sessionless, one-shot semantic search (no agent loop), call
 `rag.query` via the HTTP / module execute API when your deploy

@@ -33,6 +33,8 @@ otherwise - needs a real external language server wired under
 ## The YAML
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: json-selfcorrect
   name: JSON Self-Correction Loop
@@ -57,9 +59,9 @@ agents:
     system_prompt: |
       You author JSON config files inside the workspace.
 
-      Use Write to create files, Edit to fix them. After each
-      write, call lsp.notify_change on the same path to get
-      diagnostics.
+      Use filesystem.write to create files, filesystem.edit to
+      fix them. After each write, call lsp.notify_change on the
+      same path to get diagnostics.
 
       Workflow:
       1. Write the file.
@@ -94,12 +96,15 @@ lsp.notify_change(path="config.json")
 → {
     "diagnostics": [
       {
+        "file": "/…/config.json",
         "line": 1,
-        "column": 19,
+        "column": 18,
         "severity": "error",
+        "source": "json",
         "message": "invalid character '}' looking for beginning of object key string"
       }
-    ]
+    ],
+    "count": 1, "errors": 1, "warnings": 0, "ok": false
   }
 ```
 
@@ -111,37 +116,46 @@ Edit(path="config.json", old_string="\"demo\",}", new_string="\"demo\"}")
 
 ```json
 lsp.notify_change(path="config.json")
-→ { "diagnostics": [] }
+→ { "diagnostics": [], "count": 0, "errors": 0, "warnings": 0, "ok": true }
 ```
 
-## Wiring it as an automatic hook
+## The automatic check
 
-Rather than teaching the agent to call `lsp.notify_change` itself,
-wire `lsp_diagnose` to fire automatically after every write and
-inject the diagnostics straight into the write's own tool result:
+You do not need to teach the agent to call `lsp.notify_change`.
+When an app loads the `lsp` module, the runtime adds a built-in
+`tool_end` hook (`tide.builtin.lsp_diagnose`): after every
+successful `filesystem.write`, `filesystem.edit` or
+`filesystem.multi_edit`, it checks the file and appends what it
+finds to the write's own result, so the agent sees "wrote the
+file, here's what's wrong with it" in one place. Replayed on
+v0.6.0, the write of the broken file above came back as:
+
+```text
+{"action": "created", "bytes": 17, "path": "config.json"}
+
+[lsp] config.json — 1 error(s), 0 warning(s) after your edit:
+  L1:18 error: invalid character '}' looking for beginning of object key string
+```
+
+A clean file adds nothing. To run the same check after other
+tools, declare your own hook with the `lsp_diagnose` action:
 
 ```yaml
 runtime:
   hooks:
-    - id: lint_after_write
+    - id: lint_after_mcp_write
       "on": tool_end
       condition:
         type: tool_name
-        match: [filesystem.write, filesystem.edit]
+        match: mcp_files.write_file
       action:
         type: lsp_diagnose
-        inject_result: true
-      cooldown: 0.5
 ```
 
-`inject_result: true` appends the diagnostics text to the write's
-own result instead of pushing a separate message, so the agent
-sees "wrote the file, here's what's wrong with it" in one place.
 The hook resolves which file changed on its own - it checks
 `path`, `file_path`, `filename`, `file`, and `tool.result.path` on
-the triggering call, in that order, so it works across
-`filesystem`, `mcp` servers, and custom writers without extra
-configuration in the common case.
+the triggering call, in that order. When two hooks check the same
+write, the diagnostics are added once.
 
 ## When to reach for this
 

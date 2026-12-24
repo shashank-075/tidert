@@ -141,7 +141,9 @@ func (c *Compiler) compileBundle(b *bundle.Bundle) (*Result, error) {
 	vars := preScanDevVariables(pf.Document)
 	engine := c.newEngine(b, meta, vars)
 	engine.AddPassthrough(preScanFlowNodeIDs(pf.Document)...)
+	restoreTemplates := setAsideSlashTemplates(pf.Document)
 	expr.ResolveInTree(b.Entry, pf.Document, engine, bag)
+	restoreTemplates()
 
 	_ = parse.StrictDecode(b.Entry, pf.Document, def, "", bag)
 	parse.CheckUnknownFields(b.Entry, pf.Document, def, "", bag)
@@ -557,6 +559,32 @@ func preScanAppMeta(doc *yaml.Node) map[string]string {
 		}
 	}
 	return out
+}
+
+func setAsideSlashTemplates(doc *yaml.Node) func() {
+	var nodes []*yaml.Node
+	var values []string
+	if parse.IsMapping(doc) {
+		if _, ui, ok := parse.FindKey(doc, "ui"); ok && parse.IsMapping(ui) {
+			if _, cmds, ok := parse.FindKey(ui, "slash_commands"); ok && cmds.Kind == yaml.SequenceNode {
+				for _, c := range cmds.Content {
+					if !parse.IsMapping(c) {
+						continue
+					}
+					if _, t, ok := parse.FindKey(c, "template"); ok && parse.IsScalar(t) {
+						nodes = append(nodes, t)
+						values = append(values, t.Value)
+						t.Value = ""
+					}
+				}
+			}
+		}
+	}
+	return func() {
+		for i, n := range nodes {
+			n.Value = values[i]
+		}
+	}
 }
 
 func preScanFlowNodeIDs(doc *yaml.Node) []string {

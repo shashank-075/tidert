@@ -26,6 +26,8 @@ call needed.
 ## The YAML
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-multimodal-image
   name: Tuto - Multimodal Image Input
@@ -69,11 +71,12 @@ tools:
     max_risk_level: low
 ```
 
-Two knobs to know:
+Three knobs to know:
 
-- `app.attachments: [image]` declares which attachment
-  types this app accepts. Without it, the client composer
-  hides the upload button.
+- `app.attachments: [image]` tells your interface which
+  attachment types to offer; without it, the client composer
+  hides the upload button. The runtime itself does not refuse
+  an upload either way.
 - `brain.vision: true` pins vision-on (this is also the default
   when the field is omitted - an app that never touched this knob
   keeps sending every image). Set it to `false` and images are
@@ -90,8 +93,14 @@ The `attachments` array accepts any number of blobs per message,
 each shaped `{hash: <sha-256>, mime: <"image/png"|"image/jpeg"|...>,
 size: <bytes>, name: <str>}` - the `hash` comes back from the blob
 upload in step 2. `max_images_per_turn` on the brain caps how many
-of the request's images actually reach the model; the rest are
-dropped, not queued for a later turn.
+images reach the model in one call, counted across the whole
+conversation from the newest. An older image over the cap is not
+sent again: the model gets a line naming its file instead, for
+example `[earlier photos, not shown again: attachments/i0.png; ...]`,
+so an agent with file tools can open it again. Replayed on v0.6.0
+with three images and `max_images_per_turn: 2`, the two newest
+reached the model with `detail: low` and the note named the
+first. With `vision: false` none is sent and no note is added.
 
 ## Sample flow
 

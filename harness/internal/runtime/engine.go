@@ -1703,6 +1703,9 @@ func (e *Engine) viewMessages(snap sessionstore.SessionSnapshot, brain schema.Br
 	if e.MicroCompactView {
 		viewMsgs = contextcompact.MicroCompact(viewMsgs, obsUnderPressure(contextcompact.ObsParamsOf(brain.Context), pressure))
 	}
+	if brain.Vision != nil && !*brain.Vision {
+		return viewMsgs
+	}
 	return keepRecentImages(viewMsgs, brain.MaxImagesPerTurn, attachments.Names(snap))
 }
 

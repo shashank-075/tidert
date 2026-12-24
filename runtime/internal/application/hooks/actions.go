@@ -366,6 +366,9 @@ func runLSPDiagnose(ctx context.Context, params map[string]any, p Payload, deps 
 
 	if p.ToolResult != nil {
 		prev, _ := p.ToolResult["text"].(string)
+		if strings.Contains(prev, msg) {
+			return ActionEffects{}, nil
+		}
 		if strings.TrimSpace(prev) != "" {
 			p.ToolResult["text"] = prev + "\n\n" + msg
 		} else {

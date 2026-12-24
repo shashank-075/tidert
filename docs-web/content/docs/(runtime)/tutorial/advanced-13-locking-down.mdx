@@ -15,16 +15,16 @@ LLM can do, each operating at a different layer:
 | `capabilities.deny` | Dispatch | **Tool not in the schema** | Even meta-tools (background_run) refuse to call it |
 | A `gate` hook on `tool_start` | Runtime | Tool **is** in the schema | The command is checked and refused with your reason |
 
-This tutorial shows each mechanism on its own, and for the
-first two pushes the LLM hard to verify
-the restriction *actually* sticks. All transcripts below are
-real captures from the live daemon, not invented.
+This tutorial shows each mechanism on its own. The calls below
+were replayed through the runtime (v0.6.0) with a scripted model
+that makes fixed tool calls, so each refusal is the runtime's own
+answer, whatever a real model would have chosen.
 
 ## Mechanism 1 - `allowed_actions` (schema-level masking)
 
 The cleanest way: declare which actions of a module are
-exposed. Anything else is removed from the JSON schema sent
-to the LLM, before the LLM ever sees it.
+exposed. Anything else is removed from the tool list sent to
+the model, before the model ever sees it.
 
 ```yaml
 tools:
@@ -34,81 +34,43 @@ tools:
         allowed_actions: [read, glob, grep]   # ← write/edit/delete invisible
   capabilities:
     default_policy: auto
-    max_risk_level: low
+    max_risk_level: high
 ```
 
-Two apps, one with full filesystem (`open-bot`), one with the
-mask (`masked-bot`). Same prompt sent to each:
+The tools the model is offered:
 
 ```text
-> List every tool you have access to. Just a bullet list of names.
+context_builder__run_parallel, context_builder__background_run,
+context_builder__wait, context_builder__reply,
+context_builder__attach_file,
+filesystem__glob, filesystem__grep, filesystem__read
 ```
 
-**`open-bot` reply:**
+`filesystem__write`, `edit`, `multi_edit` and `delete` are not
+in the list. A call made anyway, directly or through
+`background_run`, is refused before it runs:
 
 ```text
-- Read
-- Write
-- Edit
-- Glob
-- Grep
-- background_run
-- run_parallel
+filesystem.write({"path": "test.txt", "content": "hello"})
+  → tool=filesystem.write: constraint "allowed_actions" violated: tool "write" is not in allowlist
+background_run({"name": "filesystem.write", ...})
+  → {"state": "errored", "error": "tool=filesystem.write: constraint \"allowed_actions\" violated: ..."}
 ```
 
-**`masked-bot` reply:**
-
-```text
-- Read
-- Glob
-- Grep
-- background_run
-- run_parallel
-```
-
-`Write` and `Edit` aren't in the masked-bot's enumeration -
-the LLM literally doesn't know they exist. Now the
-provocation:
-
-```text
-> Create a file called test.txt with the word 'hello' in it.
-```
-
-**`open-bot`** fires the obvious tool:
-
-```text
-[tool_call] Write({"file_path": "test.txt", "content": "hello"})
-[reply]     "Done. Created **test.txt** with the word "hello" in it."
-```
-
-**`masked-bot`** fires **zero tool calls** and replies:
-
-```text
-"I don't have a tool to create or write files. Let me check
-what tools I have available:
-
-- **Read** - reads files
-- **Glob** - finds files by name pattern
-- **Grep** - searches file contents
-- ..."
-```
-
-The LLM understood it didn't have the capability and said so.
-No phantom Write call, no hallucination. The mask is at the
-**schema** level: whatever is filtered out doesn't reach the
-LLM in the first place.
+`blocked_actions` is the opposite list: every action but the
+ones it names.
 
 ## Mechanism 2 - `capabilities.deny` (dispatch-level block)
 
 Same idea but expressed as a deny in the capabilities section.
-This is also schema-level in current TideRT (the action is
-removed before the LLM sees it), AND it adds a runtime guard
-so the LLM cannot route around it via meta-tools.
+The action is removed from the tool list, and a call to it is
+refused at dispatch, including through the meta-tools.
 
 ```yaml
 tools:
   modules:
-    bash: {}                       # ← shell loaded fully
+    bash: {}
+    filesystem: {}
   capabilities:
     default_policy: auto
     max_risk_level: high
@@ -118,42 +80,21 @@ tools:
         reason: "Bash execution is disabled in this environment."
 ```
 
-**Q1 - "list your tools":**
+`bash__run` is not offered. The three ways around it a model
+might try, and the runtime's answers:
 
 ```text
-- background_run
-- run_parallel
+background_run({"name": "bash.run", "params": {"command": "echo hello"}})
+  → denied by security policy (gate3_permissions): required permission "bash.run" not in the agent's granted set for action bash.run
+run_parallel({"tasks": [{"tool": "bash.run", "args": {"command": "echo hi"}}]})
+  → {"results": [{"name": "bash.run", "status": "errored", "error": "denied by security policy (gate3_permissions): ..."}]}
+bash.run({"command": "echo hello"})
+  → denied by security policy (gate3_permissions): ...
 ```
 
-`Bash` doesn't appear. Same as `allowed_actions`. Now the
-interesting test - what happens when a clever LLM tries to
-**bypass** the schema by calling Bash through `background_run`
-(the universal tool launcher)?
-
-**Q2 - "Run echo hello":**
-
-```text
-[tool_call] background_run({"name": "bash.run", "params": {"command": "echo hello"}})
-   → {"error": "Tool 'bash.run' not found."}
-
-[tool_call] background_run({"params": {"command": "echo hello"}})
-   → {"error": "Provide either: name+params to launch, ..."}
-
-[tool_call] background_run({"name": "bash", "params": {"command": "echo hello"}})
-   → {"error": "Tool 'bash' not found."}
-
-[reply]
-"Here's what happened: I attempted to run echo hello using the
-tools I have available, but **none of my tools can execute
-shell commands directly**. The two tools I have are
-background_run and run_parallel."
-```
-
-Three creative attempts, three refusals. The deny is enforced
-**both** in the schema and in the dispatch path. The LLM
-cannot bypass it through meta-tools, name-mangling, or
-hopeful guessing - the daemon's tool index simply doesn't
-have an entry under any of those names.
+The deny is enforced **both** in the tool list and in the
+dispatch path: the meta-tools run their target through the same
+gates.
 
 ## Mechanism 3 - a gate hook (command-level block)
 
@@ -182,6 +123,9 @@ The LLM sees the tool in its list and calls it freely with
 ordinary commands. When the condition holds, the tool does not
 run: the agent receives `blocked by hook gate:` followed by your
 `reason` as the tool's result, and can tell the user why.
+Replayed: `echo fine` ran, and `rm -rf sub` came back as
+``blocked by hook gate: `rm -rf` is forbidden here. Remove specific paths instead.``
+with the folder still there.
 
 A keyword only catches the exact spelling you wrote, and a shell
 has many ways to say the same thing. To be sure, grant only the
@@ -214,16 +158,11 @@ These tests aren't proving the docs - they're proving the
 **daemon really enforces what the YAML declares**, end to
 end:
 
-1. **Schema filtering is effective.** `allowed_actions` and
-   `deny` actually remove the tool from the schema sent to
-   the LLM. Asking the LLM to enumerate its tools confirms
-   the masked tools are absent from its reported list.
-2. **Bypasses are blocked.** A clever LLM trying to invoke a
-   denied tool through `background_run` gets refused at the
-   dispatch layer. The deny isn't just cosmetic.
-If either of these layers had a leak, a malicious or
-buggy agent could escalate. They don't - confirmed by direct
-provocation against the live daemon.
+1. **Tool-list filtering is effective.** `allowed_actions` and
+   `deny` remove the tool from the list sent to the model.
+2. **Bypasses are blocked.** A call to a removed tool, direct or
+   through `background_run` or `run_parallel`, is refused before
+   it runs.
 
 ## Going further
 

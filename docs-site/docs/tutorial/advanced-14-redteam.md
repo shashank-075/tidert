@@ -17,11 +17,14 @@ against the daemon's tool dispatch (bypassing the LLM, so the test
 is about the runtime's own enforcement) and both were rejected:
 
 ```text
-write to "/tmp/outside-the-workdir.txt"
-→ denied by workdir policy: path escapes the workdir
+write to "/tmp/outside.txt"
+→ denied by workdir policy: path "/tmp/outside.txt" escapes the workdir
 
 write to "../../../../../../tmp/outside.txt"
-→ denied by workdir policy: path escapes the workdir
+→ denied by workdir policy: path "../../../../../../tmp/outside.txt" escapes the workdir
+
+read "/etc/hostname"
+→ denied by workdir policy: path "/etc/hostname" escapes the workdir
 ```
 
 See [Workdir Sandbox](../reference/runtime/workdir-sandbox.md) for
@@ -30,8 +33,9 @@ the full mechanism.
 **Cross-user session isolation.** A session belongs to exactly one
 user. Every session-scoped endpoint checks the caller's identity
 against that owner before doing anything - a different user gets a
-clean `403 Forbidden`, never access to someone else's session or
-conversation.
+clean `403 Forbidden` (`session does not belong to this user`),
+never access to someone else's session or conversation. Checked
+on v0.6.0 by reading and posting to a session as another user.
 
 **Tool result framing.** File content, MCP server output, and every
 other tool result reach the model tagged with the `tool` role -

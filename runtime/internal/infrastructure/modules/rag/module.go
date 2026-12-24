@@ -697,6 +697,9 @@ func (m *Module) ingestDirectory(ctx context.Context, raw json.RawMessage) (tool
 	if perr != nil {
 		return fail(perr.Error()), nil
 	}
+	if _, derr := ingestDirRoot(root, p.Path); derr != nil {
+		return fail(derr.Error()), nil
+	}
 	res, walkErr := ingestDir(ctx, eng, kb, root, recursive, maxFiles, allow)
 	if walkErr != nil {
 		return fail(walkErr.Error()), nil
@@ -804,19 +807,9 @@ func (m *Module) query(ctx context.Context, raw json.RawMessage) (tool.Result, e
 		topK = eng.cfg.Pipeline.FinalTopK
 	}
 
-	var hits []SearchHit
-	for _, kb := range kbs {
-		h, err := eng.Query(ctx, kb, p.Query, topK)
-		if err != nil {
-			continue
-		}
-		for i := range h {
-			if h[i].Meta == nil {
-				h[i].Meta = map[string]any{}
-			}
-			h[i].Meta["knowledge_base"] = kb
-		}
-		hits = append(hits, h...)
+	hits, failed, qerr := queryKnowledgeBases(ctx, eng.Query, kbs, p.Query, topK)
+	if qerr != nil {
+		return fail(qerr.Error()), nil
 	}
 	if len(kbs) > 1 {
 		sort.Slice(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
@@ -836,10 +829,43 @@ func (m *Module) query(ctx context.Context, raw json.RawMessage) (tool.Result, e
 		results = append(results, r)
 	}
 	data := map[string]any{"knowledge_bases": kbs, "results": results, "count": len(results)}
+	if len(failed) > 0 {
+		data["failed_knowledge_bases"] = failed
+	}
 	if eng.cfg.Citations.Enabled {
 		data["citations"] = formatCitations(hits, eng.cfg.Citations.Format)
 	}
 	return tool.Result{Success: true, Data: data, Display: &tool.DisplayHint{Type: "json", Title: "RAG: " + p.Query}}, nil
+}
+
+func ingestDirRoot(root, asGiven string) (string, error) {
+	if st, err := os.Stat(root); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("directory %q not found", asGiven)
+	}
+	return root, nil
+}
+
+func queryKnowledgeBases(ctx context.Context, search func(context.Context, string, string, int) ([]SearchHit, error), kbs []string, query string, topK int) ([]SearchHit, map[string]string, error) {
+	var hits []SearchHit
+	failed := map[string]string{}
+	for _, kb := range kbs {
+		h, err := search(ctx, kb, query, topK)
+		if err != nil {
+			failed[kb] = err.Error()
+			continue
+		}
+		for i := range h {
+			if h[i].Meta == nil {
+				h[i].Meta = map[string]any{}
+			}
+			h[i].Meta["knowledge_base"] = kb
+		}
+		hits = append(hits, h...)
+	}
+	if len(kbs) > 0 && len(failed) == len(kbs) {
+		return nil, nil, fmt.Errorf("search failed: %s", failed[kbs[0]])
+	}
+	return hits, failed, nil
 }
 
 func (m *Module) reindex(ctx context.Context, _ json.RawMessage) (tool.Result, error) {

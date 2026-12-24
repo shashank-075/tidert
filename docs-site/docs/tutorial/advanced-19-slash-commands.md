@@ -15,7 +15,13 @@ read them, and `tide chat` does not either.
 |---|---|---|---|
 | `command` / `description` / `template` under `ui.slash_commands:` | Your interface: it fills `{{var}}` and sends the result as a normal message | 1 normal turn | Yes, as the user's message and the reply |
 
-Your interface reads the commands from `GET /api/apps/{app_id}/manifest`.
+Your interface reads the commands from `GET /api/apps/{app_id}/manifest`,
+under `ui.slash_commands`, templates as written:
+
+```json
+{"command": "/greet", "description": "Greet someone in 3 languages.",
+ "template": "Reply with a short greeting for {{name}} in three\n..."}
+```
 `tide chat` has its own fixed commands, the same for every app:
 `/sessions`, `/apps`, `/new`, `/theme`, `/help` and `/quit`.
 
@@ -26,6 +32,8 @@ with the `use_skill` tool. See
 ## The YAML - app-declared templates
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-slash-commands
   name: Tuto - Slash Commands
@@ -60,15 +68,6 @@ tools:
     default_policy: auto
     max_risk_level: low
 
-# Variables referenced by ``{{name}}`` / ``{{text}}`` in
-# template slash commands MUST be declared here, otherwise
-# the compiler rejects the YAML with
-# "placeholder references undefined variable".
-dev:
-  variables:
-    name: "there"
-    text: ""
-
 ui:
   slash_commands:
     - command: /greet
@@ -88,21 +87,16 @@ ui:
         {{text}}
 ```
 
-Three things to know:
+Two things to know:
 
-- **Path matters.** `slash_commands:` lives under `ui:`,
-  not under `runtime:` or `app:`. Putting it elsewhere
-  silently registers nothing.
-- **Variables must be declared.** Any `{{var}}` in a
-  template must have a matching key in `dev.variables`. The
-  declared value is the default; your interface supplies
-  the real value. Without the
-  declaration the compiler rejects the YAML with
-  `placeholder '{{var}}' references undefined variable`.
-- **Variable values are strings.** `dev.variables.name: "there"`
-  works; `name: {description: ..., default: ...}` fails with
-  *"schema error at 'dev.variables.name': Input should be a
-  valid string"*.
+- **Path matters.** `slash_commands:` lives under `ui:`. Placed
+  under `runtime:`, the compiler refuses the app:
+  `runtime: "slash_commands" does not belong here: it is a field
+  of ui.slash_commands or ui.composer.slash_commands`.
+- **A template keeps its `{{...}}` as written.** They are the
+  command's arguments: the compiler leaves them alone, even when
+  `dev.variables` declares the same name for the rest of the app,
+  and your interface fills them. Nothing needs declaring.
 
 ## What your interface sends
 

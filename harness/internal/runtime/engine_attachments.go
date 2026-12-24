@@ -129,33 +129,49 @@ func keepRecentImages(msgs []sessionstore.Message, max int, names map[string]str
 	out := msgs
 	copied := false
 	kept := 0
+	verdict := map[string]bool{}
+	keep := func(a sessionstore.BlobRef) bool {
+		if v, ok := verdict[a.Hash]; ok && a.Hash != "" {
+			return v
+		}
+		v := kept < max
+		if v {
+			kept++
+		}
+		if a.Hash != "" {
+			verdict[a.Hash] = v
+		}
+		return v
+	}
 	for i := len(msgs) - 1; i >= 0; i-- {
 		m := msgs[i]
 		if m.Role != "user" {
 			continue
 		}
 		var gone []string
+		noted := map[string]bool{}
+		drop := func(a sessionstore.BlobRef) {
+			w := where(a)
+			if !noted[w] {
+				noted[w] = true
+				gone = append([]string{w}, gone...)
+			}
+		}
 		var atts []sessionstore.BlobRef
 		for j := len(m.Attachments) - 1; j >= 0; j-- {
 			a := m.Attachments[j]
-			if isImage(a.Mime) && kept >= max {
-				gone = append(gone, where(a))
+			if isImage(a.Mime) && !keep(a) {
+				drop(a)
 				continue
-			}
-			if isImage(a.Mime) {
-				kept++
 			}
 			atts = append([]sessionstore.BlobRef{a}, atts...)
 		}
 		var parts []sessionstore.MessagePart
 		for j := len(m.Parts) - 1; j >= 0; j-- {
 			p := m.Parts[j]
-			if p.Blob != nil && p.Type == sessionstore.PartTypeImage {
-				if kept >= max {
-					gone = append(gone, where(*p.Blob))
-					continue
-				}
-				kept++
+			if p.Blob != nil && p.Type == sessionstore.PartTypeImage && !keep(*p.Blob) {
+				drop(*p.Blob)
+				continue
 			}
 			parts = append([]sessionstore.MessagePart{p}, parts...)
 		}

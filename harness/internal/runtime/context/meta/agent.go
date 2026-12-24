@@ -142,6 +142,9 @@ func (m *MetaDispatcher) handleAgent(ctx context.Context, call runtime.ToolInvoc
 		return jsonOutcome(agentSnapMap(snap))
 	}
 
+	if firstString(call.Args, "task", "prompt") != "" && firstString(call.Args, "run_id") == "" && len(stringSliceArg(call.Args["run_ids"])) == 0 {
+		return errored("agent spawn: 'agent' is required: the id of the agent to start, one of your delegate_to")
+	}
 	if wait {
 		if ids := stringSliceArg(call.Args["run_ids"]); len(ids) > 0 {
 			snaps, err := m.Agents.WaitAll(ctx, root, ids, timeout)

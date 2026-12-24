@@ -16,11 +16,14 @@ server, which needs no auth and no secrets.
 |---|---|
 | Server install | `npx -y @modelcontextprotocol/server-sequential-thinking` |
 | Transport | `stdio` (subprocess + JSON-RPC over stdin/stdout) |
-| Tool exposed to the LLM | `mcp_sequential_thinking__sequentialthinking` (`mcp_<server>__<tool>`) |
+| Tool exposed to the LLM | `sequentialthinking`, the server's own name for it |
+| Tool name in events and rules | `mcp_sequential_thinking.sequentialthinking` (`mcp_<server>.<tool>`) |
 
 ## The YAML
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-mcp
   name: Tuto - MCP Tool Integration
@@ -82,10 +85,18 @@ Three things to know:
       MY_API_KEY: "{{secret.MY_KEY}}"
   ```
 
-- **Agents call virtual MCP tools** (`mcp_<server>__<tool>`). Granting
+- **The model sees each tool under the server's own name**
+  (`sequentialthinking`) when the app sets
+  `tool_injection: direct`. When two servers of the app expose the
+  same name, each gets its server's name appended:
+  `read_text_file_docs` and `read_text_file_files`. Events, logs
+  and rules use the full name, `mcp_<server>.<tool>`.
+- **Granting the module runs everything.** Granting
   `module: mcp` lets every tool of every server run without asking,
   destructive ones included. To make one wait for a person, name it by
-  its own name: `approve: [{module: mcp, tools: [refund_order]}]`; see
+  its own name: `approve: [{module: mcp, tools: [refund_order]}]`.
+  The call then waits with an approval request carrying your
+  `reason`; see
   [Choose which MCP tools run](../language/04d-mcp.md#choose-which-mcp-tools-run-wait-or-are-refused).
 
 ## Deploy and run
@@ -194,10 +205,12 @@ servers:
   automation, Slack, GitHub, internal company tools) and you
   do not want to re-implement it as a TideRT module.
 - You want a well-defined tool surface with zero custom code:
-  each app gets its own `mcp` module instance and its own
-  subprocess per server it declares - two apps both connecting
-  to `filesystem` run two independent subprocesses, no shared
-  state between them.
+  one process per server configuration. Apps that declare the same
+  server name with the same `command`, `args` and `env` share one
+  process, and so do their users, unless the server signs each
+  user in with their own token. A server that keeps state between
+  calls therefore needs its own `env` (a distinct storage path,
+  say) in each app that must not see the others' data.
 - You need the LLM to call a tool that's already well-defined
   by an external spec (MCP enforces JSON-RPC schema, so the
   tool's params are typed and validated upstream).

@@ -20640,16 +20640,16 @@ LLM can do, each operating at a different layer:
 | `capabilities.deny` | Dispatch | **Tool not in the schema** | Even meta-tools (background_run) refuse to call it |
 | A `gate` hook on `tool_start` | Runtime | Tool **is** in the schema | The command is checked and refused with your reason |
 
-This tutorial shows each mechanism on its own, and for the
-first two pushes the LLM hard to verify
-the restriction *actually* sticks. All transcripts below are
-real captures from the live daemon, not invented.
+This tutorial shows each mechanism on its own. The calls below
+were replayed through the runtime (v0.6.0) with a scripted model
+that makes fixed tool calls, so each refusal is the runtime's own
+answer, whatever a real model would have chosen.
 
 ## Mechanism 1 - `allowed_actions` (schema-level masking)
 
 The cleanest way: declare which actions of a module are
-exposed. Anything else is removed from the JSON schema sent
-to the LLM, before the LLM ever sees it.
+exposed. Anything else is removed from the tool list sent to
+the model, before the model ever sees it.
 
 ```yaml
 tools:
@@ -20659,81 +20659,43 @@ tools:
         allowed_actions: [read, glob, grep]   # ← write/edit/delete invisible
   capabilities:
     default_policy: auto
-    max_risk_level: low
+    max_risk_level: high
 ```
 
-Two apps, one with full filesystem (`open-bot`), one with the
-mask (`masked-bot`). Same prompt sent to each:
+The tools the model is offered:
 
 ```text
-> List every tool you have access to. Just a bullet list of names.
+context_builder__run_parallel, context_builder__background_run,
+context_builder__wait, context_builder__reply,
+context_builder__attach_file,
+filesystem__glob, filesystem__grep, filesystem__read
 ```
 
-**`open-bot` reply:**
+`filesystem__write`, `edit`, `multi_edit` and `delete` are not
+in the list. A call made anyway, directly or through
+`background_run`, is refused before it runs:
 
 ```text
-- Read
-- Write
-- Edit
-- Glob
-- Grep
-- background_run
-- run_parallel
+filesystem.write({"path": "test.txt", "content": "hello"})
+  → tool=filesystem.write: constraint "allowed_actions" violated: tool "write" is not in allowlist
+background_run({"name": "filesystem.write", ...})
+  → {"state": "errored", "error": "tool=filesystem.write: constraint \"allowed_actions\" violated: ..."}
 ```
 
-**`masked-bot` reply:**
-
-```text
-- Read
-- Glob
-- Grep
-- background_run
-- run_parallel
-```
-
-`Write` and `Edit` aren't in the masked-bot's enumeration -
-the LLM literally doesn't know they exist. Now the
-provocation:
-
-```text
-> Create a file called test.txt with the word 'hello' in it.
-```
-
-**`open-bot`** fires the obvious tool:
-
-```text
-[tool_call] Write({"file_path": "test.txt", "content": "hello"})
-[reply]     "Done. Created **test.txt** with the word "hello" in it."
-```
-
-**`masked-bot`** fires **zero tool calls** and replies:
-
-```text
-"I don't have a tool to create or write files. Let me check
-what tools I have available:
-
-- **Read** - reads files
-- **Glob** - finds files by name pattern
-- **Grep** - searches file contents
-- ..."
-```
-
-The LLM understood it didn't have the capability and said so.
-No phantom Write call, no hallucination. The mask is at the
-**schema** level: whatever is filtered out doesn't reach the
-LLM in the first place.
+`blocked_actions` is the opposite list: every action but the
+ones it names.
 
 ## Mechanism 2 - `capabilities.deny` (dispatch-level block)
 
 Same idea but expressed as a deny in the capabilities section.
-This is also schema-level in current TideRT (the action is
-removed before the LLM sees it), AND it adds a runtime guard
-so the LLM cannot route around it via meta-tools.
+The action is removed from the tool list, and a call to it is
+refused at dispatch, including through the meta-tools.
 
 ```yaml
 tools:
   modules:
-    bash: {}                       # ← shell loaded fully
+    bash: {}
+    filesystem: {}
   capabilities:
     default_policy: auto
     max_risk_level: high
@@ -20743,42 +20705,21 @@ tools:
         reason: "Bash execution is disabled in this environment."
 ```
 
-**Q1 - "list your tools":**
+`bash__run` is not offered. The three ways around it a model
+might try, and the runtime's answers:
 
 ```text
-- background_run
-- run_parallel
+background_run({"name": "bash.run", "params": {"command": "echo hello"}})
+  → denied by security policy (gate3_permissions): required permission "bash.run" not in the agent's granted set for action bash.run
+run_parallel({"tasks": [{"tool": "bash.run", "args": {"command": "echo hi"}}]})
+  → {"results": [{"name": "bash.run", "status": "errored", "error": "denied by security policy (gate3_permissions): ..."}]}
+bash.run({"command": "echo hello"})
+  → denied by security policy (gate3_permissions): ...
 ```
 
-`Bash` doesn't appear. Same as `allowed_actions`. Now the
-interesting test - what happens when a clever LLM tries to
-**bypass** the schema by calling Bash through `background_run`
-(the universal tool launcher)?
-
-**Q2 - "Run echo hello":**
-
-```text
-[tool_call] background_run({"name": "bash.run", "params": {"command": "echo hello"}})
-   → {"error": "Tool 'bash.run' not found."}
-
-[tool_call] background_run({"params": {"command": "echo hello"}})
-   → {"error": "Provide either: name+params to launch, ..."}
-
-[tool_call] background_run({"name": "bash", "params": {"command": "echo hello"}})
-   → {"error": "Tool 'bash' not found."}
-
-[reply]
-"Here's what happened: I attempted to run echo hello using the
-tools I have available, but **none of my tools can execute
-shell commands directly**. The two tools I have are
-background_run and run_parallel."
-```
-
-Three creative attempts, three refusals. The deny is enforced
-**both** in the schema and in the dispatch path. The LLM
-cannot bypass it through meta-tools, name-mangling, or
-hopeful guessing - the daemon's tool index simply doesn't
-have an entry under any of those names.
+The deny is enforced **both** in the tool list and in the
+dispatch path: the meta-tools run their target through the same
+gates.
 
 ## Mechanism 3 - a gate hook (command-level block)
 
@@ -20807,6 +20748,9 @@ The LLM sees the tool in its list and calls it freely with
 ordinary commands. When the condition holds, the tool does not
 run: the agent receives `blocked by hook gate:` followed by your
 `reason` as the tool's result, and can tell the user why.
+Replayed: `echo fine` ran, and `rm -rf sub` came back as
+``blocked by hook gate: `rm -rf` is forbidden here. Remove specific paths instead.``
+with the folder still there.
 
 A keyword only catches the exact spelling you wrote, and a shell
 has many ways to say the same thing. To be sure, grant only the
@@ -20839,16 +20783,11 @@ These tests aren't proving the docs - they're proving the
 **daemon really enforces what the YAML declares**, end to
 end:
 
-1. **Schema filtering is effective.** `allowed_actions` and
-   `deny` actually remove the tool from the schema sent to
-   the LLM. Asking the LLM to enumerate its tools confirms
-   the masked tools are absent from its reported list.
-2. **Bypasses are blocked.** A clever LLM trying to invoke a
-   denied tool through `background_run` gets refused at the
-   dispatch layer. The deny isn't just cosmetic.
-If either of these layers had a leak, a malicious or
-buggy agent could escalate. They don't - confirmed by direct
-provocation against the live daemon.
+1. **Tool-list filtering is effective.** `allowed_actions` and
+   `deny` remove the tool from the list sent to the model.
+2. **Bypasses are blocked.** A call to a removed tool, direct or
+   through `background_run` or `run_parallel`, is refused before
+   it runs.
 
 ## Going further
 
@@ -20877,11 +20816,14 @@ against the daemon's tool dispatch (bypassing the LLM, so the test
 is about the runtime's own enforcement) and both were rejected:
 
 ```text
-write to "/tmp/outside-the-workdir.txt"
-→ denied by workdir policy: path escapes the workdir
+write to "/tmp/outside.txt"
+→ denied by workdir policy: path "/tmp/outside.txt" escapes the workdir
 
 write to "../../../../../../tmp/outside.txt"
-→ denied by workdir policy: path escapes the workdir
+→ denied by workdir policy: path "../../../../../../tmp/outside.txt" escapes the workdir
+
+read "/etc/hostname"
+→ denied by workdir policy: path "/etc/hostname" escapes the workdir
 ```
 
 See [Workdir Sandbox](/docs/reference/runtime/workdir-sandbox) for
@@ -20890,8 +20832,9 @@ the full mechanism.
 **Cross-user session isolation.** A session belongs to exactly one
 user. Every session-scoped endpoint checks the caller's identity
 against that owner before doing anything - a different user gets a
-clean `403 Forbidden`, never access to someone else's session or
-conversation.
+clean `403 Forbidden` (`session does not belong to this user`),
+never access to someone else's session or conversation. Checked
+on v0.6.0 by reading and posting to a session as another user.
 
 **Tool result framing.** File content, MCP server output, and every
 other tool result reach the model tagged with the `tool` role -
@@ -20949,11 +20892,13 @@ tool-level analogue).
 
 ## The YAML
 
-Save as `tuto-parallel-spawn.yaml`. Two agents are declared: the
+Save as `tuto-parallel-spawn/app.yaml`. Two agents are declared: the
 `coordinator` (assistant-facing) and the `analyst` specialist
 (invoked via `specialist='analyst'`).
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-parallel-spawn
   name: Tuto - Parallel Sub-Agent Spawn
@@ -20992,8 +20937,7 @@ agents:
 
       Hard rules:
       1. EVERY Agent() call MUST include `specialist='analyst'`.
-         Omitting it triggers an ad-hoc spawn this app does NOT
-         support and the call fails with "No coordinator provider".
+         Without it the call is refused: 'agent' is required.
       2. Pass only the topic and the specific angle to the
          analyst. Do NOT re-write its persona in the prompt.
       3. Use `wait=true` so each spawn returns the analyst's
@@ -21047,16 +20991,17 @@ tools:
 
 Three details that matter:
 
-- **`role: coordinator`** on the main agent is required. Any
-  agent whose role isn't `coordinator` gets `"the \`agent\` tool
-  requires a coordinator-role agent"` back the moment it tries to
-  spawn.
+- **`role: coordinator`** on the main agent is required. The
+  `agent` tool is offered to coordinator agents only; another
+  role does not see it.
 - **The spawn target must be listed in the coordinator's own
   `delegate_to`.** `specialist='analyst'` works here because
   `analyst` is both a real agent id in `agents:` *and* present in
   the coordinator's `delegate_to` above - drop it from that list and
-  the same call is rejected at runtime, even though `agent_spawn` is
-  granted and `analyst` still exists in the file. This is a fail-closed
+  the same call is rejected at runtime with
+  `agent spawn: "analyst" is not in this agent's delegate_to`, even
+  though `agent_spawn` is granted and `analyst` still exists in the
+  file. This is a fail-closed
   authorization check, not just a lookup by id.
 - `role: specialist` itself isn't checked at spawn time - it's
   `delegate_to` membership that gates the call. `specialty:` and
@@ -21160,8 +21105,18 @@ round-trip depends on its tool-calling discipline. Models that
 batch multiple tool calls per assistant message parallelise the
 workload; models that emit one tool per round-trip serialise it.
 
-If you want guaranteed parallelism on a non-batching model, use
-the `wait=false` + collect flow:
+If you want guaranteed parallelism on a non-batching model, start
+them all in one call with an `agents` list. Each analyst is
+started at once, and `wait=true` returns their reports together
+under `agents`:
+
+```
+Agent(agents=[{agent: 'analyst', task: 'Topic: PostgreSQL. Angle: data model.'},
+              {agent: 'analyst', task: 'Topic: Redis. Angle: data model.'}],
+      wait=true)
+```
+
+Or use the `wait=false` + collect flow:
 
 ```
 Agent(prompt='...', specialist='analyst', wait=false) -> run_id_1
@@ -21225,6 +21180,8 @@ otherwise - needs a real external language server wired under
 ## The YAML
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: json-selfcorrect
   name: JSON Self-Correction Loop
@@ -21249,9 +21206,9 @@ agents:
     system_prompt: |
       You author JSON config files inside the workspace.
 
-      Use Write to create files, Edit to fix them. After each
-      write, call lsp.notify_change on the same path to get
-      diagnostics.
+      Use filesystem.write to create files, filesystem.edit to
+      fix them. After each write, call lsp.notify_change on the
+      same path to get diagnostics.
 
       Workflow:
       1. Write the file.
@@ -21286,12 +21243,15 @@ lsp.notify_change(path="config.json")
 → {
     "diagnostics": [
       {
+        "file": "/…/config.json",
         "line": 1,
-        "column": 19,
+        "column": 18,
         "severity": "error",
+        "source": "json",
         "message": "invalid character '}' looking for beginning of object key string"
       }
-    ]
+    ],
+    "count": 1, "errors": 1, "warnings": 0, "ok": false
   }
 ```
 
@@ -21303,37 +21263,46 @@ Edit(path="config.json", old_string="\"demo\",}", new_string="\"demo\"}")
 
 ```json
 lsp.notify_change(path="config.json")
-→ { "diagnostics": [] }
+→ { "diagnostics": [], "count": 0, "errors": 0, "warnings": 0, "ok": true }
 ```
 
-## Wiring it as an automatic hook
+## The automatic check
 
-Rather than teaching the agent to call `lsp.notify_change` itself,
-wire `lsp_diagnose` to fire automatically after every write and
-inject the diagnostics straight into the write's own tool result:
+You do not need to teach the agent to call `lsp.notify_change`.
+When an app loads the `lsp` module, the runtime adds a built-in
+`tool_end` hook (`tide.builtin.lsp_diagnose`): after every
+successful `filesystem.write`, `filesystem.edit` or
+`filesystem.multi_edit`, it checks the file and appends what it
+finds to the write's own result, so the agent sees "wrote the
+file, here's what's wrong with it" in one place. Replayed on
+v0.6.0, the write of the broken file above came back as:
+
+```text
+{"action": "created", "bytes": 17, "path": "config.json"}
+
+[lsp] config.json — 1 error(s), 0 warning(s) after your edit:
+  L1:18 error: invalid character '}' looking for beginning of object key string
+```
+
+A clean file adds nothing. To run the same check after other
+tools, declare your own hook with the `lsp_diagnose` action:
 
 ```yaml
 runtime:
   hooks:
-    - id: lint_after_write
+    - id: lint_after_mcp_write
       "on": tool_end
       condition:
         type: tool_name
-        match: [filesystem.write, filesystem.edit]
+        match: mcp_files.write_file
       action:
         type: lsp_diagnose
-        inject_result: true
-      cooldown: 0.5
 ```
 
-`inject_result: true` appends the diagnostics text to the write's
-own result instead of pushing a separate message, so the agent
-sees "wrote the file, here's what's wrong with it" in one place.
 The hook resolves which file changed on its own - it checks
 `path`, `file_path`, `filename`, `file`, and `tool.result.path` on
-the triggering call, in that order, so it works across
-`filesystem`, `mcp` servers, and custom writers without extra
-configuration in the common case.
+the triggering call, in that order. When two hooks check the same
+write, the diagnostics are added once.
 
 ## When to reach for this
 
@@ -21362,8 +21331,8 @@ that compose into non-trivial workflows without writing any
 middleware. This tutorial wires two primitives around a single
 tool surface (`bash.run`):
 
-- **`transform_params`** on `tool_start` to inject a default
-  parameter (`timeout: 10`) when the agent omits it.
+- **`transform_params`** on `tool_start` to set a parameter
+  (`timeout_seconds: 10`) on every call.
 - **`inject_message`** on `tool_end` to add a system note
   visible to the agent on its next turn.
 
@@ -21371,12 +21340,14 @@ tool surface (`bash.run`):
 
 | Hook | Event | Action | Observable evidence |
 |---|---|---|---|
-| `bash_default_timeout` | `tool_start` | `transform_params: transformation: {timeout: 10}` | Tool params include `timeout: 10` even though the user prompt did not request it |
+| `bash_default_timeout` | `tool_start` | `transform_params: transformation: {timeout_seconds: 10}` | A command that runs longer than 10 seconds is killed, though the call did not ask for a timeout |
 | `bash_trace_note` | `tool_end` | `inject_message: {role: system, content: "..."}` | A system message appears in the conversation right after every bash tool_result |
 
 ## The YAML
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-hook-chain
   name: Tuto - Hook Chain
@@ -21387,7 +21358,7 @@ runtime:
   workdir_mode: auto
   tool_injection: direct
   hooks:
-    # Pre-tool: inject a default timeout into every bash call.
+    # Pre-tool: set a 10-second timeout on every bash call.
     # transform_params runs ONLY on pre_tool_use (tool_start) events,
     # and merges every key of `transformation` directly into the
     # tool's own args - no `set:` wrapper, no nesting.
@@ -21395,11 +21366,11 @@ runtime:
       'on': tool_start
       condition:
         type: tool_name
-        match: [bash, bash.run]
+        match: bash.run
       action:
         type: transform_params
         transformation:
-          timeout: 10
+          timeout_seconds: 10
 
     # Post-tool: inject a system note after every bash result. We use
     # inject_message (role: system) rather than transform_result
@@ -21411,7 +21382,7 @@ runtime:
       'on': tool_end
       condition:
         type: tool_name
-        match: [bash, bash.run]
+        match: bash.run
       action:
         type: inject_message
         role: system
@@ -21455,13 +21426,14 @@ Three YAML rules to know:
   `'on': tool_end`).
 - `transform_params`/`transform_result`'s `transformation:` map is
   merged **directly, key by key**, into the tool's own args/result
-  object - `transformation: {timeout: 10}` sets `timeout` on the
-  args as-is. There's no nested `set:` wrapper and no special
+  object - `transformation: {timeout_seconds: 10}` sets
+  `timeout_seconds` on the args as-is, replacing what the agent
+  sent. Use the tool's own parameter names: `bash.run` takes
+  `timeout_seconds`, and a key it does not know does nothing. There's no nested `set:` wrapper and no special
   sub-keys; whatever you put under `transformation:` becomes real
   keys on the tool's args or result.
-- `match:` accepts a list of tool names in either short
-  (`bash`) or FQN (`bash.run`) form. Listing both is
-  defensive.
+- `match:` takes the tool's full name (`bash.run`), or a list
+  of them. A short name such as `bash` matches nothing.
 
 ## Deploy and run
 
@@ -21476,24 +21448,21 @@ Type this as your message:
 Run echo "hello tide" via the bash tool. Then paste the EXACT tool output you received.
 ```
 
-## Sample flow
+## Sample flow (replayed on v0.6.0)
 
 **Hook 1: `transform_params` injects `timeout: 10`.**
 
-The user did not mention timeout. The agent's tool call
-nonetheless includes it:
+The agent calls `bash.run` with `{"command": "sleep 12; echo late"}`
+and no timeout. The hook adds `timeout_seconds: 10` before the
+bash module sees the call, and the command is stopped:
 
-```json
-{
-  "command": "echo \"hello tide\"",
-  "description": "Run echo to print hello tide",
-  "run_in_background": false,
-  "timeout": 10
-}
+```text
+tool=bash.run: command timed out after 10s; its process tree was killed
+{"stdout": "", "exit_code": 124, "timed_out": true, "duration_ms": 10001, ...}
 ```
 
-The `timeout: 10` field was added by `transform_params` on
-`tool_start`, before the bash module saw the call.
+The session's record of the call keeps what the agent wrote;
+the hook changes what the tool receives.
 
 **Hook 2: `inject_message` adds a system note after the tool
 result.**
@@ -21502,7 +21471,7 @@ Right after each `tool_result` event for bash, a
 `system_message` event appears with the configured note:
 
 ```
-tool_call       Bash(...)
+tool_result     bash.run
 system_message  "Last bash command was traced by the hook chain (timeout default 10s applied)."
 ```
 
@@ -21530,13 +21499,13 @@ the right primitive here, not `transform_result`.
 
 ## Other primitives in the toolbox
 
-The Hooks V2 engine ships 13 action types. The ones not
-exercised in this tutorial:
+The Hooks V2 engine ships 14 action types, `noop` included. The
+ones not exercised in this tutorial:
 
 - **`chain`** runs a list of actions sequentially. Useful when
   you want several side effects on one event.
 - **`pipe`** routes the current tool's output into another
-  tool. Example pattern: pipe everyresult into
+  tool. Example pattern: pipe every result into
   `memory.remember` for an auto-trace.
 - **`gate`** blocks the tool call with a reason; see
   [Advanced 13](/docs/tutorial/advanced-13-locking-down).
@@ -21546,7 +21515,7 @@ exercised in this tutorial:
   for the inline workspace-side equivalent.
 - **`compact_context`**, **`module_action`**,
   **`module_action_inject`**, **`shell`**, **`log`**,
-  **`notify`**, **`inject_message`**: covered in the
+  **`notify`**, **`transform_result`**, **`noop`**: covered in the
   [Hooks reference](/docs/reference/runtime/hooks).
 
 ## When to reach for this
@@ -21557,9 +21526,7 @@ exercised in this tutorial:
 - Audit trails. Inject a `system_message` after every
   sensitive tool call so the next turn carries proof of what
   ran.
-- Lightweight policy. A `transform_params.remove` hook can
-  strip a dangerous flag (e.g. `--force`) without blocking
-  the call outright.
+
 
 Hooks are NOT the right tool for:
 
@@ -21568,7 +21535,7 @@ Hooks are NOT the right tool for:
   ([Advanced 15](/docs/tutorial/advanced-15-parallel-spawn)) or the
   agent loop itself.
 - User-facing decision points. The agent should call
-  `AskUser`, not the hook.
+  `ask_user`, not the hook.
 - Anything that mutates the model's response text. Hooks
   fire around tool calls, not LLM completions.
 
@@ -21589,7 +21556,13 @@ read them, and `tide chat` does not either.
 |---|---|---|---|
 | `command` / `description` / `template` under `ui.slash_commands:` | Your interface: it fills `{{var}}` and sends the result as a normal message | 1 normal turn | Yes, as the user's message and the reply |
 
-Your interface reads the commands from `GET /api/apps/{app_id}/manifest`.
+Your interface reads the commands from `GET /api/apps/{app_id}/manifest`,
+under `ui.slash_commands`, templates as written:
+
+```json
+{"command": "/greet", "description": "Greet someone in 3 languages.",
+ "template": "Reply with a short greeting for {{name}} in three\n..."}
+```
 `tide chat` has its own fixed commands, the same for every app:
 `/sessions`, `/apps`, `/new`, `/theme`, `/help` and `/quit`.
 
@@ -21600,6 +21573,8 @@ with the `use_skill` tool. See
 ## The YAML - app-declared templates
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-slash-commands
   name: Tuto - Slash Commands
@@ -21634,15 +21609,6 @@ tools:
     default_policy: auto
     max_risk_level: low
 
-# Variables referenced by ``{{name}}`` / ``{{text}}`` in
-# template slash commands MUST be declared here, otherwise
-# the compiler rejects the YAML with
-# "placeholder references undefined variable".
-dev:
-  variables:
-    name: "there"
-    text: ""
-
 ui:
   slash_commands:
     - command: /greet
@@ -21662,21 +21628,16 @@ ui:
         {{text}}
 ```
 
-Three things to know:
+Two things to know:
 
-- **Path matters.** `slash_commands:` lives under `ui:`,
-  not under `runtime:` or `app:`. Putting it elsewhere
-  silently registers nothing.
-- **Variables must be declared.** Any `{{var}}` in a
-  template must have a matching key in `dev.variables`. The
-  declared value is the default; your interface supplies
-  the real value. Without the
-  declaration the compiler rejects the YAML with
-  `placeholder '{{var}}' references undefined variable`.
-- **Variable values are strings.** `dev.variables.name: "there"`
-  works; `name: {description: ..., default: ...}` fails with
-  *"schema error at 'dev.variables.name': Input should be a
-  valid string"*.
+- **Path matters.** `slash_commands:` lives under `ui:`. Placed
+  under `runtime:`, the compiler refuses the app:
+  `runtime: "slash_commands" does not belong here: it is a field
+  of ui.slash_commands or ui.composer.slash_commands`.
+- **A template keeps its `{{...}}` as written.** They are the
+  command's arguments: the compiler leaves them alone, even when
+  `dev.variables` declares the same name for the rest of the app,
+  and your interface fills them. Nothing needs declaring.
 
 ## What your interface sends
 
@@ -21737,6 +21698,8 @@ call needed.
 ## The YAML
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-multimodal-image
   name: Tuto - Multimodal Image Input
@@ -21780,11 +21743,12 @@ tools:
     max_risk_level: low
 ```
 
-Two knobs to know:
+Three knobs to know:
 
-- `app.attachments: [image]` declares which attachment
-  types this app accepts. Without it, the client composer
-  hides the upload button.
+- `app.attachments: [image]` tells your interface which
+  attachment types to offer; without it, the client composer
+  hides the upload button. The runtime itself does not refuse
+  an upload either way.
 - `brain.vision: true` pins vision-on (this is also the default
   when the field is omitted - an app that never touched this knob
   keeps sending every image). Set it to `false` and images are
@@ -21801,8 +21765,14 @@ The `attachments` array accepts any number of blobs per message,
 each shaped `{hash: <sha-256>, mime: <"image/png"|"image/jpeg"|...>,
 size: <bytes>, name: <str>}` - the `hash` comes back from the blob
 upload in step 2. `max_images_per_turn` on the brain caps how many
-of the request's images actually reach the model; the rest are
-dropped, not queued for a later turn.
+images reach the model in one call, counted across the whole
+conversation from the newest. An older image over the cap is not
+sent again: the model gets a line naming its file instead, for
+example `[earlier photos, not shown again: attachments/i0.png; ...]`,
+so an agent with file tools can open it again. Replayed on v0.6.0
+with three images and `max_images_per_turn: 2`, the two newest
+reached the model with `detail: low` and the note named the
+first. With `vision: false` none is sent and no note is added.
 
 ## Sample flow
 
@@ -21869,6 +21839,8 @@ with citations** loop.
 ## The YAML
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-rag-kb
   name: Tuto - Knowledge Base Query
@@ -21918,10 +21890,7 @@ tools:
         embedding_model: minilm-l12
         backend:
           type: qdrant
-          # Empty path = in-memory (no disk persistence).
-          # Production sets a path under the workspace for
-          # durability.
-          path: ""
+          url: localhost:6334
         sources:
           - type: file
             path: "./rag-kb"
@@ -21943,24 +21912,42 @@ tools:
           - create_knowledge_base
 ```
 
-Four pitfalls to know:
+## What it needs to run
 
-- **`config:` wrapper is mandatory.** The rag module's
-  schema is unknown keys forbidden on top-level fields; anything
-  under `rag:` that is not `config: ...`, `setup:`, `constraints:`, or `middleware:` is silently dropped.
+- **A vector store.** `qdrant` talks to a Qdrant server at
+  `backend.url` (gRPC, `localhost:6334` when omitted; a `6333`
+  port is mapped to `6334`). There is no in-memory mode: with no
+  server running, every rag tool fails with `connection refused`.
+  For a local try, `docker run -p 6334:6334 qdrant/qdrant`.
+  `pgvector` and `elasticsearch` are the other backends.
+- **The embeddings worker.** `tide-worker-embeddings` turns text
+  into vectors. The Linux release ships it next to `tided`;
+  without it, ingesting fails with `embed: embeddings unavailable`
+  and so does a query.
+
+## Pitfalls to know
+
+- **`config:` is optional.** A key written directly under `rag:`
+  (anything other than `setup:`, `constraints:`, `middleware:`,
+  `credential:` or `editable:`) is read as part of `config:`; if
+  both carry the same key, the one under `config:` wins.
+- **Relative paths start from the app's folder** when the app has
+  no workdir (`workdir_mode: none`): `./rag-kb` is the folder
+  next to `app.yaml`. A folder that is not there is refused:
+  `directory "./rag-kb" not found`.
 - **`auto_index.on_start: true` fires lazily, per app, the
-  first time the rag engine is actually built for that app**
-  (its first rag tool call in a session) - not at daemon boot,
-  and not for every app that merely declares `sources:`. If
-  nothing has touched `rag` yet for an app this session, the
+  first time the rag engine is built for that app** (its first
+  rag tool call in a session), not at daemon boot. Until then the
   configured sources have not been synced, so the tutorial's
-  agent-driven ingest is still the reliable path rather than
-  something to rely on sight-unseen.
+  agent-driven ingest is the reliable path.
 - **Ingesting auto-creates the knowledge base.**
   `rag.ingest_directory` (and `rag.ingest`/`rag.ingest_file`)
-  create the target knowledge base if it doesn't exist yet -
-  there's no ordering requirement against
-  `rag.create_knowledge_base`.
+  create the target knowledge base if it doesn't exist yet.
+- **A failed search is an error, not an empty result.** When the
+  store or the embeddings cannot be reached, `rag.query` fails
+  with `search failed: ...`, so the agent does not answer "nothing
+  found" by mistake. With several knowledge bases, the ones that
+  failed are listed under `failed_knowledge_bases`.
 - **Grant the right actions.** Agents need `ingest_directory`
   in addition to `query` to run this tutorial's bootstrap. The
   default direct-tools build only exposes what
@@ -21968,8 +21955,8 @@ Four pitfalls to know:
 
 ## Sample knowledge base
 
-Three small Markdown files under
-`./rag-kb/`:
+Three small Markdown files in a `rag-kb/` folder next to
+`app.yaml`:
 
 - `hooks.md`: how the Hooks V2 engine works, the list of
   events, condition types, action types.
@@ -21982,7 +21969,7 @@ Three small Markdown files under
 ## Deploy and run
 
 ```bash
-tide install tuto-rag-kb.yaml
+tide install tuto-rag-kb/   # the folder holding app.yaml and rag-kb/
 tide chat tuto-rag-kb
 ```
 
@@ -22023,7 +22010,7 @@ result:
 ```
 
 3 files ingested, chunked into 10 passages, written to the
-in-memory Qdrant collection (created on the fly - there was no
+Qdrant collection (created on the fly - there was no
 `default` collection before this call).
 
 **Tool call 2: `rag.query`**
@@ -22101,9 +22088,10 @@ file path inline.
   can verify.
 - Compliance / audit: ground every answer in a primary
   reference so the auditor can re-read the cited passage.
-- Long-running projects: an agent that re-indexes
-  changing files (set `sources[0].watch: true`) so its
-  knowledge stays fresh without manual re-ingest.
+- Long-running projects: re-index the configured `sources`
+  on a schedule (`auto_index.schedule: 10m`, or a cron
+  expression) so the knowledge stays fresh without manual
+  re-ingest.
 
 For sessionless, one-shot semantic search (no agent loop), call
 `rag.query` via the HTTP / module execute API when your deploy
@@ -22144,11 +22132,14 @@ server, which needs no auth and no secrets.
 |---|---|
 | Server install | `npx -y @modelcontextprotocol/server-sequential-thinking` |
 | Transport | `stdio` (subprocess + JSON-RPC over stdin/stdout) |
-| Tool exposed to the LLM | `mcp_sequential_thinking__sequentialthinking` (`mcp_<server>__<tool>`) |
+| Tool exposed to the LLM | `sequentialthinking`, the server's own name for it |
+| Tool name in events and rules | `mcp_sequential_thinking.sequentialthinking` (`mcp_<server>.<tool>`) |
 
 ## The YAML
 
 ```yaml title="app.yaml"
+schema_version: 1
+
 app:
   app_id: tuto-mcp
   name: Tuto - MCP Tool Integration
@@ -22210,10 +22201,18 @@ Three things to know:
       MY_API_KEY: "{{secret.MY_KEY}}"
   ```
 
-- **Agents call virtual MCP tools** (`mcp_<server>__<tool>`). Granting
+- **The model sees each tool under the server's own name**
+  (`sequentialthinking`) when the app sets
+  `tool_injection: direct`. When two servers of the app expose the
+  same name, each gets its server's name appended:
+  `read_text_file_docs` and `read_text_file_files`. Events, logs
+  and rules use the full name, `mcp_<server>.<tool>`.
+- **Granting the module runs everything.** Granting
   `module: mcp` lets every tool of every server run without asking,
   destructive ones included. To make one wait for a person, name it by
-  its own name: `approve: [{module: mcp, tools: [refund_order]}]`; see
+  its own name: `approve: [{module: mcp, tools: [refund_order]}]`.
+  The call then waits with an approval request carrying your
+  `reason`; see
   [Choose which MCP tools run](/docs/language/mcp#choose-which-mcp-tools-run-wait-or-are-refused).
 
 ## Deploy and run
@@ -22322,10 +22321,12 @@ servers:
   automation, Slack, GitHub, internal company tools) and you
   do not want to re-implement it as a TideRT module.
 - You want a well-defined tool surface with zero custom code:
-  each app gets its own `mcp` module instance and its own
-  subprocess per server it declares - two apps both connecting
-  to `filesystem` run two independent subprocesses, no shared
-  state between them.
+  one process per server configuration. Apps that declare the same
+  server name with the same `command`, `args` and `env` share one
+  process, and so do their users, unless the server signs each
+  user in with their own token. A server that keeps state between
+  calls therefore needs its own `env` (a distinct storage path,
+  say) in each app that must not see the others' data.
 - You need the LLM to call a tool that's already well-defined
   by an external spec (MCP enforces JSON-RPC schema, so the
   tool's params are typed and validated upstream).

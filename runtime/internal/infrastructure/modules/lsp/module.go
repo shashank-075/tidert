@@ -341,6 +341,9 @@ func buildSpecs(c Config) []serverSpec {
 }
 
 func diagnosticsResult(path string, diags []Diagnostic, project ProjectSummary) tool.Result {
+	if diags == nil {
+		diags = []Diagnostic{}
+	}
 	errs, warns := 0, 0
 	for _, d := range diags {
 		switch d.Severity {

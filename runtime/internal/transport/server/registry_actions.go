@@ -82,6 +82,7 @@ func (a registryActions) ForApp(appID, userID string) []policy.AvailableAction {
 
 	declared := a.declaredModulesFor(appID)
 	discovery := a.discoveryModulesFor(appID)
+	constraints := a.moduleConstraintsFor(appID)
 
 	out := make([]policy.AvailableAction, 0, 32)
 	for _, mf := range manifests {
@@ -91,7 +92,7 @@ func (a registryActions) ForApp(appID, userID string) []policy.AvailableAction {
 			}
 		}
 		for _, spec := range mf.Tools {
-			if spec.Internal {
+			if spec.Internal || !actionAllowedByConstraints(constraints[mf.ID], mf.ID, spec.Name) {
 				continue
 			}
 			fqnSpec := spec
@@ -114,6 +115,39 @@ func (a registryActions) ForApp(appID, userID string) []policy.AvailableAction {
 		out = append(out, a.Connector.forApp(appID, userID)...)
 	}
 	return out
+}
+
+func (a registryActions) moduleConstraintsFor(appID string) map[string]map[string]any {
+	if a.Apps == nil || appID == "" {
+		return nil
+	}
+	rt, err := a.Apps.Get(context.Background(), appID)
+	if err != nil || rt == nil || rt.Definition == nil || rt.Definition.Tools == nil {
+		return nil
+	}
+	out := map[string]map[string]any{}
+	for id, mb := range rt.Definition.Tools.Modules {
+		if len(mb.Constraints) > 0 {
+			out[id] = mb.Constraints
+		}
+	}
+	return out
+}
+
+func actionAllowedByConstraints(constraints map[string]any, moduleID, action string) bool {
+	if len(constraints) == 0 {
+		return true
+	}
+	scoped := map[string]any{}
+	for _, k := range []string{"allowed_actions", "blocked_actions"} {
+		if v, ok := constraints[k]; ok {
+			scoped[k] = v
+		}
+	}
+	if len(scoped) == 0 {
+		return true
+	}
+	return module.CheckCallConstraints(context.Background(), scoped, moduleID, action, nil) == nil
 }
 
 func (a registryActions) mcpAllowedServers(appID string) map[string]struct{} {
