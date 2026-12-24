@@ -216,3 +216,48 @@ func TestToolFocus_TheHostChoosesWhatTheModelSees(t *testing.T) {
 		t.Fatalf("approved, it runs once: %d", n)
 	}
 }
+
+// Production: asked for something no tool does, an agent searched 16 times in one turn, in other words each time.
+func TestToolFocus_SearchesThatLeadNowhereAreStopped(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a daemon")
+	}
+	library, model := startLibrary(t), startScriptedModel(t)
+	manifest := strings.Replace(fmt.Sprintf(libraryApp, model.url, library.url), "budget: 1200", "budget: 1200, max_idle_searches: 2", 1)
+	x := startDesk(t, t.TempDir(), model, map[string]string{"app.yaml": manifest})
+	search := func(q string) {
+		model.play("context_builder__search_tools", map[string]any{"query": q})
+	}
+	stopped := func() int {
+		raw, _ := json.Marshal(model.last(t)["messages"])
+		return bytes.Count(raw, []byte("searches_stopped"))
+	}
+
+	search("bake a cake")
+	search("make a dessert")
+	search("prepare something sweet")
+	x.turn(map[string]any{"content": "bake a cake"})
+	if n := stopped(); n != 1 {
+		t.Fatalf("the third search in a row that led to no call is told that no tool does it: %d stopped", n)
+	}
+
+	search("bake bread")
+	search("lend an item to a member")
+	model.play("context_builder__execute_tool", map[string]any{"name": "mcp_library.lend_item", "params": map[string]any{"item": "Dune"}})
+	search("renew the loan of an item")
+	x.turn(map[string]any{"content": "lend Dune, then renew it"})
+	if n := stopped(); n != 1 {
+		t.Fatalf("a new turn starts from zero, and running a found tool does too: %d stopped", n)
+	}
+	if n := library.lent.Load(); n != 1 {
+		t.Fatalf("the found tool ran %d times", n)
+	}
+
+	search("bake a cake")
+	search("make a dessert")
+	search("lend_item")
+	x.turn(map[string]any{"content": "bake, then lend"})
+	if n := stopped(); n != 1 {
+		t.Fatalf("a tool searched by its name is always given: %d stopped", n)
+	}
+}
