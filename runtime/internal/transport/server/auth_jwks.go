@@ -82,6 +82,7 @@ var (
 	ErrJWKSNotStarted = errors.New("jwks: not started")
 	ErrJWKSEmpty      = errors.New("jwks: empty keyset")
 	ErrJWKSKidMissing = errors.New("jwks: kid not found")
+	errJWKSNoAddress  = errors.New("jwks: issuer and jwks_url both empty")
 )
 
 func NewJWKS(cfg JWKSConfig) *JWKS {
@@ -108,6 +109,8 @@ func NewStaticJWKS(kid string, key crypto.PublicKey) *JWKS {
 	return j
 }
 
+// Start reads the keys. An issuer that is away does not stop the runtime: its tokens are refused until its keys are
+// read, which is tried again in the background, and those of the other issuers work.
 func (j *JWKS) Start(ctx context.Context) error {
 	if j.static {
 		return nil
@@ -116,10 +119,14 @@ func (j *JWKS) Start(ctx context.Context) error {
 		return nil
 	}
 	j.ctx, j.cancel = context.WithCancel(ctx)
-	if err := j.discoverAndFetch(j.ctx); err != nil {
+	switch err := j.discoverAndFetch(j.ctx); {
+	case errors.Is(err, errJWKSNoAddress):
 		j.started.Store(false)
 		j.cancel()
-		return fmt.Errorf("jwks initial fetch: %w", err)
+		return err
+	case err != nil:
+		j.cfg.Logger.Error("jwks: the keys of an issuer could not be read; its tokens are refused until they are",
+			slog.String("issuer", j.cfg.Issuer), slog.String("err", err.Error()), slog.Duration("retry_in", j.cfg.FailureBackoff))
 	}
 	j.wg.Add(1)
 	safego.Go("server.refreshLoop", func() { j.refreshLoop() })
@@ -150,7 +157,10 @@ func (j *JWKS) Stop(ctx context.Context) error {
 func (j *JWKS) GetKey(kid string) (crypto.PublicKey, error) {
 	set := j.current.Load()
 	if set == nil {
-		return nil, ErrJWKSNotStarted
+		if !j.started.Load() || !j.allowForceRefresh() || j.discoverAndFetch(j.ctx) != nil {
+			return nil, ErrJWKSNotStarted
+		}
+		set = j.current.Load()
 	}
 	if kid != "" {
 		if k, ok := set.keysByKID[kid]; ok {
@@ -209,13 +219,17 @@ func (j *JWKS) Stats() JWKSStats {
 
 func (j *JWKS) refreshLoop() {
 	defer j.wg.Done()
-	t := time.NewTicker(j.cfg.RefreshInterval)
-	defer t.Stop()
 	for {
+		wait, read := j.cfg.RefreshInterval, j.refreshOnce
+		if j.current.Load() == nil {
+			wait, read = j.cfg.FailureBackoff, j.discoverAndFetch
+		}
+		t := time.NewTimer(wait)
 		select {
 		case <-t.C:
-			safego.Run("server.jwks.refresh", func() { _ = j.refreshOnce(j.ctx) })
+			safego.Run("server.jwks.refresh", func() { _ = read(j.ctx) })
 		case <-j.ctx.Done():
+			t.Stop()
 			return
 		}
 	}
@@ -252,7 +266,7 @@ func (j *JWKS) discoverAndFetch(ctx context.Context) error {
 	if j.resolvedURL == "" {
 		if j.cfg.Issuer == "" {
 			j.mu.Unlock()
-			return errors.New("jwks: issuer and jwks_url both empty")
+			return errJWKSNoAddress
 		}
 		issuer := strings.TrimRight(j.cfg.Issuer, "/")
 		u := issuer + "/.well-known/openid-configuration"
@@ -265,7 +279,14 @@ func (j *JWKS) discoverAndFetch(ctx context.Context) error {
 		}
 	}
 	j.mu.Unlock()
-	return j.refreshOnce(ctx)
+	err := j.refreshOnce(ctx)
+	if err != nil && j.cfg.JWKSURL == "" && j.current.Load() == nil {
+		// The address was found while the issuer was away: it is looked for again.
+		j.mu.Lock()
+		j.resolvedURL = ""
+		j.mu.Unlock()
+	}
+	return err
 }
 
 func (j *JWKS) fetchOIDCJWKSURI(ctx context.Context, url string) (string, error) {

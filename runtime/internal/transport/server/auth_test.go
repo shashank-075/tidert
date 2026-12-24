@@ -151,24 +151,44 @@ func TestJWKS_MissingKidForcesRefresh(t *testing.T) {
 	}
 }
 
-func TestJWKS_NegativeBackoffOnFailure(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
+func TestJWKS_AnIssuerThatIsAwayIsReadWhenItIsBack(t *testing.T) {
+	key := newRSAKey(t, "key-1")
+	ts := newJWKSTestServer(t, key)
+	var back atomic.Bool
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !back.Load() {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		ts.server.Config.Handler.ServeHTTP(w, r)
 	}))
-	defer srv.Close()
+	t.Cleanup(front.Close)
 
-	j := NewJWKS(JWKSConfig{
-		Issuer:          srv.URL,
-		JWKSURL:         srv.URL + "/.well-known/jwks.json",
-		RefreshInterval: 1 * time.Hour,
-		FailureBackoff:  200 * time.Millisecond,
-	})
-	err := j.Start(context.Background())
-	if err == nil {
-		t.Fatal("expected initial fetch failure")
+	j := NewJWKS(JWKSConfig{Issuer: front.URL, RefreshInterval: time.Hour, FailureBackoff: 50 * time.Millisecond})
+	if err := j.Start(context.Background()); err != nil {
+		t.Fatalf("an issuer that is away must not stop the runtime: %v", err)
 	}
+	t.Cleanup(func() { _ = j.Stop(context.Background()) })
 	if j.failures.Load() == 0 {
 		t.Fatal("failure counter not incremented")
+	}
+	if _, err := j.GetKey("key-1"); err == nil {
+		t.Fatal("a key was given before any was read")
+	}
+	back.Store(true)
+	for deadline := time.Now().Add(5 * time.Second); j.KeyCount() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the keys were not read again")
+		}
+	}
+	if _, err := j.GetKey("key-1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJWKS_WithoutAnAddressIsRefused(t *testing.T) {
+	if err := NewJWKS(JWKSConfig{}).Start(context.Background()); err == nil {
+		t.Fatal("expected a configuration error")
 	}
 }
 

@@ -265,7 +265,7 @@ up end to end.
 | `auth.audience` | | Must be in the tokens' `aud`. |
 | `auth.user_id_claim` | `sub` | Claim holding the user id. |
 | `auth.jwks_refresh_interval` | `24h` | How often the keys are read again anyway. |
-| `auth.jwks_failure_backoff` | `30s` | Wait before trying again after the keys could not be read. |
+| `auth.jwks_failure_backoff` | `30s` | Wait before trying again after the keys could not be read. The runtime starts without the keys of a provider that is away, and refuses its tokens until they are read. |
 | `auth.jwt_leeway` | `1m` | Clock difference tolerated on a token's times. |
 | `auth.service_url` | | A TideRT auth service. Set, the runtime forwards `/auth/*` to it. |
 | `auth.dev_mode` | `false` | Lets requests with no token through, as an anonymous user. For tests on your machine only, never on a server. |
