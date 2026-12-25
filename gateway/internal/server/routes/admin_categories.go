@@ -2,6 +2,7 @@ package routes
 
 import (
 	"encoding/json"
+	"github.com/tidert/tidert/gateway/internal/account"
 	"net/http"
 	"regexp"
 
@@ -62,6 +63,24 @@ type categoryBody struct {
 	DefaultCooldownS *int   `json:"default_cooldown_s"`
 	MaxAttempts      *int   `json:"max_attempts"`
 	AutoRace         *bool  `json:"auto_race"`
+	FirstTokenMS     *int   `json:"first_token_timeout_ms"`
+	ResponseMS       *int   `json:"response_timeout_ms"`
+	RaceAfterMS      *int   `json:"race_after_ms"`
+	MaxInflight      *int   `json:"max_inflight"`
+}
+
+func (b categoryBody) check() string {
+	switch {
+	case b.FirstTokenMS != nil && *b.FirstTokenMS != 0 && (*b.FirstTokenMS < 100 || *b.FirstTokenMS > 600000):
+		return "first_token_timeout_ms must be 0 (no limit) or between 100 and 600000"
+	case b.ResponseMS != nil && (*b.ResponseMS < 1000 || *b.ResponseMS > account.ProviderTimeoutMS()):
+		return "response_timeout_ms must be between 1000 and " + itoa(account.ProviderTimeoutMS()) + ", the provider timeout (TIDE_GATEWAY_PROVIDER_TIMEOUT_S)"
+	case b.RaceAfterMS != nil && (*b.RaceAfterMS < 0 || *b.RaceAfterMS > 600000):
+		return "race_after_ms must be between 0 and 600000"
+	case b.MaxInflight != nil && (*b.MaxInflight < 0 || *b.MaxInflight > 100000):
+		return "max_inflight must be between 0 (no limit) and 100000"
+	}
+	return ""
 }
 
 func (h *AdminCategoriesHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +98,10 @@ func (h *AdminCategoriesHandler) Create(w http.ResponseWriter, r *http.Request) 
 	}
 	if body.Name == "" {
 		writeJSON(w, http.StatusBadRequest, errPayload("missing_field", "name is required"))
+		return
+	}
+	if msg := body.check(); msg != "" {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_value", msg))
 		return
 	}
 	displayOrder := 100
@@ -101,11 +124,20 @@ func (h *AdminCategoriesHandler) Create(w http.ResponseWriter, r *http.Request) 
 	if body.AutoRace != nil {
 		autoRace = *body.AutoRace
 	}
+	orDefault := func(v *int, d int) int {
+		if v != nil {
+			return *v
+		}
+		return d
+	}
 	if _, err := h.DB.Exec(r.Context(), `
 		INSERT INTO gateway_credential_categories
-			(slug, name, description, display_order, fails_before_block, default_cooldown_s, max_attempts, auto_race)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-	`, body.Slug, body.Name, body.Description, displayOrder, failsBeforeBlock, defaultCooldownS, maxAttempts, autoRace); err != nil {
+			(slug, name, description, display_order, fails_before_block, default_cooldown_s, max_attempts, auto_race,
+			 first_token_timeout_ms, response_timeout_ms, race_after_ms, max_inflight)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+	`, body.Slug, body.Name, body.Description, displayOrder, failsBeforeBlock, defaultCooldownS, maxAttempts, autoRace,
+		orDefault(body.FirstTokenMS, categories.DefaultFirstTokenMS), orDefault(body.ResponseMS, categories.DefaultResponseMS),
+		orDefault(body.RaceAfterMS, 0), orDefault(body.MaxInflight, 0)); err != nil {
 		writeDBError(w, r, err)
 		return
 	}
@@ -132,6 +164,10 @@ func (h *AdminCategoriesHandler) Patch(w http.ResponseWriter, r *http.Request) {
 	var body categoryBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		badJSON(w, err)
+		return
+	}
+	if msg := body.check(); msg != "" {
+		writeJSON(w, http.StatusBadRequest, errPayload("invalid_value", msg))
 		return
 	}
 	// Build a partial UPDATE. Only fields explicitly present in JSON
@@ -165,6 +201,15 @@ func (h *AdminCategoriesHandler) Patch(w http.ResponseWriter, r *http.Request) {
 	if body.AutoRace != nil {
 		cols = append(cols, "auto_race = $"+itoa(len(args)+1))
 		args = append(args, *body.AutoRace)
+	}
+	for _, f := range []struct {
+		col string
+		v   *int
+	}{{"first_token_timeout_ms", body.FirstTokenMS}, {"response_timeout_ms", body.ResponseMS}, {"race_after_ms", body.RaceAfterMS}, {"max_inflight", body.MaxInflight}} {
+		if f.v != nil {
+			cols = append(cols, f.col+" = $"+itoa(len(args)+1))
+			args = append(args, *f.v)
+		}
 	}
 	args = append(args, slug)
 	q := "UPDATE gateway_credential_categories SET " + join(cols, ", ") + " WHERE slug = $" + itoa(len(args))
@@ -206,14 +251,18 @@ func (h *AdminCategoriesHandler) Delete(w http.ResponseWriter, r *http.Request) 
 
 func categoryToMap(c *categories.Category) map[string]any {
 	return map[string]any{
-		"slug":               c.Slug,
-		"name":               c.Name,
-		"description":        c.Description,
-		"display_order":      c.DisplayOrder,
-		"fails_before_block": c.FailsBeforeBlock,
-		"default_cooldown_s": c.DefaultCooldownS,
-		"max_attempts":       c.MaxAttempts,
-		"auto_race":          c.AutoRace,
+		"slug":                   c.Slug,
+		"name":                   c.Name,
+		"description":            c.Description,
+		"display_order":          c.DisplayOrder,
+		"fails_before_block":     c.FailsBeforeBlock,
+		"default_cooldown_s":     c.DefaultCooldownS,
+		"max_attempts":           c.MaxAttempts,
+		"auto_race":              c.AutoRace,
+		"first_token_timeout_ms": c.FirstTokenMS,
+		"response_timeout_ms":    c.ResponseMS,
+		"race_after_ms":          c.RaceAfterMS,
+		"max_inflight":           c.MaxInflight,
 	}
 }
 

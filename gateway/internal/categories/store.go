@@ -34,6 +34,10 @@ type Category struct {
 	DefaultCooldownS int
 	MaxAttempts      int
 	AutoRace         bool
+	FirstTokenMS     int
+	ResponseMS       int
+	RaceAfterMS      int
+	MaxInflight      int
 }
 
 // Store keeps a sync.Map of categories (slug -> *Category) and a
@@ -148,7 +152,8 @@ func (s *Store) Hydrate(ctx context.Context) error {
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT slug, name, COALESCE(description, ''), display_order,
-		       fails_before_block, default_cooldown_s, max_attempts, auto_race
+		       fails_before_block, default_cooldown_s, max_attempts, auto_race,
+		       first_token_timeout_ms, response_timeout_ms, race_after_ms, max_inflight
 		FROM gateway_credential_categories
 	`)
 	if err != nil {
@@ -159,7 +164,8 @@ func (s *Store) Hydrate(ctx context.Context) error {
 	for rows.Next() {
 		c := &Category{}
 		if err := rows.Scan(&c.Slug, &c.Name, &c.Description, &c.DisplayOrder,
-			&c.FailsBeforeBlock, &c.DefaultCooldownS, &c.MaxAttempts, &c.AutoRace); err != nil {
+			&c.FailsBeforeBlock, &c.DefaultCooldownS, &c.MaxAttempts, &c.AutoRace,
+			&c.FirstTokenMS, &c.ResponseMS, &c.RaceAfterMS, &c.MaxInflight); err != nil {
 			continue
 		}
 		fresh[c.Slug] = c
@@ -360,6 +366,10 @@ func (s *Store) PolicyForCategorySlug(slug string) Policy {
 			DefaultCooldownS: c.DefaultCooldownS,
 			MaxAttempts:      c.MaxAttempts,
 			AutoRace:         c.AutoRace,
+			FirstToken:       time.Duration(c.FirstTokenMS) * time.Millisecond,
+			Response:         time.Duration(c.ResponseMS) * time.Millisecond,
+			RaceAfter:        time.Duration(c.RaceAfterMS) * time.Millisecond,
+			MaxInflight:      c.MaxInflight,
 		}
 	}
 	return DefaultPolicy
@@ -371,7 +381,16 @@ type Policy struct {
 	DefaultCooldownS int
 	MaxAttempts      int
 	AutoRace         bool
+	FirstToken       time.Duration
+	Response         time.Duration
+	RaceAfter        time.Duration
+	MaxInflight      int
 }
+
+const (
+	DefaultFirstTokenMS = 30000
+	DefaultResponseMS   = 300000
+)
 
 // DefaultPolicy applies to credentials without a category (legacy).
 // Tolerant: 3 fails, 30s cooldown, 3 attempts, no race.
@@ -380,4 +399,6 @@ var DefaultPolicy = Policy{
 	DefaultCooldownS: 30,
 	MaxAttempts:      3,
 	AutoRace:         false,
+	FirstToken:       DefaultFirstTokenMS * time.Millisecond,
+	Response:         DefaultResponseMS * time.Millisecond,
 }

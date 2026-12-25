@@ -14,9 +14,11 @@ import (
 	schemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/rs/zerolog/log"
 
+	"github.com/tidert/tidert/gateway/internal/categories"
 	"github.com/tidert/tidert/gateway/internal/credentials"
 	"github.com/tidert/tidert/gateway/internal/models"
 	"github.com/tidert/tidert/gateway/internal/routing"
+	"github.com/tidert/tidert/gateway/internal/safego"
 )
 
 // dispatch picks between the standard failover path and the speculative
@@ -42,10 +44,17 @@ func (h *ChatHandler) dispatch(
 	resolved *models.Model,
 ) (*schemas.BifrostChatResponse, *schemas.BifrostError, string, int, []string) {
 	raceCount := parseRaceCount(wire.Header(r.Header, "Race-Count"))
-	if raceCount < 2 || h.Credentials == nil || resolved == nil {
-		return h.dispatchWithFailover(r, ctx, req, resolved)
+	if raceCount >= 2 && h.Credentials != nil && resolved != nil {
+		return h.dispatchSpeculativeRace(r, ctx, req, resolved, raceCount)
 	}
-	return h.dispatchSpeculativeRace(r, ctx, req, resolved, raceCount)
+	if h.Credentials != nil && resolved != nil {
+		if cred, ok := credentials.FromContext(ctx); ok {
+			if p := h.policyForCategory(cred.Category); p.AutoRace {
+				return h.dispatchHedged(r, ctx, req, resolved, cred.CredentialID, p)
+			}
+		}
+	}
+	return h.dispatchWithFailover(r, ctx, req, resolved)
 }
 
 func parseRaceCount(raw string) int {
@@ -246,4 +255,139 @@ func (h *ChatHandler) dispatchSpeculativeRace(
 	// here on purpose — if the top-tier routes all 5xx-d, falling back
 	// would defeat the point of opting in to speculative racing.
 	return nil, lastErr.bfErr, lastErr.credID, count, nil
+}
+
+type hedgeResult struct {
+	resp    *schemas.BifrostChatResponse
+	err     *schemas.BifrostError
+	credID  string
+	policy  categories.Policy
+	elapsed time.Duration
+}
+
+func (h *ChatHandler) dispatchHedged(r *http.Request, ctx *schemas.BifrostContext, req *schemas.BifrostChatRequest, resolved *models.Model, primaryCredID string, primaryPolicy categories.Policy) (*schemas.BifrostChatResponse, *schemas.BifrostError, string, int, []string) {
+	routes, _ := h.Credentials.ResolveAllRoutesForAlias(r.Context(), resolved.Alias)
+	routes = h.routesForCaller(r, routes)
+	candidates := []*credentials.Resolved{nil}
+	maxAttempts := primaryPolicy.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = 4
+	}
+	for _, alt := range routing.WalkOrder(routes, h.Health) {
+		if alt.CredentialID != primaryCredID && len(candidates) < maxAttempts {
+			candidates = append(candidates, alt)
+		}
+	}
+	if len(candidates) < 2 {
+		return h.dispatchWithFailover(r, ctx, req, resolved)
+	}
+	results := make(chan hedgeResult, len(candidates))
+	contexts := make([]*schemas.BifrostContext, 0, len(candidates))
+	launch := func(alt *credentials.Resolved) {
+		bf, credID, category, call := ctx, primaryCredID, "", req
+		if alt != nil {
+			altCtx := credentials.WithResolved(r.Context(), *alt)
+			bf = schemas.NewBifrostContext(altCtx, time.Now().Add(10*time.Minute))
+			applyOAuthHeaders(bf, altCtx)
+			if needsRawResponse(alt.ProviderSlug) {
+				bf.SetValue(schemas.BifrostContextKeyAllowPerRequestRawOverride, true)
+				bf.SetValue(schemas.BifrostContextKeySendBackRawResponse, true)
+			}
+			altReq := *req
+			altReq.Provider = schemas.ModelProvider(alt.ProviderSlug)
+			if alt.RealModelID != "" {
+				altReq.Model = alt.RealModelID
+			}
+			call, credID, category = &altReq, alt.CredentialID, alt.Category
+		}
+		policy := primaryPolicy
+		if alt != nil {
+			policy = h.policyForCategory(category)
+		}
+		contexts = append(contexts, bf)
+		safego.Go("chat.hedge", func() {
+			res := hedgeResult{credID: credID, policy: policy}
+			defer func() {
+				if rec := recover(); rec != nil {
+					code := http.StatusInternalServerError
+					res.err = &schemas.BifrostError{IsBifrostError: true, StatusCode: &code, Error: &schemas.ErrorField{Message: fmt.Sprintf("hedged call panicked: %v", rec)}}
+				}
+				results <- res
+			}()
+			if h.Health != nil && credID != "" {
+				h.Health.IncInflight(credID)
+				defer h.Health.DecInflight(credID)
+			}
+			start := time.Now()
+			res.resp, res.err = boundedCall(bf, policy.Response, func(b *schemas.BifrostContext) (*schemas.BifrostChatResponse, *schemas.BifrostError) {
+				return h.Client.ChatCompletionRequest(b, call)
+			})
+			res.elapsed = time.Since(start)
+		})
+	}
+	next, running := 0, 0
+	start := func() {
+		launch(candidates[next])
+		next++
+		running++
+	}
+	start()
+	var timer <-chan time.Time
+	if primaryPolicy.RaceAfter > 0 {
+		t := time.NewTimer(primaryPolicy.RaceAfter)
+		defer t.Stop()
+		timer = t.C
+	} else {
+		start()
+	}
+	var trail []string
+	var lastErr *schemas.BifrostError
+	lastCred := primaryCredID
+	cancelOthers := func(winner string) {
+		for i, bf := range contexts {
+			if i == 0 && winner == primaryCredID {
+				continue
+			}
+			if bf != ctx {
+				bf.Cancel()
+			}
+		}
+		if winner != primaryCredID {
+			ctx.Cancel()
+		}
+	}
+	for running > 0 {
+		select {
+		case <-timer:
+			timer = nil
+			if next < len(candidates) {
+				start()
+			}
+		case res := <-results:
+			running--
+			if res.err == nil {
+				cancelOthers(res.credID)
+				if h.Health != nil && res.credID != "" {
+					h.Health.RecordLatency(res.credID, float64(res.elapsed.Microseconds())/1000.0)
+				}
+				return res.resp, nil, res.credID, next, trail
+			}
+			if res.err.StatusCode != nil && *res.err.StatusCode == 499 && r.Context().Err() == nil {
+				continue
+			}
+			status := 0
+			if res.err.StatusCode != nil {
+				status = *res.err.StatusCode
+			}
+			if h.Health != nil && res.credID != "" {
+				h.markUpstreamFailure(res.credID, classifyBfErr(res.err), errMessageBfChat(res.err), status, res.policy, true)
+			}
+			trail = append(trail, res.credID)
+			lastErr, lastCred = res.err, res.credID
+			if isRetriable(res.err) && next < len(candidates) {
+				start()
+			}
+		}
+	}
+	return nil, lastErr, lastCred, next, trail
 }

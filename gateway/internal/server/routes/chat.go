@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -864,56 +865,49 @@ func (h *ChatHandler) dispatchWithFailover(
 ) (*schemas.BifrostChatResponse, *schemas.BifrostError, string, int, []string) {
 	primaryCredID := ""
 	primaryCategory := ""
-	if cred, ok := credentials.FromContext(r.Context()); ok {
+	if cred, ok := credentials.FromContext(ctx); ok {
 		primaryCredID = cred.CredentialID
 		primaryCategory = cred.Category
 	}
 
-	// Inflight tracking MUST be deferred — a panic deep inside the
-	// Bifrost dispatch would otherwise leave the counter
-	// monotonically increasing for this credential, and the routing
-	// picker would route around it forever (until process restart).
-	if h.Health != nil && primaryCredID != "" {
-		h.Health.IncInflight(primaryCredID)
-		defer h.Health.DecInflight(primaryCredID)
+	primaryPolicy := h.policyForCategory(primaryCategory)
+	var routes []credentials.Resolved
+	if h.Credentials != nil && resolved != nil {
+		routes, _ = h.Credentials.ResolveAllRoutesForAlias(r.Context(), resolved.Alias)
+		routes = h.routesForCaller(r, routes)
 	}
-	primaryStart := time.Now()
-	resp, bfErr := h.Client.ChatCompletionRequest(ctx, req)
-	primaryElapsedMs := float64(time.Since(primaryStart).Microseconds()) / 1000.0
+	hasFailover := len(routes) > 1
 
+	var resp *schemas.BifrostChatResponse
+	var bfErr *schemas.BifrostError
+	skipped := hasFailover && h.saturated(primaryCredID, primaryPolicy)
+	if skipped {
+		bfErr = saturatedError()
+	} else {
+		func() {
+			if h.Health != nil && primaryCredID != "" {
+				h.Health.IncInflight(primaryCredID)
+				defer h.Health.DecInflight(primaryCredID)
+			}
+			primaryStart := time.Now()
+			resp, bfErr = boundedCall(ctx, primaryPolicy.Response, func(b *schemas.BifrostContext) (*schemas.BifrostChatResponse, *schemas.BifrostError) {
+				return h.Client.ChatCompletionRequest(b, req)
+			})
+			if bfErr == nil && h.Health != nil && primaryCredID != "" {
+				h.Health.RecordLatency(primaryCredID, float64(time.Since(primaryStart).Microseconds())/1000.0)
+			}
+		}()
+	}
 	if bfErr == nil {
-		if h.Health != nil && primaryCredID != "" {
-			h.Health.RecordLatency(primaryCredID, primaryElapsedMs)
-		}
 		return resp, nil, primaryCredID, 1, nil
 	}
 
-	// Mark the primary as failing in the health store so future dispatches
-	// route around it for a short cooldown. Use the per-category
-	// fail-fast policy so free-tier credentials block on the FIRST
-	// 429 instead of waiting for 3 (the default tolerance).
 	upstreamStatus := 0
 	if bfErr.StatusCode != nil {
 		upstreamStatus = *bfErr.StatusCode
 	}
-	errMsg := errMessageBfChat(bfErr)
-	primaryPolicy := h.policyForCategory(primaryCategory)
-
-	// Does this alias have anywhere to fail over to? A model with a SOLE route
-	// (the cloud-only norm here: one Cloudflare route per model) has no
-	// alternative, so quarantining it on a TRANSIENT error (timeout / network /
-	// 429 — e.g. one very large generation that ran past the deadline) only
-	// self-sabotages: the next request finds the one route blocked and returns a
-	// misleading 403 for the whole cooldown. We resolve the routes once here and
-	// reuse the list for the failover walk below.
-	var routes []credentials.Resolved
-	if h.Credentials != nil && resolved != nil {
-		routes, _ = h.Credentials.ResolveAllRoutesForAlias(r.Context(), resolved.Alias)
-	}
-	hasFailover := len(routes) > 1
-
-	if h.Health != nil && primaryCredID != "" {
-		h.markUpstreamFailure(primaryCredID, classifyBfErr(bfErr), errMsg, upstreamStatus, primaryPolicy, hasFailover)
+	if h.Health != nil && primaryCredID != "" && !skipped {
+		h.markUpstreamFailure(primaryCredID, classifyBfErr(bfErr), errMessageBfChat(bfErr), upstreamStatus, primaryPolicy, hasFailover)
 	}
 
 	// Decide whether to attempt failover.
@@ -925,22 +919,11 @@ func (h *ChatHandler) dispatchWithFailover(
 		return nil, bfErr, primaryCredID, 1, nil
 	}
 
-	// Filter alternates by category so we don't cascade into a tier
-	// the caller is not entitled to.
-	if h.Categories != nil && h.Plans != nil {
-		uid := userIDFromCtx(r)
-		if uid != "" {
-			if _, planID, perr := h.Plans.ResolveForUser(r.Context(), uid); perr == nil && planID != "" {
-				routes = routing.FilterByCategory(routes, h.Categories, planID)
-			}
-		}
-	}
-	if len(routes) <= 1 {
-		return nil, bfErr, primaryCredID, 1, nil
-	}
-
 	trail := []string{primaryCredID}
 	attempts := 1
+	if skipped {
+		trail, attempts = nil, 0
+	}
 	// Max-attempts is the MAX of the primary's category policy. Free
 	// tier ships max_attempts=10 by default so cascade is aggressive;
 	// pro/enterprise stay conservative.
@@ -962,6 +945,10 @@ func (h *ChatHandler) dispatchWithFailover(
 		}
 		if attempts >= maxAttempts {
 			break
+		}
+		altPolicy := h.policyForCategory(alt.Category)
+		if h.saturated(alt.CredentialID, altPolicy) {
+			continue
 		}
 
 		// Build a fresh context with the alternate credential injected so
@@ -994,7 +981,9 @@ func (h *ChatHandler) dispatchWithFailover(
 				h.Health.IncInflight(alt.CredentialID)
 				defer h.Health.DecInflight(alt.CredentialID)
 			}
-			resp2, bfErr2 = h.Client.ChatCompletionRequest(altBf, &altReq)
+			resp2, bfErr2 = boundedCall(altBf, altPolicy.Response, func(b *schemas.BifrostContext) (*schemas.BifrostChatResponse, *schemas.BifrostError) {
+				return h.Client.ChatCompletionRequest(b, &altReq)
+			})
 		}()
 		altElapsedMs := float64(time.Since(altStart).Microseconds()) / 1000.0
 		altBf.Cancel()
@@ -1010,9 +999,6 @@ func (h *ChatHandler) dispatchWithFailover(
 			status2 = *bfErr2.StatusCode
 		}
 		if h.Health != nil {
-			altPolicy := h.policyForCategory(alt.Category)
-			// In the failover loop by definition there are multiple routes, so
-			// quarantining a failing alternate is always the right call.
 			h.markUpstreamFailure(alt.CredentialID, classifyBfErr(bfErr2), errMessageBfChat(bfErr2), status2, altPolicy, true)
 		}
 		trail = append(trail, alt.CredentialID)
@@ -1168,39 +1154,14 @@ func networkCause(err error) string {
 	return ""
 }
 
-func (h *ChatHandler) openStreamWithFailover(r *http.Request, ctx *schemas.BifrostContext, req *schemas.BifrostChatRequest, resolved *models.Model) (chan *schemas.BifrostStreamChunk, *schemas.BifrostError, string) {
-	primaryCredID, primaryCategory := "", ""
-	if cred, ok := credentials.FromContext(r.Context()); ok {
-		primaryCredID, primaryCategory = cred.CredentialID, cred.Category
-	}
-	stream, bfErr := h.Client.ChatCompletionStreamRequest(ctx, req)
-	if bfErr == nil || !isRetriable(bfErr) || h.Credentials == nil || resolved == nil {
-		return stream, bfErr, primaryCredID
-	}
-	routes, _ := h.Credentials.ResolveAllRoutesForAlias(r.Context(), resolved.Alias)
-	status := 0
-	if bfErr.StatusCode != nil {
-		status = *bfErr.StatusCode
-	}
-	if h.Health != nil && primaryCredID != "" {
-		h.markUpstreamFailure(primaryCredID, classifyBfErr(bfErr), errMessageBfChat(bfErr), status, h.policyForCategory(primaryCategory), len(routes) > 1)
-	}
-	if len(routes) <= 1 {
-		return stream, bfErr, primaryCredID
-	}
-	if h.Categories != nil && h.Plans != nil {
-		if uid := userIDFromCtx(r); uid != "" {
-			if _, planID, perr := h.Plans.ResolveForUser(r.Context(), uid); perr == nil && planID != "" {
-				routes = routing.FilterByCategory(routes, h.Categories, planID)
+func (h *ChatHandler) openStreamWithFailover(r *http.Request, ctx *schemas.BifrostContext, req *schemas.BifrostChatRequest, resolved *models.Model) (*openedStream, *schemas.BifrostError) {
+	return h.streamWithFailover(r, ctx, string(req.Provider), resolved, func(alt *credentials.Resolved) (*schemas.BifrostContext, string, func(*schemas.BifrostContext) (chan *schemas.BifrostStreamChunk, *schemas.BifrostError)) {
+		if alt == nil {
+			return ctx, string(req.Provider), func(b *schemas.BifrostContext) (chan *schemas.BifrostStreamChunk, *schemas.BifrostError) {
+				return h.Client.ChatCompletionStreamRequest(b, req)
 			}
 		}
-	}
-	for _, altPtr := range routing.WalkOrder(routes, h.Health) {
-		alt := *altPtr
-		if alt.CredentialID == primaryCredID {
-			continue
-		}
-		altCtx := credentials.WithResolved(r.Context(), alt)
+		altCtx := credentials.WithResolved(r.Context(), *alt)
 		altBf := schemas.NewBifrostContext(altCtx, time.Now().Add(10*time.Minute))
 		applyOAuthHeaders(altBf, altCtx)
 		if needsRawResponse(alt.ProviderSlug) {
@@ -1212,33 +1173,22 @@ func (h *ChatHandler) openStreamWithFailover(r *http.Request, ctx *schemas.Bifro
 		if alt.RealModelID != "" {
 			altReq.Model = alt.RealModelID
 		}
-		altStream, altErr := h.Client.ChatCompletionStreamRequest(altBf, &altReq)
-		if altErr == nil {
-			return altStream, nil, alt.CredentialID
+		return altBf, alt.ProviderSlug, func(b *schemas.BifrostContext) (chan *schemas.BifrostStreamChunk, *schemas.BifrostError) {
+			return h.Client.ChatCompletionStreamRequest(b, &altReq)
 		}
-		altBf.Cancel()
-		altStatus := 0
-		if altErr.StatusCode != nil {
-			altStatus = *altErr.StatusCode
-		}
-		if h.Health != nil {
-			h.markUpstreamFailure(alt.CredentialID, classifyBfErr(altErr), errMessageBfChat(altErr), altStatus, h.policyForCategory(alt.Category), true)
-		}
-		bfErr = altErr
-		if !isRetriable(altErr) {
-			break
-		}
-	}
-	return nil, bfErr, primaryCredID
+	})
 }
 
 func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *schemas.BifrostContext, req *schemas.BifrostChatRequest, started time.Time, resolved *models.Model, attr chatAttr) {
-	stream, bfErr, servingCredID := h.openStreamWithFailover(r, ctx, req, resolved)
+	opened, bfErr := h.openStreamWithFailover(r, ctx, req, resolved)
 	if bfErr != nil {
 		h.recordError(r, req, started, bfErr, resolved, attr)
 		writeBifrostError(w, bfErr)
 		return
 	}
+	defer opened.release()
+	stream, servingCredID := opened.stream, opened.credID
+	src := opened.source()
 
 	var generated generatedText
 	generated.keep = h.Content != nil && h.Content.ContentEnabled()
@@ -1277,15 +1227,11 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.Header().Set("Connection", "keep-alive")
-	// Surface provider attribution even on streams. attempts=1 + trail
-	// empty because the simple stream path runs on the primary
-	// credential only; if you want full mid-stream failover, the unary
-	// path covers it.
 	if servingCredID != "" {
-		if req.Provider != "" {
-			w.Header().Set("X-Runtime-Provider", string(req.Provider))
+		if opened.provider != "" {
+			w.Header().Set("X-Runtime-Provider", opened.provider)
 		}
-		w.Header().Set("X-Runtime-Attempts", "1")
+		w.Header().Set("X-Runtime-Attempts", strconv.Itoa(opened.attempts))
 	}
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
@@ -1297,7 +1243,8 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, ctx *
 			log.Debug().Msg("client disconnected mid-stream")
 			h.recordStreamEnd(r, req, started, acc, &generated, "client_disconnect", resolved, attr, nil)
 			return
-		case chunk, ok := <-stream:
+		case chunk, ok := <-src:
+			src = stream
 			if !ok {
 				if !finishReasonSeen {
 					// Upstream closed without sending a terminal

@@ -26,6 +26,10 @@ var sqliteColumns = []struct{ table, column, decl string }{
 	{"gateway_eval_results", "message_durations", "TEXT NOT NULL DEFAULT '[]'"},
 	{"gateway_failure_states", "fix_ref", "TEXT NOT NULL DEFAULT ''"},
 	{"gateway_usage_events", "usage_source", "TEXT NOT NULL DEFAULT 'provider'"},
+	{"gateway_credential_categories", "first_token_timeout_ms", "INTEGER NOT NULL DEFAULT 30000"},
+	{"gateway_credential_categories", "response_timeout_ms", "INTEGER NOT NULL DEFAULT 300000"},
+	{"gateway_credential_categories", "race_after_ms", "INTEGER NOT NULL DEFAULT 0"},
+	{"gateway_credential_categories", "max_inflight", "INTEGER NOT NULL DEFAULT 0"},
 	{"gateway_usage_events", "latency_ns", "INTEGER"},
 	{"gateway_usage_events", "first_token_ns", "INTEGER"},
 }

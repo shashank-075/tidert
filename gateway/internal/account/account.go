@@ -30,11 +30,18 @@ func newProviderConfig() *schemas.ProviderConfig {
 	providerutils.SetConnectTimeout(time.Duration(envPositiveInt("TIDE_GATEWAY_PROVIDER_CONNECT_TIMEOUT_MS", defaultConnectTimeoutMS)) * time.Millisecond)
 	cfg := &schemas.ProviderConfig{
 		NetworkConfig: schemas.NetworkConfig{
-			MaxConnsPerHost: envPositiveInt("TIDE_GATEWAY_PROVIDER_MAX_CONNS_PER_HOST", maxCallsPerProvider),
+			MaxConnsPerHost:                envPositiveInt("TIDE_GATEWAY_PROVIDER_MAX_CONNS_PER_HOST", maxCallsPerProvider),
+			DefaultRequestTimeoutInSeconds: providerTimeoutS(),
 		},
 	}
 	return cfg
 }
+
+func providerTimeoutS() int {
+	return envPositiveInt("TIDE_GATEWAY_PROVIDER_TIMEOUT_S", schemas.DefaultRequestTimeoutInSeconds)
+}
+
+func ProviderTimeoutMS() int { return providerTimeoutS() * 1000 }
 
 // maxCalls is the most calls one provider can be given room for.
 func maxCalls() int {
