@@ -223,7 +223,6 @@ func (d *Daemon) v1Progress(sid string, after uint64) (running bool, replies []v
 	if err != nil || st == nil {
 		return running, nil, nil
 	}
-	var rawPending []*sessionstore.ApprovalState
 	st.RLock()
 	for i := range st.Messages {
 		m := st.Messages[i]
@@ -234,6 +233,13 @@ func (d *Daemon) v1Progress(sid string, after uint64) (running bool, replies []v
 			replies = append(replies, v1MessageOf(m))
 		}
 	}
+	st.RUnlock()
+	return running, replies, d.v1PendingApprovals(sid, st)
+}
+
+func (d *Daemon) v1PendingApprovals(sid string, st *sessionstore.SessionState) (pending []v1Approval) {
+	var rawPending []*sessionstore.ApprovalState
+	st.RLock()
 	for _, a := range st.Approvals {
 		if a.Status == "pending" || a.Status == "" {
 			cp := *a
@@ -259,7 +265,7 @@ func (d *Daemon) v1Progress(sid string, after uint64) (running bool, replies []v
 		}
 		sort.Slice(pending, func(i, j int) bool { return pending[i].CreatedAt < pending[j].CreatedAt })
 	}
-	return running, replies, pending
+	return pending
 }
 
 var v1RetryableErrors = map[string]bool{
@@ -357,6 +363,8 @@ func (d *Daemon) v1ConversationViewWithSnap(r *http.Request, sid, agent string, 
 		if s, _ := run["status"].(string); s != "" && len(pending) == 0 {
 			out["status"] = s
 		}
+	} else {
+		out["child_approvals"] = d.v1ChildApprovals(sid)
 	}
 	if !running && len(pending) == 0 {
 		if failure := d.v1LastError(sid, 0, replies); failure != nil {
@@ -1304,7 +1312,14 @@ func v1WritePostFail(w http.ResponseWriter, fail map[string]any) {
 
 func (d *Daemon) v1SendMessage(w http.ResponseWriter, r *http.Request) {
 	sid, agent, ok := d.v1Conversation(w, r)
-	if !ok || v1RefuseRun(w, r, sid, "write to") || d.v1RefuseRestarting(w, r) {
+	if !ok {
+		return
+	}
+	if v1IsRun(sid) {
+		d.v1SendToRun(w, r, sid, agent)
+		return
+	}
+	if d.v1RefuseRestarting(w, r) {
 		return
 	}
 	var req v1SendReq

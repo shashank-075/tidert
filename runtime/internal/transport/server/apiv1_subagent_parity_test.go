@@ -15,7 +15,6 @@ import (
 var v1RunRefused = map[string]bool{
 	"PATCH /v1/conversations/{conversation}":             true,
 	"DELETE /v1/conversations/{conversation}":            true,
-	"POST /v1/conversations/{conversation}/messages":     true,
 	"PUT /v1/conversations/{conversation}/files/content": true,
 	"POST /v1/conversations/{conversation}/files/ops":    true,
 	"POST /v1/conversations/{conversation}/files/review": true,
@@ -66,6 +65,9 @@ func TestV1Subagents_EveryConversationRouteTreatsARunLikeItsParent(t *testing.T)
 		}
 		seen++
 		key := method + " " + route
+		if key == "POST /v1/conversations/{conversation}/messages" {
+			return nil
+		}
 		at := func(id string) string {
 			p := strings.Replace(route, "{conversation}", id, 1)
 			for _, k := range []string{"{approval}", "{entry}", "{task}"} {

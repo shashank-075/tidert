@@ -28,6 +28,7 @@ var (
 	ErrNoNestedSpawn = errors.New("agent: this app does not let a sub-agent start other sub-agents (runtime.sub_agents.max_depth)")
 	ErrBudget        = errors.New("agent: this conversation started all the sub-agents its app allows (runtime.sub_agents.max_runs)")
 	ErrNoRunner      = errors.New("agent: no runner attached")
+	ErrNotRunning    = errors.New("agent: the run is not running")
 )
 
 type SubAgentRunner interface {
@@ -79,6 +80,8 @@ type Manager struct {
 	progressMu sync.Mutex
 	progressQ  []*agentState
 	publishing bool
+
+	unread func(root, runID string)
 }
 
 func New(logger *slog.Logger) *Manager {
@@ -104,6 +107,34 @@ func (m *Manager) retain() time.Duration {
 
 func (m *Manager) AttachRunner(r SubAgentRunner) { m.runner = r }
 func (m *Manager) AttachSink(s EventSink)        { m.sink = s }
+
+func (m *Manager) AttachUnread(fn func(root, runID string)) { m.unread = fn }
+
+func (m *Manager) Deliver(root, runID string, put func() error) error {
+	a := m.lookup(root, runID)
+	if a == nil {
+		return ErrNotFound
+	}
+	a.inboxMu.Lock()
+	defer a.inboxMu.Unlock()
+	if a.inboxClosed || a.terminal() {
+		return ErrNotRunning
+	}
+	if s, _ := a.status.Load().(string); s != "running" {
+		return ErrNotRunning
+	}
+	return put()
+}
+
+func (m *Manager) closeInbox(a *agentState, root string) {
+	a.inboxMu.Lock()
+	closed := a.inboxClosed
+	a.inboxClosed = true
+	a.inboxMu.Unlock()
+	if !closed && m.unread != nil {
+		m.unread(root, a.runID)
+	}
+}
 
 type Settings struct {
 	MaxDepth     *int
@@ -203,6 +234,9 @@ type agentState struct {
 	tokensOut   atomic.Int64
 	children    atomic.Int64
 	currentTool atomic.Value
+
+	inboxMu     sync.Mutex
+	inboxClosed bool
 }
 
 func (a *agentState) AddLLMCall(promptTokens, completionTokens int) {
@@ -433,6 +467,7 @@ func (m *Manager) runAgent(a *agentState, req SpawnRequest, set Settings, slots 
 	defer close(a.done)
 	defer func() {
 		if r := recover(); r != nil {
+			m.closeInbox(a, req.RootSession)
 			a.endedNano.Store(m.clock().UnixNano())
 			a.errMsg.Store(fmt.Sprintf("panic: %v", r))
 			a.status.Store("errored")
@@ -485,6 +520,7 @@ func (m *Manager) runAgent(a *agentState, req SpawnRequest, set Settings, slots 
 		})
 	}
 
+	m.closeInbox(a, req.RootSession)
 	a.endedNano.Store(m.clock().UnixNano())
 	a.result.Store(res)
 	status := "completed"

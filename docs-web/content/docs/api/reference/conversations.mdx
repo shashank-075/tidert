@@ -746,7 +746,8 @@ The conversation, with `compacted`.
     "git.head": { description: <>{"Commit hash."}</>, type: "string" },
     "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
     "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
-    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none. A sub-agent's cards are not here but in "}<code>{"child_approvals"}</code>{"."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "child_approvals": { description: <>{"On a main conversation, the cards that wait in its sub-agents' runs while they work, at any depth. Answer each one on its own "}<code>{"conversation"}</code>{". Empty when none. Absent on a run."}</>, type: "ChildApproval[]", typeDescriptionLink: "/docs/api/reference/objects#childapproval" },
     "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
     "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
     "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
@@ -1156,7 +1157,8 @@ The new conversation.
     "git.head": { description: <>{"Commit hash."}</>, type: "string" },
     "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
     "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
-    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none. A sub-agent's cards are not here but in "}<code>{"child_approvals"}</code>{"."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "child_approvals": { description: <>{"On a main conversation, the cards that wait in its sub-agents' runs while they work, at any depth. Answer each one on its own "}<code>{"conversation"}</code>{". Empty when none. Absent on a run."}</>, type: "ChildApproval[]", typeDescriptionLink: "/docs/api/reference/objects#childapproval" },
     "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
     "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
     "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
@@ -1380,7 +1382,8 @@ One page of messages. With `include=parts`, also the conversation's fields.
     "git.head": { description: <>{"Commit hash."}</>, type: "string" },
     "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
     "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
-    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval" },
+    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none. A sub-agent's cards are not here but in "}<code>{"child_approvals"}</code>{"."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval" },
+    "child_approvals": { description: <>{"On a main conversation, the cards that wait in its sub-agents' runs while they work, at any depth. Answer each one on its own "}<code>{"conversation"}</code>{". Empty when none. Absent on a run."}</>, type: "ChildApproval[]", typeDescriptionLink: "/docs/api/reference/objects#childapproval" },
     "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
     "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
     "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
@@ -1604,6 +1607,15 @@ const data = await res.json();
 The agent answers it. While a turn runs, the message waits in the queue (`message.queued`),
 unless `mid_turn_mode` says otherwise. `stream` and `wait` work as on creation.
 
+On a sub-agent's run (a `sub_` conversation), the message goes to the run while it works: the
+run reads it at its next step, as with `mid_turn_mode: inject`, and the answer comes back at
+once with `message.queued` set to `true`. Follow the run's events to see what it does with it.
+`stream`, `wait`, `mode`, `skill`, `supersede_approvals` and a `mid_turn_mode` other than
+`inject` are refused there with `422`. A run whose conversation does not exist yet answers
+`404 conversation_not_found`; one that has not received its task yet or has ended answers
+`409 run_not_running`. If the run ends before its next step, the message is cancelled:
+`queue.updated` with `action: cancelled` on the run's stream says so.
+
 ### Path parameters
 
 <TypeTable
@@ -1682,6 +1694,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | --- | --- | --- |
 | `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
 | `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `run_not_running` | This sub-agent's run has not started yet or has ended, so it reads no more messages. Write to its parent conversation instead. |
 | `409` | `subagent_conversation` | This conversation is a sub-agent's run. Write to its parent conversation instead. |
 | `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
 | `503` | `files_unavailable` | File storage is not available on this runtime. |

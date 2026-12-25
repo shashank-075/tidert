@@ -187,6 +187,10 @@ field ChannelMessage.status
 field ChannelTemplate.language
 field ChannelTemplate.name
 field ChannelTemplate.params
+field ChildApproval.agent
+field ChildApproval.approval
+field ChildApproval.conversation
+field ChildApproval.run
 field ClientInfo.surface
 field ClientInfo.tools
 field Connector.id
@@ -245,6 +249,7 @@ field ContextWindow.used_tokens
 field ContextWindow.window_known
 field Conversation.active_retry
 field Conversation.agent
+field Conversation.child_approvals
 field Conversation.context_window
 field Conversation.created_at
 field Conversation.git
@@ -269,6 +274,7 @@ field Conversation.widgets
 field Conversation.workdir
 field ConversationCreated.active_retry
 field ConversationCreated.agent
+field ConversationCreated.child_approvals
 field ConversationCreated.context_window
 field ConversationCreated.conversation
 field ConversationCreated.created_at
@@ -318,6 +324,7 @@ field ConversationSummary.title
 field ConversationSummary.updated_at
 field ConversationTurn.active_retry
 field ConversationTurn.agent
+field ConversationTurn.child_approvals
 field ConversationTurn.context_window
 field ConversationTurn.conversation
 field ConversationTurn.created_at
@@ -924,6 +931,7 @@ object AttachmentRef
 object ChannelLink
 object ChannelMessage
 object ChannelTemplate
+object ChildApproval
 object ClientInfo
 object Connector
 object ConnectorToken

@@ -375,6 +375,61 @@ A message the platform accepts outside its window, approved on the platform befo
   }}
 />
 
+## ChildApproval [#childapproval]
+
+A card that waits in one of a conversation's sub-agent runs.
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The run's own "}<code>{"sub_"}</code>{" conversation. Answer the card there, with "}<code>{"POST /v1/conversations/{conversation}/approvals/{approval}"}</code>{"."}</>, type: "string", required: true },
+    "run": { description: <>{"The run's id, such as "}<code>{"writer#3fa9c1d2e4"}</code>{"."}</>, type: "string", required: true },
+    "agent": { description: <>{"The sub-agent."}</>, type: "string", required: true },
+    "approval": { description: <>{"A card that waits for the user: a tool call to approve, a question, a client tool to run, or a mode switch. "}<code>{"kind"}</code>{" says which; the fields that apply to it are present. Answer it with "}<code>{"POST /v1/conversations/{conversation}/approvals/{id}"}</code>{"."}</>, type: "Approval", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "approval.id": { description: <>{"Answer at "}<code>{"POST /v1/conversations/{conversation}/approvals/{id}"}</code>{"."}</>, type: "string", required: true },
+    "approval.kind": { description: <>{"What waits: "}<code>{"tool_call"}</code>{", an action to approve; "}<code>{"question"}</code>{", a question for the user; "}<code>{"client_tool"}</code>{", a tool your interface runs; "}<code>{"mode_switch"}</code>{", a change of mode applied after "}<code>{"timeout_ms"}</code>{" unless denied."}</>, type: "\"tool_call\" | \"question\" | \"client_tool\" | \"mode_switch\"" },
+    "approval.action": { description: <>{"The tool the card is about, such as "}<code>{"mcp_shop.update_events"}</code>{". Empty on a question."}</>, type: "string", required: true },
+    "approval.tool": { description: <>{"The tool's name without its server."}</>, type: "string" },
+    "approval.server": { description: <>{"The MCP server or module the tool belongs to."}</>, type: "string" },
+    "approval.call_id": { description: <>{"Id of the tool call, the same as on "}<code>{"tool.call"}</code>{"."}</>, type: "string" },
+    "approval.params": { description: <>{"The arguments the agent gave the tool."}</>, type: "object" },
+    "approval.risk": { description: <>{"How risky the app declares the tool."}</>, type: "\"low\" | \"medium\" | \"high\"" },
+    "approval.card": { description: <>{"A sentence that says what the call will do, written for the user. Show it on the card."}</>, type: "string" },
+    "approval.reason": { description: <>{"Why the runtime asks, when a guard rule asked."}</>, type: "string" },
+    "approval.guard": { description: <>{"The guard rule that asked for the approval."}</>, type: "Guard", typeDescriptionLink: "/docs/api/reference/objects#guard" },
+    "approval.guard.rule": { description: <>{"The rule's name in the app."}</>, type: "string", required: true },
+    "approval.guard.message": { description: <>{"The rule's message to the user, keyed by language ("}<code>{"en"}</code>{", "}<code>{"fr"}</code>{"...). Show the user's own."}</>, type: "map<string, string>" },
+    "approval.created_at": { description: <>{"When the card was made."}</>, type: "string (date-time)" },
+    "approval.turn_ended": { description: <>{"No turn waits for this card any more. Answering it starts a new turn."}</>, type: "boolean" },
+    "approval.question": { description: <><code>{"kind: question"}</code>{": the text to show."}</>, type: "string" },
+    "approval.response_type": { description: <><code>{"kind: question"}</code>{": what the user does. "}<code>{"answer"}</code>{": they answer. "}<code>{"approval"}</code>{": they approve or reject what "}<code>{"content"}</code>{" shows. "}<code>{"plan"}</code>{": they review a plan. "}<code>{"connect"}</code>{": they connect the service "}<code>{"connector"}</code>{". "}<code>{"secret"}</code>{": they give a value stored under "}<code>{"secret_key"}</code>{"."}</>, type: "\"answer\" | \"approval\" | \"plan\" | \"connect\" | \"secret\"" },
+    "approval.content": { description: <>{"Markdown. With "}<code>{"answer"}</code>{", a text to edit in place; with "}<code>{"approval"}</code>{", what is approved; with "}<code>{"plan"}</code>{", the plan."}</>, type: "string" },
+    "approval.steps": { description: <>{"With "}<code>{"plan"}</code>{", its steps."}</>, type: "object[]" },
+    "approval.steps[].title": { description: <>{"The step, in a few words."}</>, type: "string", required: true },
+    "approval.steps[].detail": { description: <>{"More about the step. Absent when none."}</>, type: "string" },
+    "approval.approve_label": { description: <>{"Text of the approve button, for "}<code>{"approval"}</code>{" and "}<code>{"plan"}</code>{". (max length 40)"}</>, type: "string" },
+    "approval.deny_label": { description: <>{"With "}<code>{"approve_label"}</code>{", the button texts of an "}<code>{"approval"}</code>{" or a "}<code>{"plan"}</code>{", 40 characters at most. (max length 40)"}</>, type: "string" },
+    "approval.choices": { description: <>{"Options to tap."}</>, type: "string[]" },
+    "approval.recommended": { description: <>{"The choice the agent suggests."}</>, type: "string" },
+    "approval.allow_multiple": { description: <>{"Several choices may be picked. Answer with an array."}</>, type: "boolean" },
+    "approval.min_select": { description: <>{"With "}<code>{"allow_multiple"}</code>{", the fewest picks."}</>, type: "integer" },
+    "approval.max_select": { description: <>{"With "}<code>{"allow_multiple"}</code>{", the most picks."}</>, type: "integer" },
+    "approval.allow_custom": { description: <>{"The user may type an answer not offered. Present on every question with "}<code>{"choices"}</code>{" or "}<code>{"form"}</code>{"."}</>, type: "boolean" },
+    "approval.default": { description: <>{"Prefill the answer with it."}</>, type: "string" },
+    "approval.placeholder": { description: <>{"Hint in the empty answer field."}</>, type: "string" },
+    "approval.multiline": { description: <>{"The answer is long; offer a text area."}</>, type: "boolean" },
+    "approval.accept_files": { description: <>{"The user may answer with files, sent as a message with "}<code>{"mid_turn_mode"}</code>{" "}<code>{"answer"}</code>{"."}</>, type: "boolean" },
+    "approval.form": { description: <>{"Several answers at once. Answer with an object keyed by each field's "}<code>{"name"}</code>{"."}</>, type: "FormField[]", typeDescriptionLink: "/docs/api/reference/objects#formfield" },
+    "approval.connector": { description: <>{"With "}<code>{"connect"}</code>{", the connector to connect."}</>, type: "string" },
+    "approval.secret_key": { description: <>{"With "}<code>{"secret"}</code>{", the name the value is stored under, such as "}<code>{"STRIPE_API_KEY"}</code>{"."}</>, type: "string" },
+    "approval.help_url": { description: <>{"With "}<code>{"secret"}</code>{", a page that says where to find the value."}</>, type: "string" },
+    "approval.from": { description: <><code>{"kind: mode_switch"}</code>{": the mode left."}</>, type: "string" },
+    "approval.to": { description: <>{"The mode entered."}</>, type: "string" },
+    "approval.from_label": { description: <>{"On a "}<code>{"mode_switch"}</code>{", the name of the mode it leaves."}</>, type: "string" },
+    "approval.to_label": { description: <>{"On a "}<code>{"mode_switch"}</code>{", the name of the mode it enters."}</>, type: "string" },
+    "approval.timeout_ms": { description: <>{"The switch applies after this delay unless the user denies it."}</>, type: "integer" },
+  }}
+/>
+
 ## ClientInfo [#clientinfo]
 
 Which interface is connected.
@@ -513,7 +568,8 @@ A conversation between one user and one agent, as `GET /v1/conversations/{conver
     "git.head": { description: <>{"Commit hash."}</>, type: "string" },
     "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
     "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
-    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none. A sub-agent's cards are not here but in "}<code>{"child_approvals"}</code>{"."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "child_approvals": { description: <>{"On a main conversation, the cards that wait in its sub-agents' runs while they work, at any depth. Answer each one on its own "}<code>{"conversation"}</code>{". Empty when none. Absent on a run."}</>, type: "ChildApproval[]", typeDescriptionLink: "/docs/api/reference/objects#childapproval" },
     "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
     "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
     "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
@@ -580,7 +636,8 @@ The new conversation. With `message` and `wait`, it also carries the turn's outc
     "git.head": { description: <>{"Commit hash."}</>, type: "string" },
     "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
     "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
-    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none. A sub-agent's cards are not here but in "}<code>{"child_approvals"}</code>{"."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "child_approvals": { description: <>{"On a main conversation, the cards that wait in its sub-agents' runs while they work, at any depth. Answer each one on its own "}<code>{"conversation"}</code>{". Empty when none. Absent on a run."}</>, type: "ChildApproval[]", typeDescriptionLink: "/docs/api/reference/objects#childapproval" },
     "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
     "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
     "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
@@ -720,7 +777,8 @@ The conversation, with the outcome of the turn when `wait` was set.
     "git.head": { description: <>{"Commit hash."}</>, type: "string" },
     "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
     "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
-    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none. A sub-agent's cards are not here but in "}<code>{"child_approvals"}</code>{"."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "child_approvals": { description: <>{"On a main conversation, the cards that wait in its sub-agents' runs while they work, at any depth. Answer each one on its own "}<code>{"conversation"}</code>{". Empty when none. Absent on a run."}</>, type: "ChildApproval[]", typeDescriptionLink: "/docs/api/reference/objects#childapproval" },
     "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
     "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
     "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },

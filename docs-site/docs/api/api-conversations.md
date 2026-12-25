@@ -94,7 +94,7 @@ opening turn finishes to update the sidebar title without a page reload.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /v1/conversations` | List the user's conversations, newest first (`id`, `agent`, `title`, `status`, `updated_at`, where `status` is `"idle"`, `"running"`, or `"waiting_approval"`). Query parameters: `agent`, `q` (case-insensitive title and content search), `limit` (1 to 100), `cursor`. |
-| `GET /v1/conversations/{id}` | Read conversation metadata: `status`, `title`, `model`, `mode`, `reasoning_effort`, `workdir` (local/admin host callers only), `last_seq`, `pending_approvals`, `context_window` (`used_tokens`, `max_tokens`, `limit`, `ratio`, `compact_at`, `window_known`, `compactions`, `breakdown`), `goal`, `todos`, `widgets`, `previews`, and `last_error`. |
+| `GET /v1/conversations/{id}` | Read conversation metadata: `status`, `title`, `model`, `mode`, `reasoning_effort`, `workdir` (local/admin host callers only), `last_seq`, `pending_approvals`, `child_approvals` (the questions of its [sub-agents](#sub-agents) at work), `context_window` (`used_tokens`, `max_tokens`, `limit`, `ratio`, `compact_at`, `window_known`, `compactions`, `breakdown`), `goal`, `todos`, `widgets`, `previews`, and `last_error`. |
 | `GET /v1/conversations/{id}/context` | Read how full the conversation's context is (`tokens`, `window`, `limit`, `available`, `pressure`, `compact_at`, `window_known`, `compactions`) and [what it is made of](../language/06-context-management.md#what-the-context-is-made-of) (`breakdown`, including `tool_list` heaviest-first when work is visible). |
 | `PATCH /v1/conversations/{id}` | Update `title` (1 to 200 chars), `model`, and/or `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) on idle conversations. |
 | `DELETE /v1/conversations/{id}` | Permanently delete the conversation and all of its sub-agent conversations. Answers `200` with `{"id": "...", "deleted": true}`. |
@@ -447,9 +447,77 @@ curl -X POST https://agents.example.com/v1/conversations/sub_MzQ0Mjhh.../approva
 ```
 
 The run's question is in the run's `pending_approvals`, not in the parent's.
-A client that reads only the parent's `pending_approvals`, or follows only the
-parent's own stream without `agents=all`, does not see it. Follow the family
-stream, `GET /v1/events`, or the run's own conversation.
+The parent lists it in `child_approvals`, with the conversation to answer it on:
+
+```json
+{
+  "id": "34428ad3-...",
+  "status": "running",
+  "pending_approvals": [],
+  "child_approvals": [
+    {
+      "conversation": "sub_MzQ0Mjhh...",
+      "run": "writer#3fa9c1d2e4",
+      "agent": "writer",
+      "approval": { "id": "ap-42", "kind": "question", "question": "Send the draft to Lena now?" }
+    }
+  ]
+}
+```
+
+`child_approvals` holds the questions of every run still working under the
+conversation, at any depth. It is empty when none waits, and absent on a run.
+Answer each question on its own `conversation`, never on the parent's.
+
+### Send a message to a run while it works
+
+A run takes messages while it works, as a main conversation does with
+`mid_turn_mode: "inject"`. The run reads the message at its next step:
+
+```bash
+curl -X POST https://agents.example.com/v1/conversations/sub_MzQ0Mjhh.../messages \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"message": "Use a warmer tone", "client_message_id": "m-warm"}'
+```
+
+```json
+{
+  "conversation": "sub_MzQ0Mjhh...",
+  "status": "running",
+  "message": {
+    "id": "0",
+    "role": "user",
+    "queued": true,
+    "client_message_id": "m-warm",
+    "queue_id": "3b5cd8fa-4455-40db-ac8e-2ed9e9c1dced",
+    "position": 1
+  }
+}
+```
+
+The answer comes at once. Follow the run's events to see what it does with
+the message: `queue.updated` with `action: "started"` when the run reads it,
+then its tool calls and its text.
+
+- The same `client_message_id` sent again returns the same message: it is
+  never queued twice. Once the run has read it, `queued` is `false` and `id` is
+  its id in the run's conversation.
+- If the run ends just before its next step, it reads the message in one more
+  step. If it ends before, the message is cancelled, and `queue.updated` with
+  `action: "cancelled"` on the run's stream says so. A message is never lost
+  without an event.
+- `DELETE /v1/conversations/{sub_id}/queue/{queue_id}` takes a message back
+  before the run reads it.
+
+| Answer | When |
+| --- | --- |
+| `200` | The run took the message. |
+| `404 conversation_not_found` | The run's conversation does not exist yet (the run waits for a free slot or is starting), or belongs to another user. |
+| `409 run_not_running` | The run has not received its task yet, or has ended. Write to the parent instead. |
+| `422` | `stream`, `wait`, `mode`, `skill`, `supersede_approvals`, or a `mid_turn_mode` other than `inject`. They belong to the parent's turns. |
+
+To answer a run's question, use its approval route, not a message.
 
 ### Stop a run
 
@@ -462,7 +530,6 @@ on a `sub_` conversation. Use the parent instead:
 
 | Route | Why |
 | --- | --- |
-| `POST /v1/conversations/{sub_id}/messages` | Only the parent gives a run its work. |
 | `PATCH /v1/conversations/{sub_id}` | Change the parent. |
 | `DELETE /v1/conversations/{sub_id}` | Deleting the parent deletes its runs. |
 | `PUT .../files/content`, `POST .../files/ops`, `POST .../files/review` | Change files through the parent. |

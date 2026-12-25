@@ -51,6 +51,14 @@ func (d *Daemon) enqueueMidTurnInjectAuthored(sid, appID, uid, cid, message stri
 
 // enqueueInject holds a message for the running turn. speaker is its ExtraSpeaker, empty for the user's own words.
 func (d *Daemon) enqueueInject(sid, appID, uid, cid, message, speaker string, attachmentCount int, author *sessionstore.AgentAuthor, atts []sessionstore.BlobRef) error {
+	err := d.appendInject(sid, appID, uid, cid, message, speaker, attachmentCount, author, atts)
+	if err == nil && d.sessionRunner != nil {
+		d.sessionRunner.DrainInjects(appID, sid, uid)
+	}
+	return err
+}
+
+func (d *Daemon) appendInject(sid, appID, uid, cid, message, speaker string, attachmentCount int, author *sessionstore.AgentAuthor, atts []sessionstore.BlobRef) error {
 	if cid == "" {
 		cid = uuid.NewString()
 	}
@@ -81,9 +89,6 @@ func (d *Daemon) enqueueInject(sid, appID, uid, cid, message, speaker string, at
 			Speaker:         speaker,
 		},
 	})
-	if err == nil && d.sessionRunner != nil {
-		d.sessionRunner.DrainInjects(appID, sid, uid)
-	}
 	return err
 }
 

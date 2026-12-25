@@ -204,6 +204,7 @@ components:
         rate_limited: 'Too many requests. Wait `retry_after_seconds`, also sent as `Retry-After`.'
         replay_off: 'Replays are off on this runtime. Set `replay.enabled` to turn them on.'
         restarting: 'The runtime is restarting. Retry after `retry_after_seconds`.'
+        run_not_running: 'This sub-agent''s run has not started yet or has ended, so it reads no more messages. Write to its parent conversation instead.'
         server_only: 'A secret key was sent from a browser. Secret keys stay on your server.'
         several_senders: 'The user has several senders on this channel. Name one with `sender`.'
         skill_conflict: 'Another call is writing this skill. Send it again.'
@@ -462,6 +463,22 @@ components:
       - mime
       - size
       type: object
+    ChildApproval:
+      type: object
+      description: A card that waits in one of a conversation's sub-agent runs.
+      required: [conversation, run, agent, approval]
+      properties:
+        conversation:
+          type: string
+          description: The run's own `sub_` conversation. Answer the card there, with `POST /v1/conversations/{conversation}/approvals/{approval}`.
+        run:
+          type: string
+          description: The run's id, such as `writer#3fa9c1d2e4`.
+        agent:
+          type: string
+          description: The sub-agent.
+        approval:
+          $ref: '#/components/schemas/Approval'
     Conversation:
       type: object
       description: A conversation between one user and one agent, as `GET /v1/conversations/{conversation}` returns it.
@@ -511,9 +528,16 @@ components:
           $ref: '#/components/schemas/GitInfo'
         pending_approvals:
           type: array
-          description: Cards that wait for the user, oldest first. Empty when none.
+          description: Cards that wait for the user, oldest first. Empty when none. A sub-agent's cards are not here but in `child_approvals`.
           items:
             $ref: '#/components/schemas/Approval'
+        child_approvals:
+          type: array
+          description: |
+            On a main conversation, the cards that wait in its sub-agents' runs while they work, at any depth.
+            Answer each one on its own `conversation`. Empty when none. Absent on a run.
+          items:
+            $ref: '#/components/schemas/ChildApproval'
         last_error:
           $ref: '#/components/schemas/TurnError'
         active_retry:
@@ -6570,6 +6594,15 @@ paths:
       description: |
         The agent answers it. While a turn runs, the message waits in the queue (`message.queued`),
         unless `mid_turn_mode` says otherwise. `stream` and `wait` work as on creation.
+
+        On a sub-agent's run (a `sub_` conversation), the message goes to the run while it works: the
+        run reads it at its next step, as with `mid_turn_mode: inject`, and the answer comes back at
+        once with `message.queued` set to `true`. Follow the run's events to see what it does with it.
+        `stream`, `wait`, `mode`, `skill`, `supersede_approvals` and a `mid_turn_mode` other than
+        `inject` are refused there with `422`. A run whose conversation does not exist yet answers
+        `404 conversation_not_found`; one that has not received its task yet or has ended answers
+        `409 run_not_running`. If the run ends before its next step, the message is cancelled:
+        `queue.updated` with `action: cancelled` on the run's stream says so.
       parameters:
         - $ref: '#/components/parameters/RuntimeUser'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -6615,12 +6648,13 @@ paths:
         '409':
           description: |-
             `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
+            `run_not_running`: This sub-agent's run has not started yet or has ended, so it reads no more messages. Write to its parent conversation instead.
             `subagent_conversation`: This conversation is a sub-agent's run. Write to its parent conversation instead.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [answer_pending, subagent_conversation]
+          x-error-codes: [answer_pending, run_not_running, subagent_conversation]
         '422':
           description: |-
             `user_required`: Conversations belong to a user. Name them with the `Runtime-User` header.

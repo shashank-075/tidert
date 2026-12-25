@@ -462,6 +462,12 @@ The runtime is restarting. Retry after `retry_after_seconds`.
 - `503` [POST /v1/conversations](/docs/api/reference/conversations#createconversation)
 - `503` [POST /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#sendmessage)
 
+### `run_not_running` [#run-not-running]
+
+This sub-agent's run has not started yet or has ended, so it reads no more messages. Write to its parent conversation instead.
+
+- `409` [POST /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#sendmessage)
+
 ### `server_only` [#server-only]
 
 A secret key was sent from a browser. Secret keys stay on your server.

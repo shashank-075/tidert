@@ -56,7 +56,7 @@ func (e *Engine) RunSubAgent(ctx context.Context, spec SubAgentSpec) (AgentResul
 		return res, fmt.Errorf("runtime: sub-agent %q task: %w", runID, err)
 	}
 
-	_, runErr := e.Run(ctx, TurnInput{
+	turn := TurnInput{
 		AppID:         spec.AppID,
 		SessionID:     subSession,
 		UserID:        spec.UserID,
@@ -67,7 +67,11 @@ func (e *Engine) RunSubAgent(ctx context.Context, spec SubAgentSpec) (AgentResul
 		AgentRunID:    runID,
 		SubAgent:      true,
 		SkipFlowEntry: spec.SkipFlowEntry,
-	})
+	}
+	_, runErr := e.Run(ctx, turn)
+	for runErr == nil && ctx.Err() == nil && e.DrainMidTurnInject != nil && e.DrainMidTurnInject(ctx, subSession, spec.AppID) {
+		_, runErr = e.Run(ctx, turn)
+	}
 	res.DurationMs = time.Since(start).Milliseconds()
 	if runErr != nil {
 		res.Error = runErr.Error()
