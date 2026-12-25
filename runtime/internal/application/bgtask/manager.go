@@ -276,15 +276,25 @@ func (t *task) snapshot() harness.BackgroundStatus {
 }
 
 func (m *Manager) Launch(ctx context.Context, req harness.LaunchRequest) (string, error) {
+	t, err := m.launch(ctx, req, false)
+	if err != nil {
+		return "", err
+	}
+	return t.id, nil
+}
+
+// launch starts a task. With awaited, the caller is counted as a waiter before the task runs, so a task that ends at
+// once is not also reported as a notification; the caller must then call await exactly once.
+func (m *Manager) launch(ctx context.Context, req harness.LaunchRequest, awaited bool) (*task, error) {
 	if m.dispatcher == nil {
-		return "", errors.New("background: dispatcher not attached")
+		return nil, errors.New("background: dispatcher not attached")
 	}
 	sessionID := req.SessionID
 	if sessionID == "" {
 		sessionID = "anon"
 	}
 	if req.Tool == "" {
-		return "", errors.New("background: name required")
+		return nil, errors.New("background: name required")
 	}
 
 	tbl := m.tableFor(sessionID)
@@ -297,7 +307,7 @@ func (m *Manager) Launch(ctx context.Context, req harness.LaunchRequest) (string
 		m.reapLocked(tbl)
 		if len(tbl.tasks) >= max {
 			tbl.mu.Unlock()
-			return "", fmt.Errorf("background: per-session cap reached (%d)", max)
+			return nil, fmt.Errorf("background: per-session cap reached (%d)", max)
 		}
 	}
 	id := uuid.NewString()
@@ -317,6 +327,9 @@ func (m *Manager) Launch(ctx context.Context, req harness.LaunchRequest) (string
 		notifyWhen: req.NotifyWhen,
 	}
 	t.state.Store("running")
+	if awaited {
+		t.waiters.Add(1)
+	}
 	tbl.tasks[id] = t
 	tbl.mu.Unlock()
 
@@ -324,7 +337,7 @@ func (m *Manager) Launch(ctx context.Context, req harness.LaunchRequest) (string
 
 	safego.Go("bgtask.runTask", func() { m.runTask(taskCtx, t) })
 
-	return id, nil
+	return t, nil
 }
 
 func (m *Manager) runTask(ctx context.Context, t *task) {
@@ -538,19 +551,25 @@ func (m *Manager) Wait(ctx context.Context, sessionID, taskID string, timeoutSec
 		return harness.BackgroundStatus{}, fmt.Errorf("background: task %q not found", taskID)
 	}
 
+	t.waiters.Add(1)
+	return m.await(ctx, t, timeoutSecs)
+}
+
+// await waits for a task on which the caller is already counted as a waiter. It leaves before it reads the state: a
+// task still running at that point sees no waiter when it ends, so its completion is always notified.
+func (m *Manager) await(ctx context.Context, t *task, timeoutSecs float64) (harness.BackgroundStatus, error) {
 	if timeoutSecs > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(timeoutSecs*float64(time.Second)))
 		defer cancel()
 	}
-	t.waiters.Add(1)
-	defer t.waiters.Add(-1)
 	select {
 	case <-t.done:
+		t.waiters.Add(-1)
 		return t.snapshot(), nil
 	case <-ctx.Done():
-		s := t.snapshot()
-		return s, ctx.Err()
+		t.waiters.Add(-1)
+		return t.snapshot(), ctx.Err()
 	}
 }
 
