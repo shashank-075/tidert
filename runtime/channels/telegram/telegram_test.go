@@ -467,9 +467,24 @@ func TestMarkdownIsWrittenForTelegram(t *testing.T) {
 		"> said\n> twice\nafter":                       "<blockquote>said\ntwice</blockquote>\nafter",
 		"\\*not\\* bold":                               "*not* bold",
 		"| City | Fee |\n|---|---:|\n| **Lyon** | 1 |": "<pre>City  Fee\n─────────\nLyon  1</pre>",
+		"| Company | Price per day | Estimated total |\n|---|---|---|\n| Hertz | from 47 € | 141 € |\n| **Sixt** | from 63 € | |": "<b>Hertz</b>\n• Price per day: from 47 €\n• Estimated total: 141 €\n\n<b>Sixt</b>\n• Price per day: from 63 €",
+		"Hi\n\n<blockquote expandable>\n- **one**\n> two\n</blockquote>\n\n---\n<footer>Prices of 26/12</footer>\n\nMore?":        "Hi\n\n<blockquote expandable>• <b>one</b>\ntwo</blockquote>\n\n<i>Prices of 26/12</i>\n\nMore?",
+		"<blockquote>a</blockquote>\nb":                 "<blockquote>a</blockquote>\nb",
+		"cut here\n<blockquote expandable>\nfirst half": "cut here\nfirst half",
+		"second half\n</blockquote>\nend":               "second half\nend",
+		"`<footer>` and <b>":                            "<code>&lt;footer&gt;</code> and &lt;b&gt;",
 	} {
 		if got := render(in); got != want {
 			t.Errorf("%q\n got %q\nwant %q", in, got, want)
 		}
+	}
+}
+
+func BenchmarkRender(b *testing.B) {
+	text := strings.Repeat("**Hertz** has the *lowest* price, see [the page](https://a.b/c).\n- one\n- two\n\n", 12) +
+		"| Company | Total |\n|---|---|\n| Hertz | 141 € |\n\n<blockquote expandable>\n- a detail\n</blockquote>\n\n---\n<footer>A note</footer>"
+	b.ReportAllocs()
+	for b.Loop() {
+		render(text)
 	}
 }

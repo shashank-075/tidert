@@ -21,12 +21,21 @@ var (
 	underline = regexp.MustCompile(`(^|[^\w_])_([^\s_](?:[^_\n]*[^\s_])?)_($|[^\w_])`)
 	struck    = regexp.MustCompile(`~~([^\s~](?:[^\n]*?[^\s~])?)~~`)
 	unescaped = regexp.MustCompile("\\\\([\\\\*_~`#\\[\\](){}.!|+-])")
+	rule      = regexp.MustCompile(`(?m)^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*(?:\n|\z)`)
+	folded    = regexp.MustCompile(`(?is)&lt;blockquote( expandable)?&gt;\s*(.*?)\s*&lt;/blockquote&gt;`)
+	note      = regexp.MustCompile(`(?i)&lt;footer&gt;[ \t]*([^\s][^\n]*?)[ \t]*&lt;/footer&gt;`)
+	loose     = regexp.MustCompile(`(?i)&lt;/?(?:blockquote(?: expandable)?|footer)&gt;[ \t]*\n?`)
+	gap       = regexp.MustCompile(`\n(?:[ \t]*\n){2,}`)
 	kept      = regexp.MustCompile("\x00([0-9]+)\x00")
 
 	escape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 )
 
-// render writes Markdown in the HTML that Telegram reads. It has no tables: they are drawn in fixed width.
+// phone is how many fixed-width characters of a table stay on one line on a phone.
+const phone = 36
+
+// render writes Markdown in the HTML that Telegram reads. It has no tables: a narrow one is drawn in fixed width, a wide
+// one is listed row by row. <blockquote>, <blockquote expandable> and <footer> are read as well.
 func render(text string) string {
 	// What is ready is set aside, so that nothing below reads it as Markdown.
 	var ready []string
@@ -42,7 +51,14 @@ func render(text string) string {
 		}
 		return keep(`<pre><code class="language-` + m[1] + `">` + escape.Replace(m[2]) + "</code></pre>")
 	})
-	s = table.ReplaceAllStringFunc(s, func(all string) string { return keep("<pre>" + escape.Replace(drawn(all)) + "</pre>") })
+	s = table.ReplaceAllStringFunc(s, func(all string) string {
+		drawing, fits := drawn(all)
+		if !fits {
+			return listed(all)
+		}
+		return keep("<pre>" + escape.Replace(drawing) + "</pre>")
+	})
+	s = rule.ReplaceAllString(s, "")
 	s = inline.ReplaceAllStringFunc(s, func(all string) string {
 		return keep("<code>" + escape.Replace(strings.Trim(all, "`")) + "</code>")
 	})
@@ -66,9 +82,22 @@ func render(text string) string {
 		s = underline.ReplaceAllString(s, "${1}<i>${2}</i>${3}")
 	}
 	s = struck.ReplaceAllString(s, "<s>$1</s>")
+	if strings.Contains(s, "&lt;") {
+		s = folded.ReplaceAllStringFunc(s, func(all string) string {
+			m := folded.FindStringSubmatch(all)
+			if m[2] == "" {
+				return ""
+			}
+			return keep("<blockquote"+strings.ToLower(m[1])+">") + quoteMark.ReplaceAllString(m[2], "") + keep("</blockquote>")
+		})
+		s = note.ReplaceAllString(s, "<i>$1</i>")
+		// A long message is cut in parts: a tag may have lost its other half.
+		s = loose.ReplaceAllString(s, "")
+	}
 	s = quote.ReplaceAllStringFunc(s, func(all string) string {
 		return "<blockquote>" + quoteMark.ReplaceAllString(all, "") + "</blockquote>"
 	})
+	s = strings.TrimSpace(gap.ReplaceAllString(s, "\n\n"))
 	put := func(all string) string {
 		i, _ := strconv.Atoi(strings.Trim(all, "\x00"))
 		return ready[i]
@@ -77,23 +106,41 @@ func render(text string) string {
 	return kept.ReplaceAllStringFunc(kept.ReplaceAllStringFunc(s, put), put)
 }
 
-// drawn lines up the columns of a table.
-func drawn(md string) string {
+// cellsOf reads the rows of a table, the header first.
+func cellsOf(md string) [][]string {
 	var rows [][]string
-	var widths []int
 	for i, line := range strings.Split(md, "\n") {
 		if i == 1 {
 			continue
 		}
 		cells := strings.Split(strings.Trim(strings.TrimSpace(line), "|"), "|")
 		for c := range cells {
-			cells[c] = strings.NewReplacer("**", "", "`", "").Replace(strings.TrimSpace(cells[c]))
+			cells[c] = strings.TrimSpace(cells[c])
+		}
+		rows = append(rows, cells)
+	}
+	return rows
+}
+
+// drawn lines up the columns of a table, and tells whether a phone shows a row on one line.
+func drawn(md string) (string, bool) {
+	rows := cellsOf(md)
+	var widths []int
+	for _, cells := range rows {
+		for c := range cells {
+			cells[c] = strings.NewReplacer("**", "", "`", "").Replace(cells[c])
 			if c == len(widths) {
 				widths = append(widths, 0)
 			}
 			widths[c] = max(widths[c], utf8.RuneCountInString(cells[c]))
 		}
-		rows = append(rows, cells)
+	}
+	total := -2
+	for _, w := range widths {
+		total += w + 2
+	}
+	if total > phone {
+		return "", false
 	}
 	var out []string
 	for i, cells := range rows {
@@ -103,16 +150,34 @@ func drawn(md string) string {
 		}
 		out = append(out, strings.TrimRight(line.String(), " "))
 		if i == 0 {
-			total := 0
-			for _, w := range widths {
-				total += w + 2
-			}
-			out = append(out, strings.Repeat("─", max(total-2, 1)))
+			out = append(out, strings.Repeat("─", max(total, 1)))
 		}
 	}
-	if all := strings.Join(out, "\n"); utf8.RuneCountInString(all) <= 3*utf8.RuneCountInString(md) {
+	return strings.Join(out, "\n"), true
+}
+
+// listed writes a table row by row, still in Markdown: the first cell in bold, then each other cell after its column's name.
+func listed(md string) string {
+	rows := cellsOf(md)
+	var out []string
+	for _, cells := range rows[1:] {
+		var lines []string
+		for c, cell := range cells {
+			switch {
+			case cell == "":
+			case c == 0:
+				lines = append(lines, "**"+strings.ReplaceAll(cell, "**", "")+"**")
+			case c < len(rows[0]) && rows[0][c] != "":
+				lines = append(lines, "- "+strings.ReplaceAll(rows[0][c], "**", "")+": "+cell)
+			default:
+				lines = append(lines, "- "+cell)
+			}
+		}
+		out = append(out, strings.Join(lines, "\n"))
+	}
+	if all := strings.Join(out, "\n\n"); utf8.RuneCountInString(all) <= 3*utf8.RuneCountInString(md) {
 		return all
 	}
-	// One very long cell would fill the message with spaces.
+	// Long column names over many rows would not fit in the message.
 	return md
 }

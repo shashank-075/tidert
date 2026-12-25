@@ -99,7 +99,7 @@ When a person changes their number, WhatsApp gives them a new identity. They lin
 
 | From the agent | On WhatsApp |
 | --- | --- |
-| Markdown | WhatsApp's own bold, italics, lists and code |
+| Markdown | WhatsApp's own bold, italics, lists, quotes and code. WhatsApp has no tables: each row becomes one line |
 | Up to 3 short choices | Buttons |
 | 4 to 10 choices, or long labels | A list |
 | JPEG and PNG up to 5 MB, MP4 up to 16 MB, audio up to 16 MB | An image, a video, an audio message |

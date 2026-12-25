@@ -394,6 +394,10 @@ func TestRender(t *testing.T) {
 		"`**raw**`\n```go\na **b**\n```\n**c**": "`**raw**`\n```\na **b**\n```\n*c*",
 		`1\. a\*b`:                              "1. a*b",
 		"***both***":                            "_*both*_",
+		"| Company | Total |\n|---|---|\n| Hertz | 141 € |\n| **Sixt** | 189 € |":                                          "*Company | Total*\nHertz | 141 €\n*Sixt* | 189 €",
+		"Hi\n\n<blockquote expandable>\n- **one**\n- two\n</blockquote>\n\n---\n<footer>Prices of 26/12</footer>\n\nMore?": "Hi\n\n> - *one*\n> - two\n\n_Prices of 26/12_\n\nMore?",
+		"cut here\n<blockquote expandable>\nfirst half":                                                                    "cut here\nfirst half",
+		"`<footer>` stays": "`<footer>` stays",
 	} {
 		if got := render(in); got != want {
 			t.Errorf("%q\n got %q\nwant %q", in, got, want)
@@ -401,5 +405,14 @@ func TestRender(t *testing.T) {
 		if len(render(in)) > len(in) {
 			t.Errorf("%q became longer", in)
 		}
+	}
+}
+
+func BenchmarkRender(b *testing.B) {
+	text := strings.Repeat("**Hertz** has the *lowest* price, see [the page](https://a.b/c).\n- one\n- two\n\n", 12) +
+		"| Company | Total |\n|---|---|\n| Hertz | 141 € |\n\n<blockquote expandable>\n- a detail\n</blockquote>\n\n---\n<footer>A note</footer>"
+	b.ReportAllocs()
+	for b.Loop() {
+		render(text)
 	}
 }
