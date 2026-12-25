@@ -11,6 +11,8 @@ type AgentCapabilities struct {
 	Config *CapabilitiesConfig
 }
 
+func (c *AgentCapabilities) YAMLMapping() any { return &CapabilitiesConfig{} }
+
 func (c *AgentCapabilities) UnmarshalYAML(node *yaml.Node) error {
 	if node == nil {
 		return nil

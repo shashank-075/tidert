@@ -15348,6 +15348,11 @@ compile error.
 str}` (`tools:` also works as an alias for `actions:` - both are
 merged if both are present). Empty `actions` means "all actions on
 the module". `reason` is human-readable, surfaced on `deny` events.
+An entry can also be the short form `filesystem` or `filesystem.read`.
+Any other key in an entry is a compile error (`TRT-E0101`): an entry
+written `{module: filesystem, actions: [write], policy: ask}` is
+refused, because the list it sits in, not a key, decides whether the
+call runs, waits for a person or is blocked.
 
 ### How a tool call is gated - the gate chain
 

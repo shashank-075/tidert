@@ -50,6 +50,10 @@ func (g CapabilityGrant) EffectiveTools() []string {
 	}
 }
 
+type capabilityGrantFields CapabilityGrant
+
+func (g *CapabilityGrant) YAMLMapping() any { return &capabilityGrantFields{} }
+
 func (g *CapabilityGrant) UnmarshalYAML(node *yaml.Node) error {
 	if node == nil {
 		return nil

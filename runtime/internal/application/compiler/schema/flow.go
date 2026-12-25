@@ -44,6 +44,10 @@ type FlowBranch struct {
 	To string
 }
 
+type flowBranchFields FlowBranch
+
+func (b *FlowBranch) YAMLMapping() any { return &flowBranchFields{} }
+
 func (b *FlowBranch) UnmarshalYAML(node *yaml.Node) error {
 	if node == nil {
 		return nil

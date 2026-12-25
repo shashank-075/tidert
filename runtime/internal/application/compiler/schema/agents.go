@@ -49,6 +49,10 @@ type DelegateTarget struct {
 	Instructions string `yaml:"instructions,omitempty" json:"instructions,omitempty"`
 }
 
+type delegateTargetFields DelegateTarget
+
+func (d *DelegateTarget) YAMLMapping() any { return &delegateTargetFields{} }
+
 func (d *DelegateTarget) UnmarshalYAML(node *yaml.Node) error {
 	if node == nil {
 		return nil

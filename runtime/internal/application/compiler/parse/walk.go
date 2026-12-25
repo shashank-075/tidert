@@ -13,6 +13,10 @@ import (
 
 var yamlUnmarshalerType = reflect.TypeOf((*yaml.Unmarshaler)(nil)).Elem()
 
+type mappingShaper interface{ YAMLMapping() any }
+
+var mappingShaperType = reflect.TypeOf((*mappingShaper)(nil)).Elem()
+
 var permissiveStructs = map[string]struct{}{
 	"schema.ModuleBlock":   {},
 	"schema.HookCondition": {},
@@ -59,6 +63,10 @@ func walk(file string, node *yaml.Node, rv reflect.Value, rt reflect.Type, path 
 		rt = rv.Type()
 	}
 	if implementsUnmarshaler(rt) {
+		if shape := mappingShape(rt); shape != nil && IsMapping(node) {
+			sv := reflect.ValueOf(shape)
+			walk(file, node, sv, sv.Type(), path, bag)
+		}
 		return
 	}
 
@@ -228,6 +236,16 @@ func joinKey(path, key string) string {
 	default:
 		return path + "." + key
 	}
+}
+
+func mappingShape(t reflect.Type) any {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if !reflect.PointerTo(t).Implements(mappingShaperType) {
+		return nil
+	}
+	return reflect.New(t).Interface().(mappingShaper).YAMLMapping()
 }
 
 func implementsUnmarshaler(t reflect.Type) bool {
