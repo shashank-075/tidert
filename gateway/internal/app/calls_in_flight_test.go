@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -32,17 +34,22 @@ func TestCallsToOneProviderDoNotWaitForEachOther(t *testing.T) {
 	g.route(up, "m1", "gpt-4o")
 
 	client := &http.Client{Timeout: 60 * time.Second}
-	status := make(chan int, calls)
+	why := make(chan string, calls)
 	for range calls {
 		go func() {
 			resp, err := client.Post(g.url+"/v1/chat/completions", "application/json",
 				strings.NewReader(`{"model":"m1","messages":[{"role":"user","content":"hi"}]}`))
 			if err != nil {
-				status <- 0
+				why <- err.Error()
 				return
 			}
-			_ = resp.Body.Close()
-			status <- resp.StatusCode
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode == http.StatusOK {
+				why <- ""
+				return
+			}
+			said, _ := io.ReadAll(resp.Body)
+			why <- fmt.Sprintf("%d %s", resp.StatusCode, said)
 		}()
 	}
 	select {
@@ -50,13 +57,13 @@ func TestCallsToOneProviderDoNotWaitForEachOther(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Errorf("%d of %d calls reached the provider at the same time", arrived.Load(), calls)
 	}
-	failed := 0
+	failed := map[string]int{}
 	for range calls {
-		if s := <-status; s != http.StatusOK {
-			failed++
+		if reason := <-why; reason != "" {
+			failed[reason]++
 		}
 	}
-	if failed > 0 {
-		t.Errorf("%d of %d calls failed", failed, calls)
+	for reason, n := range failed {
+		t.Errorf("%d of %d calls failed: %s", n, calls, reason)
 	}
 }

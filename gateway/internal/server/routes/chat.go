@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -1147,9 +1149,26 @@ func errMessageBfChat(bfErr *schemas.BifrostError) string {
 		return ""
 	}
 	if bfErr.Error != nil && bfErr.Error.Message != "" {
+		if cause := networkCause(bfErr.Error.Error); cause != "" {
+			return bfErr.Error.Message + ": " + cause
+		}
 		return bfErr.Error.Message
 	}
 	return "upstream call failed"
+}
+
+// networkCause says why a provider could not be reached, such as "connect: connection refused". The address stays
+// out: users read this reason in their own usage, and a provider may be on a private network.
+func networkCause(err error) string {
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return "dns: " + dns.Err
+	}
+	var refused *os.SyscallError
+	if errors.As(err, &refused) {
+		return refused.Error()
+	}
+	return ""
 }
 
 func (h *ChatHandler) openStreamWithFailover(r *http.Request, ctx *schemas.BifrostContext, req *schemas.BifrostChatRequest, resolved *models.Model) (chan *schemas.BifrostStreamChunk, *schemas.BifrostError, string) {

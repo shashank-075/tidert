@@ -1,7 +1,11 @@
 package routes
 
 import (
+	"net"
+	"strings"
 	"testing"
+
+	"github.com/maximhq/bifrost/core/schemas"
 
 	"github.com/tidert/tidert/gateway/internal/categories"
 	"github.com/tidert/tidert/gateway/internal/routehealth"
@@ -118,6 +122,25 @@ func TestMarkUpstreamFailure_ARefusedRequestIsNotABrokenRoute(t *testing.T) {
 		}
 		if h.Health.IsBlocked("cred") {
 			t.Errorf("%d: conversations too long for the model must not block the route", status)
+		}
+	}
+}
+
+// Whoever runs the gateway reads why a provider could not be reached. Users read it too, so the address stays out.
+func TestUpstreamFailure_SaysWhyWithoutTheAddress(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+	_, refused := net.Dial("tcp", addr)
+	unknown := &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "models.internal", Server: "10.0.0.2:53"}}
+
+	for want, cause := range map[string]error{"connection refused": refused, "no such host": unknown} {
+		got := errMessageBfChat(&schemas.BifrostError{Error: &schemas.ErrorField{Message: schemas.ErrProviderNetworkError, Error: cause}})
+		if !strings.HasSuffix(got, want) || strings.Contains(got, addr) || strings.Contains(got, "internal") || strings.Contains(got, "10.0.0.2") {
+			t.Errorf("%v: recorded as %q", cause, got)
 		}
 	}
 }
