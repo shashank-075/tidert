@@ -3,6 +3,7 @@ package validate
 import (
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/diagnostic"
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
@@ -59,6 +60,9 @@ func checkMCPServer(id string, s schema.MCPServerConfig, bag *diagnostic.Bag) {
 	if !mcpServerIDRe.MatchString(id) {
 		bag.Add(diagnostic.Errorf(diagnostic.CodeBadRegex, posUnknown,
 			"%s: server id %q must match ^[a-z][a-z0-9_]*$", path, id))
+	} else if strings.Contains(id, "__") || strings.HasSuffix(id, "_") {
+		bag.Add(diagnostic.Warningf(diagnostic.CodeUnreachableServer, posUnknown,
+			"%s: the tools of server %q cannot be called: \"__\" separates a server from its tool in mcp_<server>__<tool>, so a server id has no double underscore and does not end with one", path, id))
 	}
 	if s.Transport != "" && !mcpValidTransport(s.Transport) {
 		d := diagnostic.Errorf(diagnostic.CodeBadEnum, posUnknown,

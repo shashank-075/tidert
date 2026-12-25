@@ -111,3 +111,24 @@ func TestTurnLimitsWithModesAreNotWarned(t *testing.T) {
 		t.Fatalf("nothing to warn when the fields act: %v", got)
 	}
 }
+
+func TestMCPSettingsWithNoEffectAreWarned(t *testing.T) {
+	got := inertPaths(t, "", "", `tools:
+  modules:
+    mcp:
+      config:
+        servers:
+          shop:
+            transport: streamable_http
+            url: https://shop.example.com/mcp
+            timeout: 20
+            rate_limit_rpm: 30
+            cache_ttl: 60
+            cacheable_tools: [search]
+`)
+	const shop = "tools.modules.mcp.config.servers.shop."
+	want := []string{shop + "cache_ttl", shop + "cacheable_tools"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

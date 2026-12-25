@@ -2,6 +2,8 @@ package compiler
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/diagnostic"
 	"github.com/tidert/tidert/runtime/internal/application/compiler/position"
@@ -105,6 +107,10 @@ func checkInertFields(entry string, def *schema.AppDefinition, bag *diagnostic.B
 		warn("channel.lifecycle", "")
 	}
 
+	if def.Tools != nil {
+		warnMCPFields(def.Tools.Modules["mcp"].Config, warn)
+	}
+
 	if v := def.Voice; v != nil {
 		if v.Engine != "" {
 			warn("voice.engine", "a call picks its engine with engine=realtime in its address")
@@ -114,6 +120,34 @@ func checkInertFields(entry string, def *schema.AppDefinition, bag *diagnostic.B
 		}
 		if v.TTSModel != "" {
 			warn("voice.tts_model", "a pipeline call names its model with tts_model in its address")
+		}
+	}
+}
+
+func warnMCPFields(cfg map[string]any, warn func(path, hint string)) {
+	const path = "tools.modules.mcp.config."
+	for _, name := range []string{"cache", "middleware"} {
+		if _, set := cfg[name]; set {
+			warn(path+name, "")
+		}
+	}
+	servers, _ := schema.NormalizeServers(cfg["servers"])
+	for _, id := range slices.Sorted(maps.Keys(servers)) {
+		sc := servers[id]
+		for _, f := range []struct {
+			name string
+			set  bool
+			hint string
+		}{
+			{"cache_ttl", sc.CacheTTL != 0, ""},
+			{"cacheable_tools", len(sc.CacheableTools) > 0, ""},
+			{"buffer_size", sc.BufferSize != 0, ""},
+			{"examples", len(sc.Examples) > 0, "write them in the tool's own description"},
+			{"middleware", len(sc.Middleware) > 0, ""},
+		} {
+			if f.set {
+				warn(path+"servers."+id+"."+f.name, f.hint)
+			}
 		}
 	}
 }

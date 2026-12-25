@@ -58,3 +58,14 @@ func TestCheckMCPConfigErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckMCPConfig_AServerWhoseToolsCannotBeNamedIsReported(t *testing.T) {
+	for id, reported := range map[string]bool{"my__shop": true, "shop_": true, "my_shop": false} {
+		bag := runMCP(map[string]any{"servers": map[string]any{
+			id: map[string]any{"transport": "streamable_http", "url": "https://x.example.com/mcp"},
+		}}, nil)
+		if got := len(bag.ByCode(diagnostic.CodeUnreachableServer)) > 0; got != reported || len(bag.Errors()) != 0 {
+			t.Errorf("%s: reported %v, want %v; errors %v", id, got, reported, bag.Errors())
+		}
+	}
+}

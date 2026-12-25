@@ -94,4 +94,5 @@ const (
 	CodeToolNotGranted       Code = "TRT-W0013"
 	CodeInertField           Code = "TRT-W0015"
 	CodeRuleToolNeverMatches Code = "TRT-W0016"
+	CodeUnreachableServer    Code = "TRT-W0017"
 )

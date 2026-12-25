@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"os/exec"
@@ -34,7 +35,9 @@ type connectSpec struct {
 	Headers   map[string]string
 	Timeout   time.Duration
 	AuthFP    string
-	owner     owner
+	// auth is the Authorization header of an open connection's own requests. It changes when the token is renewed.
+	auth  *atomic.Pointer[string]
+	owner owner
 	// screens tells the server that its screens can be shown.
 	screens bool
 	// changed is told each time the server says that its tools changed.
@@ -73,13 +76,13 @@ func buildTransport(spec connectSpec) (mcpsdk.Transport, error) {
 		if spec.URL == "" {
 			return nil, transportErr("http transport requires a url")
 		}
-		t := &mcpsdk.StreamableClientTransport{Endpoint: spec.URL, HTTPClient: headerClient(spec.Headers), DisableStandaloneSSE: true}
+		t := &mcpsdk.StreamableClientTransport{Endpoint: spec.URL, HTTPClient: headerClient(spec.Headers, spec.auth), DisableStandaloneSSE: true}
 		return t, nil
 	case "sse":
 		if spec.URL == "" {
 			return nil, transportErr("sse transport requires a url")
 		}
-		return &mcpsdk.SSEClientTransport{Endpoint: spec.URL, HTTPClient: headerClient(spec.Headers)}, nil
+		return &mcpsdk.SSEClientTransport{Endpoint: spec.URL, HTTPClient: headerClient(spec.Headers, nil)}, nil
 	default:
 		return nil, transportErr("unknown transport %q", spec.Transport)
 	}
@@ -212,20 +215,50 @@ func newMCPTransport() *http.Transport {
 	}
 }
 
-func headerClient(headers map[string]string) *http.Client {
-	return &http.Client{Transport: &headerRoundTripper{base: mcpHTTPTransport(), headers: headers}}
+func headerClient(headers map[string]string, auth *atomic.Pointer[string]) *http.Client {
+	return &http.Client{Transport: &headerRoundTripper{base: mcpHTTPTransport(), headers: headers, auth: auth}}
 }
+
+// sessionless says whether nothing on the server ties the connection to the token it was opened with.
+func sessionless(c mcpConn) bool {
+	if s, ok := c.(*sharedConn); ok {
+		c = s.mcpConn
+	}
+	real, ok := c.(*conn)
+	return ok && real.session.ID() == ""
+}
+
+// removed stands for the token of a connection whose user no longer has one. What the connection still sends by itself,
+// to follow the server's changes or to say goodbye, would carry that token: it is not sent.
+var removed = new(string)
+
+var errTokenRemoved = errors.New("mcp: the user's token was removed")
 
 type headerRoundTripper struct {
 	base    http.RoundTripper
 	headers map[string]string
+	auth    *atomic.Pointer[string]
 }
 
 func (h *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	for k, v := range h.headers {
 		req.Header.Set(k, v)
 	}
-	if ac, ok := module.AuthContextFrom(req.Context()); ok && ac.Token != "" {
+	ac, own := module.AuthContextFrom(req.Context())
+	own = own && ac.Token != ""
+	if h.auth != nil {
+		v := h.auth.Load()
+		if v == removed && !own {
+			if req.Body != nil {
+				_ = req.Body.Close()
+			}
+			return nil, errTokenRemoved
+		}
+		if v != nil && *v != "" {
+			req.Header.Set("Authorization", *v)
+		}
+	}
+	if own {
 		scheme := ac.TokenType
 		if scheme == "" || strings.EqualFold(scheme, "bearer") {
 			scheme = "Bearer"

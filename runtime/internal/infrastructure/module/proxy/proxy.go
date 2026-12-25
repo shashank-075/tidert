@@ -63,7 +63,8 @@ func New(ctx context.Context, opts Options) (*ProxyModule, error) {
 		logger = slog.Default()
 	}
 	timeout := opts.InvokeTimeout
-	if timeout == 0 {
+	// The MCP module gives each call the time its server is set to have, up to five minutes.
+	if timeout == 0 && opts.ModuleID != "mcp" {
 		timeout = 60 * time.Second
 	}
 

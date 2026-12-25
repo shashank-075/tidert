@@ -48,16 +48,17 @@ func (p *pool) relist(id string) bool {
 	if err != nil {
 		return false
 	}
+	print := toolsFingerprint(tools)
 	p.mu.Lock()
-	changed := toolsFingerprint(tools) != toolsFingerprint(ent.tools)
+	changed := print != ent.print
 	if changed {
-		ent.tools = tools
+		ent.tools, ent.print = tools, print
 	}
 	ent.toolsAt = p.now()
-	onChange := p.onChange
+	onChange, whose := p.onChange, ent.spec.owner
 	p.mu.Unlock()
 	if changed && onChange != nil {
-		onChange(ent.spec.owner)
+		onChange(whose)
 	}
 	return changed
 }

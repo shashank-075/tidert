@@ -27,32 +27,32 @@ var pathParamNames = map[string]bool{
 
 func (m *Module) LiveTools(ctx context.Context) []tool.Spec {
 	keys := m.ensureConnected(ctx, "")
-	m.mu.RLock()
-	pool := m.pool
-	m.mu.RUnlock()
-	if pool == nil {
-		return nil
-	}
-	live := make(map[string]liveServer, len(keys))
-	for _, srv := range pool.live() {
-		live[srv.id] = srv
-	}
 	var out []tool.Spec
 	for _, id := range slices.Sorted(maps.Keys(keys)) {
-		srv, up := live[keys[id]]
+		srv, up := m.pool.liveOf(keys[id])
 		if !up {
 			continue
 		}
+		// The model APIs refuse a whole request in which two tools have one name.
+		named := map[string]bool{}
+		add := func(specs ...tool.Spec) {
+			for _, s := range specs {
+				if !named[s.Name] {
+					named[s.Name] = true
+					out = append(out, s)
+				}
+			}
+		}
 		for _, t := range srv.tools {
 			if t != nil {
-				out = append(out, virtualToolSpec(id, t))
+				add(virtualToolSpec(id, t))
 			}
 		}
 		if srv.hasPrompts {
-			out = append(out, promptTools(id)...)
+			add(promptTools(id)...)
 		}
 		if srv.hasResources {
-			out = append(out, resourceTools(id)...)
+			add(resourceTools(id)...)
 		}
 	}
 	return out

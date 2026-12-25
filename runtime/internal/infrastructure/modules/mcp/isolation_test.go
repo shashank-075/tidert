@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/tidert/tidert/runtime/internal/domain/tool"
@@ -108,10 +109,15 @@ func TestIsolation_ARevokedTokenIsNotUsedAgain(t *testing.T) {
 	servers := userServer(url)
 	listAs(m, "anna", "tok-anna", servers)
 
-	before := len(seen())
+	// What the connection sent while the token was the user's has arrived.
+	before := 0
+	for n := -1; n != before; time.Sleep(50 * time.Millisecond) {
+		n, before = before, len(seen())
+	}
 	if res := callAs(m, "anna", "", servers, "mcp_host__read"); res.Success {
 		t.Error("a call without a token used the one the connection was opened with")
 	}
+	m.pool.shutdown(context.Background())
 	for _, tok := range seen()[before:] {
 		if strings.Contains(tok, "anna") {
 			t.Fatal("the removed token was sent again")

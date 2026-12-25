@@ -58,7 +58,12 @@ func transportErr(format string, args ...any) *MCPTransportError {
 	return &MCPTransportError{Message: fmt.Sprintf(format, args...), Code: -1, Retryable: true}
 }
 
-var httpStatusRe = regexp.MustCompile(`\b([45]\d\d)\b`)
+var (
+	httpStatusRe = regexp.MustCompile(`\b([45]\d\d)\b`)
+	// portRe finds the port of an address. A server that refused a connection on port 443 would pass for one that
+	// refused the request, and would not be tried again.
+	portRe = regexp.MustCompile(`(//[^\s/"]*|\.\d+|\]):\d+`)
+)
 
 var nonRetryableHints = []string{
 	"unauthorized", "forbidden", "not found", "bad request",
@@ -88,7 +93,7 @@ func classify(err error) error {
 
 	code := -1
 	retryable := true
-	if m := httpStatusRe.FindString(msg); m != "" {
+	if m := httpStatusRe.FindString(portRe.ReplaceAllString(msg, "$1")); m != "" {
 		fmt.Sscanf(m, "%d", &code)
 		if code >= 400 && code < 500 && code != 408 && code != 429 {
 			retryable = false
