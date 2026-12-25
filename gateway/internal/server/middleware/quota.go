@@ -55,9 +55,7 @@ func RequireQuota(engine *quota.Engine, gate extension.AccessGate) func(http.Han
 				next.ServeHTTP(w, r)
 				return
 			}
-			// Carry the session id so the gate can enforce per-plan concurrency
-			// from RAM. Absent header → concurrency simply isn't checked.
-			ctx := quota.WithSessionID(r.Context(), wire.Header(r.Header, "Session-Id"))
+			ctx := quota.WithSessionID(r.Context(), wire.SessionID(r.Header))
 			r = r.WithContext(ctx)
 			block, overageMode, release := engine.Admit(r.Context(), p.UserID)
 			if block != nil && block.Reason == "wallet_in_use" {
@@ -99,7 +97,7 @@ func RequireQuota(engine *quota.Engine, gate extension.AccessGate) func(http.Han
 			if block.Reason == "wallet_empty" {
 				status = http.StatusPaymentRequired
 			}
-			if wait := time.Until(block.BlockedUntil); status != http.StatusPaymentRequired && wait > 0 && wait < time.Minute {
+			if wait := time.Until(block.BlockedUntil); status != http.StatusPaymentRequired && wait > 0 && (wait < time.Minute || block.Reason == "concurrent_sessions_exceeded") {
 				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 			}
 			w.WriteHeader(status)
@@ -122,6 +120,9 @@ func RequireQuota(engine *quota.Engine, gate extension.AccessGate) func(http.Han
 			}
 			if block.Reason == "wallet_empty" {
 				message, errType = "Insufficient wallet balance. Top up your account to continue.", "insufficient_balance"
+			}
+			if block.Reason == "concurrent_sessions_exceeded" {
+				message, errType = "Too many conversations open at once for this plan. Finish one or retry later.", "concurrent_sessions_exceeded"
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"type": "error",

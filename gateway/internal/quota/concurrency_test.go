@@ -6,76 +6,118 @@ import (
 	"time"
 )
 
-// concurrent_sessions enforcement is DORMANT at the gate (concurrencyEnforced =
-// false) after it wrongly blocked ordinary multi-tab users. These tests cover
-// the underlying admitConcurrency MECHANISM directly, so it stays correct for
-// when the feature is redesigned and re-enabled — without depending on the
-// master switch (which keeps CheckWithOverage from ever blocking on it today).
-
 func ptrInt(n int) *int { return &n }
 
-func TestAdmitConcurrency_BlocksNewSessionOverCap(t *testing.T) {
-	e := syncTestEngine(&Definition{ConcurrentSessions: ptrInt(2)})
-	now := time.Now().UTC()
-	if b := e.admitConcurrency("u1", "s1", 2, now); b != nil {
-		t.Fatalf("s1 must be admitted, got %+v", b)
-	}
-	if b := e.admitConcurrency("u1", "s2", 2, now); b != nil {
-		t.Fatalf("s2 must be admitted, got %+v", b)
-	}
-	b := e.admitConcurrency("u1", "s3", 2, now)
-	if b == nil || b.Metric != "concurrent_sessions" {
-		t.Fatalf("s3 must be refused with a concurrency block, got %+v", b)
-	}
-	// Never a sticky block — concurrency is transient.
-	if e.CheckBlock("u1") != nil {
-		t.Fatal("concurrency must not set a sticky block")
-	}
+func admitIn(e *Engine, sid string) (*BlockInfo, func()) {
+	b, _, release := e.Admit(WithSessionID(context.Background(), sid), "u1")
+	return b, release
 }
 
-func TestAdmitConcurrency_ActiveSessionNeverCutOff(t *testing.T) {
-	e := syncTestEngine(&Definition{ConcurrentSessions: ptrInt(1)})
-	now := time.Now().UTC()
-	if b := e.admitConcurrency("u1", "s1", 1, now); b != nil {
-		t.Fatal("s1 must be admitted")
+func TestOpenSessions_ANewConversationOverTheCapIsRefusedAndAnOpenOneNeverIs(t *testing.T) {
+	e := syncTestEngine(&Definition{ConcurrentSessions: ptrInt(2)})
+	for _, sid := range []string{"a", "b"} {
+		b, release := admitIn(e, sid)
+		if b != nil {
+			t.Fatalf("%s: %+v", sid, b)
+		}
+		release()
 	}
-	for i := 0; i < 5; i++ {
-		if b := e.admitConcurrency("u1", "s1", 1, now); b != nil {
-			t.Fatalf("active session s1 must never be cut off, got %+v", b)
+	b, _ := admitIn(e, "c")
+	if b == nil || b.Metric != "concurrent_sessions" || b.Window != "open" || b.Limit != 2 || b.Actual != 2 {
+		t.Fatalf("a third conversation must be refused: %+v", b)
+	}
+	if left := time.Until(b.BlockedUntil); left < 290*time.Second || left > 300*time.Second {
+		t.Fatalf("a place frees when the oldest idle conversation passes its 300 s, got %s", left)
+	}
+	for range 5 {
+		if b, release := admitIn(e, "a"); b != nil {
+			t.Fatalf("an open conversation must never be cut off: %+v", b)
+		} else {
+			release()
 		}
 	}
-	if b := e.admitConcurrency("u1", "s2", 1, now); b == nil {
-		t.Fatal("s2 must be refused while s1 holds the only slot")
+	if e.CheckBlock("u1") != nil {
+		t.Fatal("a refused conversation must not block the user's other calls")
 	}
 }
 
-func TestAdmitConcurrency_PruneFreesSlot(t *testing.T) {
-	e := syncTestEngine(&Definition{ConcurrentSessions: ptrInt(1)})
-	now := time.Now().UTC()
-	if b := e.admitConcurrency("u1", "s1", 1, now); b != nil {
-		t.Fatal("s1 admitted")
+func TestOpenSessions_AConversationClosesAfterItsIdleTimeNotBefore(t *testing.T) {
+	e := syncTestEngine(&Definition{ConcurrentSessions: ptrInt(1), SessionIdleSecs: ptrInt(60)})
+	_, release := admitIn(e, "a")
+	release()
+	if b, _ := admitIn(e, "b"); b == nil {
+		t.Fatal("b must wait while a is within its 60 s")
 	}
-	e.mu.Lock()
-	e.shard("u1").sessions["u1"]["s1"] = e.shard("u1").sessions["u1"]["s1"].Add(-2 * concurrencyWindow)
-	e.mu.Unlock()
-	e.pruneSessions(time.Now().UTC())
-	if b := e.admitConcurrency("u1", "s2", 1, now); b != nil {
-		t.Fatalf("slot should have freed after prune, got %+v", b)
+	sh := e.shard("u1")
+	sh.mu.Lock()
+	sh.sessions["u1"]["a"].lastEnd = time.Now().Add(-61 * time.Second)
+	sh.mu.Unlock()
+	if b, release := admitIn(e, "b"); b != nil {
+		t.Fatalf("a closed 61 s after its last call, b must be served: %+v", b)
+	} else {
+		release()
 	}
 }
 
-// The gate must NEVER block on concurrency while the feature is dormant, even
-// when the plan sets a positive cap and sessions are reused — the wallet/plan
-// checks proceed as if concurrency didn't exist.
-func TestConcurrency_DormantAtGate(t *testing.T) {
-	if concurrencyEnforced {
-		t.Skip("concurrency enforcement is on; this guards the dormant contract")
+func TestOpenSessions_ACallInFlightKeepsItsConversationOpenPastTheIdleTime(t *testing.T) {
+	e := syncTestEngine(&Definition{ConcurrentSessions: ptrInt(1), SessionIdleSecs: ptrInt(1)})
+	_, release := admitIn(e, "a")
+	sh := e.shard("u1")
+	sh.mu.Lock()
+	sh.sessions["u1"]["a"].lastEnd = time.Now().Add(-time.Hour)
+	sh.mu.Unlock()
+	if b, _ := admitIn(e, "b"); b == nil {
+		t.Fatal("a has a call in flight: it is open whatever its idle time")
 	}
+	release()
+}
+
+func TestOpenSessions_ACallRefusedByAnotherLimitOpensNoConversation(t *testing.T) {
+	e := syncTestEngine(&Definition{ConcurrentSessions: ptrInt(1), Requests: &Metric{PerDay: &Rule{Limit: 1}}})
+	e.Record("u1", []Increment{{Metric: "requests", Delta: 1}})
+	if b, _ := admitIn(e, "a"); b == nil || b.Metric != "requests" {
+		t.Fatalf("the request limit refuses first: %+v", b)
+	}
+	sh := e.shard("u1")
+	sh.mu.RLock()
+	_, kept := sh.sessions["u1"]["a"]
+	sh.mu.RUnlock()
+	if kept {
+		t.Fatal("a refused call must not hold a place")
+	}
+}
+
+func TestOpenSessions_ConversationsOpenOnAnotherInstanceCount(t *testing.T) {
 	e := syncTestEngine(&Definition{ConcurrentSessions: ptrInt(1)})
-	ctx := WithSessionID(context.Background(), "s-any")
-	for i := 0; i < 5; i++ {
-		if b, _ := e.CheckWithOverage(ctx, "u1"); b != nil {
-			t.Fatalf("dormant concurrency must never block at the gate, got %+v", b)
+	sh := e.shard("u1")
+	sh.mu.Lock()
+	sh.peerSessions["u1"] = map[string]time.Time{"elsewhere": time.Now().Add(time.Minute)}
+	sh.mu.Unlock()
+	if b, _ := admitIn(e, "a"); b == nil {
+		t.Fatal("the conversation open on another instance holds the only place")
+	}
+	if b, release := admitIn(e, "elsewhere"); b != nil {
+		t.Fatalf("the same conversation reaching this instance is served: %+v", b)
+	} else {
+		release()
+	}
+}
+
+func TestOpenSessions_WithoutASessionIDOrACapNothingIsCounted(t *testing.T) {
+	e := syncTestEngine(&Definition{ConcurrentSessions: ptrInt(1)})
+	for range 3 {
+		b, _, release := e.Admit(context.Background(), "u1")
+		if b != nil {
+			t.Fatalf("a call without a session id is not a conversation: %+v", b)
+		}
+		release()
+	}
+	e = syncTestEngine(&Definition{})
+	for _, sid := range []string{"a", "b", "c"} {
+		if b, release := admitIn(e, sid); b != nil {
+			t.Fatalf("no cap: %+v", b)
+		} else {
+			release()
 		}
 	}
 }

@@ -1,6 +1,9 @@
 package wire
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 const HeaderPrefix = "X-Runtime-"
 
@@ -11,4 +14,11 @@ func Header(h http.Header, name string) string {
 		return v
 	}
 	return h.Get(formerHeaderPrefix + name)
+}
+
+func SessionID(h http.Header) string {
+	if v := Header(h, "Session-Id"); v != "" {
+		return v
+	}
+	return strings.TrimSpace(h.Get("X-Session-Id"))
 }

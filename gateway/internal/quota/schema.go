@@ -1,7 +1,9 @@
 package quota
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -47,6 +49,7 @@ type Definition struct {
 	AudioSeconds        *Metric                   `json:"audio_seconds,omitempty"`
 	Transcriptions      *Metric                   `json:"transcriptions,omitempty"`
 	ConcurrentSessions  *int                      `json:"concurrent_sessions,omitempty"`
+	SessionIdleSecs     *int                      `json:"session_idle_seconds,omitempty"`
 	MessagesPerSession  *int                      `json:"messages_per_session,omitempty"`
 	SessionDurationSecs *int                      `json:"session_duration_seconds,omitempty"`
 	PrepaidOnly         *bool                     `json:"prepaid_only,omitempty"`
@@ -248,4 +251,27 @@ func WindowResetAt(now time.Time, window string) time.Time {
 		return cycleFuture
 	}
 	return now
+}
+
+const MaxSessionIdleSecs = 7 * 24 * 3600
+
+func ValidateDefinition(raw []byte) error {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return errors.New("quota_def must be a JSON object")
+	}
+	d, err := ParseDefinition(raw)
+	if err != nil {
+		return fmt.Errorf("quota_def: %w", errors.Unwrap(err))
+	}
+	if d.ConcurrentSessions != nil && *d.ConcurrentSessions < 0 {
+		return errors.New("concurrent_sessions must be 0 (no limit) or more")
+	}
+	if d.SessionIdleSecs != nil && (*d.SessionIdleSecs < 1 || *d.SessionIdleSecs > MaxSessionIdleSecs) {
+		return fmt.Errorf("session_idle_seconds must be between 1 and %d", MaxSessionIdleSecs)
+	}
+	return nil
 }

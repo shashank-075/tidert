@@ -580,10 +580,7 @@ func chatAttribution(r *http.Request) chatAttr {
 	if appID == "" {
 		appID = strings.TrimSpace(r.Header.Get("X-Title"))
 	}
-	sessionID := wire.Header(r.Header, "Session-Id")
-	if sessionID == "" {
-		sessionID = strings.TrimSpace(r.Header.Get("X-Session-Id"))
-	}
+	sessionID := wire.SessionID(r.Header)
 	attr := chatAttr{
 		RunID:         wire.Header(r.Header, "Run-Id"),
 		AgentID:       wire.Header(r.Header, "Agent-Id"),

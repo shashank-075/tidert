@@ -497,6 +497,7 @@ function summarizeQuota(def: QuotaDefinition): string {
     parts.push(`${Math.round(def.audio_seconds.per_day.limit / 60)} audio min/day`);
   if (def.transcriptions?.per_day?.limit)
     parts.push(`${def.transcriptions.per_day.limit} transcriptions/day`);
+  if (def.concurrent_sessions) parts.push(`${def.concurrent_sessions} conversations open`);
   return parts.join(" · ") || "no limits";
 }
 

@@ -52,6 +52,7 @@ export interface QuotaDefinition {
   audio_seconds?: MetricQuota;
   transcriptions?: MetricQuota;
   concurrent_sessions?: number;
+  session_idle_seconds?: number;
   messages_per_session?: number;
   session_duration_seconds?: number;
   models?: Record<string, ModelOverride>;

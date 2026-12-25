@@ -7,6 +7,7 @@ import (
 	"hash/maphash"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -33,8 +34,10 @@ import (
 //     BlockInfo in-memory when a limit is exceeded (sticky-until-window-reset
 //     semantics).
 type Engine struct {
-	pool     *db.Pool
-	registry *Registry
+	instanceID   string
+	sessionsUsed atomic.Bool
+	pool         *db.Pool
+	registry     *Registry
 
 	// Hot-path state lives in shards, each guarded by its own lock, so
 	// requests of different users do not wait on each other.
@@ -69,10 +72,9 @@ type shard struct {
 	// async recorder, refreshed on credit and by a periodic background reload.
 	overage map[string]float64
 	// debits is what the wallet has spent that the database may not count yet.
-	debits map[string]*walletDebits
-	// sessions tracks recently-active session ids per user for RAM-only
-	// concurrency enforcement: user_id -> session_id -> last-seen.
-	sessions map[string]map[string]time.Time
+	debits       map[string]*walletDebits
+	sessions     map[string]map[string]*openSession
+	peerSessions map[string]map[string]time.Time
 	// inflight counts each user's admitted requests that have not finished.
 	inflight map[string]int
 	// holds is what requests served on the wallet have set aside and not yet
@@ -90,15 +92,16 @@ type walletDebits struct {
 
 func newShard() *shard {
 	return &shard{
-		counters: make(map[string]map[string]*Bucket),
-		blocks:   make(map[string]*BlockInfo),
-		dirty:    make(map[string]struct{}),
-		overage:  make(map[string]float64),
-		debits:   make(map[string]*walletDebits),
-		sessions: make(map[string]map[string]time.Time),
-		inflight: make(map[string]int),
-		holds:    make(map[string]float64),
-		usual:    make(map[string]map[string]float64),
+		counters:     make(map[string]map[string]*Bucket),
+		blocks:       make(map[string]*BlockInfo),
+		dirty:        make(map[string]struct{}),
+		overage:      make(map[string]float64),
+		debits:       make(map[string]*walletDebits),
+		sessions:     make(map[string]map[string]*openSession),
+		peerSessions: make(map[string]map[string]time.Time),
+		inflight:     make(map[string]int),
+		holds:        make(map[string]float64),
+		usual:        make(map[string]map[string]float64),
 	}
 }
 
@@ -145,6 +148,7 @@ func NewEngine(pool *db.Pool, registry *Registry) *Engine {
 		supervisorTick:    1 * time.Second,
 		supervisorBacklog: 100_000,
 		stop:              make(chan struct{}),
+		instanceID:        newInstanceID(),
 	}
 	for i := range e.shards {
 		e.shards[i] = newShard()
@@ -543,75 +547,6 @@ func (e *Engine) endDebit(userID string, costUSD float64) {
 	}
 }
 
-// concurrencyEnforced is the hard master switch for the concurrent_sessions
-// cap. OFF until the feature is redesigned (see evaluate): the current 30-min
-// rolling-window count blocked ordinary multi-tab users, and the wallet can't
-// lift a concurrency block. Flip to true only with a correct implementation.
-const concurrencyEnforced = false
-
-// concurrencyWindow is how long a session id counts as "active" after its last
-// request (mirrors the previous SQL COUNT over the last 30 minutes). A session
-// that goes quiet frees its slot after this window.
-const concurrencyWindow = 30 * time.Minute
-
-// admitConcurrency enforces a plan's concurrent_sessions cap purely from RAM.
-// It records this request's session as active and, ONLY when the session is a
-// NEW one that would exceed the cap, returns a transient block (never stored in
-// e.blocks — capacity frees as sessions go quiet). An already-active session is
-// always admitted (never cut off mid-work). Called only when the plan sets a
-// positive limit and a session id is present, so it costs nothing otherwise.
-func (e *Engine) admitConcurrency(userID, sid string, limit int, now time.Time) *BlockInfo {
-	sh := e.shard(userID)
-	sh.mu.Lock()
-	defer sh.mu.Unlock()
-	m := sh.sessions[userID]
-	if m == nil {
-		m = make(map[string]time.Time, limit+1)
-		sh.sessions[userID] = m
-	}
-	// Prune expired sessions and count what's still active.
-	active := 0
-	for s, ts := range m {
-		if now.Sub(ts) > concurrencyWindow {
-			delete(m, s)
-			continue
-		}
-		active++
-	}
-	if _, exists := m[sid]; !exists && active >= limit {
-		return &BlockInfo{
-			UserID:       userID,
-			BlockedUntil: now.Add(concurrencyWindow),
-			Reason:       "concurrent_sessions_exceeded",
-			Metric:       "concurrent_sessions",
-			Window:       "rolling_30m",
-			Limit:        float64(limit),
-			Actual:       float64(active),
-		}
-	}
-	m[sid] = now // touch: this session is active now
-	return nil
-}
-
-// pruneSessions drops expired session ids (and empty user maps). Off the hot
-// path — run by the gc loop to bound memory.
-func (e *Engine) pruneSessions(now time.Time) {
-	for _, sh := range e.shards {
-		sh.mu.Lock()
-		for uid, m := range sh.sessions {
-			for s, ts := range m {
-				if now.Sub(ts) > concurrencyWindow {
-					delete(m, s)
-				}
-			}
-			if len(m) == 0 {
-				delete(sh.sessions, uid)
-			}
-		}
-		sh.mu.Unlock()
-	}
-}
-
 // ResetUser zeroes a user's in-memory counters and clears any sticky block.
 // Used when a new billing period starts (subscribe / upgrade / renewal) so
 // the allowance is fresh and a plan change can never stay blocked by past
@@ -665,6 +600,7 @@ func (e *Engine) ClearAllBlocks() {
 // counters never flush or blocks never get set.
 func (e *Engine) Start(ctx context.Context) {
 	safego.GoForever(ctx, "quota.flushLoop", func() { e.flushLoop(ctx) })
+	safego.GoForever(ctx, "quota.sessionSyncLoop", func() { e.sessionSyncLoop(ctx) })
 	safego.GoForever(ctx, "quota.supervisorLoop", func() { e.supervisorLoop(ctx) })
 	safego.GoForever(ctx, "quota.gcLoop", func() { e.gcLoop(ctx) })
 }
@@ -696,7 +632,7 @@ func (e *Engine) gcLoop(ctx context.Context) {
 			return
 		case <-t.C:
 			e.gcOnce()
-			e.pruneSessions(time.Now().UTC()) // bound the concurrency session map
+			e.pruneSessions(time.Now().UTC())
 			// Re-sync the USD wallet mirror from the DB (cheap, off the hot
 			// path): converges admin credits and, in a multi-instance fleet,
 			// peers' debits — the request path never pays for this.
@@ -1026,21 +962,32 @@ func (e *Engine) evaluate(ctx context.Context, userID string, reserve bool) (*Bl
 
 	now := time.Now().UTC()
 
-	// Concurrency cap — DORMANT. The plans carry concurrent_sessions values, but
-	// the current implementation counts DISTINCT sessions over a 30-min rolling
-	// window, which conflates "recent" with "concurrent": a free user (cap 2)
-	// with a few tabs gets blocked, and the wallet can't lift it. That wrongly
-	// blocked paying/free users, so enforcement is hard-off here until it's
-	// redesigned (true live-session tracking + sane defaults + wallet interplay).
-	// Keep the code path so re-enabling is a one-line flip.
-	if concurrencyEnforced && def.ConcurrentSessions != nil && *def.ConcurrentSessions > 0 {
+	var finish func(served bool)
+	if reserve && def.ConcurrentSessions != nil && *def.ConcurrentSessions > 0 {
 		if sid := SessionIDFromContext(ctx); sid != "" {
-			if block := e.admitConcurrency(userID, sid, *def.ConcurrentSessions, now); block != nil {
+			f, block := e.openSession(userID, sid, *def.ConcurrentSessions, def.SessionIdle(), now)
+			if block != nil {
 				return block, false, noRelease
 			}
+			finish = f
 		}
 	}
+	block, overage, release := e.evaluateLimits(userID, def, reserve, now)
+	if finish == nil {
+		return block, overage, release
+	}
+	if block != nil {
+		finish(false)
+		return block, overage, release
+	}
+	var once sync.Once
+	return nil, overage, func() {
+		release()
+		once.Do(func() { finish(true) })
+	}
+}
 
+func (e *Engine) evaluateLimits(userID string, def *Definition, reserve bool, now time.Time) (*BlockInfo, bool, func()) {
 	// The check and the reservation happen under one lock: each request still
 	// in flight counts for the user's usual use of every metric, so parallel
 	// requests cannot all pass a limit before any of them is recorded.

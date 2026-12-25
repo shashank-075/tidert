@@ -71,9 +71,29 @@ A plan can also set:
 
 | Field | Effect |
 | --- | --- |
-| `concurrent_sessions` | Accepted and stored, but not enforced in this version: counting a conversation as open by its last 30 minutes blocked people with several tabs open. |
+| `concurrent_sessions` | How many conversations a user may have open at once. See [Conversations open at once](#conversations-open-at-once). |
+| `session_idle_seconds` | How long a conversation stays open after its last call ends, from 1 to 604800. Default 300. |
 | `prepaid_only` | Calls are only served while the user's prepaid wallet has money. |
 | `models` | Different limits per model alias, for example a tighter cap on an expensive model. |
+
+## Conversations open at once
+
+A conversation is the calls that carry the same `X-Runtime-Session-Id`
+header, or `X-Session-Id`, the same id the [Sessions](/docs/gateway/monitor) page
+groups. A conversation is open while one of its calls is running and for
+`session_idle_seconds` after its last call ends.
+
+With `"concurrent_sessions": 2`, a user's third conversation is refused
+while two are open, with `429`, the type `concurrent_sessions_exceeded` and a
+`Retry-After` that says the earliest a place can free up. A conversation that
+is already open is never refused by this limit, a call refused by another
+limit opens nothing, and calls without a session id are not counted.
+
+Several gateways on one database share their open conversations through it,
+every `TIDE_GATEWAY_QUOTA_FLUSH_INTERVAL_S` seconds. In the moments between
+two exchanges, one more conversation than the limit can open on another
+gateway. A gateway that stops releases its conversations within three
+intervals.
 
 ## Which keys a plan may use
 
