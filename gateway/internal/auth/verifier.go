@@ -59,6 +59,12 @@ type Verifier struct {
 	// When set, Verify dispatches on the prefix BEFORE doing any JWT
 	// work. Strict additive: never touches the JWT code path.
 	apiKey *APIKeyVerifier
+
+	local *LocalSignIn
+}
+
+func (v *Verifier) SetLocalSignIn(l *LocalSignIn) {
+	v.local = l
 }
 
 // SetAPIKey enables personal-API-key auth. Pass nil to disable.
@@ -183,6 +189,13 @@ func (v *Verifier) Verify(token string) (*Principal, error) {
 	// path.
 	if v.isAdminKey(token) {
 		return &Principal{UserID: "admin", Roles: []string{"admin"}, TokenType: "admin_key"}, nil
+	}
+	if v.local != nil && strings.HasPrefix(token, LocalSessionPrefix) {
+		exp, ok := v.local.session(token)
+		if !ok {
+			return nil, errors.New("invalid_token: this local session has expired or does not exist")
+		}
+		return &Principal{UserID: "admin", Roles: []string{"admin"}, TokenType: "local_session", ExpiresAt: exp.Unix()}, nil
 	}
 	if v.apiKey != nil && strings.HasPrefix(token, APIKeyPrefix) {
 		return v.apiKey.Verify(token)

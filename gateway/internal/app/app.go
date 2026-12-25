@@ -196,6 +196,11 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 	} else if !config.ListensLocally(cfg.ListenAddr) {
 		return nil, fmt.Errorf("authentication is off but the gateway listens on %q, reachable from the network: anyone could use the provider keys and the admin; listen on 127.0.0.1 or configure authentication", cfg.ListenAddr)
 	}
+	var localSignIn *auth.LocalSignIn
+	if verifier != nil && config.ListensLocally(cfg.ListenAddr) {
+		localSignIn = auth.NewLocalSignIn()
+		verifier.SetLocalSignIn(localSignIn)
+	}
 	if verifier != nil {
 		log.Info().
 			Str("jwks_url", cfg.JWKSURL).
@@ -456,6 +461,7 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 	a.Server = server.New(cfg, server.Deps{
 		Client:        account.NewClient(client, acc),
 		Verifier:      verifier,
+		LocalSignIn:   localSignIn,
 		Limiter:       limiter,
 		IPLimiter:     ipLimiter,
 		Recorder:      recorder,

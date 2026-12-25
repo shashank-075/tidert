@@ -12,7 +12,7 @@ import (
 func RecordUser(dir *directory.Directory) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if p, ok := auth.FromContext(r.Context()); ok && p != nil && p.TokenType != "admin_key" {
+			if p, ok := auth.FromContext(r.Context()); ok && p != nil && p.TokenType != "admin_key" && p.TokenType != "local_session" {
 				name, _ := p.RawClaims["name"].(string)
 				userID := p.UserID
 				if p.EmbedUser != "" {

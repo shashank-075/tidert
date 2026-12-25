@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, KeyRound, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,7 +55,7 @@ function Callback({ onDone }: { onDone: () => void }) {
     finishSignIn(oidc, window.location.search)
       .then((token) => {
         setApiToken(token);
-        window.history.replaceState({}, "", "/");
+        window.history.replaceState({}, "", withBase(""));
         onDone();
       })
       .catch((e: Error) => setError(e.message));
@@ -68,6 +68,51 @@ function Callback({ onDone }: { onDone: () => void }) {
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {error}
           </p>
           <Button variant="outline" className="w-full" onClick={() => window.location.assign(withBase(""))}>
+            Back to sign-in
+          </Button>
+        </div>
+      ) : (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" /> Signing you in…
+        </p>
+      )}
+    </Frame>
+  );
+}
+
+function codeInAddress(): string | null {
+  if (typeof window === "undefined") return null;
+  const match = /(?:^#|&)code=([A-Za-z0-9_-]+)/.exec(window.location.hash);
+  return match ? match[1] : null;
+}
+
+function forgetCodeInAddress(): void {
+  if (codeInAddress() === null) return;
+  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+}
+
+function LocalCode({ code, onDone, onCancel }: { code: string; onDone: () => void; onCancel: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    forgetCodeInAddress();
+    api<{ token: string }>("/admin/local-sign-in", { method: "POST", body: { code }, unauthenticated: true })
+      .then((r) => {
+        setApiToken(r.token);
+        onDone();
+      })
+      .catch((e: Error) => setError(e.message));
+  }, [code, onDone]);
+  return (
+    <Frame>
+      {error ? (
+        <div className="space-y-4">
+          <p className="flex gap-2 text-sm text-destructive">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {error}
+          </p>
+          <Button variant="outline" className="w-full" onClick={onCancel}>
             Back to sign-in
           </Button>
         </div>
@@ -147,9 +192,15 @@ export function TokenGate({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(() => getApiToken());
   const [access, setAccess] = useState<Access | null>(null);
   const [problem, setProblem] = useState<Access | null>(null);
+  const [localCode, setLocalCode] = useState<string | null>(codeInAddress);
   const onCallback = typeof window !== "undefined" && window.location.pathname === CALLBACK_PATH;
 
   const refresh = useCallback(() => setToken(getApiToken()), []);
+  const localDone = useCallback(() => {
+    setLocalCode(null);
+    setToken(getApiToken());
+  }, []);
+  const localCancel = useCallback(() => setLocalCode(null), []);
 
   useEffect(() => {
     const out = () => setToken(null);
@@ -175,6 +226,7 @@ export function TokenGate({ children }: { children: React.ReactNode }) {
     });
   }, [token]);
 
+  if (localCode) return <LocalCode code={localCode} onDone={localDone} onCancel={localCancel} />;
   if (onCallback && !token) return <Callback onDone={refresh} />;
   if (!token) {
     return (

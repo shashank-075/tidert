@@ -42,6 +42,7 @@ import (
 type Deps struct {
 	Client        *account.Client
 	Verifier      *auth.Verifier
+	LocalSignIn   *auth.LocalSignIn
 	Limiter       *ratelimit.Limiter
 	IPLimiter     *ratelimit.Limiter
 	Recorder      *usage.Recorder
@@ -272,6 +273,17 @@ func New(cfg config.Config, deps Deps) *Server {
 			r.Get("/v1/models", publicOrAuthedModels)
 			r.Get("/v1/models/*", publicOrAuthedModels)
 		}
+	}
+
+	if deps.LocalSignIn != nil && deps.Verifier != nil && !cfg.AuthDisabled {
+		local := &routes.LocalSignInHandler{Store: deps.LocalSignIn}
+		r.Group(func(pr chi.Router) {
+			if deps.IPLimiter != nil {
+				pr.Use(mw.RateLimitByIPWithServiceProof(deps.IPLimiter, cfg.TrustProxyHeaders, cfg.ServiceSecret()))
+			}
+			pr.Post("/admin/local-sign-in", local.Exchange)
+			pr.With(mw.RequireAuth(deps.Verifier, cfg.ServiceSecret())).Post("/admin/local-sign-in/codes", local.CreateCode)
+		})
 	}
 
 	r.Group(func(pr chi.Router) {

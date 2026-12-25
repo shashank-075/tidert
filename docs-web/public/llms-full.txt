@@ -4500,6 +4500,38 @@ in `deploy/quickstart/.env`.
 
 The dashboard runs in the browser, so the gateway must allow its origin:
 `TIDE_GATEWAY_CORS_ALLOW_ORIGINS` lists them, separated by commas.
+A dashboard served by the gateway itself, at `/dashboard/`, is on the
+gateway's own origin and needs no CORS entry.
+
+## A one-time sign-in link, on this machine
+
+A gateway that listens on this machine alone (`127.0.0.1`, `::1` or
+`localhost`) can open its dashboard without anyone pasting the admin key into a
+browser. A program that holds the key asks for a code:
+
+```bash
+curl -s -X POST http://127.0.0.1:8002/admin/local-sign-in/codes \
+  -H "Authorization: Bearer $TIDE_GATEWAY_ADMIN_KEY"
+```
+
+```json
+{"code": "…", "expires_at": "2026-12-25T18:02:00Z", "expires_in": 120}
+```
+
+and opens `http://127.0.0.1:8002/dashboard/#code=<code>`. The dashboard
+removes the code from the address at once and trades it for a session.
+
+- The code is 256 random bits. It works once and for 2 minutes.
+- It sits after `#`, so the browser never sends it to a server or a
+  `Referer`.
+- The gateway trades it only for a request from this machine, with a local
+  `Host`, from its own page (the exact `Origin`), not through a proxy
+  (`Forwarded` or `X-Forwarded-*`). A website that points its own name at
+  `127.0.0.1` therefore gets `403`.
+- The session lasts 8 hours and has the admin's rights. It lives in the
+  gateway's memory: a restart ends it. At most 16 codes can wait at once.
+
+A gateway that listens on the network has neither route.
 
 
 ========================================================================

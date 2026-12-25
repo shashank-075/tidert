@@ -50,6 +50,35 @@ describe("sign-in", () => {
     expect(sessionStorage.getItem("gateway_token")).toBeNull();
   });
 
+  it("signs in with a one-time code from the address and removes it from the address at once", async () => {
+    window.history.replaceState(null, "", "/dashboard/providers#code=abc_DEF-123");
+    apiMock.mockImplementation((path: string) =>
+      Promise.resolve(path === "/admin/local-sign-in" ? { token: "tide-local-session" } : {}),
+    );
+    render(<TokenGate><div>the admin</div></TokenGate>);
+    expect(window.location.hash).toBe("");
+    expect(window.location.pathname).toBe("/dashboard/providers");
+    await waitFor(() => expect(screen.getByText("the admin")).toBeTruthy());
+    expect(apiMock).toHaveBeenCalledWith("/admin/local-sign-in", {
+      method: "POST",
+      body: { code: "abc_DEF-123" },
+      unauthenticated: true,
+    });
+    expect(apiMock.mock.calls.filter((c) => c[0] === "/admin/local-sign-in")).toHaveLength(1);
+    expect(sessionStorage.getItem("gateway_token")).toBe("tide-local-session");
+  });
+
+  it("explains a refused code and offers the other ways in", async () => {
+    window.history.replaceState(null, "", "/#code=used");
+    apiMock.mockRejectedValue(new GatewayApiError(401, null, "this sign-in code is unknown, already used or expired"));
+    render(<TokenGate><div>the admin</div></TokenGate>);
+    await waitFor(() => expect(screen.getByText(/already used or expired/)).toBeTruthy());
+    expect(window.location.hash).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: /back to sign-in/i }));
+    expect(screen.getByLabelText("Admin key")).toBeTruthy();
+    expect(screen.queryByText("the admin")).toBeNull();
+  });
+
   it("says so when the credential is refused", async () => {
     apiMock.mockRejectedValue(new GatewayApiError(401, null, "unauthorized"));
     render(<TokenGate><div>the admin</div></TokenGate>);
