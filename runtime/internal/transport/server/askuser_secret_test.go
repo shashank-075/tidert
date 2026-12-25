@@ -29,3 +29,15 @@ func TestSecretOutcome_TrustsStoreNeverTheAnswer(t *testing.T) {
 		t.Fatal("no store wired must never claim SAVED")
 	}
 }
+
+func TestSecretOutcome_AnAgentAskingForItsOwnSecretIsNotToldToEditItsApp(t *testing.T) {
+	b := &askUserBridge{hasSecret: func(u, a, k string) bool { return true }}
+	own := b.secretOutcome(harness.AskUserRequest{UserID: "u1", AppID: "shop", SecretKey: "STRIPE_API_KEY"}, "shop", approval.ResultApproved)
+	if !strings.HasPrefix(own, "SAVED") || strings.Contains(own, "reload_app") || strings.Contains(own, "app.yaml") {
+		t.Fatalf("an agent that cannot edit its app is told to: %q", own)
+	}
+	built := b.secretOutcome(harness.AskUserRequest{UserID: "u1", AppID: "builder", SecretKey: "STRIPE_API_KEY"}, "shop", approval.ResultApproved)
+	if !strings.Contains(built, "reload_app") {
+		t.Fatalf("the builder loses its next step: %q", built)
+	}
+}

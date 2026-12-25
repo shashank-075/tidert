@@ -37,6 +37,12 @@
 /runtime/Makefile                               @tidert/releases
 /runtime/Dockerfile                             @tidert/releases
 
+# The /v1 promise: applications in production depend on it (CONTRIBUTING.md#never-break-v1). What guards it changes
+# only with the lead maintainer's approval.
+/runtime/internal/transport/server/testdata/v1_surface.txt        @tidert/runtime-core @mbathe
+/runtime/internal/transport/server/apiv1_surface_contract_test.go @tidert/runtime-core @mbathe
+/runtime/internal/transport/server/apiv1_event_contract_test.go   @tidert/runtime-core @mbathe
+
 # Governance and licences: the lead maintainer.
 /GOVERNANCE.md                                  @mbathe
 /MAINTAINERS.md                                 @mbathe

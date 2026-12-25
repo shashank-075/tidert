@@ -185,7 +185,7 @@ agents:
       You are a helpful assistant with filesystem, shell, and HTTP tools.
 ```
 
-Install it with `tide install`, set its key with `tide secret set`, and talk to it. It reads, writes and fetches on its own; each shell command waits for your approval, and without the `approve` line it would be refused, as a high-risk tool. Extend with modules, skills, cron, RAG, channels, and more as you grow.
+Install it with `tide install`, set its key with `tide secret set`, and talk to it. It reads and searches files and calls web addresses on its own; writing, editing or deleting a file, a download and an upload wait for your approval, and so does each shell command, which without the `approve` line would be refused as a high-risk tool. Extend with modules, skills, cron, RAG, channels, and more as you grow.
 
 ## Configuration
 

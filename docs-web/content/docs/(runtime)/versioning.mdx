@@ -60,6 +60,46 @@ The public HTTP API (`/v1`) is described in [the API](/docs/api/api-index);
 other routes of the runtime are internal and may change between
 releases.
 
+## The `/v1` API
+
+Applications are built on `/v1`, so it does not break under them. For the
+lifetime of `/v1`:
+
+- **Nothing is removed or renamed.** A route, a request field, a response
+  field, an SSE event, an event field, an error code or a value a field
+  takes today stays, with the same name.
+- **Nothing changes type or meaning.** A field that holds a string keeps
+  holding a string, and a status that means "the turn ended" keeps meaning
+  it.
+- **A request that works keeps working.** No optional request field becomes
+  required, and no value accepted today is refused after an upgrade.
+
+### What can be added
+
+- New routes, new optional request fields and new response fields.
+- New SSE events, and new fields on existing events.
+- New error codes, and new values of a field that lists its values (a
+  `status`, a `kind`, a `code`).
+
+A client therefore ignores an event, a field or a value it does not know,
+and shows an unknown error code through its `message`. A client written
+this way keeps working across every `/v1` release.
+
+### When something has to break
+
+A change that would break a client goes into a new version, `/v2`, served
+next to `/v1`. `/v1` keeps working for at least 12 months after `/v2` is
+released, and the release notes announce its end date.
+
+What sits behind an experimental [feature gate](#feature-gates) is outside
+this promise; its page in the API says so.
+
+The build holds this promise. A test fails when a route or a field
+published in `/v1/openapi.json` is removed or renamed, and another when `/v1`
+sends an event or an event field that the
+[event reference](/docs/api/api-your-interface#4-render-each-sse-event) does
+not name.
+
 ## Root-level aliases
 
 Two flat root keys are still accepted directly - `modules:` and

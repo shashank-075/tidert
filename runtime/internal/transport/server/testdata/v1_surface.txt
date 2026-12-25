@@ -1,0 +1,228 @@
+field Approval.accept_files
+field Approval.action
+field Approval.allow_custom
+field Approval.allow_multiple
+field Approval.approve_label
+field Approval.call_id
+field Approval.card
+field Approval.choices
+field Approval.connector
+field Approval.content
+field Approval.created_at
+field Approval.default
+field Approval.deny_label
+field Approval.form
+field Approval.from
+field Approval.from_label
+field Approval.guard
+field Approval.help_url
+field Approval.id
+field Approval.kind
+field Approval.max_select
+field Approval.min_select
+field Approval.multiline
+field Approval.params
+field Approval.placeholder
+field Approval.question
+field Approval.reason
+field Approval.recommended
+field Approval.response_type
+field Approval.risk
+field Approval.secret_key
+field Approval.server
+field Approval.steps
+field Approval.timeout_ms
+field Approval.to
+field Approval.to_label
+field Approval.tool
+field Approval.turn_ended
+field Attachment.hash
+field Attachment.mime
+field Attachment.name
+field Attachment.size
+field Conversation.agent
+field Conversation.context_window
+field Conversation.created_at
+field Conversation.goal
+field Conversation.id
+field Conversation.last_seq
+field Conversation.model
+field Conversation.pending_approvals
+field Conversation.status
+field Conversation.title
+field Conversation.todos
+field Error.error
+field Error.error.code
+field Error.error.fields
+field Error.error.message
+field Error.error.retry_after_seconds
+field Error.error.retryable
+field Error.error.trace_id
+field Message.attachments
+field Message.client_message_id
+field Message.content
+field Message.created_at
+field Message.from
+field Message.from.agent
+field Message.from.conversation
+field Message.from.kind
+field Message.id
+field Message.parts
+field Message.role
+field Message.seq
+field Message.usage
+field MessagePart.accept_files
+field MessagePart.action
+field MessagePart.agent
+field MessagePart.allow_custom
+field MessagePart.allow_multiple
+field MessagePart.approve_label
+field MessagePart.call_id
+field MessagePart.card
+field MessagePart.choices
+field MessagePart.connector
+field MessagePart.content
+field MessagePart.conversation
+field MessagePart.created_at
+field MessagePart.current_tool
+field MessagePart.default
+field MessagePart.deny_label
+field MessagePart.diff
+field MessagePart.duration_ms
+field MessagePart.ended_at
+field MessagePart.error
+field MessagePart.files
+field MessagePart.form
+field MessagePart.guard
+field MessagePart.hash
+field MessagePart.help_url
+field MessagePart.id
+field MessagePart.input
+field MessagePart.intent
+field MessagePart.kind
+field MessagePart.max_select
+field MessagePart.mime
+field MessagePart.min_select
+field MessagePart.multiline
+field MessagePart.name
+field MessagePart.output
+field MessagePart.params
+field MessagePart.parent_run
+field MessagePart.placeholder
+field MessagePart.question
+field MessagePart.reason
+field MessagePart.recommended
+field MessagePart.resolved_at
+field MessagePart.response_type
+field MessagePart.result
+field MessagePart.run
+field MessagePart.secret_key
+field MessagePart.server
+field MessagePart.size
+field MessagePart.started_at
+field MessagePart.status
+field MessagePart.steps
+field MessagePart.task
+field MessagePart.text
+field MessagePart.tool
+field MessagePart.tool_calls
+field MessagePart.type
+field MessagePart.usage
+object Approval
+object Attachment
+object Conversation
+object Error
+object Message
+object MessagePart
+route DELETE /v1/agents/{agent}/connectors/{connector}
+route DELETE /v1/agents/{agent}/skills/{skill}
+route DELETE /v1/agents/{agent}/snippets/{snippet}
+route DELETE /v1/channels/{channel}/links/{sender}
+route DELETE /v1/conversations/{conversation}
+route DELETE /v1/conversations/{conversation}/queue/{entry}
+route DELETE /v1/conversations/{conversation}/replay
+route DELETE /v1/knowledge/{kb}/documents/{document}
+route DELETE /v1/plans/{plan}
+route DELETE /v1/users/{user}
+route GET /v1/agents
+route GET /v1/agents/lookup
+route GET /v1/agents/{agent}
+route GET /v1/agents/{agent}/connectors
+route GET /v1/agents/{agent}/docs
+route GET /v1/agents/{agent}/docs/{page}
+route GET /v1/agents/{agent}/icon
+route GET /v1/agents/{agent}/llms.txt
+route GET /v1/agents/{agent}/skills
+route GET /v1/agents/{agent}/skills/{skill}
+route GET /v1/agents/{agent}/snippets
+route GET /v1/channels/{channel}/links
+route GET /v1/channels/{channel}/links/{sender}
+route GET /v1/channels/{channel}/messages/{message}
+route GET /v1/conversations
+route GET /v1/conversations/{conversation}
+route GET /v1/conversations/{conversation}/agents
+route GET /v1/conversations/{conversation}/context
+route GET /v1/conversations/{conversation}/events
+route GET /v1/conversations/{conversation}/export
+route GET /v1/conversations/{conversation}/files
+route GET /v1/conversations/{conversation}/files/content
+route GET /v1/conversations/{conversation}/files/diff
+route GET /v1/conversations/{conversation}/files/history
+route GET /v1/conversations/{conversation}/memory
+route GET /v1/conversations/{conversation}/messages
+route GET /v1/conversations/{conversation}/pins
+route GET /v1/conversations/{conversation}/queue
+route GET /v1/conversations/{conversation}/replay
+route GET /v1/conversations/{conversation}/tasks
+route GET /v1/events
+route GET /v1/files/{hash}
+route GET /v1/knowledge
+route GET /v1/knowledge/{kb}/documents
+route GET /v1/llms.txt
+route GET /v1/me
+route GET /v1/openapi.json
+route GET /v1/plans
+route GET /v1/users
+route GET /v1/users/{user}
+route GET /v1/users/{user}/usage
+route GET /v1/workspace
+route GET /v1/workspace/files
+route GET /v1/workspace/files/content
+route PATCH /v1/conversations/{conversation}
+route PATCH /v1/me
+route POST /v1/agents/{agent}/connectors/{connector}/connect
+route POST /v1/agents/{agent}/functions/{function}
+route POST /v1/agents/{agent}/invoke
+route POST /v1/audio/transcriptions
+route POST /v1/channels/{channel}/link-codes
+route POST /v1/channels/{channel}/messages
+route POST /v1/channels/{channel}/turns
+route POST /v1/conversations
+route POST /v1/conversations/{conversation}/approvals/{approval}
+route POST /v1/conversations/{conversation}/cancel
+route POST /v1/conversations/{conversation}/compact
+route POST /v1/conversations/{conversation}/feedback
+route POST /v1/conversations/{conversation}/files/link
+route POST /v1/conversations/{conversation}/files/ops
+route POST /v1/conversations/{conversation}/files/review
+route POST /v1/conversations/{conversation}/fork
+route POST /v1/conversations/{conversation}/messages
+route POST /v1/conversations/{conversation}/pins
+route POST /v1/conversations/{conversation}/replay
+route POST /v1/conversations/{conversation}/replay/history
+route POST /v1/conversations/{conversation}/tasks/{task}/cancel
+route POST /v1/conversations/{conversation}/voice
+route POST /v1/files
+route POST /v1/knowledge/{kb}/documents
+route POST /v1/knowledge/{kb}/search
+route POST /v1/users/{user}/launch
+route POST /v1/users/{user}/sign-out
+route POST /v1/users/{user}/token
+route POST /v1/workspace/git-init
+route PUT /v1/agents/{agent}/skills/{skill}
+route PUT /v1/agents/{agent}/snippets/{snippet}
+route PUT /v1/channels/{channel}/links/{sender}
+route PUT /v1/conversations/{conversation}/files/content
+route PUT /v1/plans/{plan}
+route PUT /v1/users/{user}
+route PUT /v1/users/{user}/plan

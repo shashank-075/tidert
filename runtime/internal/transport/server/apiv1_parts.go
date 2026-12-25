@@ -277,6 +277,16 @@ func v1BuildApprovalView(a *sessionstore.ApprovalState, folder string) v1Approva
 			if fm, ok := a.Payload["form"]; ok {
 				ap.Form = fm
 			}
+			ap.MinSelect = v1IntOf(a.Payload["min_select"])
+			ap.MaxSelect = v1IntOf(a.Payload["max_select"])
+			ap.Default, _ = a.Payload["default"].(string)
+			ap.Placeholder, _ = a.Payload["placeholder"].(string)
+			ap.Multiline, _ = a.Payload["multiline"].(bool)
+			ap.AcceptFiles, _ = a.Payload["accept_files"].(bool)
+			ap.Connector, _ = a.Payload["connector"].(string)
+			ap.SecretKey, _ = a.Payload["secret_key"].(string)
+			ap.HelpURL, _ = a.Payload["help_url"].(string)
+			ap.targetApp, _ = a.Payload["app_id"].(string)
 		}
 		if a.Kind == "mode_switch" {
 			ap.From, _ = a.Payload["from"].(string)
@@ -687,6 +697,9 @@ func v1ToolPartOf(tc *sessionstore.ToolCallState, folder string, sessionRunning 
 	if tc.UnifiedDiff != "" {
 		part["diff"] = tc.UnifiedDiff
 	}
+	if len(tc.Files) > 0 {
+		part["files"] = tc.Files
+	}
 	if tc.Error != "" {
 		part["error"] = tc.Error
 	}
@@ -761,7 +774,46 @@ func v1ApprovalPartOf(ap *sessionstore.ApprovalState, folder string) map[string]
 	if view.Form != nil {
 		part["form"] = view.Form
 	}
+	if view.MinSelect > 0 {
+		part["min_select"] = view.MinSelect
+	}
+	if view.MaxSelect > 0 {
+		part["max_select"] = view.MaxSelect
+	}
+	if view.Default != "" {
+		part["default"] = view.Default
+	}
+	if view.Placeholder != "" {
+		part["placeholder"] = view.Placeholder
+	}
+	if view.Multiline {
+		part["multiline"] = true
+	}
+	if view.AcceptFiles {
+		part["accept_files"] = true
+	}
+	if view.Connector != "" {
+		part["connector"] = view.Connector
+	}
+	if view.SecretKey != "" {
+		part["secret_key"] = view.SecretKey
+	}
+	if view.HelpURL != "" {
+		part["help_url"] = view.HelpURL
+	}
 	return part
+}
+
+func v1IntOf(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	}
+	return 0
 }
 
 func v1SubagentPartOf(c sessionstore.ChildAgent) map[string]any {

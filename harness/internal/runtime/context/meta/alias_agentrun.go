@@ -11,6 +11,7 @@ type AgentSnapshot = harness.AgentSnapshot
 type AgentSpawnRequest = harness.AgentSpawnRequest
 type AskUserBridge = harness.AskUserBridge
 type AskUserRequest = harness.AskUserRequest
+type AskUserOutcome = harness.AskUserOutcome
 type BackgroundManager = harness.BackgroundManager
 type BackgroundStatus = harness.BackgroundStatus
 type ClientToolBridge = harness.ClientToolBridge

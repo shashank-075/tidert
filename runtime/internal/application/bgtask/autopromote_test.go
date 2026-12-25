@@ -196,3 +196,15 @@ func TestPromote_ForcedBackgroundBypassesAllowlist(t *testing.T) {
 		t.Fatalf("expected promotion handoff, got %q", partsText(out))
 	}
 }
+
+func TestPromote_DurationIsTheCommandsOwnTime(t *testing.T) {
+	fd := &fakeDispatcher{bashFn: func(ctx context.Context) harness.ToolOutcome {
+		time.Sleep(30 * time.Millisecond)
+		return okOutcome("ok")
+	}}
+	pd := NewPromotingDispatcher(fd, newTestManager(fd), 500*time.Millisecond)
+	out := pd.Dispatch(context.Background(), harness.ToolInvocation{Name: "bash.run", SessionID: "s1"})
+	if out.DurationMs < 30 || out.DurationMs > 400 {
+		t.Fatalf("a command that ran 30ms reports %dms; 0 lets the engine count the time before the call, an approval wait included", out.DurationMs)
+	}
+}

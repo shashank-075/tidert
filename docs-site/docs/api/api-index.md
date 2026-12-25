@@ -24,7 +24,7 @@ Every running TideRT instance serves live specifications of its `/v1` surface:
 
 | Endpoint | Auth | Purpose |
 | --- | --- | --- |
-| `GET /v1/openapi.json` | None | Complete OpenAPI 3.1.0 specification for every `/v1` route. |
+| `GET /v1/openapi.json` | None | OpenAPI 3.1.0 list of every `/v1` route, with the shared objects (`Conversation`, `Message`, `Approval`, `Error`...). Request and response bodies of each route are described in these pages. |
 | `GET /v1/llms.txt` | None | Concise integration guide and endpoint map for coding agents. |
 | `GET /v1/agents/{agent}/llms.txt` | Bearer token | Integration guide compiled from one agent's `app.yaml` (its greeting, quick prompts, slash commands, client tools, attachments, and features). |
 

@@ -774,7 +774,6 @@ func TestV1_WorkdirModesReasoningEffortAndLiveProgress(t *testing.T) {
 		`"status":"streaming"`,
 		`"detail":"main.go"`,
 		`"live_tokens":64`,
-		`"patching main.go"`,
 		`"live_tokens":28`,
 		`--- a/main.go`,
 		"event: turn.retry",

@@ -41,11 +41,11 @@ func TestEmitToolCallStreamDeltas_NameThenGrowingTokens(t *testing.T) {
 
 	e.emitToolCallStreamDeltas(context.Background(), tr, in, live, []llm.ChatToolCallDelta{
 		{Index: 0, ID: "call_1", Name: "filesystem.write", ArgsChars: 8, Args: `{"path":`},
-	}, 12, "gpt-4o")
+	}, 12, "gpt-4o", nil)
 
 	e.emitToolCallStreamDeltas(context.Background(), tr, in, live, []llm.ChatToolCallDelta{
 		{Index: 0, ArgsChars: 400, Args: strings.Repeat("a word ", 60)},
-	}, 120, "gpt-4o")
+	}, 120, "gpt-4o", nil)
 
 	cap.mu.Lock()
 	defer cap.mu.Unlock()
@@ -76,8 +76,23 @@ func TestEmitToolCallStreamDeltas_NoEmitUntilID(t *testing.T) {
 	live := map[int]*liveToolCall{}
 	e.emitToolCallStreamDeltas(context.Background(), &turn.Turn{ID: "c"},
 		TurnInput{SessionID: "s", AppID: "a"}, live,
-		[]llm.ChatToolCallDelta{{Index: 0, ArgsChars: 50}}, 12, "gpt-4o")
+		[]llm.ChatToolCallDelta{{Index: 0, ArgsChars: 50}}, 12, "gpt-4o", nil)
 	if len(cap.events) != 0 {
 		t.Fatalf("must not emit before the call id is known, got %d", len(cap.events))
+	}
+}
+
+func TestEmitToolCallStreamDeltas_TheStreamingNameIsTheOneTheCallGets(t *testing.T) {
+	offered := []llm.ToolSpec{{Name: "filesystem__write"}, {Name: "echo", Canonical: "mcp_everything.echo"}}
+	for wire, want := range map[string]string{"filesystem__write": "filesystem.write", "echo": "mcp_everything.echo"} {
+		cap := &capturingSessions{}
+		e := &Engine{Sessions: cap}
+		e.emitToolCallStreamDeltas(context.Background(), &turn.Turn{ID: "c"}, TurnInput{SessionID: "s", AppID: "a"},
+			map[int]*liveToolCall{}, []llm.ChatToolCallDelta{{Index: 0, ID: "call_1", Name: wire, ArgsChars: 2, Args: "{}"}}, 1, "gpt-4o", offered)
+		calls := []llm.ChatToolCall{{Name: wire}}
+		canonicalizeToolCallNames(calls, offered)
+		if len(cap.events) != 1 || cap.events[0].Tool.Name != want || calls[0].Name != want {
+			t.Fatalf("%s: streaming %+v, call %q, want %q", wire, cap.events, calls[0].Name, want)
+		}
 	}
 }

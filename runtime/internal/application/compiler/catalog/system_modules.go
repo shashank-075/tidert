@@ -169,7 +169,7 @@ func systemModuleManifests() []module.Manifest {
 		boolp("multiline", "The text answer spans multiple lines."),
 		boolp("accept_files", "The user may answer with photos or files (a product photo, a price list): their screen offers to attach them, and they land in attachments/. Set it only when such an answer makes sense."),
 		askForm,
-		nump("timeout", "Seconds to wait for an answer (0 = default 300s)."),
+		nump("timeout", "Seconds to wait for an answer (0 = default 3600s, one hour)."),
 	)
 	askUser.ToolPrompt = askUserToolPrompt
 	return []module.Manifest{

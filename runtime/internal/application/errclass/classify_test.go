@@ -99,3 +99,20 @@ func TestClassify_AMissingModelKeyIsAConfigurationErrorNotARetry(t *testing.T) {
 		}
 	}
 }
+
+func TestClassify_AProviderThatCannotBeReachedIsANetworkErrorSaidPlainly(t *testing.T) {
+	for _, raw := range []string{
+		"runtime: llm chat (iter 0): stream: provider error: rpc error: code = Unavailable desc = bifrost: failed to execute HTTP request to provider API",
+		"failed to execute HTTP request to provider API",
+		"circuit breaker open for provider vllm",
+	} {
+		info := Classify(errors.New(raw))
+		if info.Code != "network_error" || !info.Retry || info.Error != "Network error connecting to the AI provider." {
+			t.Errorf("%q: %+v", raw, info)
+		}
+	}
+	info := Classify(errors.New("runtime: llm chat (iter 3): stream: provider error: rpc error: code = Internal desc = bifrost: the upstream said no"))
+	if info.Error != "the upstream said no" {
+		t.Errorf("the runtime's own framing reaches the person: %q", info.Error)
+	}
+}

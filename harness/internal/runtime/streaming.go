@@ -240,7 +240,7 @@ func (e *Engine) callLLM(
 					toolArgsBuilder.WriteString(chunk.ToolCallDeltas[i].Args)
 				}
 				liveOut = liveOutOf()
-				e.emitToolCallStreamDeltas(ctx, tr, in, liveTools, chunk.ToolCallDeltas, liveOut, req.Model)
+				e.emitToolCallStreamDeltas(ctx, tr, in, liveTools, chunk.ToolCallDeltas, liveOut, req.Model, req.Tools)
 			}
 			if len(chunk.ToolCalls) > 0 {
 				emitReasoningEnd()
@@ -322,7 +322,7 @@ const streamToolEmitChars = 256
 
 func (e *Engine) emitToolCallStreamDeltas(
 	ctx context.Context, tr *turn.Turn, in TurnInput,
-	live map[int]*liveToolCall, deltas []llm.ChatToolCallDelta, liveOut int, model string,
+	live map[int]*liveToolCall, deltas []llm.ChatToolCallDelta, liveOut int, model string, offered []llm.ToolSpec,
 ) {
 	for i := range deltas {
 		d := &deltas[i]
@@ -335,7 +335,9 @@ func (e *Engine) emitToolCallStreamDeltas(
 			lt.id = d.ID
 		}
 		if d.Name != "" {
-			lt.name = d.Name
+			named := []llm.ChatToolCall{{Name: d.Name}}
+			canonicalizeToolCallNames(named, offered)
+			lt.name = named[0].Name
 		}
 		lt.argChars += d.ArgsChars
 		lt.args.WriteString(d.Args)

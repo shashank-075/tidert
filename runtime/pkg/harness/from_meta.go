@@ -226,6 +226,13 @@ type AskUserBridge interface {
 	Ask(ctx context.Context, req AskUserRequest) (string, error)
 }
 
+type AskUserOutcome struct {
+	Status  string
+	Message string
+}
+
+func (u AskUserOutcome) Error() string { return u.Message }
+
 type AskUserRequest struct {
 	SessionID     string
 	AppID         string

@@ -24,7 +24,9 @@ Injection depends on tool_injection mode:
 
 | Tool | When |
 |------|------|
-| `ask_user` | Ask-user enabled for the app/agent |
+| `ask_user` | The app grants it: `- { module: context_builder, tools: [ask_user] }` under `tools.capabilities.grant` (or the whole module, with no `tools`). See [Question](/docs/api/api-your-interface#question-kind-question). |
+| `request_connection` | The app names it in the grant: `tools: [request_connection]` (granting the whole module does not give it). Asks the user to connect a connector declared in the app; see [Connect a service](/docs/api/api-your-interface#connect-a-service-response_type-connect). |
+| `request_secret` | The app names it in the grant: `tools: [request_secret]` (granting the whole module does not give it). Asks the user for a key, stored without passing through the conversation; see [Give a secret](/docs/api/api-your-interface#give-a-secret-response_type-secret). |
 | `use_skill` | Skills enabled |
 | Memory tools | Memory enabled |
 | `agent` + `kv` | Agent spawn enabled |

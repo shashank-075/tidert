@@ -133,13 +133,37 @@ If a turn is already running on the conversation, a non-streaming send queues
 the message (`queued: true`); with `stream: true`, the stream stays attached
 until that queued turn executes and settles.
 
+The answer names the message it recorded:
+
+```json
+{
+  "conversation": "8c99531c-...",
+  "status": "running",
+  "message": {
+    "id": "0",
+    "role": "user",
+    "queued": true,
+    "client_message_id": "3dd366d5-...",
+    "queue_id": "9e270476-...",
+    "position": 1
+  }
+}
+```
+
+`client_message_id` is yours, or the one the runtime made when you sent none.
+A queued message has `id: "0"`: it has no place in the conversation until its
+turn starts. `queue_id` is the entry to cancel it with
+(`DELETE /v1/conversations/{id}/queue/{queue_id}`), and `position` its place
+in the queue, 1 being next.
+
 ## Read messages and assembled UI parts (`GET /v1/conversations/{id}/messages`)
 
 By default, `GET /v1/conversations/{id}/messages` returns flat `{ id, seq, role, content, attachments, from, created_at }`
 entries, oldest first (`after=<message_id>`, `limit=1..100`, 50 by default).
 `attachments` (`hash`, `mime`, `size`, `name`) appears on a message that
 carries files, and a message of files alone is listed with `content: ""`.
-`client_message_id` appears on a user message sent with one, so an interface
+`client_message_id` appears on every user message, yours or one the runtime
+made when you sent none, so an interface
 that reloads after a lost connection knows which of its pending bubbles were
 recorded; it is the same with `include=parts`.
 
@@ -218,7 +242,19 @@ curl "https://agents.example.com/v1/conversations/34428ad3-.../messages?include=
 ```
 
 Every `parts[]` item has a `type` discriminator: `thinking`, `tool`,
-`subagent`, `approval`, `text`, or `attachment`. Each `role: "user"` item also
+`subagent`, `approval`, `text`, or `attachment`. A field without a value is
+left out, and a field not listed here may be added later: ignore it.
+
+| `type` | Fields |
+| --- | --- |
+| `text` | `text` |
+| `thinking` | `text`, the model's reasoning |
+| `attachment` | `hash`, `name`, `mime`, `size`: a file the user sent, downloaded with `GET /v1/files/{hash}?conversation={id}` |
+| `tool` | `id` (the call id, the same as on `tool.call` and `tool.result`), `name`, `tool`, `server`, `intent`, `status`, `input`, `output`, `result`, `diff`, `files`, `error`, `duration_ms`, `started_at`, `ended_at`. `status` is `streaming` while the model writes the call, `pending` while it runs, then `completed` or `errored`; a call still open when its turn ended reads `cancelled`. `files` lists the files the tool gave the user, as on `tool.result`. |
+| `approval` | the fields of [`approval.requested`](./api-your-interface.md#4-render-each-sse-event) it was made from (`id`, `kind`, `action`, `tool`, `server`, `call_id`, `params`, `card`, `guard`, `reason`, `question`, `response_type`, `content`, `steps`, `approve_label`, `deny_label`, `choices`, `recommended`, `allow_multiple`, `allow_custom`, `form`), plus `status`, `created_at` and `resolved_at` |
+| `subagent` | the fields of a [sub-agent run](#sub-agents): `run`, `agent`, `conversation`, `parent_run`, `status`, `task`, `result`, `error`, `current_tool`, `tool_calls`, `duration_ms`, `usage`, `started_at`, `ended_at` |
+
+Each `role: "user"` item also
 includes aggregated per-turn `usage` (`input_tokens`, `output_tokens`,
 `llm_calls`, plus optional `reasoning_tokens` and `cache_read_tokens`) covering
 all model calls executed during that turn, while `context_window` reports the
@@ -274,6 +310,7 @@ POST /v1/conversations/{id}/approvals/{approval}
 | `reason` | Optional text explanation passed back to the agent (for rejections or manual notes). |
 | `answer` | Convenience field for `kind: "question"` approvals (string answer chosen or typed by the user, or user-edited Markdown plan document when `response_type: "plan"`). |
 | `mode` | Optional target mode ID from `interface.modes` (accepted on `response_type: "plan"` approvals to switch mode — for example from `"plan"` to `"build"` — and resume execution atomically; `422` on non-plan approvals). |
+| `secret` | The value a question with `response_type: "secret"` asks for. It is stored for the conversation's user and never recorded in the conversation; required to approve that question and refused on any other. See [Give a secret](./api-your-interface.md#give-a-secret-response_type-secret). |
 | `output` | Convenience field for `kind: "client_tool"` approvals (arbitrary JSON value or string returned to the agent as the tool result). |
 | `error` | Convenience field for `kind: "client_tool"` failures (implies `decision: "deny"` with `error` passed back as `reason`). |
 | `wait` | `0` to `100` seconds to wait for the resumed turn when `stream` is `false`. |

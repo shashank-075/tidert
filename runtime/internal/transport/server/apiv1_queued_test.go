@@ -80,3 +80,26 @@ func TestAPIv1_ACancelledQueuedMessageStopsTheWait(t *testing.T) {
 		t.Fatalf("a cancelled message has no answer to wait for: %v after %v", out, time.Since(start))
 	}
 }
+
+func TestAPIv1_AQueuedMessageNamesItsQueueEntry(t *testing.T) {
+	_, bus, _, _, cleanup := setupBridge(t)
+	defer cleanup()
+	d := signingTestDaemon()
+	d.sessionStore = bus
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventMessageQueued, CorrelationID: "c1", Queue: &sessionstore.QueuePayload{ID: "q1", CorrelationID: "c1", Message: "first", Status: "queued", Position: 1}},
+		{Type: sessionstore.EventMessageQueued, CorrelationID: "c2", Queue: &sessionstore.QueuePayload{ID: "q2", CorrelationID: "c2", Message: "second", Status: "queued", Position: 2}},
+	} {
+		ev.SessionID, ev.AppID, ev.UserID = "queued-2", "app", "anna"
+		if _, err := d.sessionStore.AppendDurable(context.Background(), ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry, ok := d.v1QueueEntryOf("queued-2", "c2")
+	if !ok || entry.ID != "q2" || entry.Position != 2 {
+		t.Fatalf("the sender gets the id it cancels with and its place: %+v %v", entry, ok)
+	}
+	if _, ok := d.v1QueueEntryOf("queued-2", "c3"); ok {
+		t.Fatal("a message that is not queued has no entry")
+	}
+}

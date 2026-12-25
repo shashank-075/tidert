@@ -46,7 +46,7 @@ POST /v1/conversations/{id}/messages            internal/transport/server/apiv1_
                  └─ events published            → GET /v1/events, /v1/conversations/{id}/events (SSE)
 ```
 
-1. **The API.** `/v1/*` is the public API (`internal/transport/server/apiv1_*.go`). It checks the caller's token and scopes (`apiv1_scopes.go`), then hands the message to the session handlers that the dashboard and the CLI also use.
+1. **The API.** `/v1/*` is the public API (`internal/transport/server/apiv1_*.go`). Applications in production depend on it: a change only adds, never removes or renames ([Never break /v1](../CONTRIBUTING.md#never-break-v1)). It checks the caller's token and scopes (`apiv1_scopes.go`), then hands the message to the session handlers that the dashboard and the CLI also use.
 2. **The turn.** The engine loads the compiled app, the session state and the agent, then loops: call the model, run the tools it asks for, feed the results back, until the agent answers or stops.
 3. **Tools.** Every tool call goes through one dispatcher: policy, approvals, constraints, middleware, then the module. A tool declared with an approval pauses the turn; the turn resumes when the user decides (`POST /v1/conversations/{id}/approvals/{id}`).
 4. **Events.** Everything the turn does is written to the session's event log and published. Clients follow it over SSE and resume after a reconnection from the last event id they saw.

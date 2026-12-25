@@ -132,11 +132,6 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		if t.Detail != "" {
 			out["detail"] = t.Detail
 		}
-		if text := v1PartsText(t.Parts); text != "" {
-			out["output"] = text
-		} else if s, ok := t.Output.(string); ok && s != "" {
-			out["output"] = s
-		}
 		if t.LiveTokens > 0 {
 			out["live_tokens"] = t.LiveTokens
 		}
@@ -189,7 +184,7 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		}
 		if a.Kind == "question" {
 			out["question"] = a.Reason
-			for _, k := range []string{"response_type", "content", "steps", "approve_label", "deny_label", "choices", "recommended", "allow_multiple", "allow_custom", "default", "placeholder", "multiline", "form"} {
+			for _, k := range []string{"response_type", "content", "steps", "approve_label", "deny_label", "choices", "recommended", "allow_multiple", "allow_custom", "min_select", "max_select", "default", "placeholder", "multiline", "accept_files", "connector", "secret_key", "help_url", "form"} {
 				if v, ok := a.Payload[k]; ok {
 					out[k] = v
 				}

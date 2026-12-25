@@ -79,6 +79,39 @@ The maintainer on triage duty gives every new issue and pull request a first ans
   goes through the public API. Run it with
   `make -C runtime build && cd runtime && TIDE_E2E_BIN=$PWD/bin go test -tags e2e ./e2e/`.
 
+## Never break /v1
+
+`/v1` is the API that applications in production are built on. A field renamed,
+an event removed or a value that changes meaning breaks those applications the
+day they upgrade, with no warning, for users who did nothing wrong. So every
+change to `/v1` keeps what is there and only adds
+([the promise](docs-site/docs/versioning.md#the-v1-api)):
+
+- Never remove or rename a route, a request or response field, an SSE event or
+  one of its fields, an error code, or a value a field takes.
+- Never change a field's type or meaning, and never make an optional request
+  field required or refuse a value accepted today.
+- Add instead: a new route, an optional request field, a response field, an
+  event, an event field, an error code or a value.
+- Document every addition in `docs-site/docs/api/` in the same pull request: a
+  developer who has only the docs must not have to guess.
+- A change that has to break goes to `/v2`, through an RFC
+  ([GOVERNANCE.md](GOVERNANCE.md#6-how-decisions-are-made)); `/v1` keeps
+  working next to it.
+
+The build holds this. In `runtime/internal/transport/server/`:
+
+| Test | Fails when |
+|---|---|
+| `apiv1_surface_contract_test.go` | a route or a field of `/v1/openapi.json` listed in `testdata/v1_surface.txt` is gone, or a new one is not listed; or a message part or an approval carries a field the spec lacks |
+| `apiv1_event_contract_test.go` | `/v1` sends an event or an event field that the [event reference](docs-site/docs/api/api-your-interface.md#4-render-each-sse-event) does not name, or the reference names one that is no longer sent |
+
+When one of them fails, fix the code, never the test: put back what was
+removed, or document what was added and then add its line to
+`testdata/v1_surface.txt`. Deleting a line of that file is a breaking change,
+and a reviewer refuses it. A change to that file or to the two tests needs the
+lead maintainer's approval ([.github/CODEOWNERS](.github/CODEOWNERS)).
+
 ## Adding a /v1 route
 
 Every route under `/v1` has one rule in `v1Rights`

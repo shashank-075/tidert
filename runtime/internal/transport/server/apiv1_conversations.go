@@ -94,6 +94,15 @@ type v1Approval struct {
 	Recommended   string         `json:"recommended,omitempty"`
 	AllowMultiple *bool          `json:"allow_multiple,omitempty"`
 	AllowCustom   *bool          `json:"allow_custom,omitempty"`
+	MinSelect     int            `json:"min_select,omitempty"`
+	MaxSelect     int            `json:"max_select,omitempty"`
+	Default       string         `json:"default,omitempty"`
+	Placeholder   string         `json:"placeholder,omitempty"`
+	Multiline     bool           `json:"multiline,omitempty"`
+	AcceptFiles   bool           `json:"accept_files,omitempty"`
+	Connector     string         `json:"connector,omitempty"`
+	SecretKey     string         `json:"secret_key,omitempty"`
+	HelpURL       string         `json:"help_url,omitempty"`
 	Form          any            `json:"form,omitempty"`
 	From          string         `json:"from,omitempty"`
 	To            string         `json:"to,omitempty"`
@@ -105,6 +114,7 @@ type v1Approval struct {
 	TurnEnded bool `json:"turn_ended,omitempty"`
 
 	requestSeq uint64
+	targetApp  string
 }
 
 // v1WaitedFor leaves out the approvals that an earlier turn asked for and stopped waiting on: what came after seq does
@@ -589,6 +599,21 @@ func (d *Daemon) v1TakenUp(sid, clientID string) uint64 {
 	}
 	seq, _ := st.SeenClientMessage(clientID)
 	return seq
+}
+
+func (d *Daemon) v1QueueEntryOf(sid, clientID string) (sessionstore.QueueEntry, bool) {
+	st, err := d.sessionStore.State(sid)
+	if err != nil {
+		return sessionstore.QueueEntry{}, false
+	}
+	st.RLock()
+	defer st.RUnlock()
+	for _, e := range st.Queue {
+		if e.Status == "queued" && e.CorrelationID == clientID {
+			return e, true
+		}
+	}
+	return sessionstore.QueueEntry{}, false
 }
 
 func (d *Daemon) v1Queued(sid, clientID string) bool {
@@ -1159,9 +1184,12 @@ func (d *Daemon) v1PostWithOpts(r *http.Request, sid, agent, content string, opt
 	if sent.Idempotent {
 		d.v1CloseCutTurn(r.Context(), agent, sid, userIDOf(r.Context()), sent.Seq)
 	}
-	msgView := map[string]any{"id": strconv.FormatUint(sent.Seq, 10), "role": "user", "queued": sent.Status == "queued"}
-	if opts.ClientMessageID != "" {
-		msgView["client_message_id"] = opts.ClientMessageID
+	msgView := map[string]any{"id": strconv.FormatUint(sent.Seq, 10), "role": "user", "queued": sent.Status == "queued", "client_message_id": cid}
+	if sent.Status == "queued" {
+		if entry, ok := d.v1QueueEntryOf(sid, cid); ok {
+			msgView["queue_id"] = entry.ID
+			msgView["position"] = entry.Position
+		}
 	}
 	out := map[string]any{"message": msgView}
 	queuedID := ""
@@ -1479,6 +1507,7 @@ type v1DecisionReq struct {
 	Answer   *string `json:"answer"`
 	Output   any     `json:"output"`
 	Error    string  `json:"error"`
+	Secret   *string `json:"secret"`
 	Mode     string  `json:"mode"`
 	Wait     int     `json:"wait"`
 	Stream   bool    `json:"stream"`
@@ -1502,6 +1531,8 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		} else if req.Error != "" {
 			decision = "deny"
 			reason = req.Error
+		} else if req.Secret != nil {
+			decision = "approve"
 		}
 	}
 	if reason == "" && req.Answer != nil {
@@ -1604,6 +1635,47 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "mode", "only a plan approval switches modes")
 		return
 	}
+	if req.Secret != nil && target.ResponseType != "secret" {
+		v1Invalid(w, r, "secret", "only on a question with response_type secret")
+		return
+	}
+	if target.ResponseType == "secret" && decision != "deny" {
+		if req.Answer != nil {
+			v1Invalid(w, r, "answer", "send the value in secret: an answer is recorded in the conversation")
+			return
+		}
+		if req.Secret == nil || strings.TrimSpace(*req.Secret) == "" {
+			v1Invalid(w, r, "secret", "the value to store, required to approve a question with response_type secret")
+			return
+		}
+		if len(*req.Secret) > v1MaxSecret {
+			v1Invalid(w, r, "secret", "at most "+strconv.Itoa(v1MaxSecret)+" bytes")
+			return
+		}
+		app := target.targetApp
+		if app == "" {
+			app = agent
+		}
+		uid, _, err := d.sessionOwnerApp(sid)
+		if err != nil || uid == "" {
+			v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "conversation_not_found", Message: "no conversation with this id for this key"})
+			return
+		}
+		d.ensureSecretStore().set(uid, app, target.SecretKey, *req.Secret)
+		d.repushChannelTriggers(app, uid, bearerToken(r))
+		reason = ""
+	}
+	if target.ResponseType == "connect" && decision != "deny" {
+		app := target.targetApp
+		if app == "" {
+			app = agent
+		}
+		if declared, connected := d.v1ConnectorConnected(r, app, target.Connector); declared && !connected {
+			v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "connector_not_connected",
+				Message: "connect " + target.Connector + " first with POST /v1/agents/" + app + "/connectors/" + target.Connector + "/connect, then approve"})
+			return
+		}
+	}
 	internalAction := decision
 	if decision == "approve_always" {
 		internalAction = "approved_always"
@@ -1687,4 +1759,18 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	v1OK(w, http.StatusOK, out)
+}
+
+const v1MaxSecret = 16384
+
+func (d *Daemon) v1ConnectorConnected(r *http.Request, appID, connector string) (declared, connected bool) {
+	sc, ok := d.mcpServers(appID)[connector]
+	if !ok || !sc.Auth.PerUser() {
+		return false, false
+	}
+	if d.mcpOAuth == nil {
+		return true, false
+	}
+	provider := d.mcpOAuth.ProviderKeyResolved(r.Context(), sc.Auth, appID, connector)
+	return true, d.mcpOAuth.HasValidToken(r.Context(), v1Caller(v1PrincipalOf(r.Context())), provider)
 }

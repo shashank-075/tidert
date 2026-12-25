@@ -801,3 +801,18 @@ func TestCallApp_NoCaller(t *testing.T) {
 		t.Errorf("no caller should error")
 	}
 }
+
+func TestAskUser_ASkippedOrUnansweredQuestionIsNeverReadAsAPick(t *testing.T) {
+	for _, status := range []string{"skipped", "pending"} {
+		msg := "The user did not answer, they may later, so wait."
+		d := &meta.MetaDispatcher{AskUser: &fakeAskUser{err: meta.AskUserOutcome{Status: status, Message: msg}}}
+		out := d.Dispatch(context.Background(), runtime.ToolInvocation{
+			Name: "context_builder.ask_user",
+			Args: map[string]any{"question": "Pick two", "choices": []any{"a", "b", "c"}, "allow_multiple": true},
+		})
+		body := decodeJSONOutcome(t, out)
+		if body["status"] != status || body["user_response"] != msg || body["raw_response"] != nil {
+			t.Errorf("%s: the agent reads it as an answer: %+v", status, body)
+		}
+	}
+}
