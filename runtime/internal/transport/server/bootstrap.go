@@ -352,6 +352,7 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 		CORSOrigins:     cfg.Server.CORSOrigins,
 		ProjectOrigin:   projectOrigin,
 		Middlewares: []func(nethttp.Handler) nethttp.Handler{
+			localHostGuard(cfg),
 			httplimit.Middleware(ipLimiter, clientIP),
 		},
 	}, logger)

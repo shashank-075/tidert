@@ -186,6 +186,7 @@ func (d *Daemon) v1AddKnowledgeDocument(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	innerReq.RemoteAddr = r.RemoteAddr
+	innerReq.Host = r.Host
 	innerReq.Header.Set("Authorization", "Bearer "+v1PrincipalOf(r.Context()).bearer)
 	innerReq.Header.Set("Content-Type", mw.FormDataContentType())
 	innerReq.Header.Set("X-Request-Id", v1TraceOf(r.Context()))

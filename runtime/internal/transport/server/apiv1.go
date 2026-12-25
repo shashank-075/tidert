@@ -689,6 +689,7 @@ func (d *Daemon) v1Call(r *http.Request, method, path string, query url.Values, 
 		return v1Reply{Status: http.StatusInternalServerError}
 	}
 	req.RemoteAddr = r.RemoteAddr
+	req.Host = r.Host
 	req.Header.Set("Authorization", "Bearer "+v1PrincipalOf(r.Context()).bearer)
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
