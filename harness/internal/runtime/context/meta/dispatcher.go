@@ -11,6 +11,7 @@ import (
 	"github.com/tidert/tidert/harness/internal/runtime"
 	"github.com/tidert/tidert/harness/internal/runtime/context/index"
 	"github.com/tidert/tidert/harness/internal/runtime/context/injection"
+	"github.com/tidert/tidert/runtime/pkg/exactjson"
 	"github.com/tidert/tidert/runtime/pkg/harness/jsonrepair"
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 	"github.com/tidert/tidert/runtime/pkg/harness/toolname"
@@ -743,14 +744,12 @@ func coerceParams(v any) (map[string]any, error) {
 		if s == "" {
 			return nil, nil
 		}
-		var m map[string]any
-		err := json.Unmarshal([]byte(s), &m)
+		m, err := exactjson.Object([]byte(s))
 		if err == nil {
 			return m, nil
 		}
 		if repaired := jsonrepair.Strings(s); repaired != s {
-			var rm map[string]any
-			if json.Unmarshal([]byte(repaired), &rm) == nil {
+			if rm, err := exactjson.Object([]byte(repaired)); err == nil {
 				return rm, nil
 			}
 		}

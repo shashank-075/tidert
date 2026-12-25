@@ -59,6 +59,8 @@ func fixArgType(args map[string]any, errMsg string) bool {
 		switch t := v.(type) {
 		case float64:
 			parent[key] = strconv.FormatFloat(t, 'f', -1, 64)
+		case json.Number:
+			parent[key] = t.String()
 		case bool:
 			parent[key] = strconv.FormatBool(t)
 		default:

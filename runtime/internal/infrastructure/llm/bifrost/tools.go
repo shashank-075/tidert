@@ -9,6 +9,7 @@ import (
 
 	"github.com/tidert/tidert/runtime/internal/infrastructure/llm"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/llm/jsonrepair"
+	"github.com/tidert/tidert/runtime/pkg/exactjson"
 )
 
 func buildBifrostTools(specs []llm.ToolSpec, encoded bool) []schemas.ChatTool {
@@ -144,19 +145,18 @@ func decodeArgs(s string) map[string]any {
 	if s == "" || s == "{}" {
 		return nil
 	}
-	var out map[string]any
-	if err := json.Unmarshal([]byte(s), &out); err == nil {
+	if out, err := exactjson.Object([]byte(s)); err == nil {
 		return out
 	}
-	var arr []any
-	if err := json.Unmarshal([]byte(s), &arr); err == nil {
-		return map[string]any{llm.ArgsArrayKey: arr}
+	if v, err := exactjson.Value([]byte(s)); err == nil {
+		if arr, ok := v.([]any); ok {
+			return map[string]any{llm.ArgsArrayKey: arr}
+		}
 	}
 	// Models that double-encode a shell command break the whole arg JSON; a
 	// lenient repair rescues it instead of silently dropping every argument.
 	if repaired := jsonrepair.Strings(s); repaired != s {
-		var rm map[string]any
-		if json.Unmarshal([]byte(repaired), &rm) == nil {
+		if rm, err := exactjson.Object([]byte(repaired)); err == nil {
 			return rm
 		}
 	}

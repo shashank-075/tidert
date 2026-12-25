@@ -65,6 +65,9 @@ type AuthResolver interface {
 type InvokeResponse struct {
 	Result tool.Result `json:"result"`
 
+	// Parts are the images and other media of the result, which tool.Result leaves out of its JSON.
+	Parts []ResultPart `json:"parts,omitempty"`
+
 	RequestID string `json:"request_id,omitempty"`
 
 	DurationMs int64 `json:"duration_ms,omitempty"`
@@ -94,4 +97,31 @@ type ToolsResponse struct {
 	ModuleID string      `json:"module_id"`
 	Tools    []tool.Spec `json:"tools"`
 	WorkerID string      `json:"worker_id,omitempty"`
+}
+
+type ResultPart struct {
+	tool.OutputPart
+	Data []byte `json:"data,omitempty"`
+}
+
+// NewInvokeResponse carries a result with its media.
+func NewInvokeResponse(res tool.Result) *InvokeResponse {
+	out := &InvokeResponse{Result: res}
+	for _, p := range res.OutputParts {
+		out.Parts = append(out.Parts, ResultPart{OutputPart: p, Data: p.Bytes})
+	}
+	return out
+}
+
+// ToolResult is the result as the module gave it.
+func (r *InvokeResponse) ToolResult() tool.Result {
+	res := r.Result
+	if len(res.OutputParts) > 0 {
+		return res
+	}
+	for _, p := range r.Parts {
+		p.Bytes = p.Data
+		res.OutputParts = append(res.OutputParts, p.OutputPart)
+	}
+	return res
 }

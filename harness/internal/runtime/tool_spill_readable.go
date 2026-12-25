@@ -26,15 +26,29 @@ func canReadSpilledFiles(specs ...[]llm.ToolSpec) bool {
 	return false
 }
 
+// boundOversizedToolResult bounds the text of a result. Its images and files stay beside it.
 func boundOversizedToolResult(workdir, callID, toolName string, parts []sessionstore.MessagePart, readable bool) ([]sessionstore.MessagePart, bool) {
+	var text, media []sessionstore.MessagePart
+	for _, p := range parts {
+		if p.Type == "" || p.Type == sessionstore.PartTypeText {
+			text = append(text, p)
+		} else {
+			media = append(media, p)
+		}
+	}
+	bounded, changed := boundText(workdir, callID, toolName, text, readable)
+	if !changed {
+		return parts, false
+	}
+	return append(bounded, media...), true
+}
+
+func boundText(workdir, callID, toolName string, parts []sessionstore.MessagePart, readable bool) ([]sessionstore.MessagePart, bool) {
 	if readable {
 		return spillOversizedToolResult(workdir, callID, toolName, parts)
 	}
 	total := 0
 	for _, p := range parts {
-		if p.Type != "" && p.Type != "text" {
-			return parts, false
-		}
 		total += len(p.Text)
 	}
 	if total <= toolSpillThresholdBytes {

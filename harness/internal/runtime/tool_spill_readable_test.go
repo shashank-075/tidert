@@ -54,3 +54,14 @@ func TestCanReadSpilledFiles(t *testing.T) {
 		t.Error("filesystem.read reads the workdir")
 	}
 }
+
+func TestBound_ALongTextBesideAnImageIsBoundedAndTheImageStays(t *testing.T) {
+	parts := []sessionstore.MessagePart{
+		{Type: "text", Text: strings.Repeat("x", toolSpillThresholdBytes+80_000)},
+		{Type: "image", Blob: &sessionstore.BlobRef{Hash: "h", Mime: "image/png"}},
+	}
+	got, changed := boundOversizedToolResult(t.TempDir(), "c1", "mcp_acme__chart", parts, false)
+	if !changed || len(got) != 2 || len(got[0].Text) > toolSpillThresholdBytes || got[1].Blob == nil {
+		t.Fatalf("changed %v, %d parts", changed, len(got))
+	}
+}

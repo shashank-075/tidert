@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +17,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/domain/tool"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/mcpservers"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
+	"github.com/tidert/tidert/runtime/pkg/exactjson"
 	"github.com/tidert/tidert/runtime/pkg/module"
 )
 
@@ -167,7 +167,10 @@ func (m *Module) Invoke(ctx context.Context, toolName string, params []byte) (to
 
 	var args map[string]any
 	if len(params) > 0 {
-		_ = json.Unmarshal(params, &args)
+		var err error
+		if args, err = exactjson.Object(params); err != nil {
+			return failResult(fmt.Errorf("mcp: the arguments are not a JSON object: %w", err)), nil
+		}
 	}
 	if args == nil {
 		args = map[string]any{}

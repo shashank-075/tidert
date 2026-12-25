@@ -92,11 +92,9 @@ func (s *moduleService) Invoke(ctx context.Context, req *service.InvokeRequest) 
 		}
 	}
 
-	resp := &service.InvokeResponse{
-		Result:     res,
-		RequestID:  req.RequestID,
-		DurationMs: time.Since(start).Milliseconds(),
-	}
+	resp := service.NewInvokeResponse(res)
+	resp.RequestID = req.RequestID
+	resp.DurationMs = time.Since(start).Milliseconds()
 	return resp, nil
 }
 
