@@ -21,12 +21,13 @@ import (
 )
 
 type runtime struct {
-	t    *testing.T
-	bin  string
-	home string
-	url  string
-	llm  *model
-	cmd  *exec.Cmd
+	t      *testing.T
+	bin    string
+	home   string
+	url    string
+	llm    *model
+	cmd    *exec.Cmd
+	exited chan struct{}
 }
 
 func freePort(t *testing.T) int {
@@ -60,8 +61,8 @@ func startRuntimeWith(t *testing.T, extra string) *runtime {
 	if err := os.WriteFile(cfg, []byte("public_api:\n  enabled: true\n"+extra), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	port := freePort(t)
-	rt := &runtime{t: t, bin: bin, home: home, url: fmt.Sprintf("http://127.0.0.1:%d", port), llm: newModel()}
+	llm := newModel()
+	rt := &runtime{t: t, bin: bin, home: home, url: fmt.Sprintf("http://127.0.0.1:%d", freePort(t)), llm: llm}
 	t.Cleanup(rt.llm.srv.Close)
 	t.Cleanup(func() {
 		rt.stop()
@@ -77,22 +78,51 @@ func startRuntimeWith(t *testing.T, extra string) *runtime {
 // launch starts tided on the runtime's home and waits until it answers.
 func (rt *runtime) launch() {
 	rt.t.Helper()
-	logFile, _ := os.OpenFile(filepath.Join(rt.home, "tided.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	for attempt := 1; ; attempt++ {
+		ok, portTaken := rt.start()
+		if ok {
+			return
+		}
+		if !portTaken || attempt == 5 {
+			rt.t.Fatal("tided did not answer /health within 30s")
+		}
+		rt.url = fmt.Sprintf("http://127.0.0.1:%d", freePort(rt.t))
+	}
+}
+
+func (rt *runtime) start() (ok, portTaken bool) {
+	rt.t.Helper()
+	logPath := filepath.Join(rt.home, "tided.log")
+	var before int64
+	if info, err := os.Stat(logPath); err == nil {
+		before = info.Size()
+	}
+	logFile, _ := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	cmd := exec.Command(filepath.Join(rt.bin, "tided"), "-config", filepath.Join(rt.home, ".tide", "config.yaml"), "run")
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = rt.home, rt.env(), logFile, logFile
 	if err := cmd.Start(); err != nil {
 		rt.t.Fatal(err)
 	}
 	rt.cmd = cmd
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	rt.exited = exited
+	probe := &http.Client{Timeout: 2 * time.Second}
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
-		if resp, err := http.Get(rt.url + "/health"); err == nil {
+		if resp, err := probe.Get(rt.url + "/health"); err == nil {
 			resp.Body.Close()
-			return
+			return true, false
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-exited:
+			rt.cmd, rt.exited = nil, nil
+			b, _ := os.ReadFile(logPath)
+			return false, int64(len(b)) > before && strings.Contains(string(b[before:]), "is already in use")
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
-	rt.t.Fatal("tided did not answer /health within 30s")
+	return false, false
 }
 
 // stop ends tided gracefully, as an operator does.
@@ -101,15 +131,13 @@ func (rt *runtime) stop() {
 		return
 	}
 	_ = rt.cmd.Process.Signal(os.Interrupt)
-	done := make(chan struct{})
-	go func() { _ = rt.cmd.Wait(); close(done) }()
 	select {
-	case <-done:
+	case <-rt.exited:
 	case <-time.After(15 * time.Second):
 		_ = rt.cmd.Process.Kill()
-		<-done
+		<-rt.exited
 	}
-	rt.cmd = nil
+	rt.cmd, rt.exited = nil, nil
 }
 
 // crash kills tided at once, as a power cut or an OOM kill does.
@@ -118,8 +146,8 @@ func (rt *runtime) crash() {
 		return
 	}
 	_ = rt.cmd.Process.Kill()
-	_ = rt.cmd.Wait()
-	rt.cmd = nil
+	<-rt.exited
+	rt.cmd, rt.exited = nil, nil
 }
 
 func lastLines(s string, n int) string {

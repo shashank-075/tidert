@@ -20,8 +20,8 @@ func (rt *runtime) terminate() time.Duration {
 	rt.t.Helper()
 	start := time.Now()
 	_ = rt.cmd.Process.Signal(syscall.SIGTERM)
-	_ = rt.cmd.Wait()
-	rt.cmd = nil
+	<-rt.exited
+	rt.cmd, rt.exited = nil, nil
 	return time.Since(start)
 }
 
