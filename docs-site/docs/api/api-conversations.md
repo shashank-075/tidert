@@ -308,7 +308,7 @@ POST /v1/conversations/{id}/approvals/{approval}
 | --- | --- |
 | `decision` | `"approve"`, `"approve_always"` (allow matching tool actions for the remainder of the session; emits `scope: "session"` on `approval.resolved`), or `"deny"`. Optional when `answer` or `output` is provided (defaults to `"approve"`). |
 | `reason` | Optional text explanation passed back to the agent (for rejections or manual notes). |
-| `answer` | Convenience field for `kind: "question"` approvals (string answer chosen or typed by the user, or user-edited Markdown plan document when `response_type: "plan"`). |
+| `answer` | Convenience field for `kind: "question"` approvals: a string (an answer chosen or typed by the user, or the user-edited Markdown plan document when `response_type: "plan"`), an array of strings for a question with `allow_multiple: true` choices, or an object keyed by field `name` for a `form`. See [Answer](./api-your-interface.md#answer) for each shape and the `422` errors. |
 | `mode` | Optional target mode ID from `interface.modes` (accepted on `response_type: "plan"` approvals to switch mode — for example from `"plan"` to `"build"` — and resume execution atomically; `422` on non-plan approvals). |
 | `secret` | The value a question with `response_type: "secret"` asks for. It is stored for the conversation's user and never recorded in the conversation; required to approve that question and refused on any other. See [Give a secret](./api-your-interface.md#give-a-secret-response_type-secret). |
 | `output` | Convenience field for `kind: "client_tool"` approvals (arbitrary JSON value or string returned to the agent as the tool result). |

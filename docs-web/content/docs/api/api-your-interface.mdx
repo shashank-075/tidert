@@ -23,6 +23,96 @@ agent's own client tools, slash commands, and features.
 
 </Callout>
 
+## A chat in five events
+
+A working chat handles five events. Everything else on this page is for when
+you want more: tool cards, reasoning, sub-agents, workspaces. You can add it
+later, and you can ignore any event you do not handle.
+
+| Event | What it carries | What your interface does |
+| --- | --- | --- |
+| `conversation` | `id` | Keep the id: every later call names it. First frame of the stream. |
+| `text.delta` | `text` | Append the text to the agent's answer. |
+| `approval.requested` | `id`, `kind`, `question`, `choices`, `form`... | Show the card and wait for the user. The stream ends here; the answer starts the next one. |
+| `error` | `code`, `message`, `retryable` | Show `message`, safe to display as is. Offer Retry when `retryable` is `true`. |
+| `turn.ended` | `status`: `done`, `errored` or `interrupted` | The agent is done: let the user type again. |
+
+The whole client, with no SDK, in TypeScript that runs unchanged in
+browsers, Node 20+, Bun, Deno, Electron and Tauri:
+
+```ts
+const BASE = "https://agents.example.com";
+const TOKEN = "<client token from your backend>";
+
+type Event = { type: string; [field: string]: any };
+
+async function* send(path: string, body: object): AsyncGenerator<Event> {
+  const res = await fetch(BASE + path, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, stream: true }),
+  });
+  if (!res.ok || !res.body) throw new Error((await res.json()).error.message);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value.replace(/\r\n/g, "\n");
+    let end: number;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const frame = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      const type = /^event: ?(.*)$/m.exec(frame)?.[1];
+      const data = /^data: ?(.*)$/m.exec(frame)?.[1];
+      if (type && data) yield { type, ...JSON.parse(data) };
+    }
+  }
+}
+
+let conversation = "";
+
+async function turn(path: string, body: object, ui: Ui) {
+  for await (const event of send(path, body)) {
+    switch (event.type) {
+      case "conversation": conversation = event.id; break;
+      case "text.delta": ui.append(event.text); break;
+      case "approval.requested": ui.ask(event); break;
+      case "error": ui.fail(event.message, event.retryable); break;
+      case "turn.ended": ui.done(event.status); break;
+    }
+  }
+}
+
+interface Ui {
+  append(text: string): void;
+  ask(card: Event): void;
+  fail(message: string, retryable: boolean): void;
+  done(status: string): void;
+}
+
+export const chat = {
+  start: (agent: string, message: string, ui: Ui) =>
+    turn("/v1/conversations", { agent, message }, ui),
+  say: (message: string, ui: Ui) =>
+    turn(`/v1/conversations/${conversation}/messages`, { message, supersede_approvals: true }, ui),
+  answer: (card: Event, reply: object, ui: Ui) =>
+    turn(`/v1/conversations/${conversation}/approvals/${card.id}`, reply, ui),
+};
+```
+
+What `reply` holds depends on the card's `kind`:
+
+| `kind` | Show | Send as `reply` |
+| --- | --- | --- |
+| `question` | `question`, then `choices` as buttons, a `form`, or a text box | `{"answer": "..."}`, `{"answer": ["...", "..."]}` when `allow_multiple` is `true`, `{"answer": {...}}` for a `form`; `{"decision": "deny"}` to skip. See [Question](#question-kind-question). |
+| `tool_call` | `action` and `reason`: what the agent wants to do | `{"decision": "approve"}` or `{"decision": "deny"}` |
+| `mode_switch` | a bar: `from_label` to `to_label`, applied after `timeout_ms` | nothing to accept, and the stream goes on; `{"decision": "deny"}` cancels the switch |
+| `client_tool` | nothing: your code runs the tool | `{"output": ...}`. Only agents given [your own tools](#a-tool-your-interface-runs) send it. |
+
+`say` with `supersede_approvals: true` lets the user type instead of answering
+a card: the runtime declines what was waiting and starts the new turn.
+
 ## Architecture: direct client token or backend proxy
 
 Choose one of two transport topologies:
@@ -478,21 +568,35 @@ serve tool approvals.
 
 #### Answer
 
-`POST /v1/conversations/{id}/approvals/{question id}`. `answer` must be a
-string (`422` with `fields.answer` otherwise) and implies `"decision": "approve"`.
-Add `"stream": true` or `"wait": <seconds>` to follow the turn that goes on.
+`POST /v1/conversations/{id}/approvals/{question id}`. Send `answer` in the
+shape of the question: a string, an array of strings for several choices, or
+an object for a form. It implies `"decision": "approve"`. Add `"stream": true`
+or `"wait": <seconds>` to follow the turn that goes on.
 
 | Question | Body | What the agent reads |
 | --- | --- | --- |
 | Typed or one choice | `{"answer": "Yes, by email"}` | the text |
-| Several choices | `{"answer": "red, green"}`: the picks joined with commas | `User selected: red, green` |
+| Several choices (`allow_multiple: true`) | `{"answer": ["Paris, France", "Lyon"]}` | `User selected: Paris, France, Lyon`; a single pick reads as that pick |
 | `content` to edit | `{"answer": "<the edited text>"}` | the text, and whether it differs from `content` |
-| `form` | `{"answer": "{\"shop_name\":\"Awa Shop\",\"opening_year\":\"2019\"}"}`: a JSON object keyed by each field's `name`, sent as a string | each value, typed by its field (see [Forms](#forms)) |
+| `form` | `{"answer": {"shop_name": "Awa Shop", "opening_year": 2019}}`: one key per field `name` | each value, typed by its field (see [Forms](#forms)) |
 | `response_type: "approval"` | `{"decision": "approve"}` or `{"decision": "deny"}`, with an optional `reason` | approved or rejected, with the `reason` |
 | Skipped by the user | `{"decision": "deny"}`, with an optional `reason` | that the user skipped it, which tells it not to ask again |
 
-A pick that itself contains a comma cannot be told apart from two picks:
-send such options through a `form` `select` field instead.
+The runtime refuses an answer that does not fit its question, with `422` and
+the field at fault, before the agent sees it:
+
+| Sent | `fields` |
+| --- | --- |
+| An array to a question without `allow_multiple: true` choices, or an object to a question without `form` | `answer` |
+| Fewer picks than `min_select`, more than `max_select`, or a pick outside `choices` when `allow_custom` is `false` | `answer` |
+| An object without a `required` field of the form | `answer.<field name>` |
+| A number, a boolean, or an array holding something other than strings | `answer` |
+
+Clients written before arrays and objects were accepted keep working: the
+picks joined with commas in one string (`"red, green"`), and the form object
+encoded as a JSON string, are read as before and checked by nothing. A pick
+that itself contains a comma cannot be told apart from two picks in that
+older form: send an array.
 
 #### Forms
 
@@ -514,7 +618,8 @@ into the ones below before the question reaches you.
 | `min_length`, `max_length`, `pattern` | Text fields: length bounds and a regular expression. |
 | `country`, `countries` | `phone`: the default country (ISO code such as `CI`) and the only countries offered. |
 
-The runtime checks none of these rules: your form enforces them. In the
+Sent as an object, the answer must hold every `required` field; the other
+rules (`min`, `pattern`, the options...) are your form's to enforce. In the
 answer object, `number`, `range` and `rating` values are read as numbers,
 `integer` as whole numbers and `boolean` as true or false (`true`, `yes`, `1`,
 `on` and `y` are true), so `"2019"` reaches the agent as `2019`. Every other

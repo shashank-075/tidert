@@ -1502,16 +1502,16 @@ func (d *Daemon) v1Cancel(w http.ResponseWriter, r *http.Request) {
 }
 
 type v1DecisionReq struct {
-	Decision string  `json:"decision"`
-	Reason   string  `json:"reason"`
-	Answer   *string `json:"answer"`
-	Output   any     `json:"output"`
-	Error    string  `json:"error"`
-	Secret   *string `json:"secret"`
-	Mode     string  `json:"mode"`
-	Wait     int     `json:"wait"`
-	Stream   bool    `json:"stream"`
-	Agents   string  `json:"agents"`
+	Decision string          `json:"decision"`
+	Reason   string          `json:"reason"`
+	Answer   json.RawMessage `json:"answer"`
+	Output   any             `json:"output"`
+	Error    string          `json:"error"`
+	Secret   *string         `json:"secret"`
+	Mode     string          `json:"mode"`
+	Wait     int             `json:"wait"`
+	Stream   bool            `json:"stream"`
+	Agents   string          `json:"agents"`
 }
 
 func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
@@ -1520,12 +1520,20 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 	if !v1Decode(w, r, &req) {
 		return
 	}
+	answer, ok := v1ParseAnswer(req.Answer)
+	if !ok {
+		v1Invalid(w, r, "answer", "a string, an array of strings (several choices) or an object (a form)")
+		return
+	}
+	if answer == nil {
+		req.Answer = nil
+	}
 	decision := req.Decision
 	reason := req.Reason
 	if decision == "" {
 		if req.Answer != nil {
 			decision = "approve"
-			reason = *req.Answer
+			reason = answer.text
 		} else if req.Output != nil {
 			decision = "approve"
 		} else if req.Error != "" {
@@ -1536,7 +1544,7 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if reason == "" && req.Answer != nil {
-		reason = *req.Answer
+		reason = answer.text
 	}
 	if req.Output != nil && reason == "" {
 		switch v := req.Output.(type) {
@@ -1638,6 +1646,12 @@ func (d *Daemon) v1Approve(w http.ResponseWriter, r *http.Request) {
 	if req.Secret != nil && target.ResponseType != "secret" {
 		v1Invalid(w, r, "secret", "only on a question with response_type secret")
 		return
+	}
+	if answer != nil {
+		if field, why := answer.fits(target); field != "" {
+			v1Invalid(w, r, field, why)
+			return
+		}
 	}
 	if target.ResponseType == "secret" && decision != "deny" {
 		if req.Answer != nil {
@@ -1773,4 +1787,96 @@ func (d *Daemon) v1ConnectorConnected(r *http.Request, appID, connector string) 
 	}
 	provider := d.mcpOAuth.ProviderKeyResolved(r.Context(), sc.Auth, appID, connector)
 	return true, d.mcpOAuth.HasValidToken(r.Context(), v1Caller(v1PrincipalOf(r.Context())), provider)
+}
+
+type v1Answer struct {
+	text  string
+	picks []string
+	form  map[string]any
+}
+
+func v1ParseAnswer(raw json.RawMessage) (*v1Answer, bool) {
+	t := bytes.TrimSpace(raw)
+	if len(t) == 0 || string(t) == "null" {
+		return nil, true
+	}
+	switch t[0] {
+	case '"':
+		var text string
+		if json.Unmarshal(t, &text) != nil {
+			return nil, false
+		}
+		return &v1Answer{text: text}, true
+	case '[':
+		var picks []string
+		if json.Unmarshal(t, &picks) != nil {
+			return nil, false
+		}
+		out, _ := json.Marshal(picks)
+		return &v1Answer{text: string(out), picks: nonNil(picks)}, true
+	case '{':
+		var form map[string]any
+		if json.Unmarshal(t, &form) != nil {
+			return nil, false
+		}
+		out, _ := json.Marshal(form)
+		return &v1Answer{text: string(out), form: form}, true
+	}
+	return nil, false
+}
+
+func (a *v1Answer) fits(q *v1Approval) (field, why string) {
+	switch {
+	case a.picks != nil:
+		choices := v1Strings(q.Choices)
+		if q.Kind != "question" || len(choices) == 0 || q.AllowMultiple == nil || !*q.AllowMultiple {
+			return "answer", "an array answers a question with allow_multiple choices; send a string otherwise"
+		}
+		if q.MinSelect > 0 && len(a.picks) < q.MinSelect {
+			return "answer", "at least " + strconv.Itoa(q.MinSelect) + " choices"
+		}
+		if q.MaxSelect > 0 && len(a.picks) > q.MaxSelect {
+			return "answer", "at most " + strconv.Itoa(q.MaxSelect) + " choices"
+		}
+		if q.AllowCustom != nil && !*q.AllowCustom {
+			for _, p := range a.picks {
+				if !slices.Contains(choices, p) {
+					return "answer", strconv.Quote(p) + " is not one of the choices"
+				}
+			}
+		}
+	case a.form != nil:
+		var fields []map[string]any
+		if raw, err := json.Marshal(q.Form); err == nil {
+			_ = json.Unmarshal(raw, &fields)
+		}
+		if q.Kind != "question" || len(fields) == 0 {
+			return "answer", "an object answers a question with a form; send a string otherwise"
+		}
+		for _, m := range fields {
+			name, _ := m["name"].(string)
+			if required, _ := m["required"].(bool); required && name != "" {
+				if v, ok := a.form[name]; !ok || v == nil || v == "" {
+					return "answer." + name, "required"
+				}
+			}
+		}
+	}
+	return "", ""
+}
+
+func v1Strings(v any) []string {
+	switch x := v.(type) {
+	case []string:
+		return x
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, it := range x {
+			if s, ok := it.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
 }

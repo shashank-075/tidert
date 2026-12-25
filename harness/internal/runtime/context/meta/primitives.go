@@ -428,6 +428,15 @@ func formatAskUserResponse(req AskUserRequest, raw string) string {
 			return b.String()
 		}
 	}
+	if len(req.Choices) > 0 && strings.HasPrefix(raw, "[") {
+		var picked []string
+		if err := json.Unmarshal([]byte(raw), &picked); err == nil {
+			if len(picked) == 1 {
+				return picked[0]
+			}
+			return "User selected: " + strings.Join(picked, ", ")
+		}
+	}
 	if len(req.Choices) > 0 && req.AllowMultiple {
 		parts := strings.Split(raw, ",")
 		picked := parts[:0]

@@ -816,3 +816,23 @@ func TestAskUser_ASkippedOrUnansweredQuestionIsNeverReadAsAPick(t *testing.T) {
 		}
 	}
 }
+
+func TestAskUser_PicksSentAsAListAreReadWhole(t *testing.T) {
+	d := &meta.MetaDispatcher{AskUser: &fakeAskUser{reply: `["Paris, France","Lyon"]`}}
+	out := d.Dispatch(context.Background(), runtime.ToolInvocation{
+		Name: "context_builder.ask_user",
+		Args: map[string]any{"question": "Where?", "choices": []any{"Paris, France", "Lyon", "Nice"}, "allow_multiple": true},
+	})
+	body := decodeJSONOutcome(t, out)
+	if body["user_response"] != "User selected: Paris, France, Lyon" {
+		t.Errorf("a pick with a comma is cut, or the list is read as text: %+v", body)
+	}
+	d = &meta.MetaDispatcher{AskUser: &fakeAskUser{reply: `["Lyon"]`}}
+	out = d.Dispatch(context.Background(), runtime.ToolInvocation{
+		Name: "context_builder.ask_user",
+		Args: map[string]any{"question": "Where?", "choices": []any{"Paris", "Lyon"}, "allow_multiple": true},
+	})
+	if body := decodeJSONOutcome(t, out); body["user_response"] != "Lyon" {
+		t.Errorf("one pick sent as a list: %+v", body)
+	}
+}
