@@ -92,7 +92,7 @@ func (h *AdminHandler) ListProviders(w http.ResponseWriter, r *http.Request) {
 		ORDER BY p.slug ASC
 	`)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -145,7 +145,7 @@ func (h *AdminHandler) ListCredentials(w http.ResponseWriter, r *http.Request) {
 		ORDER BY created_at DESC
 	`)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -207,7 +207,7 @@ func (h *AdminHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 		ORDER BY archived_at IS NOT NULL, alias ASC
 	`)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -225,7 +225,7 @@ func (h *AdminHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 		var webSearch, perImage float64
 		var tiers json.RawMessage
 		if err := rows.Scan(&alias, &providerSlug, &realModelID, &inputCost, &outputCost, &cacheRead, &cacheWrite, &audioCost, &tokenMult, &maxContext, &maxOutput, &isCustom, &metadata, &kind, &description, &supportsReasoning, &reasoningType, &reasoningLevels, &archivedAt, &createdAt, &updatedAt, &pricingSource, &markup, &webSearch, &tiers, &perImage); err != nil {
-			writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+			writeDBError(w, r, err)
 			return
 		}
 		out = append(out, map[string]any{
@@ -274,7 +274,7 @@ func (h *AdminHandler) ListPlans(w http.ResponseWriter, r *http.Request) {
 		ORDER BY created_at ASC
 	`)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer rows.Close()

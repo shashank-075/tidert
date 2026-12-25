@@ -50,7 +50,7 @@ func (h *InternalWalletHandler) GetWallet(w http.ResponseWriter, r *http.Request
 		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, db.ErrNoProjectAccount) {
 			bal, granted = 0, 0
 		} else {
-			writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+			writeDBError(w, r, err)
 			return
 		}
 	}
@@ -93,7 +93,7 @@ func (h *InternalWalletHandler) Topup(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, errPayload("not_found", err.Error()))
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if credited {

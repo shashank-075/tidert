@@ -78,7 +78,7 @@ func (h *AdminCostCapHandler) PutCostCap(w http.ResponseWriter, r *http.Request)
 	}
 	period := globalcost.ParsePeriod(body.Period)
 	if err := h.Tracker.SetCap(r.Context(), body.CapUSD, period); err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("persist_failed", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	// Echo the new state.
@@ -97,7 +97,7 @@ func (h *AdminCostCapHandler) DeleteCostCap(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if err := h.Tracker.SetCap(r.Context(), 0, h.Tracker.Period()); err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("persist_failed", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	h.GetCostCap(w, r)

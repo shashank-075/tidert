@@ -106,7 +106,7 @@ func (h *AdminCategoriesHandler) Create(w http.ResponseWriter, r *http.Request) 
 			(slug, name, description, display_order, fails_before_block, default_cooldown_s, max_attempts, auto_race)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
 	`, body.Slug, body.Name, body.Description, displayOrder, failsBeforeBlock, defaultCooldownS, maxAttempts, autoRace); err != nil {
-		writeJSON(w, http.StatusBadRequest, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if h.Store != nil {
@@ -169,7 +169,7 @@ func (h *AdminCategoriesHandler) Patch(w http.ResponseWriter, r *http.Request) {
 	args = append(args, slug)
 	q := "UPDATE gateway_credential_categories SET " + join(cols, ", ") + " WHERE slug = $" + itoa(len(args))
 	if _, err := h.DB.Exec(r.Context(), q, args...); err != nil {
-		writeJSON(w, http.StatusBadRequest, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if h.Store != nil {
@@ -191,7 +191,7 @@ func (h *AdminCategoriesHandler) Delete(w http.ResponseWriter, r *http.Request) 
 	slug := pathParam(r, "slug")
 	tag, err := h.DB.Exec(r.Context(), `DELETE FROM gateway_credential_categories WHERE slug=$1`, slug)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if tag.RowsAffected() == 0 {

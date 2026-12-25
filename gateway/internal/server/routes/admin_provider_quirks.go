@@ -49,7 +49,7 @@ func (h *AdminProviderQuirksHandler) List(w http.ResponseWriter, r *http.Request
 		ORDER BY provider_slug, priority, created_at
 	`)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -131,7 +131,7 @@ func (h *AdminProviderQuirksHandler) Create(w http.ResponseWriter, r *http.Reque
 			(id, provider_slug, rule_template, params, priority, enabled, description)
 		VALUES ($1, $2, $3, $4::jsonb, $5, $6, NULLIF($7, ''))
 	`, id, body.ProviderSlug, body.RuleTemplate, string(paramsJSON), priority, enabled, body.Description); err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	// Hot reload on this instance immediately; peers catch up via
@@ -152,7 +152,7 @@ func (h *AdminProviderQuirksHandler) Delete(w http.ResponseWriter, r *http.Reque
 	}
 	tag, err := h.DB.Exec(r.Context(), `DELETE FROM gateway_provider_quirks WHERE id=$1`, id)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if tag.RowsAffected() == 0 {

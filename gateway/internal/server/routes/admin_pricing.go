@@ -25,7 +25,7 @@ func (h *PricingHandler) Check(w http.ResponseWriter, r *http.Request) {
 	}
 	rep, err := h.Checker.Check(r.Context(), r.URL.Query().Get("refresh") == "1")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, rep)
@@ -68,7 +68,7 @@ func (h *PricingHandler) Import(w http.ResponseWriter, r *http.Request) {
 	}
 	done, skipped, err := h.Checker.Import(r.Context(), body.Aliases)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if done == nil {

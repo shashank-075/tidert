@@ -10,6 +10,8 @@ func writeJSON(w http.ResponseWriter, code int, payload any) { apiutil.WriteJSON
 
 func errPayload(t, msg string) map[string]any { return apiutil.ErrPayload(t, msg) }
 
+func writeDBError(w http.ResponseWriter, r *http.Request, err error) { apiutil.WriteDBError(w, r, err) }
+
 func decodeJSON(r *http.Request, dest any) error { return apiutil.DecodeJSON(r, dest) }
 
 func badJSON(w http.ResponseWriter, err error) { apiutil.BadJSON(w, err) }

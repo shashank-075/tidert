@@ -80,7 +80,7 @@ func (h *AdminModelsByCategoryHandler) ListModelsByCategory(w http.ResponseWrite
 		ORDER BY m.alias
 	`)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -351,7 +351,7 @@ func (h *AdminModelsByCategoryHandler) WireModelToCategory(w http.ResponseWriter
 		ORDER BY created_at DESC
 	`, body.ProviderSlug, body.Category)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	type credEntry struct {
@@ -427,7 +427,7 @@ func (h *AdminModelsByCategoryHandler) WireModelToCategory(w http.ResponseWriter
 	// failures don't leave half-wired models behind.
 	tx, err := h.DB.Begin(ctx)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer tx.Rollback(ctx)

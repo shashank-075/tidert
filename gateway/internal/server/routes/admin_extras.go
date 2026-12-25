@@ -60,7 +60,7 @@ func (h *AdminHandler) CredentialsHealth(w http.ResponseWriter, r *http.Request)
 		ORDER BY provider_slug, label
 	`)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -707,7 +707,7 @@ func (h *AdminWritesHandler) RotateCredential(w http.ResponseWriter, r *http.Req
 	}
 	tag, err := h.DB.Exec(r.Context(), `UPDATE gateway_credentials SET encrypted_value=$1 WHERE id=$2`, encrypted, id)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -747,7 +747,7 @@ func (h *AdminWritesHandler) PutUserOverage(w http.ResponseWriter, r *http.Reque
 		WHERE user_id=$3
 	`, string(body.ExtraUsageDef), body.Reason, userID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	h.invalidateUserQuota(userID)
@@ -790,7 +790,7 @@ func (h *AdminWritesHandler) CreditUserWallet(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if h.Engine != nil {
@@ -808,7 +808,7 @@ func (h *AdminWritesHandler) DeleteUserOverage(w http.ResponseWriter, r *http.Re
 	userID := pathParam(r, "user_id")
 	_, err := h.DB.Exec(r.Context(), `UPDATE gateway_user_plans SET extra_usage_def='{}'::jsonb, override_reason=NULL, updated_at=NOW() WHERE user_id=$1`, userID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	h.invalidateUserQuota(userID)
@@ -822,7 +822,7 @@ func (h *AdminWritesHandler) DeleteUserPlan(w http.ResponseWriter, r *http.Reque
 	userID := pathParam(r, "user_id")
 	tag, err := h.DB.Exec(r.Context(), `DELETE FROM gateway_user_plans WHERE user_id=$1`, userID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -1112,7 +1112,7 @@ func (h *AdminWritesHandler) PutRuntimeSettings(w http.ResponseWriter, r *http.R
 			VALUES ($1, $2::jsonb, NOW())
 			ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()
 		`, single.Key, string(valBytes)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, errPayload("db", fmt.Sprintf("key=%s: %s", single.Key, err.Error())))
+			writeDBError(w, r, err)
 			return
 		}
 		applyRuntimeSetting(single.Key, valBytes)
@@ -1144,7 +1144,7 @@ func (h *AdminWritesHandler) PutRuntimeSettings(w http.ResponseWriter, r *http.R
 	}
 	tx, err := h.DB.Begin(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer tx.Rollback(r.Context())
@@ -1155,12 +1155,12 @@ func (h *AdminWritesHandler) PutRuntimeSettings(w http.ResponseWriter, r *http.R
 			VALUES ($1, $2::jsonb, NOW())
 			ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()
 		`, k, string(valBytes)); err != nil {
-			writeJSON(w, http.StatusInternalServerError, errPayload("db", fmt.Sprintf("key=%s: %s", k, err.Error())))
+			writeDBError(w, r, err)
 			return
 		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	for k, v := range body {

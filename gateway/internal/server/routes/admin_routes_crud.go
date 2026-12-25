@@ -3,6 +3,7 @@ package routes
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/tidert/tidert/gateway/internal/db"
 	"net/http"
 	"strings"
 	"time"
@@ -65,7 +66,7 @@ func (h *AdminWritesHandler) ListRoutes(w http.ResponseWriter, r *http.Request) 
 		ORDER BY gr.model_alias, gr.priority
 	`)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -188,22 +189,26 @@ func (h *AdminWritesHandler) CreateRoute(w http.ResponseWriter, r *http.Request)
 	// route-create dialog is broken.
 	providerSlug := body.ProviderSlug
 	compat := body.Compat
-	if providerSlug == "" || compat == "" {
-		var credProvider string
-		var providerCompat *string
-		if err := h.DB.QueryRow(r.Context(), `
-			SELECT c.provider_slug, p.compat
-			FROM gateway_credentials c
-			JOIN gateway_providers   p ON p.slug = c.provider_slug
-			WHERE c.id = $1
-		`, credID).Scan(&credProvider, &providerCompat); err == nil {
-			if providerSlug == "" {
-				providerSlug = credProvider
-			}
-			if compat == "" && providerCompat != nil {
-				compat = *providerCompat
-			}
+	var credProvider string
+	var providerCompat *string
+	if err := h.DB.QueryRow(r.Context(), `
+		SELECT c.provider_slug, p.compat
+		FROM gateway_credentials c
+		LEFT JOIN gateway_providers p ON p.slug = c.provider_slug
+		WHERE c.id = $1
+	`, credID).Scan(&credProvider, &providerCompat); err != nil {
+		if db.IsNoRows(err) {
+			writeJSON(w, http.StatusBadRequest, errPayload("unknown_reference", "credential_id does not match any credential"))
+			return
 		}
+		writeDBError(w, r, err)
+		return
+	}
+	if providerSlug == "" {
+		providerSlug = credProvider
+	}
+	if compat == "" && providerCompat != nil {
+		compat = *providerCompat
 	}
 	id := uuid.New()
 	_, err = h.DB.Exec(r.Context(), `
@@ -211,7 +216,7 @@ func (h *AdminWritesHandler) CreateRoute(w http.ResponseWriter, r *http.Request)
 		VALUES ($1, $2, $3, $4, NULLIF($5,''), NULLIF($6,''), NULLIF($7,''), NULLIF($8,''), $9::jsonb, NOW())
 	`, id, body.ModelAlias, credID, body.Priority, providerSlug, body.RealModelID, compat, body.BaseURL, string(dispatchJSON))
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	writeRouteByID(w, r, h.AdminHandler, id.String(), http.StatusCreated)
@@ -364,7 +369,7 @@ func (h *AdminWritesHandler) PatchRoute(w http.ResponseWriter, r *http.Request) 
 		args = append(args, id)
 		sql := fmt.Sprintf("UPDATE gateway_routes SET %s, updated_at=NOW() WHERE id=$%d", strings.Join(parts, ", "), i)
 		if _, err := h.DB.Exec(r.Context(), sql, args...); err != nil {
-			writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+			writeDBError(w, r, err)
 			return
 		}
 	}
@@ -388,7 +393,7 @@ func (h *AdminWritesHandler) DeleteRoute(w http.ResponseWriter, r *http.Request)
 	}
 	tag, err := h.DB.Exec(r.Context(), `DELETE FROM gateway_routes WHERE id=$1`, id)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -423,7 +428,7 @@ func (h *AdminWritesHandler) PromoteRoute(w http.ResponseWriter, r *http.Request
 		FROM ranked WHERE gr.id = ranked.id
 	`, id, alias)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	writeRouteByID(w, r, h.AdminHandler, id.String(), http.StatusOK)
@@ -462,12 +467,12 @@ func (h *AdminWritesHandler) PutRouteByAlias(w http.ResponseWriter, r *http.Requ
 	}
 	tx, err := h.DB.Begin(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer tx.Rollback(r.Context())
 	if _, err := tx.Exec(r.Context(), `DELETE FROM gateway_routes WHERE model_alias=$1`, alias); err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	id := uuid.New()
@@ -475,11 +480,11 @@ func (h *AdminWritesHandler) PutRouteByAlias(w http.ResponseWriter, r *http.Requ
 		INSERT INTO gateway_routes (id, model_alias, credential_id, priority, provider_slug, real_model_id, compat, base_url, dispatch_headers, updated_at)
 		VALUES ($1, $2, $3, 0, NULLIF($4,''), NULLIF($5,''), NULLIF($6,''), NULLIF($7,''), $8::jsonb, NOW())
 	`, id, alias, credID, body.ProviderSlug, body.RealModelID, body.Compat, body.BaseURL, string(dispatchJSON)); err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	writeRouteByID(w, r, h.AdminHandler, id.String(), http.StatusOK)

@@ -120,7 +120,7 @@ func (h *BillingHandler) CreateCheckout(w http.ResponseWriter, r *http.Request) 
 	// instead of creating a second subscription (which would double-bill).
 	cust, err := billingdb.New(h.DB).GetStripeCustomerByUser(r.Context(), p.UserID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if cust != nil && cust.SubscriptionID != "" && isLiveStatus(cust.Status) {
@@ -250,7 +250,7 @@ func (h *BillingHandler) CreatePortal(w http.ResponseWriter, r *http.Request) {
 	}
 	cust, err := billingdb.New(h.DB).GetStripeCustomerByUser(r.Context(), p.UserID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if cust == nil {
@@ -297,7 +297,7 @@ func (h *BillingHandler) ChangePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	cust, err := billingdb.New(h.DB).GetStripeCustomerByUser(r.Context(), p.UserID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if cust == nil || cust.SubscriptionID == "" || !isLiveStatus(cust.Status) {
@@ -330,7 +330,7 @@ func (h *BillingHandler) GetSubscription(w http.ResponseWriter, r *http.Request)
 	}
 	cust, err := billingdb.New(h.DB).GetStripeCustomerByUser(r.Context(), p.UserID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if cust != nil {
@@ -369,7 +369,7 @@ func (h *BillingHandler) GetSubscription(w http.ResponseWriter, r *http.Request)
 func (h *BillingHandler) ListPlans(w http.ResponseWriter, r *http.Request) {
 	options, err := billingdb.New(h.DB).ListBillingPlanOptions(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	// Enrich with the real Stripe amount/currency so the UI never shows a
@@ -407,7 +407,7 @@ func (h *BillingHandler) PaymentMethod(w http.ResponseWriter, r *http.Request) {
 	}
 	cust, err := billingdb.New(h.DB).GetStripeCustomerByUser(r.Context(), p.UserID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if cust == nil {
@@ -435,7 +435,7 @@ func (h *BillingHandler) Invoices(w http.ResponseWriter, r *http.Request) {
 	}
 	cust, err := billingdb.New(h.DB).GetStripeCustomerByUser(r.Context(), p.UserID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if cust == nil {
@@ -472,7 +472,7 @@ func (h *BillingHandler) setCancel(w http.ResponseWriter, r *http.Request, cance
 	}
 	cust, err := billingdb.New(h.DB).GetStripeCustomerByUser(r.Context(), p.UserID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if cust == nil || cust.SubscriptionID == "" {
@@ -944,7 +944,7 @@ func (h *PriceMapHandler) PutStripePriceMap(w http.ResponseWriter, r *http.Reque
 	}
 	exists, err := billingdb.New(h.DB).PlanExists(r.Context(), body.PlanID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	if !exists {
@@ -952,7 +952,7 @@ func (h *PriceMapHandler) PutStripePriceMap(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if err := billingdb.New(h.DB).UpsertStripePriceMap(r.Context(), body.StripePriceID, body.PlanID, interval); err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -969,7 +969,7 @@ func (h *PriceMapHandler) ListStripePriceMap(w http.ResponseWriter, r *http.Requ
 	}
 	entries, err := billingdb.New(h.DB).ListStripePriceMap(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": entries})

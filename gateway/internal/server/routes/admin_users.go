@@ -46,7 +46,7 @@ func (h *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		SELECT COUNT(*) FROM gateway_users u
 		WHERE $1 = '' OR lower(u.user_id) LIKE $2 OR lower(COALESCE(u.email, '')) LIKE $2 OR lower(COALESCE(u.name, '')) LIKE $2
 	`, q, pattern).Scan(&total); err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	rows, err := h.DB.Query(r.Context(), directorySelect+`
@@ -55,7 +55,7 @@ func (h *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		LIMIT $3 OFFSET $4
 	`, q, pattern, limit, offset)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	defer rows.Close()
@@ -63,7 +63,7 @@ func (h *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var u directoryUser
 		if err := rows.Scan(&u.UserID, &u.Email, &u.Name, &u.FirstSeen, &u.LastSeen, &u.PlanID, &u.WalletUSD); err != nil {
-			writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+			writeDBError(w, r, err)
 			return
 		}
 		users = append(users, u)
@@ -86,7 +86,7 @@ func (h *AdminHandler) GetUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("db", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, u)

@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"github.com/rs/zerolog/log"
 	"github.com/tidert/tidert/gateway/internal/extension"
 	"github.com/tidert/tidert/gateway/internal/server/apiutil"
 
@@ -98,7 +99,7 @@ func (h *UserHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 	}
 	list, gen, err := h.Models.ListAvailableWithGen(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", err.Error()))
+		writeDBError(w, r, err)
 		return
 	}
 	viewIdx := h.modelsView(r)
@@ -112,7 +113,8 @@ func (h *UserHandler) ListModels(w http.ResponseWriter, r *http.Request) {
 	}
 	body, merr := buildSerializedModelsView(list, viewIdx)
 	if merr != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", merr.Error()))
+		log.Error().Err(merr).Msg("model list")
+		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "the model list could not be built; the gateway log has the details"))
 		return
 	}
 	if gen != 0 {
@@ -143,7 +145,7 @@ func (h *UserHandler) GetModel(w http.ResponseWriter, r *http.Request) {
 	if h.Models != nil {
 		list, _, err := h.Models.ListAvailableWithGen(r.Context())
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", err.Error()))
+			writeDBError(w, r, err)
 			return
 		}
 		for i := range list {
