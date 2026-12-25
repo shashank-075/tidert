@@ -12,7 +12,6 @@ app:
 
 runtime:
   mode: conversation
-  max_turns: 12
   # Two tools: expose both directly to the local model on every turn.
   tool_injection: direct
 
