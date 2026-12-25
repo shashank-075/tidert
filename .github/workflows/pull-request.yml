@@ -39,6 +39,7 @@ jobs:
             docs
             release
             deps
+            deps-dev
           requireScope: false
 
   no-ai-attribution:
