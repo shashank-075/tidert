@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 
 	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
@@ -25,10 +26,9 @@ type Service struct {
 
 	// Refresh-on-read registry: providers register how to refresh their tokens
 	// so GetToken hands back a valid token, never a silently-expired one.
-	refreshMu   sync.Mutex
-	refreshers  map[string]Refresher
-	refreshLkMu sync.Mutex
-	refreshLks  map[string]*sync.Mutex
+	refreshMu  sync.Mutex
+	refreshers map[string]Refresher
+	renewals   singleflight.Group
 }
 
 func NewService(db *gorm.DB, sealer *Sealer) *Service {
@@ -209,35 +209,7 @@ func (s *Service) GetToken(ctx context.Context, userID, provider string) (*Token
 		return tok, nil
 	}
 
-	unlock := s.refreshLock(userID, provider)
-	defer unlock()
-	// Re-read under the lock: another goroutine may have refreshed already.
-	tok, err = s.tokens.Get(ctx, userID, provider)
-	if err != nil {
-		return nil, err
-	}
-	if tok == nil {
-		return nil, nil
-	}
-	if !tokenExpiringSoon(tok) {
-		return tok, nil
-	}
-	if tok.RefreshToken == "" {
-		return nil, fmt.Errorf("mcpoauth: %s token expired and has no refresh_token — reconnect required", provider)
-	}
-	fresh, rerr := refresh(ctx, tok.RefreshToken)
-	if rerr != nil {
-		return nil, fmt.Errorf("mcpoauth: refresh %s token: %w", provider, rerr)
-	}
-	if fresh == nil || fresh.AccessToken == "" {
-		return nil, fmt.Errorf("mcpoauth: refresh %s returned no access token", provider)
-	}
-	if fresh.RefreshToken == "" {
-		fresh.RefreshToken = tok.RefreshToken // provider didn't rotate it
-	}
-	// Persist the fresh token; if the write fails, still return it for this call.
-	_ = s.tokens.Set(ctx, userID, provider, fresh)
-	return fresh, nil
+	return s.renewed(ctx, userID, provider, refresh)
 }
 
 func (s *Service) Revoke(ctx context.Context, cfg *schema.MCPAuthConfig, userID, appID, serverID string) error {
@@ -268,33 +240,8 @@ func (s *Service) ListingAuthContext(ctx context.Context, cfg *schema.MCPAuthCon
 	if cfg.Type != schema.MCPAuthOAuth2 {
 		return nil
 	}
-	enriched, err := s.enrich(ctx, cfg, appID, serverID)
-	if err != nil {
-		return nil
-	}
-	ra := resolveAuth(enriched)
-	tok, err := s.tokens.Get(ctx, userID, ra.Provider)
-	if err != nil || tok == nil || tok.AccessToken == "" {
-		return nil
-	}
-	fresh, rerr := s.flow.refreshIfNeeded(ctx, ra, tok)
-	if rerr != nil || fresh == nil {
-		return nil
-	}
-	if fresh != tok {
-		_ = s.tokens.Set(ctx, userID, ra.Provider, fresh)
-	}
-	return &service.AuthContext{
-		Token:        fresh.AccessToken,
-		TokenType:    tokenTypeOr(fresh.TokenType),
-		EnvTokenVar:  ra.EnvTokenVar,
-		ExpiresAt:    fresh.ExpiresAt,
-		Provider:     ra.Provider,
-		RefreshToken: fresh.RefreshToken,
-		Scope:        fresh.Scope,
-		ClientID:     ra.ClientID,
-		ClientSecret: ra.ClientSecret,
-	}
+	ac, _, _ := s.userAuth(ctx, cfg, userID, appID, serverID)
+	return ac
 }
 
 func (s *Service) HasValidToken(ctx context.Context, userID, provider string) bool {

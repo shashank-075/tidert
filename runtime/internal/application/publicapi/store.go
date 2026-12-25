@@ -204,7 +204,7 @@ func (s *Store) ResolveKey(ctx context.Context, raw string) (*models.PublicProje
 	l, version, mem := remember(s.db, tableKeys)
 	k, hit := keyEntry{}, false
 	if mem {
-		k, hit = l.keys.get(hash, version)
+		k, hit = l.keys.Get(hash, version)
 	}
 	if !hit {
 		var row models.PublicProjectKey
@@ -217,7 +217,7 @@ func (s *Store) ResolveKey(ctx context.Context, raw string) (*models.PublicProje
 		}
 		k = keyEntry{projectID: row.ProjectID, kind: row.Kind}
 		if mem {
-			l.keys.put(hash, version, k)
+			l.keys.Put(hash, version, k)
 		}
 	}
 	p, err := s.projectRow(ctx, k.projectID)
@@ -289,8 +289,8 @@ func (s *Store) FindEndUser(ctx context.Context, projectID, externalID string) (
 	l, version, mem := remember(s.db, tableEndUsers)
 	ext := endUserExtKey(projectID, externalID)
 	if mem {
-		if id, hit := l.endUsersByExt.get(ext, version); hit {
-			if u, hit := l.endUsers.get(id, version); hit {
+		if id, hit := l.endUsersByExt.Get(ext, version); hit {
+			if u, hit := l.endUsers.Get(id, version); hit {
 				return &u, nil
 			}
 		}
@@ -304,8 +304,8 @@ func (s *Store) FindEndUser(ctx context.Context, projectID, externalID string) (
 		return nil, err
 	}
 	if mem {
-		l.endUsers.put(u.ID, version, u)
-		l.endUsersByExt.put(ext, version, u.ID)
+		l.endUsers.Put(u.ID, version, u)
+		l.endUsersByExt.Put(ext, version, u.ID)
 	}
 	return &u, nil
 }
@@ -357,8 +357,8 @@ func (s *Store) EnsureEndUser(ctx context.Context, projectID, externalID, kind, 
 			return &u, nil
 		}
 		if mem {
-			l.endUsers.put(u.ID, version, u)
-			l.endUsersByExt.put(endUserExtKey(projectID, externalID), version, u.ID)
+			l.endUsers.Put(u.ID, version, u)
+			l.endUsersByExt.Put(endUserExtKey(projectID, externalID), version, u.ID)
 		}
 		return &u, nil
 	}

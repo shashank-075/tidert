@@ -139,6 +139,9 @@ type Credential struct {
 	Fields    []byte    `gorm:"type:text"`
 	CreatedAt time.Time
 	UpdatedAt time.Time
+
+	// RenewingUntil is set, in Unix seconds, by the one instance that renews the token.
+	RenewingUntil int64 `gorm:"not null;default:0"`
 }
 
 func (Credential) TableName() string { return "credentials" }

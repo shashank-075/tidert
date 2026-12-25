@@ -28,10 +28,6 @@ func RowsVersion(table string) uint64 {
 	return v.(*atomic.Uint64).Load() + untrackedWrite.Load()
 }
 
-func bumpTable(table string) {
-	bumpTableOp(table, false)
-}
-
 func bumpTableOp(table string, insert bool) {
 	if table == "" {
 		untrackedWrite.Add(1)
@@ -50,7 +46,14 @@ func bumpWritten(db *gorm.DB) {
 		untrackedWrite.Add(1)
 		return
 	}
-	bumpTable(db.Statement.Table)
+	bumpStatement(db, db.Statement.Table, false)
+}
+
+func bumpStatement(db *gorm.DB, table string, insert bool) {
+	bumpTableOp(table, insert)
+	if !insert && !isKeyedWrite(db) {
+		everyKeyChanged(table)
+	}
 }
 
 // bumpCreated: an insert, unless it also updates rows on conflict.
@@ -60,7 +63,7 @@ func bumpCreated(db *gorm.DB) {
 		return
 	}
 	_, upsert := db.Statement.Clauses["ON CONFLICT"]
-	bumpTableOp(db.Statement.Table, !upsert)
+	bumpStatement(db, db.Statement.Table, !upsert)
 }
 
 func bumpRaw(db *gorm.DB) {
@@ -73,7 +76,7 @@ func bumpRaw(db *gorm.DB) {
 		return
 	}
 	if table, insert, ok := rawTarget(sql); ok {
-		bumpTableOp(table, insert)
+		bumpStatement(db, table, insert)
 		return
 	}
 	untrackedWrite.Add(1)

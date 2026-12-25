@@ -13,6 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
+	"github.com/tidert/tidert/runtime/internal/platform/safego"
 	"github.com/tidert/tidert/runtime/internal/platform/safehttp"
 )
 
@@ -81,6 +84,7 @@ type discoverer struct {
 	ttl    time.Duration
 	mu     sync.Mutex
 	cache  map[string]discoCacheEntry
+	asking singleflight.Group
 }
 
 type discoCacheEntry struct {
@@ -101,14 +105,32 @@ func newDiscoverer() *discoverer {
 	}
 }
 
+// discover asks a server once how its users sign in. Past the ttl it asks again without making the call wait, and what
+// was known stands if the server does not answer.
 func (d *discoverer) discover(ctx context.Context, serverURL string) (discoveredAuth, error) {
 	d.mu.Lock()
-	if e, ok := d.cache[serverURL]; ok && time.Since(e.at) < d.ttl {
-		d.mu.Unlock()
+	e, known := d.cache[serverURL]
+	d.mu.Unlock()
+	if known && time.Since(e.at) < d.ttl {
 		return e.auth, nil
 	}
-	d.mu.Unlock()
+	answer := d.asking.DoChan(serverURL, func() (auth any, err error) {
+		defer safego.RecoverErr("mcpoauth.discover", &err)
+		return d.ask(context.WithoutCancel(ctx), serverURL)
+	})
+	if known {
+		return e.auth, nil
+	}
+	select {
+	case r := <-answer:
+		auth, _ := r.Val.(discoveredAuth)
+		return auth, r.Err
+	case <-ctx.Done():
+		return discoveredAuth{}, ctx.Err()
+	}
+}
 
+func (d *discoverer) ask(ctx context.Context, serverURL string) (discoveredAuth, error) {
 	prm, prmURL := d.protectedResource(ctx, serverURL)
 	issuer := ""
 	var resourceScopes []string

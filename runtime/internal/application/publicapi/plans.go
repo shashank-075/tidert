@@ -125,7 +125,7 @@ func planOf(r models.PublicPlan) Plan {
 func (s *Store) PlansOf(ctx context.Context, projectID string) ([]Plan, error) {
 	l, version, mem := rememberList(s.db, tablePlans)
 	if mem {
-		if plans, hit := l.plans.get(projectID, version); hit {
+		if plans, hit := l.plans.Get(projectID, version); hit {
 			return clonePlans(plans), nil
 		}
 	}
@@ -138,7 +138,7 @@ func (s *Store) PlansOf(ctx context.Context, projectID string) ([]Plan, error) {
 		out = append(out, planOf(r))
 	}
 	if mem {
-		l.plans.put(projectID, version, clonePlans(out))
+		l.plans.Put(projectID, version, clonePlans(out))
 	}
 	return out, nil
 }

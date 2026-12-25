@@ -28,35 +28,9 @@ func (s *Service) ResolveAuth(ctx context.Context, userID, appID, moduleID, tool
 	if cfg == nil || cfg.Type != schema.MCPAuthOAuth2 {
 		return nil, nil, nil
 	}
-	enriched, err := s.enrich(ctx, cfg, appID, serverID)
-	if err != nil {
-		return nil, nil, err
-	}
-	ra := resolveAuth(enriched)
-	provider := ra.Provider
-
-	tok, err := s.tokens.Get(ctx, userID, provider)
-	if err != nil {
-		return nil, nil, err
-	}
-	if tok != nil && tok.AccessToken != "" {
-		fresh, rerr := s.flow.refreshIfNeeded(ctx, ra, tok)
-		if rerr == nil && fresh != nil {
-			if fresh != tok {
-				_ = s.tokens.Set(ctx, userID, provider, fresh)
-			}
-			return &service.AuthContext{
-				Token:        fresh.AccessToken,
-				TokenType:    tokenTypeOr(fresh.TokenType),
-				EnvTokenVar:  ra.EnvTokenVar,
-				ExpiresAt:    fresh.ExpiresAt,
-				Provider:     provider,
-				RefreshToken: fresh.RefreshToken,
-				Scope:        fresh.Scope,
-				ClientID:     ra.ClientID,
-				ClientSecret: ra.ClientSecret,
-			}, nil, nil
-		}
+	ac, provider, err := s.userAuth(ctx, cfg, userID, appID, serverID)
+	if ac != nil || err != nil {
+		return ac, nil, err
 	}
 
 	authURL, state, aerr := s.Authorize(ctx, cfg, userID, appID, serverID)

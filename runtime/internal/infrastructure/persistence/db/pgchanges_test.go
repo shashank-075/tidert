@@ -3,8 +3,10 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,8 +85,12 @@ func TestChangeFeed_ANodeSeesAnotherNodesWriteWithoutQuerying(t *testing.T) {
 		t.Fatal("other sessions stay known absent")
 	}
 
-	if err := a.Exec("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'LISTEN%' AND datname = current_database()").Error; err != nil {
+	var cut int64
+	if err := a.Raw("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE query LIKE 'UNLISTEN%' AND datname = current_database()").Scan(&cut).Error; err != nil {
 		t.Fatal(err)
+	}
+	if cut != 2 {
+		t.Fatalf("%d feeds were cut, want the two nodes'", cut)
 	}
 	eventually(t, "a lost feed stops trusting absence", func() bool { return !VersionsTrusted(b) })
 	if err := a.Exec("INSERT INTO session_identities (session_id) VALUES ('s-2')").Error; err != nil {
@@ -115,4 +121,71 @@ func TestChangeFeed_ATableCreatedLaterIsNeverTrusted(t *testing.T) {
 	if Absent(a, "message_quotes", "session_id", "s-1") {
 		t.Fatal("a table with no change trigger is read from the database")
 	}
+}
+
+// frozenLink passes a database's traffic on until it is frozen: the connections then stay open and nothing answers.
+func frozenLink(t *testing.T, dsn string) (through string, freeze func()) {
+	t.Helper()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := u.Host
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frozen atomic.Bool
+	pass := func(to, from net.Conn) {
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := from.Read(buf)
+			if err != nil {
+				to.Close()
+				return
+			}
+			if frozen.Load() {
+				continue
+			}
+			if _, err := to.Write(buf[:n]); err != nil {
+				return
+			}
+		}
+	}
+	go func() {
+		for {
+			in, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", target)
+			if err != nil {
+				in.Close()
+				continue
+			}
+			go pass(out, in)
+			go pass(in, out)
+		}
+	}()
+	t.Cleanup(func() { ln.Close() })
+	u.Host = ln.Addr().String()
+	return u.String(), func() { frozen.Store(true) }
+}
+
+func TestChangeFeed_AConnectionThatHangsIsNoLongerTrusted(t *testing.T) {
+	silence, answer := changesSilence, changesAnswer
+	changesSilence, changesAnswer = 100*time.Millisecond, 300*time.Millisecond
+	t.Cleanup(func() { changesSilence, changesAnswer = silence, answer })
+	dsn, freeze := frozenLink(t, freshPostgres(t))
+	g, err := Open(Options{Driver: DriverPostgres, DSN: dsn, LogLevel: "silent"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	TrustAbsence(g)
+	time.Sleep(5 * changesSilence)
+	if !VersionsTrusted(g) {
+		t.Fatal("a silent feed that answers stays trusted")
+	}
+	freeze()
+	eventually(t, "a feed that hangs is no longer trusted", func() bool { return !VersionsTrusted(g) })
 }

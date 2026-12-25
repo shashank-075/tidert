@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
+	"github.com/tidert/tidert/runtime/internal/platform/versioned"
 )
 
 // Versions tells whether a table changed, on this node or, through the
@@ -39,41 +40,7 @@ const (
 	tableProjects = "public_projects"
 	tableEndUsers = "public_end_users"
 	tablePlans    = "public_plans"
-
-	// cacheCap bounds one table's entries for one database; past it the table
-	// starts over empty rather than growing without end.
-	cacheCap = 100_000
 )
-
-type cached[T any] struct {
-	version uint64
-	value   T
-}
-
-type table[T any] struct {
-	mu      sync.RWMutex
-	entries map[string]cached[T]
-}
-
-func (t *table[T]) get(key string, version uint64) (T, bool) {
-	t.mu.RLock()
-	e, ok := t.entries[key]
-	t.mu.RUnlock()
-	if !ok || e.version != version {
-		var zero T
-		return zero, false
-	}
-	return e.value, true
-}
-
-func (t *table[T]) put(key string, version uint64, value T) {
-	t.mu.Lock()
-	if t.entries == nil || len(t.entries) >= cacheCap {
-		t.entries = map[string]cached[T]{}
-	}
-	t.entries[key] = cached[T]{version: version, value: value}
-	t.mu.Unlock()
-}
 
 type keyEntry struct {
 	projectID string
@@ -87,11 +54,11 @@ func CachedTables() []string {
 
 // lookups is the memory of one database: tests open many in one process.
 type lookups struct {
-	keys          table[keyEntry]
-	projects      table[models.PublicProject]
-	endUsers      table[models.PublicEndUser]
-	endUsersByExt table[string]
-	plans         table[[]Plan]
+	keys          versioned.Table[keyEntry]
+	projects      versioned.Table[models.PublicProject]
+	endUsers      versioned.Table[models.PublicEndUser]
+	endUsersByExt versioned.Table[string]
+	plans         versioned.Table[[]Plan]
 }
 
 var lookupsByDB sync.Map // *gorm.Config -> *lookups
@@ -140,7 +107,7 @@ func clonePlans(in []Plan) []Plan {
 func (s *Store) projectRow(ctx context.Context, id string) (*models.PublicProject, error) {
 	l, version, ok := remember(s.db, tableProjects)
 	if ok {
-		if p, hit := l.projects.get(id, version); hit {
+		if p, hit := l.projects.Get(id, version); hit {
 			return &p, nil
 		}
 	}
@@ -149,7 +116,7 @@ func (s *Store) projectRow(ctx context.Context, id string) (*models.PublicProjec
 		return nil, err
 	}
 	if ok {
-		l.projects.put(id, version, p)
+		l.projects.Put(id, version, p)
 	}
 	return &p, nil
 }
@@ -159,7 +126,7 @@ func (s *Store) projectRow(ctx context.Context, id string) (*models.PublicProjec
 func (s *Store) endUserRow(ctx context.Context, id string) (*models.PublicEndUser, error) {
 	l, version, ok := remember(s.db, tableEndUsers)
 	if ok {
-		if u, hit := l.endUsers.get(id, version); hit {
+		if u, hit := l.endUsers.Get(id, version); hit {
 			return &u, nil
 		}
 	}
@@ -168,7 +135,7 @@ func (s *Store) endUserRow(ctx context.Context, id string) (*models.PublicEndUse
 		return nil, err
 	}
 	if ok {
-		l.endUsers.put(id, version, u)
+		l.endUsers.Put(id, version, u)
 	}
 	return &u, nil
 }

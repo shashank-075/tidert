@@ -9,7 +9,9 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/db"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
+	"github.com/tidert/tidert/runtime/internal/platform/versioned"
 )
 
 type registeredClient struct {
@@ -22,10 +24,11 @@ type clientStore struct {
 	db     *gorm.DB
 	sealer *Sealer
 	http   *http.Client
+	known  versioned.Table[registeredClient]
 }
 
-func newClientStore(db *gorm.DB, sealer *Sealer) *clientStore {
-	return &clientStore{db: db, sealer: sealer, http: guardedClient(15 * time.Second)}
+func newClientStore(conn *gorm.DB, sealer *Sealer) *clientStore {
+	return &clientStore{db: conn, sealer: sealer, http: guardedClient(15 * time.Second)}
 }
 
 func (c *clientStore) getOrRegister(ctx context.Context, meta authServerMetadata, clientName, redirectURI, scope string) (registeredClient, error) {
@@ -49,6 +52,12 @@ func (c *clientStore) getOrRegister(ctx context.Context, meta authServerMetadata
 }
 
 func (c *clientStore) get(ctx context.Context, issuer string) (*registeredClient, error) {
+	remember, version := db.VersionsTrusted(c.db), db.RowsVersion(tableClients)
+	if remember {
+		if rc, ok := c.known.Get(issuer, version); ok {
+			return &rc, nil
+		}
+	}
 	var row models.OAuthClient
 	err := c.db.WithContext(ctx).Where("issuer = ?", issuer).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -65,7 +74,11 @@ func (c *clientStore) get(ctx context.Context, issuer string) (*registeredClient
 		}
 		secret = string(plain)
 	}
-	return &registeredClient{Issuer: row.Issuer, ClientID: row.ClientID, ClientSecret: secret}, nil
+	rc := registeredClient{Issuer: row.Issuer, ClientID: row.ClientID, ClientSecret: secret}
+	if remember {
+		c.known.Put(issuer, version, rc)
+	}
+	return &rc, nil
 }
 
 func (c *clientStore) put(ctx context.Context, rc registeredClient, registrationURI string) error {

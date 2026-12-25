@@ -256,27 +256,6 @@ func (f *Flow) refresh(ctx context.Context, ra resolvedAuth, refreshToken string
 	return f.postToken(ctx, ra, body)
 }
 
-func (f *Flow) refreshIfNeeded(ctx context.Context, ra resolvedAuth, tok *Token) (*Token, error) {
-	const bufferSeconds = 300
-	if tok.ExpiresAt == 0 || time.Now().UTC().Unix() < tok.ExpiresAt-bufferSeconds {
-		return tok, nil
-	}
-	if tok.RefreshToken == "" {
-		return nil, fmt.Errorf("mcpoauth: token expired, no refresh_token")
-	}
-	refreshed, err := f.refresh(ctx, ra, tok.RefreshToken)
-	if err != nil {
-		return nil, err
-	}
-	if refreshed.AccessToken == "" {
-		return nil, fmt.Errorf("mcpoauth: refresh returned no access_token")
-	}
-	if refreshed.RefreshToken == "" {
-		refreshed.RefreshToken = tok.RefreshToken
-	}
-	return refreshed, nil
-}
-
 func (f *Flow) revoke(ctx context.Context, ra resolvedAuth, token string) error {
 	if ra.RevokeURL == "" || token == "" {
 		return nil

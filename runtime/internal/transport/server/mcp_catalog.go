@@ -26,6 +26,7 @@ type mcpCatalog struct {
 	apps     appmgr.Manager
 	oauth    *mcpoauth.Service
 	managed  *mcpservers.Store
+	servers  sync.Map // app id -> *mcpAppServers
 
 	mu sync.RWMutex
 	// users holds one small entry per (app, user); the tools themselves are in sets, one per distinct toolset of an
@@ -411,19 +412,47 @@ func (mc *mcpCatalog) mergeManagedServers(cfg map[string]any, userID string) {
 	cfg["servers"] = merged
 }
 
-func (mc *mcpCatalog) appMCPConfig(appID string) map[string]any {
+func (mc *mcpCatalog) appDefinition(appID string) *schema.AppDefinition {
 	if mc.apps == nil {
 		return nil
 	}
 	rt, err := mc.apps.Get(context.Background(), appID)
-	if err != nil || rt == nil || rt.Definition == nil || rt.Definition.Tools == nil {
+	if err != nil || rt == nil {
 		return nil
 	}
-	blk, ok := rt.Definition.Tools.Modules["mcp"]
-	if !ok {
+	return rt.Definition
+}
+
+func mcpConfigOf(def *schema.AppDefinition) map[string]any {
+	if def == nil || def.Tools == nil {
 		return nil
 	}
-	return blk.Config
+	return def.Tools.Modules["mcp"].Config
+}
+
+func (mc *mcpCatalog) appMCPConfig(appID string) map[string]any {
+	return mcpConfigOf(mc.appDefinition(appID))
+}
+
+type mcpAppServers struct {
+	def     *schema.AppDefinition
+	servers map[string]schema.MCPServerConfig
+}
+
+// appServers reads the servers an app declares once per installed version: every call of an MCP tool asks for them. The
+// map is shared, callers only read it.
+func (mc *mcpCatalog) appServers(appID string) map[string]schema.MCPServerConfig {
+	def := mc.appDefinition(appID)
+	if def == nil {
+		mc.servers.Delete(appID)
+		return nil
+	}
+	if known, ok := mc.servers.Load(appID); ok && known.(*mcpAppServers).def == def {
+		return known.(*mcpAppServers).servers
+	}
+	servers, _ := schema.NormalizeServers(mcpConfigOf(def)["servers"])
+	mc.servers.Store(appID, &mcpAppServers{def: def, servers: servers})
+	return servers
 }
 
 func mcpLiveSpecs(ctx context.Context, mod domainmodule.Module) []tool.Spec {

@@ -202,20 +202,6 @@ func TestRefresh_BasicUsesSameEncoding(t *testing.T) {
 	}
 }
 
-func TestRefreshIfNeeded_RejectsEmptyAccessToken(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"token_type":"Bearer","expires_in":3600}`))
-	}))
-	defer srv.Close()
-	f := NewFlow()
-	ra := resolvedAuth{TokenURL: srv.URL, TokenAuthMethod: "body", ClientID: "c", ClientSecret: "s"}
-	expired := &Token{AccessToken: "old", RefreshToken: "rt", ExpiresAt: 1}
-	if _, err := f.refreshIfNeeded(context.Background(), ra, expired); err == nil {
-		t.Fatal("expected error when refresh response omits access_token")
-	}
-}
-
 func TestRevoke_HitsProviderEndpoint(t *testing.T) {
 	var gotToken string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -2,7 +2,6 @@ package mcpoauth
 
 import (
 	"context"
-	"sync"
 	"time"
 )
 
@@ -35,24 +34,6 @@ func (s *Service) refresherFor(provider string) Refresher {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
 	return s.refreshers[provider]
-}
-
-// refreshLock serialises refreshes per (user, provider) so two concurrent reads
-// of an expired token don't both spend a single-use refresh token.
-func (s *Service) refreshLock(userID, provider string) func() {
-	key := userID + "\x00" + provider
-	s.refreshLkMu.Lock()
-	if s.refreshLks == nil {
-		s.refreshLks = map[string]*sync.Mutex{}
-	}
-	mu := s.refreshLks[key]
-	if mu == nil {
-		mu = &sync.Mutex{}
-		s.refreshLks[key] = mu
-	}
-	s.refreshLkMu.Unlock()
-	mu.Lock()
-	return mu.Unlock
 }
 
 // tokenExpiringSoon reports whether tok is within refreshBuffer of expiry. A

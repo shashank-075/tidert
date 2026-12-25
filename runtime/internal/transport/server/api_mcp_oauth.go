@@ -87,16 +87,7 @@ func (d *Daemon) mcpServers(appID string) map[string]schema.MCPServerConfig {
 	if d.mcpCatalog == nil {
 		return nil
 	}
-	cfg := d.mcpCatalog.appMCPConfig(appID)
-	if cfg == nil {
-		return nil
-	}
-	raw, ok := cfg["servers"]
-	if !ok {
-		return nil
-	}
-	servers, _ := schema.NormalizeServers(raw)
-	return servers
+	return d.mcpCatalog.appServers(appID)
 }
 
 func (d *Daemon) mcpServerAuth(appID, serverID string) (*schema.MCPAuthConfig, bool) {

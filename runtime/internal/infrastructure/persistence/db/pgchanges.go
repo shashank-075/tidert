@@ -2,16 +2,19 @@ package db
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 	"gorm.io/gorm"
 )
@@ -43,6 +46,8 @@ type changeFeed struct {
 	filter *absenceFilter
 	logger *slog.Logger
 	tables map[string][]string
+	// silence is how long the feed may say nothing before its connection has to answer, within answer.
+	silence, answer time.Duration
 }
 
 type change struct {
@@ -65,6 +70,9 @@ func (f *absenceFilter) watchedColumns() map[string][]string {
 		if _, ok := out[table]; !ok {
 			out[table] = nil
 		}
+		if k := keysOf(table); k != nil && !slices.Contains(out[table], k.column) {
+			out[table] = append(out[table], k.column)
+		}
 	}
 	return out
 }
@@ -73,7 +81,7 @@ func startChangeFeed(root *gorm.DB, f *absenceFilter, dsn string, logger *slog.L
 	if logger == nil {
 		logger = slog.Default()
 	}
-	feed := &changeFeed{dsn: dsn, filter: f, logger: logger, tables: f.watchedColumns()}
+	feed := &changeFeed{dsn: dsn, filter: f, logger: logger, tables: f.watchedColumns(), silence: changesSilence, answer: changesAnswer}
 	ctx, cancel := context.WithTimeout(context.Background(), changesInstallWait)
 	err := feed.install(ctx, root)
 	cancel()
@@ -101,12 +109,14 @@ DECLARE
 	vals jsonb := '{}'::jsonb;
 	i int;
 BEGIN
-	IF TG_OP <> 'DELETE' THEN
+	IF TG_OP = 'DELETE' THEN
+		r := to_jsonb(OLD);
+	ELSE
 		r := to_jsonb(NEW);
-		FOR i IN 0 .. TG_NARGS - 1 LOOP
-			vals := vals || jsonb_build_object(TG_ARGV[i], r -> TG_ARGV[i]);
-		END LOOP;
 	END IF;
+	FOR i IN 0 .. TG_NARGS - 1 LOOP
+		vals := vals || jsonb_build_object(TG_ARGV[i], r -> TG_ARGV[i]);
+	END LOOP;
 	PERFORM pg_notify('` + changesChannel + `', jsonb_build_object('t', TG_TABLE_NAME, 'o', TG_OP, 'v', vals)::text);
 	RETURN NULL;
 END
@@ -145,16 +155,14 @@ $$`).Error; err != nil {
 
 func (c *changeFeed) listen(ready chan struct{}) {
 	wait := changesRetryMin
-	signalled := false
+	started := sync.OnceFunc(func() { close(ready) })
 	for {
 		err := c.session(func() {
 			wait = changesRetryMin
-			if !signalled {
-				signalled = true
-				close(ready)
-			}
+			started()
 		})
 		c.filter.forget()
+		started()
 		if err != nil {
 			c.logger.Warn("db: change notifications interrupted, reads go to the database until they resume", slog.String("err", err.Error()))
 		}
@@ -163,21 +171,70 @@ func (c *changeFeed) listen(ready chan struct{}) {
 	}
 }
 
+// A connection that hangs without closing would leave revoked keys and tokens in use on this node.
+var (
+	changesSilence = 10 * time.Second
+	changesAnswer  = 5 * time.Second
+)
+
 func (c *changeFeed) session(onReady func()) error {
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, c.dsn)
+	opening, cancel := context.WithTimeout(ctx, changesInstallWait)
+	defer cancel()
+	conn, err := pgx.Connect(opening, c.dsn)
 	if err != nil {
 		return err
 	}
-	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, "LISTEN "+changesChannel); err != nil {
+	defer func() {
+		closing, cancel := context.WithTimeout(ctx, c.answer)
+		defer cancel()
+		_ = conn.Close(closing)
+	}()
+	if _, err := conn.Exec(opening, "LISTEN "+changesChannel); err != nil {
+		return err
+	}
+	if _, err := within(ctx, c.answer, func(ctx context.Context) (struct{}, error) { return struct{}{}, c.hears(ctx, conn) }); err != nil {
 		return err
 	}
 	c.filter.armed.Store(true)
 	onReady()
 	for {
+		n, err := within(ctx, c.silence, conn.WaitForNotification)
+		switch {
+		case err == nil:
+			c.apply(n.Payload)
+		case pgconn.Timeout(err) && !conn.IsClosed():
+			if _, err := within(ctx, c.answer, func(ctx context.Context) (struct{}, error) { return struct{}{}, conn.Ping(ctx) }); err != nil {
+				return fmt.Errorf("the connection no longer answers: %w", err)
+			}
+		default:
+			return err
+		}
+	}
+}
+
+func within[T any](ctx context.Context, d time.Duration, do func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	return do(ctx)
+}
+
+// hears checks that what another connection announces arrives: through a pooler that shares connections it never does.
+func (c *changeFeed) hears(ctx context.Context, conn *pgx.Conn) error {
+	channel := changesChannel + "_" + strings.ToLower(rand.Text())
+	if _, err := conn.Exec(ctx, "LISTEN "+channel); err != nil {
+		return err
+	}
+	if err := c.filter.root.WithContext(ctx).Exec("SELECT pg_notify(?, '')", channel).Error; err != nil {
+		return err
+	}
+	for {
 		n, err := conn.WaitForNotification(ctx)
 		if err != nil {
+			return fmt.Errorf("another connection's notification did not arrive: %w", err)
+		}
+		if n.Channel == channel {
+			_, err := conn.Exec(ctx, "UNLISTEN "+channel)
 			return err
 		}
 		c.apply(n.Payload)
@@ -192,6 +249,14 @@ func (c *changeFeed) apply(payload string) {
 	}
 	// A notification from a trigger older than the operation field counts as an update.
 	bumpTableOp(ch.Table, ch.Op == "INSERT")
+	if k := keysOf(ch.Table); k != nil {
+		// A trigger installed by an older version does not name the key.
+		if key, ok := ch.Values[k.column].(string); ok {
+			keyChanged(ch.Table, key)
+		} else {
+			everyKeyChanged(ch.Table)
+		}
+	}
 	cols := c.filter.columns[ch.Table]
 	for name, value := range ch.Values {
 		if column := cols[name]; column != nil {

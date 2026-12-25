@@ -2,13 +2,18 @@ package mcpoauth
 
 import (
 	"context"
+	"fmt"
+	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 
+	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/db"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
 )
 
@@ -90,4 +95,89 @@ func TestStore_DeleteIsScoped(t *testing.T) {
 	if tok, _ := s.Get(ctx, "user-A", "github"); tok == nil || tok.AccessToken != "g" {
 		t.Fatal("same user's other provider was affected by delete")
 	}
+}
+
+func TestStore_OnlyTheTokenThatWasReadIsReplacedOnEachDatabase(t *testing.T) {
+	stores := map[string]func(*testing.T) *Store{
+		"sqlite": func(t *testing.T) *Store { s, _ := trackedService(t); return s.tokens },
+		"postgres": func(t *testing.T) *Store {
+			sealer, err := NewSealer(filepath.Join(t.TempDir(), "k"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return NewStore(freshPostgres(t), sealer)
+		},
+	}
+	for name, open := range stores {
+		t.Run(name, func(t *testing.T) {
+			s, ctx := open(t), t.Context()
+			does := func(what string, want bool, got bool, err error) {
+				t.Helper()
+				if err != nil || got != want {
+					t.Fatalf("%s: %v, %v", what, got, err)
+				}
+			}
+			if err := s.Set(ctx, "u", "p", &Token{AccessToken: "one"}); err != nil {
+				t.Fatal(err)
+			}
+			_, one, err := s.read(ctx, "u", "p")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ok, err := s.claim(ctx, "u", "p", one, time.Minute)
+			does("the first claim", true, ok, err)
+			ok, err = s.claim(ctx, "u", "p", one, time.Minute)
+			does("a second claim", false, ok, err)
+			if err := s.release(ctx, "u", "p", one); err != nil {
+				t.Fatal(err)
+			}
+			ok, err = s.claim(ctx, "u", "p", one, time.Minute)
+			does("a claim after a release", true, ok, err)
+			ok, err = s.replace(ctx, "u", "p", one, &Token{AccessToken: "two"})
+			does("the token that was read", true, ok, err)
+			ok, err = s.replace(ctx, "u", "p", one, &Token{AccessToken: "three"})
+			does("a token replaced since", false, ok, err)
+			tok, two, err := s.read(ctx, "u", "p")
+			if err != nil || tok.AccessToken != "two" {
+				t.Fatalf("%+v, %v", tok, err)
+			}
+			ok, err = s.claim(ctx, "u", "p", two, time.Minute)
+			does("a claim of the new token", true, ok, err)
+		})
+	}
+}
+
+func freshPostgres(t *testing.T) *gorm.DB {
+	t.Helper()
+	admin := os.Getenv("TIDE_TEST_PG_DSN")
+	if admin == "" {
+		t.Skip("TIDE_TEST_PG_DSN is not set")
+	}
+	open := func(dsn string) *gorm.DB {
+		conn, err := db.Open(db.Options{Driver: db.DriverPostgres, DSN: dsn, LogLevel: "silent"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if sqlDB, err := conn.DB(); err == nil {
+				_ = sqlDB.Close()
+			}
+		})
+		return conn
+	}
+	root, name := open(admin), fmt.Sprintf("tokens_%d", time.Now().UnixNano())
+	if err := root.Exec("CREATE DATABASE " + name).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)") })
+	u, err := url.Parse(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Path = "/" + name
+	conn := open(u.String())
+	if err := conn.AutoMigrate(&models.Credential{}); err != nil {
+		t.Fatal(err)
+	}
+	return conn
 }
