@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -25,13 +26,25 @@ func New() *Provider {
 	return &Provider{HTTP: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}, Timeout: 60 * time.Second}}
 }
 
-// endpoint is the provider's base URL with the System One path added when the row gives only the host.
+// endpoint is the provider's base URL with the System One path added when the row gives only the host. A base URL
+// that has a path is the endpoint itself: Cloudflare Workers AI serves a System One model at
+// /client/v4/accounts/<account>/ai/run/@cf/cloudflare/clef.
 func endpoint(base string) string {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
-	if strings.HasSuffix(base, "/systemone") {
+	if u, err := url.Parse(base); err == nil && u.Path != "" {
 		return base
 	}
 	return base + "/v1/systemone"
+}
+
+// decision is the System One answer: at the top level, or inside Cloudflare's envelope ({"success": true, "result": {...}}).
+type decision struct {
+	Model   string          `json:"model"`
+	Answers json.RawMessage `json:"answers"`
+	Usage   struct {
+		InputTokens  int `json:"input_tokens"`
+		OutputTokens int `json:"output_tokens"`
+	} `json:"usage"`
 }
 
 func (p *Provider) Decide(ctx context.Context, model, apiKey string, req modal.DecideRequest) (*modal.DecideResponse, error) {
@@ -70,15 +83,14 @@ func (p *Provider) Decide(ctx context.Context, model, apiKey string, req modal.D
 		return nil, &upstreamError{status: resp.StatusCode, body: strings.TrimSpace(string(raw))}
 	}
 	var res struct {
-		Model   string          `json:"model"`
-		Answers json.RawMessage `json:"answers"`
-		Usage   struct {
-			InputTokens  int `json:"input_tokens"`
-			OutputTokens int `json:"output_tokens"`
-		} `json:"usage"`
+		decision
+		Result *decision `json:"result"`
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return nil, fmt.Errorf("systemone: the answer is not JSON: %w", err)
+	}
+	if (len(res.Answers) == 0 || string(res.Answers) == "null") && res.Result != nil {
+		res.decision = *res.Result
 	}
 	if len(res.Answers) == 0 || string(res.Answers) == "null" {
 		return nil, fmt.Errorf("systemone: the answer has no answers")
