@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/tidert/tidert/runtime/internal/domain/tool"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 	"io"
 	"os"
@@ -40,6 +41,7 @@ type cmdResult struct {
 	WaitingForInput bool
 
 	DurationMs   int64
+	OutputFile   string
 	FilesChanged []string
 	FilesNote    string
 	Git          *gitInfo
@@ -47,6 +49,7 @@ type cmdResult struct {
 
 type pending struct {
 	out, errb *boundedBuf
+	live      io.Writer
 	marker    string
 
 	mu       sync.Mutex
@@ -223,6 +226,12 @@ func psChain(command string) string {
 	for i := 0; i < len(command); i++ {
 		c := command[i]
 		if quote != 0 {
+			if quote == '"' && c == '\\' && i+1 < len(command) {
+				cur.WriteByte(c)
+				cur.WriteByte(command[i+1])
+				i++
+				continue
+			}
 			cur.WriteByte(c)
 			if c == quote {
 				quote = 0
@@ -272,6 +281,12 @@ func psNulSink(command string) string {
 	for i := 0; i < len(command); i++ {
 		c := command[i]
 		if quote != 0 {
+			if quote == '"' && c == '\\' && i+1 < len(command) {
+				b.WriteByte(c)
+				b.WriteByte(command[i+1])
+				i++
+				continue
+			}
 			b.WriteByte(c)
 			if c == quote {
 				quote = 0
@@ -350,6 +365,12 @@ func splitStatements(command string) (parts, seps []string) {
 	for i := 0; i < len(command); i++ {
 		c := command[i]
 		if quote != 0 {
+			if quote == '"' && c == '\\' && i+1 < len(command) {
+				cur.WriteByte(c)
+				cur.WriteByte(command[i+1])
+				i++
+				continue
+			}
 			cur.WriteByte(c)
 			if c == quote {
 				quote = 0
@@ -497,7 +518,7 @@ func frame(kind, command, marker string) string {
 			"[Console]::Error.WriteLine('" + marker + "')\n"
 	}
 	return "{ " + command + "\n} </dev/null\n" +
-		"__dgt_rc=$?; printf '\\n%s %d %s\\n' '" + marker + "' \"$__dgt_rc\" \"$PWD\"; " +
+		"__dgt_rc=$?; set +e +u 2>/dev/null; printf '\\n%s %d %s\\n' '" + marker + "' \"$__dgt_rc\" \"$PWD\"; " +
 		"printf '%s\\n' '" + marker + "' 1>&2\n"
 }
 
@@ -645,7 +666,11 @@ func (s *shell) readLoop(r io.Reader, isErr bool) {
 				p.markErr()
 				continue
 			}
-			_, _ = p.errb.Write([]byte(line + "\n"))
+			chunk := []byte(line + "\n")
+			_, _ = p.errb.Write(chunk)
+			if p.live != nil {
+				_, _ = p.live.Write(chunk)
+			}
 			continue
 		}
 		if exit, cwd, ok := parseMarker(line, p.marker); ok {
@@ -654,15 +679,27 @@ func (s *shell) readLoop(r io.Reader, isErr bool) {
 		}
 		if s.outPrefix != "" {
 			if rest, ok := strings.CutPrefix(line, s.outPrefix); ok {
-				_, _ = p.out.Write([]byte(rest + "\n"))
+				chunk := []byte(rest + "\n")
+				_, _ = p.out.Write(chunk)
+				if p.live != nil {
+					_, _ = p.live.Write(chunk)
+				}
 			}
 			continue
 		}
-		_, _ = p.out.Write([]byte(line + "\n"))
+		chunk := []byte(line + "\n")
+		_, _ = p.out.Write(chunk)
+		if p.live != nil {
+			_, _ = p.live.Write(chunk)
+		}
 	}
 }
 
 func (s *shell) run(ctx context.Context, command string, timeout time.Duration) (cmdResult, error) {
+	return s.runWithSpill(ctx, command, timeout, nil)
+}
+
+func (s *shell) runWithSpill(ctx context.Context, command string, timeout time.Duration, spill *spillover) (cmdResult, error) {
 	s.runMu.Lock()
 	defer s.runMu.Unlock()
 
@@ -675,8 +712,9 @@ func (s *shell) run(ctx context.Context, command string, timeout time.Duration) 
 	s.mu.Unlock()
 
 	p := &pending{
-		out:    newBoundedBuf(s.maxOut),
-		errb:   newBoundedBuf(s.maxOut),
+		out:    newBoundedBufWithSpill(s.maxOut, spill, "stdout"),
+		errb:   newBoundedBufWithSpill(s.maxOut, spill, "stderr"),
+		live:   tool.LiveSinkFromContext(ctx),
 		marker: s.marker,
 		done:   make(chan struct{}),
 	}
@@ -702,6 +740,15 @@ func (s *shell) run(ctx context.Context, command string, timeout time.Duration) 
 		return cmdResult{Stdout: trimTrailing(p.out.String()), Stderr: trimTrailing(p.errb.String()), ExitCode: exit, Cwd: cwd}, nil
 	case <-s.exited:
 		exit, cwd := p.snapshot()
+		if exit == 0 && s.cmd != nil && s.cmd.ProcessState != nil {
+			if psExit := s.cmd.ProcessState.ExitCode(); psExit != 0 {
+				if psExit < 0 {
+					exit = 1
+				} else {
+					exit = psExit
+				}
+			}
+		}
 		return cmdResult{Stdout: trimTrailing(p.out.String()), Stderr: trimTrailing(p.errb.String()), ExitCode: exit, Cwd: cwd}, errShellExited
 	case <-tctx.Done():
 		cancelled := ctx.Err() != nil

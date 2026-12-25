@@ -35,6 +35,10 @@ func utf16leBytes(s string) []byte {
 }
 
 func runDetached(ctx context.Context, kind, path, command, dir string, env []string, maxOut int, input string, timeout time.Duration, promptWait time.Duration, j *jail) (cmdResult, error) {
+	return runDetachedWithSpill(ctx, kind, path, command, dir, env, maxOut, input, timeout, promptWait, j, nil)
+}
+
+func runDetachedWithSpill(ctx context.Context, kind, path, command, dir string, env []string, maxOut int, input string, timeout time.Duration, promptWait time.Duration, j *jail, spill *spillover) (cmdResult, error) {
 	var cctx context.Context
 	var cancel context.CancelFunc
 	if timeout > 0 {
@@ -50,8 +54,8 @@ func runDetached(ctx context.Context, kind, path, command, dir string, env []str
 		cmd.Dir = dir
 	}
 	cmd.Env = env
-	out := newBoundedBuf(maxOut)
-	errb := newBoundedBuf(maxOut)
+	out := newBoundedBufWithSpill(maxOut, spill, "stdout")
+	errb := newBoundedBufWithSpill(maxOut, spill, "stderr")
 	cmd.Stdout = out
 	cmd.Stderr = errb
 	if input != "" {
@@ -127,14 +131,14 @@ func runDetached(ctx context.Context, kind, path, command, dir string, env []str
 				case <-done:
 					return
 				case <-t.C:
-					cur := out.Len() + errb.Len()
+					cur := out.TotalBytes() + errb.TotalBytes()
 					if cur != lastLen {
 						lastLen = cur
 						lastGrowth = time.Now()
 					}
 					idle := time.Since(lastGrowth)
 					blockingPrompt := cur > 0 && idle >= promptGraceWindow &&
-						(looksLikePrompt(out.String()) || looksLikePrompt(errb.String()))
+						(looksLikePrompt(out.TailString()) || looksLikePrompt(errb.TailString()))
 					totalSilence := cur == 0 && idle >= promptWait
 					if blockingPrompt || totalSilence {
 						atomic.StoreInt32(&waitingForInput, 1)

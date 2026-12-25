@@ -9,6 +9,7 @@ import (
 	"time"
 
 	gopty "github.com/aymanbagabas/go-pty"
+	"github.com/tidert/tidert/runtime/internal/domain/tool"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 )
 
@@ -24,6 +25,10 @@ func stripANSI(s string) string {
 }
 
 func runWithPTY(ctx context.Context, kind, shellPath, command, dir string, env []string, maxOut int, timeout time.Duration, promptWait time.Duration, j *jail) cmdResult {
+	return runWithPTYWithSpill(ctx, kind, shellPath, command, dir, env, maxOut, "", timeout, promptWait, j, nil)
+}
+
+func runWithPTYWithSpill(ctx context.Context, kind, shellPath, command, dir string, env []string, maxOut int, input string, timeout time.Duration, promptWait time.Duration, j *jail, spill *spillover) cmdResult {
 	var cctx context.Context
 	var cancel context.CancelFunc
 	if timeout > 0 {
@@ -35,7 +40,7 @@ func runWithPTY(ctx context.Context, kind, shellPath, command, dir string, env [
 
 	pt, err := gopty.New()
 	if err != nil {
-		res, _ := runDetached(ctx, kind, shellPath, command, dir, env, maxOut, "", timeout, promptWait, j)
+		res, _ := runDetachedWithSpill(ctx, kind, shellPath, command, dir, env, maxOut, input, timeout, promptWait, j, spill)
 		if res.Stderr != "" {
 			res.Stderr = "[pty unavailable, ran without tty] " + res.Stderr
 		} else {
@@ -69,11 +74,43 @@ func runWithPTY(ctx context.Context, kind, shellPath, command, dir string, env [
 	}
 
 	if err := cmd.Start(); err != nil {
-		res, _ := runDetached(ctx, kind, shellPath, command, dir, env, maxOut, "", timeout, promptWait, j)
+		res, _ := runDetachedWithSpill(ctx, kind, shellPath, command, dir, env, maxOut, input, timeout, promptWait, j, spill)
 		return res
 	}
 
-	buf := newBoundedBuf(maxOut)
+	stdinPipe := tool.StdinPipeFromContext(ctx)
+	if input != "" {
+		go func() {
+			defer safego.Recover("bash.runWithPTY.input")
+			_, _ = io.WriteString(pt, input)
+		}()
+	} else if stdinPipe != nil {
+		go func() {
+			defer safego.Recover("bash.runWithPTY.stdinPipe")
+			b := make([]byte, 4096)
+			for {
+				n, rerr := stdinPipe.Read(b)
+				if n > 0 {
+					if _, werr := pt.Write(b[:n]); werr != nil {
+						break
+					}
+				}
+				if rerr != nil {
+					break
+				}
+			}
+		}()
+		go func() {
+			defer safego.Recover("bash.runWithPTY.stdinClose")
+			<-cctx.Done()
+			if rc, ok := stdinPipe.(io.Closer); ok {
+				_ = rc.Close()
+			}
+		}()
+	}
+
+	liveSink := tool.LiveSinkFromContext(ctx)
+	buf := newBoundedBufWithSpill(maxOut, spill, "pty")
 	drainDone := make(chan struct{})
 	go func() {
 		defer safego.Recover("bash.runWithPTY")
@@ -82,7 +119,12 @@ func runWithPTY(ctx context.Context, kind, shellPath, command, dir string, env [
 		for {
 			n, rerr := pt.Read(b)
 			if n > 0 {
-				_, _ = buf.Write(b[:n])
+				chunk := b[:n]
+				_, _ = buf.Write(chunk)
+				if liveSink != nil {
+					clean := strings.ReplaceAll(stripANSI(string(chunk)), "\r\n", "\n")
+					_, _ = io.WriteString(liveSink, clean)
+				}
 			}
 			if rerr != nil {
 				return
@@ -96,28 +138,57 @@ func runWithPTY(ctx context.Context, kind, shellPath, command, dir string, env [
 		waitCh <- cmd.Wait()
 	}()
 
+	killChild := func(cause error) {
+		if cmd.Process == nil {
+			return
+		}
+		switch cause {
+		case errSignalINT:
+			signalProcessTree(cmd.Process.Pid, syscallSIGINT)
+		case errSignalTERM:
+			signalProcessTree(cmd.Process.Pid, syscallSIGTERM)
+		default:
+			killProcessTree(cmd.Process.Pid)
+		}
+	}
+
+	waitBounded := func() {
+		select {
+		case <-waitCh:
+		case <-time.After(3 * time.Second):
+			if cmd.Process != nil {
+				killProcessTree(cmd.Process.Pid)
+			}
+			select {
+			case <-waitCh:
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+	}
+
 	promptCh := make(chan struct{}, 1)
 	watchDone := make(chan struct{})
-	if promptWait > 0 {
+	if input == "" && stdinPipe == nil && promptWait > 0 {
 		go func() {
 			defer safego.Recover("bash.runWithPTY")
 			t := time.NewTicker(500 * time.Millisecond)
 			defer t.Stop()
-			lastLen := 0
+			lastBytes := 0
 			lastGrowth := time.Now()
 			for {
 				select {
 				case <-watchDone:
 					return
 				case <-t.C:
-					cur := buf.String()
-					if len(cur) != lastLen {
-						lastLen = len(cur)
+					curBytes := buf.TotalBytes()
+					if curBytes != lastBytes {
+						lastBytes = curBytes
 						lastGrowth = time.Now()
 					}
 					idle := time.Since(lastGrowth)
-					blockingPrompt := len(cur) > 0 && looksLikePrompt(stripANSI(cur)) && idle >= promptGraceWindow
-					totalSilence := len(cur) == 0 && idle >= promptWait
+					tail := stripANSI(buf.TailString())
+					blockingPrompt := curBytes > 0 && looksLikePrompt(tail) && idle >= promptGraceWindow
+					totalSilence := curBytes == 0 && idle >= promptWait
 					if blockingPrompt || totalSilence {
 						select {
 						case promptCh <- struct{}{}:
@@ -152,24 +223,34 @@ func runWithPTY(ctx context.Context, kind, shellPath, command, dir string, env [
 		}
 
 	case <-promptCh:
+		close(watchDone)
 		waitingForInput = true
+		killChild(nil)
 		cancel()
 		pt.Close()
-		<-waitCh
+		waitBounded()
 		if exitCode == 0 {
 			exitCode = 130
 		}
 
 	case <-cctx.Done():
 		close(watchDone)
+		cause := context.Cause(ctx)
 		if ctx.Err() != nil {
 			cancelled = true
+			killChild(cause)
+			if cause == errSignalTERM {
+				exitCode = 143
+			} else {
+				exitCode = 130
+			}
 		} else {
 			timedOut = true
+			killChild(nil)
+			exitCode = 124
 		}
 		pt.Close()
-		<-waitCh
-		exitCode = 130
+		waitBounded()
 	}
 
 	raw := buf.String()
@@ -179,7 +260,7 @@ func runWithPTY(ctx context.Context, kind, shellPath, command, dir string, env [
 
 	return cmdResult{
 		Stdout:          trimTrailing(out),
-		Stderr:          "",
+		Stderr:          strings.TrimPrefix(oomNote(cg), "\n"),
 		ExitCode:        exitCode,
 		Cwd:             dir,
 		TimedOut:        timedOut,
@@ -187,5 +268,3 @@ func runWithPTY(ctx context.Context, kind, shellPath, command, dir string, env [
 		WaitingForInput: waitingForInput,
 	}
 }
-
-var _ = io.EOF

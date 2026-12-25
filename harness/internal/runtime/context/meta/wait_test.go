@@ -3,6 +3,7 @@ package meta
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,15 +12,23 @@ import (
 )
 
 // fakeWaiter lets a test push events to the wait subscription.
-type fakeWaiter struct{ cb func(sessionstore.Event) }
+type fakeWaiter struct {
+	mu sync.Mutex
+	cb func(sessionstore.Event)
+}
 
 func (f *fakeWaiter) Subscribe(_ string, cb func(sessionstore.Event)) (func(), error) {
+	f.mu.Lock()
 	f.cb = cb
+	f.mu.Unlock()
 	return func() {}, nil
 }
 func (f *fakeWaiter) fire(ev sessionstore.Event) {
-	if f.cb != nil {
-		f.cb(ev)
+	f.mu.Lock()
+	cb := f.cb
+	f.mu.Unlock()
+	if cb != nil {
+		cb(ev)
 	}
 }
 

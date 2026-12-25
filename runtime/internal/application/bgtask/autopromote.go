@@ -64,19 +64,70 @@ func (p *PromotingDispatcher) Dispatch(ctx context.Context, call harness.ToolInv
 	// An explicit background=true detaches on the spot - there's nothing to
 	// wait out a threshold for, the caller already asked to not be blocked.
 	if forced {
-		return timed(p.promotedOutcome(t.id, true))
+		return timed(p.promotedOutcome(t.id, true, ""))
 	}
-	st, werr := p.mgr.await(ctx, t, p.threshold.Seconds())
+	st, serverURL, werr := p.waitOrPromoteDevServer(ctx, t)
 	switch {
+	case serverURL != "" && st.State == stateRunning:
+		return timed(p.promotedOutcome(t.id, false, serverURL))
 	case werr == nil:
 		return timed(outcomeFromStatus(st))
 	case errors.Is(werr, context.DeadlineExceeded) && st.State == stateRunning:
-		return timed(p.promotedOutcome(t.id, false))
+		return timed(p.promotedOutcome(t.id, false, ""))
 	default:
 		if st.State == stateRunning {
-			return timed(p.promotedOutcome(t.id, false))
+			return timed(p.promotedOutcome(t.id, false, ""))
 		}
 		return timed(outcomeFromStatus(st))
+	}
+}
+
+const (
+	devServerPollSlice   = 250 * time.Millisecond
+	devServerSettleQuiet = 600 * time.Millisecond
+)
+
+// waitOrPromoteDevServer waits up to p.threshold for the task to finish, but if
+// a running bash.run task prints a local server URL (e.g. `Listening on
+// http://localhost:3000`) and then goes idle for devServerSettleQuiet without
+// exiting, it promotes the server immediately instead of freezing the turn for
+// the full 2-minute threshold.
+func (p *PromotingDispatcher) waitOrPromoteDevServer(ctx context.Context, t *task) (harness.BackgroundStatus, string, error) {
+	if p.threshold <= devServerSettleQuiet+devServerPollSlice {
+		st, err := p.mgr.await(ctx, t, p.threshold.Seconds())
+		return st, "", err
+	}
+	wctx, cancel := context.WithTimeout(ctx, p.threshold)
+	defer cancel()
+	tick := time.NewTicker(devServerPollSlice)
+	defer tick.Stop()
+	var (
+		lastLogLen int
+		quietSince time.Time
+	)
+	for {
+		select {
+		case <-t.done:
+			t.waiters.Add(-1)
+			return t.snapshot(), "", nil
+		case <-wctx.Done():
+			t.waiters.Add(-1)
+			return t.snapshot(), "", wctx.Err()
+		case <-tick.C:
+		}
+		log := t.snapshot().Log
+		if url := detectLocalServerURL(log); url != "" {
+			if len(log) != lastLogLen || quietSince.IsZero() {
+				lastLogLen = len(log)
+				quietSince = time.Now()
+			} else if time.Since(quietSince) >= devServerSettleQuiet {
+				t.waiters.Add(-1)
+				return t.snapshot(), url, nil
+			}
+		} else {
+			lastLogLen = len(log)
+			quietSince = time.Time{}
+		}
 	}
 }
 
@@ -114,11 +165,14 @@ func outcomeFromStatus(st harness.BackgroundStatus) harness.ToolOutcome {
 	}
 }
 
-func (p *PromotingDispatcher) promotedOutcome(taskID string, forced bool) harness.ToolOutcome {
+func (p *PromotingDispatcher) promotedOutcome(taskID string, forced bool, serverURL string) harness.ToolOutcome {
 	var lead string
-	if forced {
+	switch {
+	case forced:
 		lead = fmt.Sprintf("Started in the background as task_id=%q, as requested.", taskID)
-	} else {
+	case serverURL != "":
+		lead = fmt.Sprintf("Detected a running local server at %s, so the command was promoted to the background immediately as task_id=%q.", serverURL, taskID)
+	default:
 		mins := int(p.threshold.Round(time.Minute).Minutes())
 		if mins < 1 {
 			mins = 1

@@ -222,20 +222,25 @@ func systemModuleManifests() []module.Manifest {
 							{Name: "params", Type: "object", Description: "Arguments object for that tool."},
 						}}}),
 				low("background_run",
-					"Launch / monitor / cancel a background task. Five modes: "+
-						"(1) LAUNCH: {name, params, settle_seconds?} → returns {task_id, settled?}; "+
+					"Launch / monitor / interact with / cancel a background task. Modes: "+
+						"(1) LAUNCH: {name, params, settle_seconds?, notify_when?} → returns {task_id, settled?}; "+
 						"(2) STATUS: {task_id, tail_lines?} → returns {state, log, log_lines, result?, error?}; "+
-						"(3) WAIT: {task_id, wait:true, timeout?, tail_lines?} → blocks until done; "+
-						"(4) LIST: {list_tasks:true} → all tasks for this session; "+
-						"(5) CANCEL: {task_id, cancel:true} → kill the task tree. "+
+						"(3) WAIT / WAIT_FOR: {task_id, wait:true, timeout?, tail_lines?} or {task_id, wait_for:\"pattern\", timeout?} → blocks until done or log pattern matches; "+
+						"(4) STDIN / SIGNAL: {task_id, stdin:\"...\\n\"} to feed interactive input or {task_id, signal:\"SIGINT\"|\"SIGTERM\"} to interrupt gracefully; "+
+						"(5) LIST: {list_tasks:true} → all tasks for this session; "+
+						"(6) CANCEL: {task_id, cancel:true} → kill the task tree. "+
 						"The `log` field is the LIVE TAIL of the task's stdout+stderr (sliced to the last `tail_lines` lines, default 100; pass tail_lines:0 to get the full 64KB window). Use it to spot startup errors, watch a build progress, or confirm a server is serving. The `log_lines` field tells you how many lines you got back.",
 					strOpt("name", "Tool to launch in the background (launch mode only)."),
 					tool.ParamSpec{Name: "params", Type: "object", Description: "Args for the launched tool (launch mode)."},
-					strOpt("task_id", "Task id returned by an earlier launch (status / wait / cancel)."),
+					strOpt("task_id", "Task id returned by an earlier launch (status / wait / wait_for / stdin / signal / cancel)."),
 					boolp("list_tasks", "List every task in this session."),
 					boolp("wait", "Block until the task finishes (combine with task_id)."),
+					strOpt("wait_for", "Block until this substring appears in the task's live output (combine with task_id and optional timeout)."),
+					strOpt("notify_when", "On launch, notify the session asynchronously as soon as this substring appears in live output."),
+					strOpt("stdin", "Text to write to the running task's stdin pipe or PTY (combine with task_id; include trailing newline \"\\n\" when submitting a line)."),
+					strOpt("signal", "Send a graceful signal (\"SIGINT\" or \"SIGTERM\") to the running task's process tree (combine with task_id)."),
 					boolp("cancel", "Kill the task tree (combine with task_id)."),
-					tool.ParamSpec{Name: "timeout", Type: "number", Description: "Seconds to wait when wait:true (0 = no timeout)."},
+					tool.ParamSpec{Name: "timeout", Type: "number", Description: "Seconds to wait when wait:true or wait_for is set (0 = default/no timeout)."},
 					tool.ParamSpec{Name: "settle_seconds", Type: "number", Description: "On launch, hold for N seconds to catch fast-failing startup. 0 disables. Default ~2s."},
 					tool.ParamSpec{Name: "tail_lines", Type: "integer", Description: "Last N lines of live output to return on status / wait. Default 100; 0 = full 64KB window."},
 				),
