@@ -1360,7 +1360,7 @@ writing with the country code works: `+33 6 12 34 56 78` or `33612345678`.
 | `DELETE /v1/channels/{channel}/links/{sender}` | Remove a link. |
 | `POST /v1/channels/{channel}/link-codes` | Create a `code` for a `user`, with an optional `context` (`ttl` in seconds, 900 by default, 86400 at most). Whoever sends it on the channel, once, is linked to that user. Use it when you do not know the sender's id. |
 | `POST /v1/channels/{channel}/messages` | Send a `text`, `attachments` or both to a linked `user` or `sender` who is not writing, with an optional `template` (`name`, `language`, `params`) for when the platform takes no free message. `client_message_id` makes a retry safe. |
-| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` (with the link's context, at most 16 KB of JSON, else `422` on `context`) and `template` are optional. The same `client_message_id` runs once. `409 answer_pending` while a turn waits for this person's answer; a question whose turn has ended stays open and refuses nothing. |
+| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` (with the link's context, at most 16 KB of JSON, else `422` on `context`), `template` and `conversation` are optional. `"conversation": "new"` runs the turn in a conversation of its own. The same `client_message_id` runs once. `409 answer_pending` while a turn waits for this person's answer; a question whose turn has ended stays open and refuses nothing. |
 | `GET /v1/channels/{channel}/messages/{id}` | Read its `status`: `queued`, `waiting` (for the person to write), `sent` or `failed`, with the `error`. |
 
 Only the project whose key the channel acts with can read or change its links, or send on it: any other gets
@@ -5585,6 +5585,26 @@ ends with no text and no file, nothing is sent.
 - If the turn fails, the person is not told. Your server is, with the event `turn.failed`.
 - With a [resolver](#decide-on-each-message), your server is asked about this turn too. The `type` of its message is `turn`.
 
+#### Keep a routine out of the person's conversation
+
+By default, the agent reads the whole conversation of the person before it works, and the routine is added to it. For a
+routine that runs often, this costs more each time, and the conversation fills with work the person did not ask for in
+that moment. Add `"conversation": "new"` to run the turn in a conversation of its own:
+
+```json
+{ "user": "u_123", "text": "Hourly routine: tell me about new mail that needs an answer.",
+  "client_message_id": "routine-7-2026-12-24T09", "conversation": "new" }
+```
+
+- The agent starts with its instructions, the context and your `text`. It does not know what was said before: put what it
+  needs in `text` or `context`, for example what the last run said.
+- The answer is sent to the person in the same chat. When they write next, the agent reads it with their message, so "do
+  the second one" makes sense to it.
+- If the agent asks for an approval or an answer there, the person answers in the chat as usual, and their answer goes to
+  that conversation. Once nothing waits there, their messages go to their own conversation again.
+- Each turn has its own conversation. It is one of the user's, in `GET /v1/conversations`. The event `turn.completed`
+  names it, and gives your `client_message_id`. Delete it when you no longer need it.
+
 ## 7. Hear what happens
 
 Your server can receive what happens on the channel, for example to show the conversation to your team:
@@ -5636,7 +5656,7 @@ the answer, the files and the tools that the agent called, without their results
     "duration_ms": 2140 } }
 ```
 
-`duration_ms` of the turn runs from the arrival of the message. `waiting_approval` is `true` if the agent stopped to ask
+`client_message_id` is there for a turn that your server asked for. `duration_ms` of the turn runs from the arrival of the message. `waiting_approval` is `true` if the agent stopped to ask
 for an approval. `tool_calls` is absent if the app hides its work.
 
 ## Who may write

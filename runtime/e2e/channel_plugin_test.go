@@ -652,6 +652,44 @@ func TestChannelPlugin_ATurnOfTheAppRunsBesideAnAskLeftOpen(t *testing.T) {
 	waitFor(t, "the write approved late", func() bool { return file() == "everywhere" })
 }
 
+func TestChannelPlugin_ATurnInItsOwnConversation(t *testing.T) {
+	g := startChannelsWith(t, "mode: linked", approveWrites)
+	g.llm.setRules(writeRule("save the plan", "paris"))
+	owner := call{key: g.key}
+	ask := func(id, text, conversation string) (int, map[string]any) {
+		return g.do(owner, "POST", "/v1/channels/support.chat/turns", map[string]any{"user": "sam", "text": text, "client_message_id": id, "conversation": conversation})
+	}
+	g.do(owner, "PUT", "/v1/channels/support.chat/links/33612", map[string]any{"user": "sam"})
+	g.say(`{"id":"1","from":"33612","text":"my tour is in May"}`)
+	waitFor(t, "the first answer", func() bool { return g.platform.count("Echo: my tour is in May") == 1 })
+	if code, out := ask("r0", "check the mail", "other"); code != http.StatusUnprocessableEntity {
+		t.Fatalf("an unknown conversation was taken: %d %v", code, out)
+	}
+	if code, out := ask("r1", "check the mail", "new"); code != http.StatusOK {
+		t.Fatalf("the turn was refused: %d %v", code, out)
+	}
+	waitFor(t, "the answer of the app's turn", func() bool { return g.platform.count("Echo: check the mail") == 1 })
+	_, list := g.do(call{key: g.key, user: "sam"}, "GET", "/v1/conversations", nil)
+	if data, _ := list["data"].([]any); len(data) != 2 {
+		t.Fatalf("sam has the conversations %v", list)
+	}
+
+	if code, out := ask("r2", "save the plan", "new"); code != http.StatusOK {
+		t.Fatalf("the second turn: %d %v", code, out)
+	}
+	waitFor(t, "the card of the app's turn", func() bool { return g.platform.button(1) != "" })
+	g.say(fmt.Sprintf(`{"id":"2","from":"33612","choice":%q}`, g.platform.button(0)))
+	waitFor(t, "the approved write", func() bool { body, _ := written(g.home, "note.txt"); return body == "paris" })
+	waitFor(t, "the end of the turn", func() bool { return g.platform.count("Done:") == 1 })
+	g.say(`{"id":"3","from":"33612","text":"what did you do?"}`)
+	waitFor(t, "an answer that knows of both", func() bool {
+		return g.llm.sawTogether("Sent to the person by the app since their last message", "Echo: check the mail", "Done:", "what did you do?")
+	})
+	if g.platform.count("Sorry") != 0 {
+		t.Errorf("the person received %q", g.platform.all())
+	}
+}
+
 func TestChannelPlugin_MessagesSentTogetherAreOneTurn(t *testing.T) {
 	g := startChannels(t, "mode: open}\n              batch: {idle: 1s, max: 10s")
 	g.say(`{"id":"1","from":"p","text":"hello"}`)

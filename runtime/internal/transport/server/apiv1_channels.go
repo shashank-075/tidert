@@ -253,12 +253,14 @@ func (d *Daemon) v1AskOnChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		User     string            `json:"user"`
-		Sender   string            `json:"sender"`
-		Text     string            `json:"text"`
-		ID       string            `json:"client_message_id"`
-		Context  map[string]any    `json:"context"`
-		Template *channel.Template `json:"template"`
+		User    string         `json:"user"`
+		Sender  string         `json:"sender"`
+		Text    string         `json:"text"`
+		ID      string         `json:"client_message_id"`
+		Context map[string]any `json:"context"`
+		// Conversation is "new" to run the turn apart from the person's conversation.
+		Conversation string            `json:"conversation"`
+		Template     *channel.Template `json:"template"`
 	}
 	if !v1Decode(w, r, &in) || !v1Addressee(w, r, in.User, in.Sender) || !v1TemplateNamed(w, r, in.Template) || !v1ClientID(w, r, in.ID) || !v1Context(w, r, in.Context) {
 		return
@@ -267,6 +269,9 @@ func (d *Daemon) v1AskOnChannel(w http.ResponseWriter, r *http.Request) {
 	case strings.TrimSpace(in.Text) == "":
 		v1Invalid(w, r, "text", "say what the agent must do")
 		return
+	case in.Conversation != "" && in.Conversation != "new":
+		v1Invalid(w, r, "conversation", "omit or set to new")
+		return
 	case len(in.Text) > v1MaxContent:
 		v1Invalid(w, r, "text", "at most 100000 characters")
 		return
@@ -274,7 +279,7 @@ func (d *Daemon) v1AskOnChannel(w http.ResponseWriter, r *http.Request) {
 	if in.ID == "" {
 		in.ID = "turn_" + uuid.NewString()
 	}
-	d.v1ChannelOp(w, r, p, http.MethodPost, "turns", url.Values{"user": {in.User}, "sender": {in.Sender}, "id": {in.ID}}, map[string]any{"text": in.Text, "context": in.Context, "template": in.Template})
+	d.v1ChannelOp(w, r, p, http.MethodPost, "turns", url.Values{"user": {in.User}, "sender": {in.Sender}, "id": {in.ID}}, map[string]any{"text": in.Text, "context": in.Context, "new": in.Conversation == "new", "template": in.Template})
 }
 
 // v1Addressee checks that a request names one person, by their user or their sender.

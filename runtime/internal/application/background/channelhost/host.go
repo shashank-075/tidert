@@ -705,13 +705,12 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	}
 	if spec.isStop(ev) {
 		// What the person sent before is given up too: the turn at work, and the messages that wait behind it.
-		if err := h.queue.Drop(ctx, ev.Chat.ID, it); err != nil {
+		dropped, err := h.queue.Drop(ctx, ev.Chat.ID, it)
+		if err != nil {
 			return nil, channel.Temporary(0, "the messages that wait could not be stopped")
 		}
-		if person.Conversation != "" {
-			if err := h.runtime.Cancel(ctx, spec.ID, person); err != nil && !errors.Is(err, ErrNoConversation) {
-				return nil, err
-			}
+		if err := h.cancel(ctx, spec.ID, person, openAskOf(it.Link), dropped); err != nil {
+			return nil, err
 		}
 		return h.replies(it, caps.Text.MaxLength, texts.Stopped), nil
 	}
@@ -741,7 +740,23 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	open := openAskOf(it.Link)
 	turn := Turn{Instance: spec.ID, App: spec.App, Person: person, MessageID: fmt.Sprintf("channel-%d", it.ID), Text: text, Files: files, Texts: texts, LastOnly: spec.LastOnly, Asked: asked != nil}
 	reply, err := Answer{}, errNoDecision
-	if asked == nil {
+	apart, placed := "", placeOf(it)
+	if placed == "" && open != nil {
+		placed = open.Conversation
+	}
+	switch {
+	case asked != nil && asked.New:
+		reply, err = h.askApart(ctx, it, asked, turn)
+		apart = asked.Conversation
+	case asked != nil:
+	case placed != "":
+		turn.Person.Conversation = placed
+		if reply, err = h.answerApart(ctx, it, ev, open, turn); errors.Is(err, errNoDecision) {
+			turn.Person.Conversation = person.Conversation
+		} else {
+			apart = placed
+		}
+	default:
 		reply, err = h.decide(ctx, ev, open, turn)
 	}
 	if errors.Is(err, errNoDecision) {
@@ -768,7 +783,7 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	var asks []cq.NewItem
 	// The ask that the person already had stays theirs when the app's turn asks nothing.
 	if asked == nil || len(reply.Asks) > 0 {
-		if asks, err = h.showAsk(ctx, it, ev.Sender.ID, caps, open, reply.Asks, texts); err != nil {
+		if asks, err = h.showAsk(ctx, it, ev.Sender.ID, caps, open, apart, reply.Asks, texts); err != nil {
 			return nil, err
 		}
 	}
@@ -781,7 +796,42 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	if asked != nil {
 		out = asked.marks(out)
 	}
+	if apart != "" {
+		wrote := text
+		if asked != nil {
+			wrote = ""
+		} else if ev.Type == channel.EventChoice {
+			wrote = open.labelOf(ev.Choice)
+		}
+		if err := h.tellApart(ctx, cq.Link{Instance: spec.ID, Sender: ev.Sender.ID, UserID: person.UserID}, wrote, reply, out); err != nil {
+			return nil, err
+		}
+	}
 	return append(out, turned...), nil
+}
+
+// cancel stops the turns of a person: in their conversation, in the one that waits for them, and in those that were
+// at work apart.
+func (h *Host) cancel(ctx context.Context, instance string, person Person, open *openAsk, dropped []cq.Item) error {
+	conversations := []string{person.Conversation}
+	if open != nil {
+		conversations = append(conversations, open.Conversation)
+	}
+	for _, it := range dropped {
+		conversations = append(conversations, placeOf(it))
+	}
+	slices.Sort(conversations)
+	var failed error
+	for _, id := range slices.Compact(conversations) {
+		if id == "" {
+			continue
+		}
+		person.Conversation = id
+		if err := h.runtime.Cancel(ctx, instance, person); err != nil && !errors.Is(err, ErrNoConversation) {
+			failed = err
+		}
+	}
+	return failed
 }
 
 // reads returns the event with the parts the agent is given.

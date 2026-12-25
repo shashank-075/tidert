@@ -76,8 +76,8 @@ type Store interface {
 	Following(ctx context.Context, it Item) ([]Item, error)
 	// Absorb gives an item a new payload and ends the followers it now holds, all together or not at all.
 	Absorb(ctx context.Context, it Item, followers []Item, payload []byte) error
-	// Drop ends the unfinished inbound items of a chat stored before an item. Their workers lose them.
-	Drop(ctx context.Context, chat string, before Item) error
+	// Drop ends the unfinished inbound items of a chat stored before an item, and returns them. Their workers lose them.
+	Drop(ctx context.Context, chat string, before Item) ([]Item, error)
 	// Finish ends an item and stores what it produced in the same transaction: an answer is never recorded twice,
 	// and a message is never marked handled without its answer.
 	Finish(ctx context.Context, it Item, produced ...NewItem) error

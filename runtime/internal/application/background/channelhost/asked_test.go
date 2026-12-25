@@ -62,7 +62,7 @@ func TestAPluginCannotGiveATurnOfTheApp(t *testing.T) {
 
 func TestTheAnswerOfAnAskedTurnWaitsLikeAMessageOfTheApp(t *testing.T) {
 	t.Parallel()
-	asked := &askedEvent{Event: channel.Event{ID: "r"}, Template: &channel.Template{Name: "news"}}
+	asked := &askedEvent{placedEvent: placedEvent{Event: channel.Event{ID: "r"}}, Template: &channel.Template{Name: "news"}}
 	h := &Host{}
 	items := asked.marks(h.messages(cq.Item{ID: 1, Instance: "support", Chat: "lea", Payload: []byte("{}")}, "text",
 		channel.Message{Type: channel.MessageText, Text: "one"}, channel.Message{Type: channel.MessageText, Text: "two"}))

@@ -28,12 +28,15 @@ type AskedTurn struct {
 	Text string
 	// Context is added to what the app says of the person, for this turn.
 	Context map[string]any
+	// New runs the turn in a conversation of its own instead of the person's.
+	New bool
 	// Template is sent when the platform takes no free message: the answer then waits for the person to write.
 	Template *channel.Template
 }
 
 type askedEvent struct {
-	channel.Event
+	placedEvent
+	New      bool              `json:"new,omitempty"`
 	About    map[string]any    `json:"about,omitempty"`
 	Template *channel.Template `json:"template,omitempty"`
 }
@@ -61,8 +64,11 @@ func (h *Host) Ask(ctx context.Context, link cq.Link, t AskedTurn) error {
 			return ErrContextTooLarge
 		}
 	}
-	if openAskOf(&link) != nil {
+	if open := openAskOf(&link); open != nil {
 		// An ask stays open after its turn gave up waiting, for as long as the person takes. It holds nothing back then.
+		if open.Conversation != "" {
+			link.Conversation = open.Conversation
+		}
 		waits, err := h.waits(ctx, link)
 		if err != nil {
 			return err
@@ -72,10 +78,10 @@ func (h *Host) Ask(ctx context.Context, link cq.Link, t AskedTurn) error {
 		}
 	}
 	chat := cmp.Or(link.Chat, link.Sender)
-	payload, err := json.Marshal(askedEvent{About: t.Context, Template: t.Template, Event: channel.Event{
+	payload, err := json.Marshal(askedEvent{New: t.New, About: t.Context, Template: t.Template, placedEvent: placedEvent{Event: channel.Event{
 		ID: t.ID, Type: eventAsked, At: time.Now().UTC(), Sender: channel.Party{ID: link.Sender}, Chat: channel.Chat{ID: chat, Kind: channel.ChatPrivate},
 		Parts: []channel.Part{{Type: channel.PartText, Text: t.Text}},
-	}})
+	}}})
 	if err != nil {
 		return err
 	}

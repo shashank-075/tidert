@@ -88,11 +88,13 @@ func (h *Host) received(spec InstanceSpec, ev channel.Event) []cq.NewItem {
 
 // turnTold is an exchange: what the person wrote as the agent read it, and what it answered.
 type turnTold struct {
-	Conversation string     `json:"conversation,omitempty"`
-	Text         string     `json:"text"`
-	Answer       string     `json:"answer,omitempty"`
-	Files        []string   `json:"files,omitempty"`
-	Tools        []ToolCall `json:"tool_calls,omitempty"`
+	Conversation string `json:"conversation,omitempty"`
+	// ID is the client_message_id of a turn the app asked for.
+	ID     string     `json:"client_message_id,omitempty"`
+	Text   string     `json:"text"`
+	Answer string     `json:"answer,omitempty"`
+	Files  []string   `json:"files,omitempty"`
+	Tools  []ToolCall `json:"tool_calls,omitempty"`
 	// Waiting says that the turn stopped on something the person must decide.
 	Waiting bool `json:"waiting_approval,omitempty"`
 	// DurationMs runs from the arrival of the message.
@@ -104,6 +106,9 @@ func (h *Host) turnEnded(spec InstanceSpec, it cq.Item, user, text string, a Ans
 		return nil
 	}
 	told := &turnTold{Conversation: a.Conversation, Text: text, Answer: a.Text, Tools: a.Tools, Waiting: len(a.Asks) > 0, DurationMs: time.Since(it.At).Milliseconds()}
+	if asked := askedOf(it); asked != nil {
+		told.ID = asked.ID
+	}
 	for _, f := range a.Files {
 		told.Files = append(told.Files, f.Name)
 	}
@@ -116,8 +121,11 @@ func (h *Host) turnFailed(spec InstanceSpec, it cq.Item, failure error) []cq.New
 	if !spec.Events.wants(eventTurnFailed) || json.Unmarshal(it.Payload, &ev) != nil {
 		return nil
 	}
-	return h.event(spec, chatOf(it), it.Sender, fmt.Sprint(it.ID), appEvent{Type: eventTurnFailed, At: time.Now().UTC(), Error: failure.Error(),
-		Turn: &turnTold{Text: messageText(ev), DurationMs: time.Since(it.At).Milliseconds()}})
+	told := &turnTold{Text: messageText(ev), DurationMs: time.Since(it.At).Milliseconds()}
+	if ev.Type == eventAsked {
+		told.ID = ev.ID
+	}
+	return h.event(spec, chatOf(it), it.Sender, fmt.Sprint(it.ID), appEvent{Type: eventTurnFailed, At: time.Now().UTC(), Error: failure.Error(), Turn: told})
 }
 
 func (h *Host) linked(spec InstanceSpec, it cq.Item) []cq.NewItem {

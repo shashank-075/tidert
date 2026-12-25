@@ -123,6 +123,11 @@ func newWorld(t testing.TB, run func(Turn) (string, error)) *world {
 
 func newWorldOn(t testing.TB, runtime Runtime) *world {
 	t.Helper()
+	return newWorldOf(t, runtime, newStore(t), fakePeople{}, Users{})
+}
+
+func newWorldOf(t testing.TB, runtime Runtime, store *channelstore.Store, people People, users Users) *world {
+	t.Helper()
 	w := &world{sent: make(chan string, 4096), down: make(chan struct{}, 32)}
 	platform := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		select {
@@ -138,10 +143,10 @@ func newWorldOn(t testing.TB, runtime Runtime) *world {
 	}))
 	root := t.TempDir()
 	installEcho(t, root, "1.0.0")
-	host := NewHost(newStore(t), channel.Catalog{Dirs: []string{root}}, fakePeople{}, runtime, Settings{Poll: 10 * time.Millisecond, MaxAttempts: 3})
+	host := NewHost(store, channel.Catalog{Dirs: []string{root}}, people, runtime, Settings{Poll: 10 * time.Millisecond, MaxAttempts: 3})
 	w.host = host
 	ctx, cancel := context.WithCancel(context.Background())
-	if err := host.Open(ctx, InstanceSpec{ID: "support", App: "helper", Channel: "echo@1", Texts: Texts{Failed: "sorry"}}, map[string]any{"api_base": platform.URL, "webhook_secret": "s"}); err != nil {
+	if err := host.Open(ctx, InstanceSpec{ID: "support", App: "helper", Channel: "echo@1", Users: users, Texts: Texts{Failed: "sorry"}}, map[string]any{"api_base": platform.URL, "webhook_secret": "s"}); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})

@@ -41,6 +41,10 @@ type Decision struct {
 type openAsk struct {
 	Ask     Ask  `json:"ask"`
 	Buttons bool `json:"buttons,omitempty"`
+	// Conversation is where the ask comes from, when it is not the person's own.
+	Conversation string `json:"conversation,omitempty"`
+	// Under is the ask of the person's own conversation that this one covers. It is shown again once this one is closed.
+	Under *openAsk `json:"under,omitempty"`
 }
 
 func (a Ask) buttonID(i int) string {
@@ -56,6 +60,15 @@ func (o openAsk) pressed(id string) *Decision {
 		}
 	}
 	return nil
+}
+
+func (o openAsk) labelOf(id string) string {
+	for i, opt := range o.Ask.Options {
+		if o.Ask.buttonID(i) == id {
+			return opt.Label
+		}
+	}
+	return ""
 }
 
 // typed is the decision a text makes, or nil when it makes none. Words never approve an action: only an option that was
@@ -114,23 +127,32 @@ func openAskOf(link *cq.Link) *openAsk {
 }
 
 // showAsk keeps the first ask of an answer as the open one, and returns the messages that show it. was is the ask the
-// person already has in front of them.
-func (h *Host) showAsk(ctx context.Context, it cq.Item, sender string, caps channel.Capabilities, was *openAsk, asks []Ask, texts Texts) ([]cq.NewItem, error) {
+// person already has in front of them. apart is the conversation that asks, when it is not the person's own.
+func (h *Host) showAsk(ctx context.Context, it cq.Item, sender string, caps channel.Capabilities, was *openAsk, apart string, asks []Ask, texts Texts) ([]cq.NewItem, error) {
 	keep := func(raw []byte) error {
 		if err := h.people.KeepAsk(ctx, it.Instance, sender, raw); err != nil {
 			return channel.Temporary(0, "the question could not be kept")
 		}
 		return nil
 	}
-	if len(asks) == 0 {
-		if was == nil {
-			return nil, nil
+	var under *openAsk
+	if apart != "" && was != nil {
+		if under = was; was.Conversation != "" {
+			under = was.Under
 		}
-		return nil, keep(nil)
+	}
+	if len(asks) == 0 {
+		switch {
+		case was == nil:
+			return nil, nil
+		case under == nil:
+			return nil, keep(nil)
+		}
+		asks, apart, under = []Ask{under.Ask}, "", nil
 	}
 	ask := asks[0]
 	buttons := caps.Choices != nil && len(ask.Options) > 0 && !ask.Multiple && (caps.Choices.Max == 0 || len(ask.Options) <= caps.Choices.Max)
-	raw, err := json.Marshal(openAsk{Ask: ask, Buttons: buttons})
+	raw, err := json.Marshal(openAsk{Ask: ask, Buttons: buttons, Conversation: apart, Under: under})
 	if err != nil {
 		return nil, err
 	}

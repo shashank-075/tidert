@@ -174,6 +174,7 @@ func (s *Service) askTurn(r *http.Request) (any, error) {
 	var in struct {
 		Text     string            `json:"text"`
 		Context  map[string]any    `json:"context"`
+		New      bool              `json:"new"`
 		Template *channel.Template `json:"template"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
@@ -181,7 +182,7 @@ func (s *Service) askTurn(r *http.Request) (any, error) {
 	}
 	q := r.URL.Query()
 	id := q.Get("id")
-	sender, err := s.plugins.Ask(r.Context(), r.PathValue("project"), r.PathValue("instance"), q.Get("sender"), q.Get("user"), channelhost.AskedTurn{ID: id, Text: in.Text, Context: in.Context, Template: in.Template})
+	sender, err := s.plugins.Ask(r.Context(), r.PathValue("project"), r.PathValue("instance"), q.Get("sender"), q.Get("user"), channelhost.AskedTurn{ID: id, Text: in.Text, Context: in.Context, New: in.New, Template: in.Template})
 	if err != nil {
 		return nil, err
 	}
