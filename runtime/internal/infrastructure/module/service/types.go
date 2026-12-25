@@ -6,6 +6,7 @@ import (
 
 	domainmodule "github.com/tidert/tidert/runtime/internal/domain/module"
 	"github.com/tidert/tidert/runtime/internal/domain/tool"
+	pkgmodule "github.com/tidert/tidert/runtime/pkg/module"
 )
 
 type InvokeRequest struct {
@@ -33,6 +34,8 @@ type InvokeRequest struct {
 	CallID        string         `json:"call_id,omitempty"`
 	ClientContext map[string]any `json:"client_context,omitempty"`
 	ApprovalCard  bool           `json:"approval_card,omitempty"`
+
+	Input *pkgmodule.ToolInput `json:"input,omitempty"`
 }
 
 type AuthContext struct {

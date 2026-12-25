@@ -31,7 +31,7 @@ func TestGateway_EmbedRoundTrip(t *testing.T) {
 		return &embeddings.RerankResponse{Scores: scores, Model: req.Model}, nil
 	}
 
-	srv, err := gateway.Start(secret, embed, rerank)
+	srv, err := gateway.Start(secret, embed, rerank, gateway.Calls{})
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestGateway_RejectsBadSecret(t *testing.T) {
 	embed := func(_ context.Context, req *embeddings.EmbedRequest) (*embeddings.EmbedResponse, error) {
 		return &embeddings.EmbedResponse{Dimension: 3}, nil
 	}
-	srv, err := gateway.Start("right-secret", embed, nil)
+	srv, err := gateway.Start("right-secret", embed, nil, gateway.Calls{})
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -83,5 +83,26 @@ func TestGateway_RejectsBadSecret(t *testing.T) {
 	client := embeddings.NewDirectClient(cc)
 	if _, _, err := client.EmbedModel(context.Background(), "", "", []string{"x"}); err == nil {
 		t.Error("expected auth error with wrong secret, got nil")
+	}
+}
+
+func TestGateway_AWorkerReportsThatToolsChanged(t *testing.T) {
+	told := make(chan gateway.ToolsChanged, 1)
+	srv, err := gateway.Start("s", nil, nil, gateway.Calls{ToolsChanged: func(c gateway.ToolsChanged) { told <- c }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	cc, err := gateway.Dial(srv.Addr(), "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cc.Close() }()
+	want := gateway.ToolsChanged{AppID: "app1", UserID: "ada"}
+	if err := gateway.TellToolsChanged(t.Context(), cc, want); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-told; got != want {
+		t.Fatalf("told %+v, want %+v", got, want)
 	}
 }

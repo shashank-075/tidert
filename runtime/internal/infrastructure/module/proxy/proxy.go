@@ -145,6 +145,7 @@ func (p *ProxyModule) Invoke(ctx context.Context, toolName string, params []byte
 	req.CallID = pkgmodule.CallID(ctx)
 	req.ClientContext = pkgmodule.ClientContext(ctx)
 	req.ApprovalCard = pkgmodule.ApprovalCardAsked(ctx)
+	req.Input = pkgmodule.ToolInputFrom(ctx)
 	if cfg := pkgmodule.ModuleConfigFrom(ctx); len(cfg) > 0 {
 		if b, err := json.Marshal(cfg); err == nil {
 			req.Config = b

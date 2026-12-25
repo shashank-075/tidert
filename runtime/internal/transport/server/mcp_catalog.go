@@ -53,6 +53,8 @@ type mcpUser struct {
 	fetchedAt  time.Time
 	usedAt     time.Time
 	refreshing bool
+	// again: a change was announced during a refresh, which may have read the tools before it.
+	again bool
 	// seenAt is when each MCP server (its module id) last listed tools: a server that does not answer a listing keeps
 	// its last tools for mcpKeepUnreachable.
 	seenAt map[string]time.Time
@@ -204,9 +206,34 @@ func (mc *mcpCatalog) store(cacheKey string, actions []policy.AvailableAction) *
 	if old := mc.users[cacheKey]; old != nil {
 		mc.release(old.set)
 	}
-	mc.users[cacheKey] = &mcpUser{set: set, fetchedAt: now, usedAt: now, seenAt: seen}
+	next := &mcpUser{set: set, fetchedAt: now, usedAt: now, seenAt: seen}
+	if old := mc.users[cacheKey]; old != nil && old.again {
+		next.refreshing = true
+		_, userID, _ := strings.Cut(cacheKey, "\x00")
+		safego.Go("server.refresh", func() { mc.refresh(appID, userID, cacheKey) })
+	}
+	mc.users[cacheKey] = next
 	mc.forgetIdle(now)
 	return set
+}
+
+// toolsChanged reads one user's tools again at once, in the background: their next message finds the new ones.
+func (mc *mcpCatalog) toolsChanged(appID, userID string) {
+	if mc == nil {
+		return
+	}
+	cacheKey := appID + "\x00" + userID
+	mc.mu.Lock()
+	u := mc.users[cacheKey]
+	start := u != nil && !u.refreshing
+	if u != nil {
+		u.again = u.refreshing
+		u.refreshing = true
+	}
+	mc.mu.Unlock()
+	if start {
+		safego.Go("server.refresh", func() { mc.refresh(appID, userID, cacheKey) })
+	}
 }
 
 // release drops a toolset once no user has it. The caller holds the lock.
@@ -318,6 +345,9 @@ func (mc *mcpCatalog) fetch(appID, userID string) []policy.AvailableAction {
 	mod, err := mc.registry.Get("mcp")
 	if err != nil || mod == nil {
 		return nil
+	}
+	if n, ok := mod.(module.ToolsChangedNotifier); ok { // in this process; a worker reports through the gateway
+		n.OnToolsChanged(mc.toolsChanged)
 	}
 	ctx := module.WithModuleConfig(context.Background(), cfg)
 	ctx = tool.WithIdentity(ctx, tool.Identity{AppID: appID, ModuleID: "mcp", UserID: userID})

@@ -89,11 +89,16 @@ type pool struct {
 	now        func() time.Time
 	rngMu      sync.Mutex
 	rng        *rand.Rand
+	// relisting holds the servers being listed again, and whether another change came meanwhile.
+	relistMu  sync.Mutex
+	relisting map[string]bool
+	onChange  func(owner)
 }
 
 func newPool(maxRetries int) *pool {
 	return &pool{
 		entries:    map[string]*serverEntry{},
+		relisting:  map[string]bool{},
 		maxRetries: maxRetries,
 		base:       time.Second,
 		maxWait:    30 * time.Second,
@@ -136,6 +141,7 @@ func (p *pool) connect(ctx context.Context, id string, spec connectSpec) (server
 		}
 	}
 
+	spec.changed = func() { p.toolsChanged(id) }
 	c, err := p.dialFn(ctx, spec)
 	c = share(c)
 	if err != nil {
@@ -493,28 +499,19 @@ func (p *pool) healthCheck(ctx context.Context) []string {
 
 func (p *pool) refreshTools(ctx context.Context, every time.Duration) bool {
 	p.mu.RLock()
-	due := make([]*serverEntry, 0, len(p.entries))
-	for _, e := range p.entries {
+	due := make([]string, 0, len(p.entries))
+	for id, e := range p.entries {
 		if e.conn != nil && e.status == statusConnected && p.now().Sub(e.toolsAt) >= every {
-			due = append(due, e)
+			due = append(due, id)
 		}
 	}
 	p.mu.RUnlock()
 	changed := false
-	for _, ent := range due {
-		tctx, cancel := context.WithTimeout(ctx, capTimeout)
-		tools, err := ent.conn.listTools(tctx)
-		cancel()
-		if err != nil {
-			continue
+	for _, id := range due {
+		if ctx.Err() != nil {
+			break
 		}
-		p.mu.Lock()
-		if toolsFingerprint(tools) != toolsFingerprint(ent.tools) {
-			ent.tools = tools
-			changed = true
-		}
-		ent.toolsAt = p.now()
-		p.mu.Unlock()
+		changed = p.relist(id) || changed
 	}
 	return changed
 }

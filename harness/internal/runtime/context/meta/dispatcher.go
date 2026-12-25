@@ -14,6 +14,7 @@ import (
 	"github.com/tidert/tidert/runtime/pkg/harness/jsonrepair"
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 	"github.com/tidert/tidert/runtime/pkg/harness/toolname"
+	pkgmodule "github.com/tidert/tidert/runtime/pkg/module"
 )
 
 type MetaDispatcher struct {
@@ -221,7 +222,11 @@ func (m *MetaDispatcher) run(ctx context.Context, canonical string, call runtime
 	}
 	canonicalCall := call
 	canonicalCall.Name = canonical
-	return m.Inner.Dispatch(ctx, canonicalCall)
+	out := m.Inner.Dispatch(ctx, canonicalCall)
+	if _, asks := out.Metadata[pkgmodule.InputRequired]; asks {
+		return m.answerTheTool(ctx, canonicalCall, out)
+	}
+	return out
 }
 
 func (m *MetaDispatcher) dispatchMetaTool(ctx context.Context, canonical string, call runtime.ToolInvocation) runtime.ToolOutcome {

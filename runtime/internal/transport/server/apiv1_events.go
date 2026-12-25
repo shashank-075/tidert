@@ -135,6 +135,11 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		if t.LiveTokens > 0 {
 			out["live_tokens"] = t.LiveTokens
 		}
+		for _, k := range []string{"progress", "total"} {
+			if n, ok := t.Metadata[k].(float64); ok {
+				out[k] = n
+			}
+		}
 		return "tool.progress", out, true
 	case sessionstore.EventToolResult:
 		t := view.Tool

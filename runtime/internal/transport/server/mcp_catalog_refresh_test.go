@@ -101,3 +101,30 @@ func TestMCPCatalog_AToolMissingFromTheCacheIsLookedUpAgain(t *testing.T) {
 		t.Fatal("a call to a tool the cache lacks waits up to two minutes for the background refresh, refused each time")
 	}
 }
+
+func TestMCPCatalog_AnAnnouncedChangeIsReadAtOnce(t *testing.T) {
+	fm := &fakeMCPModule{fakeModule: newFakeModule("mcp"), live: []tool.Spec{{Name: "mcp_acme__get_order", RiskLevel: tool.RiskLow}}}
+	reg := module.NewRegistry()
+	if err := reg.Register(func() domainmodule.Module { return fm }); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Start(context.Background(), "mcp"); err != nil {
+		t.Fatal(err)
+	}
+	mc := newMCPCatalog(reg, mcpAppMgr("app1"), nil, nil)
+	changed := make(chan string, 1)
+	mc.onChange = func(appID string) { changed <- appID }
+
+	mc.toolsChanged("app1", "nobody")
+	mc.forApp("app1", "ada")
+	fm.live = []tool.Spec{{Name: "mcp_acme__get_order", RiskLevel: tool.RiskLow}, {Name: "mcp_acme__refund", RiskLevel: tool.RiskHigh}}
+	mc.toolsChanged("app1", "ada")
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the announced change was not read")
+	}
+	if got := len(mc.forApp("app1", "ada")); got != 2 {
+		t.Fatalf("%d actions, want 2", got)
+	}
+}

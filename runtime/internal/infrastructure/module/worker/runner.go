@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -63,8 +64,17 @@ func Run(opts Options) error {
 	}
 
 	workerID := fmt.Sprintf("%s#%d", hs.Kind, os.Getpid())
-	emb, rer := dialServices(log)
+	runtime := dialRuntime(log)
+	reportToolChanges(bus, runtime, log)
+	emb, rer := embeddingServices(runtime)
 	svc := newModuleService(bus, workerID, emb, rer)
+	if runtime != nil {
+		svc.progress = func(p gateway.ToolProgress) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_ = gateway.TellToolProgress(ctx, runtime, p) // the next one replaces it
+		}
+	}
 
 	return workerfw.Run(workerfw.ServerConfig{
 		Handshake: hs,
@@ -123,20 +133,47 @@ func parseModulesEnv(v string) []string {
 	return out
 }
 
-func dialServices(log *slog.Logger) (pkgmodule.Embedder, pkgmodule.Reranker) {
+func dialRuntime(log *slog.Logger) *grpc.ClientConn {
 	addr := os.Getenv(gateway.EnvGatewayAddr)
-	secret := os.Getenv(gateway.EnvGatewaySecret)
 	if addr == "" {
-		return nil, nil
+		return nil
 	}
-	cc, err := gateway.Dial(addr, secret)
+	cc, err := gateway.Dial(addr, os.Getenv(gateway.EnvGatewaySecret))
 	if err != nil {
 		log.Warn("worker: gateway dial failed, daemon services unavailable", slog.String("addr", addr), slog.String("err", err.Error()))
-		return nil, nil
+		return nil
 	}
 	log.Info("worker: service gateway connected", slog.String("addr", addr))
+	return cc
+}
+
+func embeddingServices(cc *grpc.ClientConn) (pkgmodule.Embedder, pkgmodule.Reranker) {
+	if cc == nil || os.Getenv(gateway.EnvGatewayEmbeds) == "" {
+		return nil, nil
+	}
 	c := embeddings.NewDirectClient(cc)
 	return embedderAdapter{c: c}, rerankerAdapter{c: c}
+}
+
+// reportToolChanges passes on to the runtime the changes that its modules announce. A report that is lost costs
+// nothing but time: the runtime still reads the tools at its regular interval.
+func reportToolChanges(bus *servicebus.Bus, cc *grpc.ClientConn, log *slog.Logger) {
+	if cc == nil {
+		return
+	}
+	for _, mod := range bus.List() {
+		n, ok := mod.(pkgmodule.ToolsChangedNotifier)
+		if !ok {
+			continue
+		}
+		n.OnToolsChanged(func(appID, userID string) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := gateway.TellToolsChanged(ctx, cc, gateway.ToolsChanged{AppID: appID, UserID: userID}); err != nil {
+				log.Warn("worker: the runtime was not told that tools changed", slog.String("err", err.Error()))
+			}
+		})
+	}
 }
 
 type embedderAdapter struct{ c *embeddings.Client }

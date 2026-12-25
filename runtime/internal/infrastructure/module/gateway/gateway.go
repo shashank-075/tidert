@@ -20,6 +20,9 @@ const EnvGatewayAddr = "TIDE_SERVICE_GATEWAY_ADDR"
 
 const EnvGatewaySecret = "TIDE_SERVICE_GATEWAY_SECRET"
 
+// EnvGatewayEmbeds is set when the runtime can embed text for its modules.
+const EnvGatewayEmbeds = "TIDE_SERVICE_GATEWAY_EMBEDS"
+
 type EmbedFunc func(ctx context.Context, req *embeddings.EmbedRequest) (*embeddings.EmbedResponse, error)
 
 type RerankFunc func(ctx context.Context, req *embeddings.RerankRequest) (*embeddings.RerankResponse, error)
@@ -29,16 +32,17 @@ type Server struct {
 	lis  net.Listener
 }
 
-func Start(secret string, embed EmbedFunc, rerank RerankFunc) (*Server, error) {
-	if embed == nil {
-		return nil, fmt.Errorf("gateway: nil embed func")
-	}
+// Start serves what the modules in workers ask of the runtime. embed is nil when the runtime has no embeddings.
+func Start(secret string, embed EmbedFunc, rerank RerankFunc, calls Calls) (*Server, error) {
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("gateway: listen: %w", err)
 	}
 	s := grpc.NewServer(grpc.UnaryInterceptor(secretUnaryInterceptor(secret)))
-	embeddings.RegisterService(s, embedForwarder{embed: embed, rerank: rerank})
+	if embed != nil {
+		embeddings.RegisterService(s, embedForwarder{embed: embed, rerank: rerank})
+	}
+	registerCalls(s, calls)
 
 	srv := &Server{grpc: s, lis: lis}
 	go func() {

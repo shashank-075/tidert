@@ -961,6 +961,7 @@ func (d *Daemon) buildEngine() {
 			slog.Duration("turn_idle_timeout", idleWindow))
 	}
 	host.Notifications = &bgNotifierAdapter{mgr: bgMgr}
+	busAdapter.Progress = d.showToolProgress
 	host.Tools = busAdapter
 	host.Background = bgMgr
 

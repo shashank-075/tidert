@@ -2416,7 +2416,7 @@ func (e *Engine) dispatchToolsParallel(
 				stopTicker = make(chan struct{})
 				safego.Go("runtime.keepaliveTicker", func() { keepaliveTicker(ctx, stopTicker) })
 			} else if e.ToolTimeout > 0 {
-				dctx, toolCancel = context.WithTimeout(ctx, e.ToolTimeout)
+				dctx, toolCancel = WithToolTimeout(ctx, e.ToolTimeout)
 			}
 			args := dispatchArgs
 			if app.InjectIntent() {
@@ -2440,7 +2440,7 @@ func (e *Engine) dispatchToolsParallel(
 				close(stopTicker)
 			}
 			if toolCancel != nil {
-				timedOut := dctx.Err() == context.DeadlineExceeded && ctx.Err() == nil
+				timedOut := outOfTime(dctx)
 				toolCancel()
 				if timedOut && outcomes[i].Status != "errored" {
 					outcomes[i] = ToolOutcome{

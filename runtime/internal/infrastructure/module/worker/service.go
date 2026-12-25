@@ -10,6 +10,7 @@ import (
 	"github.com/tidert/tidert/runtime/internal/application/core/servicebus"
 	domainmodule "github.com/tidert/tidert/runtime/internal/domain/module"
 	"github.com/tidert/tidert/runtime/internal/domain/tool"
+	"github.com/tidert/tidert/runtime/internal/infrastructure/module/gateway"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/module/service"
 	pkgmodule "github.com/tidert/tidert/runtime/pkg/module"
 )
@@ -20,6 +21,8 @@ type moduleService struct {
 
 	embedder pkgmodule.Embedder
 	reranker pkgmodule.Reranker
+	// progress is nil when the runtime cannot be told.
+	progress func(gateway.ToolProgress)
 
 	invocations atomic.Uint64
 }
@@ -40,6 +43,9 @@ func invokeContext(ctx context.Context, req *service.InvokeRequest) context.Cont
 	if req.ApprovalCard {
 		ctx = pkgmodule.WithApprovalCard(ctx)
 	}
+	if req.Input != nil {
+		ctx = pkgmodule.WithToolInput(ctx, req.Input)
+	}
 	return ctx
 }
 
@@ -48,6 +54,13 @@ func (s *moduleService) Invoke(ctx context.Context, req *service.InvokeRequest) 
 	start := time.Now()
 
 	ctx = invokeContext(ctx, req)
+	if s.progress != nil && req.SessionID != "" && req.CallID != "" {
+		ctx = pkgmodule.WithProgress(ctx, func(p pkgmodule.Progress) {
+			s.progress(gateway.ToolProgress{
+				AppID: req.AppID, UserID: req.UserID, SessionID: req.SessionID, CallID: req.CallID, Tool: req.ToolName, Progress: p,
+			})
+		})
+	}
 	if req.AppDir != "" {
 		ctx = pkgmodule.WithAppDir(ctx, req.AppDir)
 	}

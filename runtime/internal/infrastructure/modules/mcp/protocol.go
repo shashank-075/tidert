@@ -90,15 +90,24 @@ func open(ctx context.Context, spec connectSpec, protocol string) (*conn, error)
 	if err != nil {
 		return nil, err
 	}
-	client := mcpsdk.NewClient(
-		&mcpsdk.Implementation{Name: clientName, Version: clientVersion},
-		&mcpsdk.ClientOptions{Capabilities: &mcpsdk.ClientCapabilities{}},
-	)
+	followed := &followedCalls{}
+	opts := &mcpsdk.ClientOptions{
+		ProgressNotificationHandler: followed.announced,
+		Capabilities: &mcpsdk.ClientCapabilities{Elicitation: &mcpsdk.ElicitationCapabilities{
+			Form: &mcpsdk.FormElicitationCapabilities{}, URL: &mcpsdk.URLElicitationCapabilities{},
+		}},
+		MultiRoundTrip: &mcpsdk.MultiRoundTripOptions{Disabled: true},
+	}
+	if spec.changed != nil {
+		opts.ToolListChangedHandler = func(context.Context, *mcpsdk.ToolListChangedRequest) { spec.changed() }
+	}
+	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: clientName, Version: clientVersion}, opts)
+	client.AddSendingMiddleware(questionsOnlyWithoutSession)
 	session, err := client.Connect(ctx, tr, &mcpsdk.ClientSessionOptions{ProtocolVersion: protocol})
 	if err != nil {
 		return nil, classify(err)
 	}
-	return &conn{session: session}, nil
+	return &conn{session: session, followed: followed}, nil
 }
 
 func (c *conn) stateless() bool {

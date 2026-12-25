@@ -46,6 +46,9 @@ type BusAdapter struct {
 	Embedder pkgmodule.Embedder
 	Reranker pkgmodule.Reranker
 
+	// Progress shows how far a call has gone, for the modules of this process.
+	Progress func(sessionID, appID, userID, callID, tool string, p pkgmodule.Progress)
+
 	EventBus ports.EventBus
 
 	AppsRoot string
@@ -174,6 +177,12 @@ func (a *BusAdapter) Dispatch(ctx context.Context, call harness.ToolInvocation) 
 	}
 	if a.Reranker != nil {
 		ctx = pkgmodule.WithReranker(ctx, a.Reranker)
+	}
+
+	if a.Progress != nil && call.SessionID != "" && call.CallID != "" {
+		ctx = pkgmodule.WithProgress(ctx, func(p pkgmodule.Progress) {
+			a.Progress(call.SessionID, call.AppID, call.UserID, call.CallID, call.Name, p)
+		})
 	}
 
 	if a.FileChangeNotifier != nil {

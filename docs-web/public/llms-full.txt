@@ -1958,7 +1958,7 @@ know.
 | `usage.updated` | `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens`, `used_tokens` | Sent once per turn, after its last model call. The first five are the turn's totals over all its model calls; `used_tokens` is the prompt plus the answer of the last call. A field that is zero is left out. |
 | `context` | `tokens`, `window`, `limit`, `pressure`, `window_known`, `compact_at`, `breakdown` | Update the circular context window gauge and its [part-by-part breakdown](/docs/language/context-management#what-the-context-is-made-of) (`total`, `instructions`, `tools`, `summary`, `recalls`, `user`, `last_user`, `assistant`, `tool_calls`, `tool_results`, `media`, `framing`; `exact` is `false` while a part is still being counted). Sent each time the context changes, so several times in a turn. `window` and `compact_at` are left out while the model's window is unknown (`window_known: false`); `limit` and `pressure` are then `0`. |
 | `tool.call` | `id`, `name`, `tool`, `server`, `intent`, `arguments` | Finalize parsed tool arguments and mark execution active on step `id` (use `intent` when present, or `tool` and `server`). |
-| `tool.progress` | `id`, `name`, `tool`, `server`, `status`, `detail`, `live_tokens` | `status: "streaming"`: the model is writing a call's arguments, before `tool.call`, with the same `id` and `name`; `detail` is a short preview (a path, a command) and `live_tokens` grows. Upsert the step by `id`. Inside `run_parallel`, each finished sub-call also sends one, `id` being `<call id>:<index>` and `status` `completed` or `errored`. A command's output is not streamed: it arrives in `tool.result`. |
+| `tool.progress` | `id`, `name`, `tool`, `server`, `status`, `detail`, `live_tokens`, `progress`, `total` | `status: "running"`: the tool says how far it has gone, `progress` out of `total` when it knows it, with a short text in `detail`. `status: "streaming"`: the model is writing a call's arguments, before `tool.call`, with the same `id` and `name`; `detail` is a short preview (a path, a command) and `live_tokens` grows. Upsert the step by `id`. Inside `run_parallel`, each finished sub-call also sends one, `id` being `<call id>:<index>` and `status` `completed` or `errored`. A command's output is not streamed: it arrives in `tool.result`. |
 | `tool.result` | `id`, `name`, `tool`, `server`, `status` (`completed` or `errored`), `duration_ms`, `output`, `result`, `diff`, `files`, `error` | Mark the tool step done. `duration_ms` is the tool's own run time, without an approval wait. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. A call the user denied ends here with `status: "errored"` and an `error` that says so. |
 | `turn.retry` | `attempt`, `max`, `message`, `retry_in_ms`, `code` | Update one transient retry banner in place and clear it as soon as the turn resumes or ends. `attempt` is the try about to start, after `retry_in_ms` (2 for the first retry), out of `max` tries in all; `code` and `message` are those of the [`error` event](#error-codes-on-the-error-event). |
 | `mode.changed` | `mode`, `label` | Update the active mode selector in the composer. |
@@ -14207,6 +14207,30 @@ know.
 - **Older revisions**: the runtime asks a server once which revision it
   speaks. For the next hour, new connections to a server that needs the
   handshake open with it at once.
+
+## Tools that ask, report and change
+
+There is nothing to configure. These work when your server speaks MCP
+`2026-07-28`.
+
+- **A tool asks the user a question.** Your tool answers with an
+  elicitation request instead of a result. The user sees it in the
+  conversation as a form, or as a yes or a no. The runtime then calls the
+  tool again with the answer. The time the user takes does not count
+  against the tool's time limit. If they refuse, your tool receives
+  `decline`. If they do not answer, the tool is not called again and the
+  agent is told. With an older server, or when no user can be asked, the
+  runtime does not offer questions or the call ends with an error that
+  says so.
+- **A tool shows how far it has gone.** Send progress notifications with
+  the token of the call. The conversation receives them as
+  [`tool.progress`](/docs/api/api-your-interface) events, two a second at
+  most for each call. Older servers can send them too.
+- **A server adds or removes a tool.** Declare `listChanged` for your
+  tools. The runtime reads the list again as soon as the server announces
+  a change. If the announcement cannot reach it, for example because a
+  proxy cut the stream, the runtime still reads the list every two
+  minutes.
 
 ## Configure servers
 

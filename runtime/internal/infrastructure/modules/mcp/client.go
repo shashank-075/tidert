@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -33,6 +34,9 @@ type connectSpec struct {
 	Headers   map[string]string
 	Timeout   time.Duration
 	AuthFP    string
+	owner     owner
+	// changed is told each time the server says that its tools changed.
+	changed func()
 }
 
 // digest identifies the settings a connection was opened with.
@@ -47,7 +51,8 @@ func (s connectSpec) digest() string {
 }
 
 type conn struct {
-	session *mcpsdk.ClientSession
+	session  *mcpsdk.ClientSession
+	followed *followedCalls
 }
 
 func buildTransport(spec connectSpec) (mcpsdk.Transport, error) {
@@ -121,8 +126,10 @@ func (c *conn) listTools(ctx context.Context) ([]*mcpsdk.Tool, error) {
 
 func (c *conn) callTool(ctx context.Context, name string, args any) (*mcpsdk.CallToolResult, error) {
 	var status atomic.Int32
-	res, err := c.session.CallTool(context.WithValue(ctx, httpStatusKey{}, &status),
-		&mcpsdk.CallToolParams{Meta: callMetaFrom(ctx), Name: name, Arguments: args})
+	params := &mcpsdk.CallToolParams{Meta: maps.Clone(callMetaFrom(ctx)), Name: name, Arguments: args}
+	answersOf(ctx, params)
+	defer c.followed.follow(ctx, params)()
+	res, err := c.session.CallTool(context.WithValue(ctx, httpStatusKey{}, &status), params)
 	if err != nil {
 		return nil, classifyCall(err, int(status.Load()))
 	}
@@ -154,6 +161,9 @@ func (c *conn) getPrompt(ctx context.Context, name string, args map[string]strin
 	if err != nil {
 		return nil, classify(err)
 	}
+	if res.NeedsInput() {
+		return nil, errAsksElsewhere
+	}
 	return res, nil
 }
 
@@ -161,6 +171,9 @@ func (c *conn) readResource(ctx context.Context, uri string) (*mcpsdk.ReadResour
 	res, err := c.session.ReadResource(ctx, &mcpsdk.ReadResourceParams{URI: uri})
 	if err != nil {
 		return nil, classify(err)
+	}
+	if res.NeedsInput() {
+		return nil, errAsksElsewhere
 	}
 	return res, nil
 }
@@ -182,14 +195,14 @@ func mcpHTTPTransport() *http.Transport {
 	return mcpTransport
 }
 
+// newMCPTransport puts no ceiling on the connections to one server: a call beyond it would wait for another to end.
+// The connections of a busy moment are kept for the next one, which then pays no new TLS handshake.
 func newMCPTransport() *http.Transport {
 	return &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           safehttp.DialContext(),
 		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          100,
-		MaxIdleConnsPerHost:   16,
-		MaxConnsPerHost:       64,
+		MaxIdleConnsPerHost:   1024,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: time.Second,
