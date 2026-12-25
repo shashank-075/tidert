@@ -9,9 +9,13 @@ follow-up, a confirmation, the answer it promised.
 
 ## Requirements
 
-A WhatsApp number is connected to the account through the WhatsApp channel
-(see [channels](/docs/reference/modules/channels)). WhatsApp only lets a business write to a
-contact who wrote to it in the last 24 hours.
+A WhatsApp number connected to the account of the person the agent works for.
+WhatsApp only lets a business write to a contact who wrote to it in the last 24
+hours.
+
+This module does not use the numbers of a `channel: whatsapp@1`. An agent on such
+a channel [just answers](/docs/howtos/whatsapp-agent), and your server
+[writes first](/docs/howtos/connect-a-channel#6-write-first).
 
 ## Enable
 

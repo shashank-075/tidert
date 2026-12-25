@@ -15,7 +15,7 @@ Terms used when writing TideRT app YAML.
 | **Brain** | Model config under `agents[].brain` (provider, model, backend, credentials, context). |
 | **Bundle** | App directory with `app.yaml` and optional `prompts/`, `skills/`, `assets/`. |
 | **Capability** | Permission on tools: `grant`, `deny`, `approve` under `tools.capabilities`. |
-| **Channel** | Background I/O declared under `tools.modules.channels.config.providers` (webhook, cron, rss, telegram, discord, whatsapp, …). |
+| **Channel** | What brings messages or events to an app, declared under `tools.modules.channels.config.providers`. `channel: whatsapp@1` lets people talk with a conversation agent ([guide](../howtos/connect-a-channel.md)); `adapter: cron` starts a background app on an event ([adapters](../language/40-channels.md)). |
 | **Compaction** | Summarising or trimming old messages when context fills up (`brain.context` / `compact_context` hooks). |
 | **Context window** | Token budget for a model call. Often set via `agents[].brain.context`. |
 | **Coordinator** | Agent that delegates with the `agent` tool (`role: coordinator`). Can only spawn ids listed in its own `delegate_to` - see [Multi-agent](../language/12-multi-agent.md). |

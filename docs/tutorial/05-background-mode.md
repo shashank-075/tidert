@@ -227,6 +227,10 @@ V1 arms seven adapters: `cron`, `webhook`, `rss`, `telegram`,
 `discord`, `whatsapp`, `connector`. Anything else is declared but
 never listened to.
 
+To let people talk with an agent on WhatsApp or Telegram, do not use a
+background app: see [Your agent on WhatsApp](../howtos/whatsapp-agent.md) and
+[Your agent on Telegram](../howtos/telegram-agent.md).
+
 See [Channels](../language/40-channels.md) for payload fields and
 filtering options you can set in YAML.
 

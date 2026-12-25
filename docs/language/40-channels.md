@@ -33,7 +33,8 @@ of this page. To let people talk to one from a messaging platform, see
 :::info Two ways to reach Telegram and WhatsApp
 - **`channel: telegram@1` or `channel: whatsapp@1`**, for people who talk with your agent. The app is a `conversation`:
   the runtime knows who writes, keeps one conversation for each person, and handles files, voice notes, buttons and
-  approvals. Start with [Your agent on Telegram, from zero](../howtos/telegram-agent.md).
+  approvals. This is the way to put an agent on a messaging platform. Start with
+  [Your agent on WhatsApp](../howtos/whatsapp-agent.md) or [on Telegram](../howtos/telegram-agent.md).
 - **`adapter: telegram` or `adapter: whatsapp`**, described on this page, for a `background` app in which a message is
   an event that starts a run.
 :::
@@ -167,7 +168,7 @@ the bot needs gateway events beyond plain messages.
 |---|---|---|
 | `inbound_path` | string | yes |
 | `verify_token` (secret) | string (webhook verification challenge) | |
-| `app_secret` (secret) | string (validates the `X-Hub-Signature-256` header) | |
+| `app_secret` (secret) | string (validates the `X-Hub-Signature-256` header). **Always set it**: without it, anyone who finds the address can write to your agent as if they were WhatsApp | |
 | `access_token` (secret) | string (used to send replies) | |
 | `phone_number_id` | string | |
 | `api_base` | string | |
@@ -324,9 +325,10 @@ activation:
 
 ## Examples
 
-**Multi-channel agent** - one agent, several providers, each
-labeled so the agent (and anyone reading the transcript) knows
-which channel a message came from:
+**One run for each message** - a background agent that sorts what
+arrives on two bots, each labeled so that it knows where a message
+came from. For a bot that people talk with, use a
+[messaging channel](../howtos/connect-a-channel.md) instead:
 
 ```yaml
 providers:

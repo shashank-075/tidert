@@ -54,8 +54,10 @@ Details: [Built-in tools](../language/04b-builtin-tools.md),
 
 Under `tools.modules.channels.config.providers`, adapters such as
 **webhook**, **cron**, **rss**, **telegram**, **discord**,
-**whatsapp**, and **connector** are the supported shapes. See
-[Channels](../language/40-channels.md).
+**whatsapp**, and **connector** start a background app. See
+[Channels](../language/40-channels.md). To let people talk with an agent on
+WhatsApp, Telegram or another platform, declare a `channel:` there instead:
+[Connect a messaging channel](../howtos/connect-a-channel.md).
 
 ## Next steps
 

@@ -9,18 +9,22 @@ The runtime ships with a WhatsApp channel for the Meta Cloud API. In this guide 
 app. Read [How to connect a messaging channel](connect-a-channel.md) first: links, context, files and events work
 as described there.
 
+Never done this at Meta? [Your agent on WhatsApp, from zero](whatsapp-agent.md) gives every step, from the installation to
+production.
+
 Experimental: channels as plugins need the `channel_plugins` [feature gate](../versioning.md), and may change.
 
 ## 1. Get four values from Meta
 
-In your app on [developers.facebook.com](https://developers.facebook.com), with the WhatsApp product added:
+In your app on [developers.facebook.com](https://developers.facebook.com), made for the use case **Connect with customers
+through WhatsApp**:
 
 | Setting | Where |
 | --- | --- |
 | `phone_number_id` | WhatsApp, API setup. It is the id of the number, not the number. |
-| `access_token` | A system user of your business, with the `whatsapp_business_messaging` permission. The token shown in API setup is temporary. |
+| `access_token` | [A system user](whatsapp-agent.md#7-replace-the-temporary-token) of your business, with the permissions `whatsapp_business_messaging` and `whatsapp_business_management`. The token shown in API setup is temporary. |
 | `app_secret` | App settings, Basic. The channel refuses every message that is not signed with it. |
-| `verify_token` | You choose it: any long random text. |
+| `verify_token` | You make it: `openssl rand -hex 32`. |
 
 ## 2. Add the channel to the app
 
@@ -44,7 +48,8 @@ tools:
               users: { mode: linked }
 ```
 
-Set each secret with `tide secret set <app> <name> <value>`.
+Set each secret with `tide secret set <app> <name>`. The command asks for the value, so that it does not stay in the history
+of your terminal.
 
 | Optional setting | Default | |
 | --- | --- | --- |
@@ -60,15 +65,23 @@ For an app named `support` and the provider `phone`, the address is:
 https://agents.example.com/channels/support.phone
 ```
 
-In WhatsApp, Configuration, enter this address and your `verify_token`, then subscribe to the `messages` field. The
+In **Use cases**, **Customize**, **Configuration**, enter this address and your `verify_token`, then subscribe to the `messages` field. The
 runtime must be running: Meta calls the address at once to check it.
+
+Then subscribe your app to the Messaging account that holds the number. Until you do, Meta sends nothing:
+
+```bash
+curl -X POST "https://graph.facebook.com/v27.0/<MESSAGING_ACCOUNT_ID>/subscribed_apps" \
+  -H "Authorization: Bearer $WHATSAPP_TOKEN"
+```
 
 Meta sends the messages of all the numbers of one Meta app to one address. A channel serves one number, and leaves out
 the messages of the others with a line in the log. For several numbers, give each its own address in Meta's settings.
 
 ## 4. Link people
 
-Send a [link code](connect-a-channel.md#4-say-who-is-writing), or link a number that your product already checked:
+Send a [link code](connect-a-channel.md#4-say-who-is-writing), or link a number that your product already checked with a code
+sent to it. A number that someone only typed proves nothing: it may be another person's.
 
 ```bash
 curl -X PUT "https://agents.example.com/v1/channels/support.phone/links/%2B33%206%2012%2034%2056%2078" \
@@ -123,4 +136,8 @@ The person sees "typing…" and the read mark while the agent works.
 | Meta cannot validate the address | The runtime is not reachable, or `verify_token` is not the same on both sides |
 | `401` in Meta's webhook log | `app_secret` is wrong |
 | "a message for the number … was left out" in the log | `phone_number_id` is not the number that received the message |
-| "access_token is refused or has expired" | Create a permanent token. Messages wait and are tried again |
+| "access_token is refused or has expired" | [Create a system user's token](whatsapp-agent.md#7-replace-the-temporary-token). Messages wait and are tried again |
+| The address is validated, and nothing arrives | Your app is not subscribed to the Messaging account, or not to the `messages` field |
+| `WhatsApp error 131042` | [Billing at Meta](whatsapp-agent.md#3-what-meta-wants-before-it-delivers): the payment method, the currency or the time zone is missing |
+
+More in [If it does not answer](whatsapp-agent.md#if-it-does-not-answer).

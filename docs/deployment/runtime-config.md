@@ -42,7 +42,7 @@ folder of the user that runs the runtime.
 | `server.host` | `127.0.0.1` | Address the API listens on. With `auth.enabled` off, the runtime refuses any address but a loopback one. |
 | `server.port` | `8000` | Port the API listens on. |
 | `server.profile` | (from auth and cloud) | `local` or `server`: the sizing defaults. Unset, `local` when `server.cloud` and `auth.enabled` are both off. Any other value stops the start. |
-| `server.public_base_url` | | The address your product and the gateway reach, such as `https://agents.example.com`. Used in links the runtime writes, as the issuer of the tokens it signs for the gateway and for token exchange, and to publish their keys at `/.well-known/jwks.json`. Set it in production. |
+| `server.public_base_url` | | The address your product and the gateway reach, such as `https://agents.example.com`. Used in links the runtime writes, as the issuer of the tokens it signs for the gateway and for token exchange, and to publish their keys at `/.well-known/jwks.json`. Set it in production, with `auth.enabled` on: with authentication off, the runtime answers anyone who comes through this address. |
 | `server.web_base_url` | | The address of your web front end, when it differs from `public_base_url`. Used for links a person opens in a browser (connector sign-ins). |
 | `server.cloud` | `false` | Marks a host shared by many tenants: workspace rules are added to every agent, built-in apps are re-installed at each version, and commands get resource limits (cgroups). |
 | `server.sandbox_network_apps` | all apps | On a server with authentication, agents' commands run in a sandbox that keeps them off private addresses. Listing app ids here lets only those apps' commands reach the internet; `*` means all. |
@@ -412,7 +412,7 @@ descriptions to `url`.
 | `tool_search.decision.url` | | A decision endpoint: your gateway's `/v1/decisions`, or another compatible one. |
 | `tool_search.decision.model` | | Model at that endpoint. |
 | `tool_search.decision.api_key_env` | | Name of the environment variable holding its key. The key itself never goes in the file. |
-| `tool_search.decision.user_token` | `false` | Send the token the runtime signs for the user ([`auth.gateway_tokens`](#gateway-tokens)) instead of the key, so your gateway files the request under that user. Only for your own gateway. |
+| `tool_search.decision.user_token` | `false` | Send the token the runtime signs for the user ([`auth.gateway_tokens`](#authgateway_tokens)) instead of the key, so your gateway files the request under that user. Only for your own gateway. |
 | `tool_search.decision.candidates` | `20` | Best results it reorders. |
 | `tool_search.decision.timeout` | `2s` | Longest wait; past it the search keeps its own order. |
 
@@ -425,7 +425,7 @@ The decision model the [guard](../language/43-guard.md) asks.
 | `guard.decision.url` | | A decision endpoint, as for tool search. |
 | `guard.decision.model` | | Model at that endpoint. |
 | `guard.decision.api_key_env` | | Name of the environment variable holding its key. |
-| `guard.decision.user_token` | `false` | Send the token the runtime signs for the user ([`auth.gateway_tokens`](#gateway-tokens)) instead of the key, so your gateway files the request under that user. Only for your own gateway. |
+| `guard.decision.user_token` | `false` | Send the token the runtime signs for the user ([`auth.gateway_tokens`](#authgateway_tokens)) instead of the key, so your gateway files the request under that user. Only for your own gateway. |
 | `guard.decision.timeout` | `2s` | Longest wait; past it the guard's `on_failure` applies. |
 
 ## `replay`

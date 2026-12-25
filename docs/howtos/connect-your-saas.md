@@ -190,8 +190,8 @@ with a complete client. Your tools can also:
   such as a map or a board;
 - [give the user a file](../reference/modules/mcp.md#files-for-the-user).
 
-The same agent can answer on [Telegram](connect-telegram.md) or
-[WhatsApp](connect-whatsapp.md).
+The same agent can answer on [WhatsApp](whatsapp-agent.md#part-2-the-users-of-your-product)
+or [Telegram](connect-telegram.md), with the rights of the person who writes.
 
 ## 8. Check it before your users do
 

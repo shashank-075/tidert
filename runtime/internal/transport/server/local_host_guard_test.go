@@ -41,6 +41,29 @@ func TestLocalHostGuard_AWebsiteCannotReachALocalRuntimeThroughDNSRebinding(t *t
 		}
 	}
 
+	// A platform reaches a channel through a public name, and nothing else that way.
+	for target, want := range map[string]int{
+		"/channels/support.phone":             200,
+		"/channels/support.phone/media/a.pdf": 200,
+		"/channels":                           403,
+		"/channels/":                          403,
+		"/channelsx":                          403,
+		"/channels/../api/apps":               403,
+		"/channels/%2e%2e/api/apps":           403,
+		"/channels//support.phone":            403,
+		"/api/apps":                           403,
+		"/v1/conversations":                   403,
+		"/health":                             403,
+	} {
+		r := httptest.NewRequest(nethttp.MethodPost, target, nil)
+		r.Host = "demo.trycloudflare.com"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("%s through a public name: got %d, want %d", target, w.Code, want)
+		}
+	}
+
 	cfg.Auth.Enabled = true
 	if localHostGuard(cfg) != nil {
 		t.Error("with auth on, any host name may serve the runtime")

@@ -22,8 +22,8 @@ nothing with `ui:`: each field is a setting your interface may read.
 | `client_tools` | Tools the agent calls and your interface runs. See [A tool your interface runs](/docs/api/api-your-interface#a-tool-your-interface-runs). |
 | `tool_calls.inject_intent` | Adds an `intent` parameter to every tool, in which the model says why it makes the call. The runtime removes it before the tool runs; your interface can show it. |
 | `features.show_work: false` | The conversation's events no longer carry the agent's text and reasoning as they stream: only the finished messages. |
-| `features.choices: false` | On WhatsApp and Telegram, the agent's answers never carry tap-to-answer options. On by default. |
-| `features.emoji: false` | On WhatsApp, Telegram and Messenger, the agent's answers are sent without emoji. On by default. |
+| `features.choices: false` | For a WhatsApp number or a Telegram bot connected from an account, not for a [channel](/docs/howtos/connect-a-channel): the agent's answers never carry tap-to-answer options. On by default. |
+| `features.emoji: false` | For the same numbers and bots, and Messenger pages: the agent's answers are sent without emoji. On by default. |
 | `activity` | Copied to the app's metadata, for an interface that shows the agent's activity. |
 
 ## `client_tools`

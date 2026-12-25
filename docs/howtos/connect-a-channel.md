@@ -8,8 +8,8 @@ title: How to connect a messaging channel
 People can write to your agent from a messaging platform. In this guide you connect a channel to an app, say who
 each person is, and give the agent what your product knows about them. It takes about 15 minutes.
 
-Starting from nothing? [Your agent on Telegram, from zero](telegram-agent.md) goes from the installation to the first
-answer.
+Starting from nothing? [Your agent on WhatsApp](whatsapp-agent.md) and [your agent on Telegram](telegram-agent.md) go from
+the installation to the first answer.
 
 Experimental: channels as plugins need the `channel_plugins` [feature gate](../versioning.md), and may change.
 
@@ -53,7 +53,8 @@ directory. Copy it to `~/.tide/channels/<name>/<version>/`:
 
 ```bash
 mkdir -p ~/.tide/channels/chatbox
-cp -r runtime/pkg/channel/examples/chatbox ~/.tide/channels/chatbox/1.0.0
+git clone --depth 1 https://github.com/tidert/tidert.git
+cp -r tidert/runtime/pkg/channel/examples/chatbox ~/.tide/channels/chatbox/1.0.0
 ```
 
 `chatbox` is an example channel in Python, for a platform that posts JSON. An upgrade of the runtime never writes in
@@ -77,11 +78,12 @@ tools:
               users: { mode: linked }
 ```
 
-Then set the secrets, for an app named `support`:
+Then set the secrets, for an app named `support`. Each command asks for its value, so that it does not stay in the history of
+your terminal:
 
 ```bash
-tide secret set support CHATBOX_TOKEN <the platform's token>
-tide secret set support PROJECT_KEY sk_...
+tide secret set support CHATBOX_TOKEN
+tide secret set support PROJECT_KEY
 ```
 
 - `channel` is the name and the version: `chatbox@1` takes the highest installed `1.x.y`, read when `tide-background` starts.
@@ -100,7 +102,7 @@ https://agents.example.com/channels/support.chat
 A platform names a person by its own id, such as a phone number. Your server tells the runtime, once, which user that
 is. The runtime keeps it: no request goes to your server when the person writes.
 
-**You know the sender's id.** Link it:
+**You know the sender's id**, and your product has proof that it is theirs, such as a code sent to their number. Link it:
 
 ```bash
 curl -X PUT "https://agents.example.com/v1/channels/support.chat/links/33612345678" \
@@ -317,8 +319,9 @@ worked) and `bad_code_text` (it did not).
 
 ### Decide on each message
 
-Links are enough for most products. Use `resolver` when your server must see each message first, for example to answer
-some of them without the agent. It adds the time of one request to each message.
+Links are enough when the agent has no tool that acts for the person. Use `resolver` when its tools read or change the data
+of the person who writes: your server then gives a token of that person with each message, and the tools run with their
+rights. It also lets your server answer some messages without the agent. It adds the time of one request to each message.
 
 ```yaml
 users:
@@ -329,7 +332,16 @@ users:
 ```
 
 The runtime posts the sender, the user it knows for them and the message, signed as the
-[Standard Webhooks](https://www.standardwebhooks.com) specification says. Your server answers one of these:
+[Standard Webhooks](https://www.standardwebhooks.com) specification says. **Check the signature** before you answer: the
+answer holds a token. [This example](whatsapp-agent.md#your-server-decides-tools-with-the-persons-rights) does it. The `type`
+says why the runtime asks:
+
+| `type` | Why |
+| --- | --- |
+| `message` | A person wrote. When your server [asked the agent to work](#have-the-agent-work-first), the `type` inside `message` is `turn`. |
+| `token` | The `token` of a person has expired while the agent works for them. Answer `run` with the same `user` and a new `token`. |
+
+Your server answers one of these:
 
 ```json
 { "action": "run", "user": "u_123", "context": { "city": "Lyon" } }

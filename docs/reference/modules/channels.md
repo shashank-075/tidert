@@ -2,7 +2,7 @@
 id: channels
 title: channels Module
 sidebar_label: channels
-description: Background I/O adapters; catalog stub, no send_message tool family.
+description: What brings messages and events to an app.
 ---
 
 # channels
@@ -24,7 +24,12 @@ no-op. The real primitives bridge (daemon-internal events -
 whenever the daemon has its own URL configured, independent of any
 per-app provider declaration.
 
-Do not document `channels.send_message` / `reply` / `broadcast` /
-`list_providers` as Go agent tools for this build.
+The agent has no tool to send a message: it answers, and the channel delivers. Your server
+can [write first](../../howtos/connect-a-channel.md#6-write-first).
+
+To let people talk with an agent, declare a `channel:` rather than an `adapter:`. See
+[Your agent on WhatsApp](../../howtos/whatsapp-agent.md),
+[Your agent on Telegram](../../howtos/telegram-agent.md) and
+[Connect a messaging channel](../../howtos/connect-a-channel.md).
 
 Language reference: [Channels](../../language/40-channels.md).

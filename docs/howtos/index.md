@@ -21,6 +21,7 @@ to the full module reference instead of repeating it.
 | Give your product an agent: your users, your tools, your page | [Connect your SaaS, end to end](connect-your-saas.md) |
 | Install an MCP server (app or per user)          | [Install an MCP server](install-an-mcp-server.md)   |
 | Talk to an agent on Telegram, from the installation to the first answer | [Your agent on Telegram](telegram-agent.md) |
+| Put an agent on WhatsApp, from the Meta account to production | [Your agent on WhatsApp](whatsapp-agent.md) |
 | Let people write to your agent from a messaging platform | [Connect a messaging channel](connect-a-channel.md) |
 | Write a channel for a new platform, in any language | [Write a channel](write-a-channel.md) |
 | Sign your users in with Supabase, Auth0, Clerk…  | [Use your existing users](use-your-existing-users.md) |

@@ -105,7 +105,9 @@ bound every app when its operator sets them; they are unset by default.
 `tide-background` arms one listener per entry under
 `tools.modules.channels.config.providers`. Seven adapters:
 `cron`, `webhook`, `rss`, `telegram`, `discord`, `whatsapp`,
-`connector`. See [Channels](40-channels.md).
+`connector`. See [Channels](40-channels.md). For people who talk with an agent on
+WhatsApp or Telegram, use a `conversation` app and a
+[messaging channel](../howtos/connect-a-channel.md) instead.
 
 ### Durable project knowledge
 
