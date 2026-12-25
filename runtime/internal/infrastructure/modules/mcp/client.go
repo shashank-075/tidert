@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -47,19 +48,6 @@ func (s connectSpec) digest() string {
 
 type conn struct {
 	session *mcpsdk.ClientSession
-}
-
-func dial(ctx context.Context, spec connectSpec) (*conn, error) {
-	tr, err := buildTransport(spec)
-	if err != nil {
-		return nil, err
-	}
-	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: clientName, Version: clientVersion}, nil)
-	session, err := client.Connect(ctx, tr, nil)
-	if err != nil {
-		return nil, classify(err)
-	}
-	return &conn{session: session}, nil
 }
 
 func buildTransport(spec connectSpec) (mcpsdk.Transport, error) {
@@ -132,9 +120,11 @@ func (c *conn) listTools(ctx context.Context) ([]*mcpsdk.Tool, error) {
 }
 
 func (c *conn) callTool(ctx context.Context, name string, args any) (*mcpsdk.CallToolResult, error) {
-	res, err := c.session.CallTool(ctx, &mcpsdk.CallToolParams{Meta: callMetaFrom(ctx), Name: name, Arguments: args})
+	var status atomic.Int32
+	res, err := c.session.CallTool(context.WithValue(ctx, httpStatusKey{}, &status),
+		&mcpsdk.CallToolParams{Meta: callMetaFrom(ctx), Name: name, Arguments: args})
 	if err != nil {
-		return nil, classify(err)
+		return nil, classifyCall(err, int(status.Load()))
 	}
 	return res, nil
 }
@@ -173,10 +163,6 @@ func (c *conn) readResource(ctx context.Context, uri string) (*mcpsdk.ReadResour
 		return nil, classify(err)
 	}
 	return res, nil
-}
-
-func (c *conn) ping(ctx context.Context) error {
-	return classify(c.session.Ping(ctx, nil))
 }
 
 func (c *conn) close() error {
@@ -230,8 +216,15 @@ func (h *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 		}
 		req.Header.Set("Authorization", scheme+" "+ac.Token)
 	}
-	return h.base.RoundTrip(req)
+	resp, err := h.base.RoundTrip(req)
+	if status, ok := req.Context().Value(httpStatusKey{}).(*atomic.Int32); ok && resp != nil {
+		status.Store(int32(resp.StatusCode))
+	}
+	return resp, err
 }
+
+// httpStatusKey carries where the HTTP status of a call's answer is written: the library reports a refusal as text.
+type httpStatusKey struct{}
 
 type callMetaKey struct{}
 
