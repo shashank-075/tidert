@@ -749,6 +749,60 @@ func TestTurnTrace_ApprovalWaitIsKeptApartFromTheToolsTime(t *testing.T) {
 	t.Fatal("no tool span")
 }
 
+// The memory's work is in the turn's trace: every search, also the ones that gave the model nothing, how a compaction
+// replaced the older messages, each node of the summary tree, and how many recalled words the agent wrote back.
+func TestTurnTrace_TheMemorysWorkIsInTheTrace(t *testing.T) {
+	rec, spans := recorder(t)
+	turn := &sessionstore.TurnPayload{TurnID: "turn-1", AgentID: "assistant"}
+	block := "<recalled>\nPassages from earlier in this conversation, quoted verbatim.\n[seq 12] The hotel is the Mercure Gdansk, check-in 2026-08-07, room 3412.\n</recalled>\n\n"
+	for _, ev := range []sessionstore.Event{
+		{Type: sessionstore.EventTurnStarted, SessionID: "s1", TsUnixNano: at(0), Turn: turn},
+		{Type: sessionstore.EventContextRecalled, SessionID: "s1", TsUnixNano: at(1), Recall: &sessionstore.RecallPayload{TargetSeq: 40, Query: "which hotel?", Found: 3, Outcome: "injected", Text: block, Seqs: []uint64{12}}},
+		{Type: sessionstore.EventContextCompacted, SessionID: "s1", TsUnixNano: at(2), CtxCompact: &sessionstore.ContextCompactPayload{Strategy: "summarize", Method: "tree", ProviderTokens: 238000, SummaryBytes: 9000, CutoffSeq: 30}},
+		{Type: sessionstore.EventAssistantMessage, SessionID: "s1", TsUnixNano: at(3), Message: &sessionstore.MessagePayload{Role: "assistant", Content: "You are at the Mercure Gdansk, room 3412, from 2026-08-07."}},
+		{Type: sessionstore.EventTurnEnded, SessionID: "s1", TsUnixNano: at(4), Turn: &sessionstore.TurnPayload{TurnID: "turn-1", Status: "done", Phase: "done"}},
+		{Type: sessionstore.EventContextRecalled, SessionID: "s1", TsUnixNano: at(5), Recall: &sessionstore.RecallPayload{TargetSeq: 41, Query: "and the flight?", Outcome: "no_hits"}},
+		{Type: sessionstore.EventContextNodeSummarized, SessionID: "s1", TsUnixNano: at(6), TreeNode: &sessionstore.TreeNodePayload{Level: 2, FromSeq: 1, ToSeq: 80, Messages: 80, Text: "summary", Model: "haiku", Source: "children"}},
+	} {
+		rec.Observe(ev)
+	}
+	byName := map[string]sdktrace.ReadOnlySpan{}
+	for _, s := range spans.Ended() {
+		byName[s.Name()] = s
+	}
+	root := byName["agent turn"]
+	if root == nil {
+		t.Fatal("no turn span")
+	}
+	events := map[string]sdktrace.Event{}
+	for _, e := range root.Events() {
+		events[e.Name] = e
+	}
+	value := func(attrs []attribute.KeyValue, key string) attribute.Value {
+		for _, kv := range attrs {
+			if string(kv.Key) == key {
+				return kv.Value
+			}
+		}
+		return attribute.Value{}
+	}
+	if r := events["memory recall"]; value(r.Attributes, "tide.recall.outcome").AsString() != "injected" || value(r.Attributes, "tide.recall.found").AsInt64() != 3 || value(r.Attributes, "tide.recall.query").AsString() != "which hotel?" {
+		t.Fatalf("the recall is not in the turn: %+v", r)
+	}
+	if c := events["context compacted"]; value(c.Attributes, "tide.compact.method").AsString() != "tree" || value(c.Attributes, "tide.compact.provider_tokens").AsInt64() != 238000 {
+		t.Fatalf("the compaction does not say how it was done: %+v", c)
+	}
+	if attr(root, "tide.recall.words_echoed").AsInt64() < 3 || attr(root, "tide.recall.words_given").AsInt64() < attr(root, "tide.recall.words_echoed").AsInt64() {
+		t.Fatalf("the agent's use of the recalled words is not measured: given %v, echoed %v", attr(root, "tide.recall.words_given"), attr(root, "tide.recall.words_echoed"))
+	}
+	if miss := byName["memory recall"]; miss == nil || value(miss.Attributes(), "tide.recall.outcome").AsString() != "no_hits" {
+		t.Fatalf("a search that found nothing after the turn is not in its trace: %+v", miss)
+	}
+	if node := byName["memory tree node"]; node == nil || value(node.Attributes(), "tide.tree.level").AsInt64() != 2 {
+		t.Fatalf("the tree node is not in the trace: %+v", node)
+	}
+}
+
 func TestTurnTrace_ASearchSaysHowItWasRankedAndHowLongTheDecisionTook(t *testing.T) {
 	rec, spans := recorder(t)
 	for _, ev := range []sessionstore.Event{

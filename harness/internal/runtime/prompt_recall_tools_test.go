@@ -72,7 +72,7 @@ func TestPromptRecall_AToolResultBringsBackWhatWasSaidAboutItWithoutAsking(t *te
 	if len(queries) < 2 || !strings.Contains(queries[len(queries)-1], "filesystem.read") {
 		t.Fatalf("the query for a tool result names the tool and its arguments: %q", queries)
 	}
-	if n := sess.count(sessionstore.EventContextRecalled); n != 1 {
+	if n := sess.recalledBlocks(); n != 1 {
 		t.Fatalf("%d recalled blocks recorded, want 1 (attached to the tool result)", n)
 	}
 	first, second := lc.allGots[0].Messages, lc.allGots[1].Messages

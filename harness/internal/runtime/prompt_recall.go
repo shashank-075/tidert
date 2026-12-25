@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/tidert/tidert/runtime/pkg/harness/sessionstore"
 )
@@ -133,24 +134,41 @@ func (e *Engine) newRecall(ctx context.Context, in TurnInput, snap *sessionstore
 		}
 		return withBlockAt(view, last, pm.block), 1
 	}
+	query, found := "", 0
 	decided := func(block string) {
 		e.recallMemo.store(in.SessionID, recallMemo{seq: target, block: block}, e.SessionCacheSize)
 	}
-	if room <= len(recallOpen)+len(recallClose) {
+	// missed keeps a search that gave the model nothing: what was looked for and why, so a memory that never answers
+	// shows in the traces. It is written once per message, like the passages given.
+	missed := func(outcome string) {
 		decided("")
+		if _, err := e.Sessions.Append(ctx, sessionstore.Event{
+			Type: sessionstore.EventContextRecalled, SessionID: in.SessionID, AppID: in.AppID, UserID: in.UserID,
+			Recall: &sessionstore.RecallPayload{TargetSeq: target, Query: clipQuery(query), Found: found, Outcome: outcome},
+		}); err != nil && e.Logger != nil {
+			e.Logger.Warn("runtime: a memory search was not recorded in the log", slog.String("session_id", in.SessionID), slog.String("err", err.Error()))
+		}
+	}
+	if room <= len(recallOpen)+len(recallClose) {
+		missed("no_room")
 		return view, 0
 	}
-	query := strings.TrimSpace(userText(view[last]))
+	query = strings.TrimSpace(userText(view[last]))
 	if onTool {
 		query = strings.TrimSpace(toolQuery(view, last, max(e.RecallQueryBytes, 256)))
 	}
 	if query == "" {
-		decided("")
+		missed("no_query")
 		return view, 0
 	}
 	hits, ready := e.Recall(in.SessionID, query, e.RecallMaxHits*4)
-	if !ready || len(hits) == 0 {
-		decided("")
+	found = len(hits)
+	if !ready {
+		missed("not_ready")
+		return view, 0
+	}
+	if len(hits) == 0 {
+		missed("no_hits")
 		return view, 0
 	}
 	visible := make(map[uint64]struct{}, len(view))
@@ -190,7 +208,7 @@ func (e *Engine) newRecall(ctx context.Context, in TurnInput, snap *sessionstore
 		picked = append(picked, h)
 	}
 	if len(picked) == 0 {
-		decided("")
+		missed("all_visible")
 		return view, 0
 	}
 	sort.Slice(picked, func(i, j int) bool {
@@ -228,12 +246,24 @@ func (e *Engine) newRecall(ctx context.Context, in TurnInput, snap *sessionstore
 	decided(block)
 	if _, err := e.Sessions.Append(ctx, sessionstore.Event{
 		Type: sessionstore.EventContextRecalled, SessionID: in.SessionID, AppID: in.AppID, UserID: in.UserID,
-		Recall: &sessionstore.RecallPayload{TargetSeq: target, Text: block, Seqs: seqs, Quoted: refs},
+		Recall: &sessionstore.RecallPayload{TargetSeq: target, Text: block, Seqs: seqs, Quoted: refs, Query: clipQuery(query), Found: found, Outcome: "injected"},
 	}); err != nil && e.Logger != nil {
 		e.Logger.Warn("runtime: the recalled passages were sent but not recorded in the log",
 			slog.String("session_id", in.SessionID), slog.String("err", err.Error()))
 	}
 	return withBlockAt(view, last, block), len(picked)
+}
+
+func clipQuery(q string) string {
+	const most = 300
+	if len(q) <= most {
+		return q
+	}
+	cut := most
+	for cut > 0 && !utf8.RuneStart(q[cut]) {
+		cut--
+	}
+	return q[:cut]
 }
 
 func withBlockAt(view []sessionstore.Message, i int, block string) []sessionstore.Message {

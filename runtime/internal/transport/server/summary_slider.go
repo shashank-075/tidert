@@ -367,6 +367,7 @@ func (m *summarySlider) consolidate(sid string) {
 				Reason:        contextcompact.CauseRecapUpdate,
 				CutoffSeq:     now.CutoffSeq,
 				Summary:       contextcompact.FrameSummary(merged),
+				Method:        "slide_recover",
 				KeepRecent:    now.KeepRecent,
 				Strategy:      strategy,
 				Recover:       pending,

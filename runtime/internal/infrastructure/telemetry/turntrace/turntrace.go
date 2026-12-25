@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -154,6 +156,10 @@ type openTurn struct {
 	waited    map[string]time.Duration
 	lastSeen  time.Time
 	reports   int
+	// recalled holds the distinctive words of the passages the memory gave the model in this turn; echoed counts
+	// those the agent wrote back, a raw sign of whether the memory was used.
+	recalled map[string]struct{}
+	echoed   map[string]struct{}
 }
 
 type endedTurn struct {
@@ -203,6 +209,27 @@ func (r *Recorder) Observe(ev sessionstore.Event) {
 		t.span.AddEvent(name, trace.WithTimestamp(at), trace.WithAttributes(attrs...))
 	}
 	switch ev.Type {
+	case sessionstore.EventContextRecalled:
+		if rc := ev.Recall; rc != nil && rc.Text != "" {
+			if t.recalled == nil {
+				t.recalled, t.echoed = map[string]struct{}{}, map[string]struct{}{}
+			}
+			for _, w := range distinctWords(passages(rc.Text)) {
+				t.recalled[w] = struct{}{}
+			}
+		}
+	case sessionstore.EventAssistantMessage:
+		if m := ev.Message; m != nil && len(t.recalled) > 0 {
+			text := m.Content
+			for _, part := range m.Parts {
+				text += " " + part.Text
+			}
+			for _, w := range distinctWords(text) {
+				if _, ok := t.recalled[w]; ok {
+					t.echoed[w] = struct{}{}
+				}
+			}
+		}
 	case sessionstore.EventToolCall:
 		r.startTool(t, ev, at)
 	case sessionstore.EventToolResult:
@@ -319,6 +346,9 @@ func (r *Recorder) endTurn(ev sessionstore.Event, at time.Time) {
 		return
 	}
 	code, message := codes.Ok, ""
+	if len(t.recalled) > 0 {
+		t.span.SetAttributes(attribute.Int("tide.recall.words_given", len(t.recalled)), attribute.Int("tide.recall.words_echoed", len(t.echoed)))
+	}
 	if p := ev.Turn; p != nil {
 		t.span.SetAttributes(attribute.String("tide.turn.status", p.Status), attribute.String("tide.turn.phase", p.Phase))
 		if p.Code != "" {
@@ -399,6 +429,36 @@ func contextEvent(ev sessionstore.Event) (string, []attribute.KeyValue, bool) {
 				attribute.Int("tide.compact.keep_recent", c.KeepRecent),
 				attribute.String("tide.compact.strategy", c.Strategy),
 				attribute.Bool("tide.compact.recover", c.Recover),
+				attribute.String("tide.compact.method", c.Method),
+				attribute.Int("tide.compact.summary_bytes", c.SummaryBytes),
+				attribute.Int64("tide.compact.cutoff_seq", int64(c.CutoffSeq)),
+			}, true
+		}
+	case sessionstore.EventContextRecalled:
+		if r := ev.Recall; r != nil {
+			outcome := r.Outcome
+			if outcome == "" {
+				outcome = "injected"
+			}
+			return "memory recall", []attribute.KeyValue{
+				attribute.String("tide.recall.outcome", outcome),
+				attribute.String("tide.recall.query", clip(r.Query)),
+				attribute.Int("tide.recall.found", r.Found),
+				attribute.Int("tide.recall.given", len(r.Seqs)+len(r.Quoted)),
+				attribute.Int("tide.recall.bytes", len(r.Text)),
+				attribute.Int64("tide.recall.target_seq", int64(r.TargetSeq)),
+			}, true
+		}
+	case sessionstore.EventContextNodeSummarized:
+		if n := ev.TreeNode; n != nil {
+			return "memory tree node", []attribute.KeyValue{
+				attribute.Int("tide.tree.level", n.Level),
+				attribute.Int64("tide.tree.from_seq", int64(n.FromSeq)),
+				attribute.Int64("tide.tree.to_seq", int64(n.ToSeq)),
+				attribute.Int("tide.tree.messages", n.Messages),
+				attribute.Int("tide.tree.bytes", len(n.Text)),
+				attribute.String("tide.tree.model", n.Model),
+				attribute.String("tide.tree.source", n.Source),
 			}, true
 		}
 	case sessionstore.EventContextSummaryPrepared, sessionstore.EventContextSegmentSummarized:
@@ -697,6 +757,32 @@ func textOfParts(parts []sessionstore.MessagePart) string {
 		return ""
 	}
 	return parts[0].Text
+}
+
+// distinctWords are the words of a text that can tell one passage from another: numbers, and words of six letters or
+// more, lower-cased. The recall block's own markup is left out.
+func distinctWords(text string) []string {
+	var out []string
+	for _, f := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		digit := strings.IndexFunc(f, unicode.IsDigit) >= 0
+		if (digit && len(f) >= 3) || (!digit && utf8.RuneCountInString(f) >= 6) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// passages is a recall block without its opening lines, which tell the model what the block is.
+func passages(block string) string {
+	if !strings.HasPrefix(block, "<recalled>") {
+		return block
+	}
+	for range 2 {
+		if i := strings.IndexByte(block, '\n'); i >= 0 {
+			block = block[i+1:]
+		}
+	}
+	return block
 }
 
 // toInt64 reads a number from event metadata, which arrives as an int64 in process and as a float64 once stored.

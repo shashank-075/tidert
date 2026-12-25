@@ -441,6 +441,7 @@ func (m *summaryMaintainer) recoverFromLog(sid string, snap sessionstore.Session
 			Reason:        contextcompact.CauseRecapUpdate,
 			CutoffSeq:     cc.CutoffSeq,
 			Summary:       res.Summary,
+			Method:        "recover",
 			KeepRecent:    cc.KeepRecent,
 			Strategy:      strategy,
 			Recover:       pending,

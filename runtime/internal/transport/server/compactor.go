@@ -204,8 +204,9 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	tokensBefore := viewTokens(snap, brain.Model)
 	sliding := c.nonBlocking && c.slide && contextcompact.IsHotPath(ctx)
 	var ready *contextcompact.Result
+	readyMethod := ""
 	if strategy == contextcompact.StrategySummarize && !sliding {
-		ready = c.readyCut(snap, cut, treeRecap, need, brain.Model)
+		ready, readyMethod = c.readyCut(snap, cut, treeRecap, need, brain.Model)
 	}
 	if ready != nil && tokensBefore-c.tokensAfter(snap, *ready, brain.Model) < need {
 		ready = nil
@@ -245,13 +246,14 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 	}
 
 	var res contextcompact.Result
+	method := "truncate"
 	recover := false
 	var summarizedSeq uint64
 	switch strategy {
 	case contextcompact.StrategySummarize:
 		applied := ready != nil
 		if applied {
-			res = *ready
+			res, method = *ready, readyMethod
 		}
 		if !applied && (sliding || (c.nonBlocking && c.hotPathTruncate && contextcompact.IsHotPath(ctx))) {
 			budget := msgBudget
@@ -260,6 +262,9 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			}
 			res, applied = truncateKeepingInstruction(snap, keepRecent, budget, c.pin, brain.Model), true
 			recover, summarizedSeq = true, c.recapWithoutSummary(ctx, &res, snap, summaryMax, brain.Model)
+			if sliding {
+				method = "slide"
+			}
 		}
 		if !applied {
 			s := &llmSummarizer{client: c.llm, brain: brain, appID: snap.AppID, sessionID: sessionID, agentID: agentID, byok: byok, userJWT: llm.UserJWTFromContext(ctx), logger: c.logger, resolver: c.credResolver, secrets: c.appSecrets, userID: snap.UserID,
@@ -274,6 +279,7 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 				msgs = append(owed, msgs...)
 			}
 			res = contextcompact.SummarizeAt(ctx, msgs, len(owed)+cut, s, summaryMax, snap.Goal, prior, c.summaryOptions(brain.Model))
+			method = "model"
 			if res.SummaryFailed && ctx.Err() == nil {
 				c.summaryFailed.Store(sessionID, time.Now())
 				if automatic(cause) && cause.Measured < cause.Limit {
@@ -332,6 +338,8 @@ func (c *contextCompactor) CompactSession(ctx context.Context, sessionID, strate
 			SummarizedSeq:    summarizedSeq,
 			PinnedSeqs:       pins,
 			PinnedSet:        c.pin,
+			Method:           method,
+			SummaryBytes:     len(res.Summary),
 		}),
 	})
 	if err != nil {
@@ -1099,7 +1107,7 @@ func plainText(m sessionstore.Message) string {
 
 // readyCut is the compaction that needs no model call: a cut of the summary tree, or the summary prepared in the
 // background.
-func (c *contextCompactor) readyCut(snap sessionstore.SessionSnapshot, cut, treeRecap, need int, model string) *contextcompact.Result {
+func (c *contextCompactor) readyCut(snap sessionstore.SessionSnapshot, cut, treeRecap, need int, model string) (*contextcompact.Result, string) {
 	var fromTree *contextcompact.Result
 	if c.tree != nil {
 		if r, ok := c.tree.cut(&snap, snap.Messages[cut-1].Seq, treeRecap, model); ok {
@@ -1107,15 +1115,18 @@ func (c *contextCompactor) readyCut(snap sessionstore.SessionSnapshot, cut, tree
 		}
 	}
 	if fromTree != nil && viewTokens(snap, model)-c.tokensAfter(snap, *fromTree, model) >= need {
-		return fromTree
+		return fromTree, "tree"
 	}
 	if c.nonBlocking {
 		// The tree can be behind the conversation: the prepared summary may reach further.
 		if r, ok := c.tryApplyPrepared(snap); ok && (fromTree == nil || r.CutoffSeq > fromTree.CutoffSeq) {
-			return &r
+			return &r, "prepared"
 		}
 	}
-	return fromTree
+	if fromTree == nil {
+		return nil, ""
+	}
+	return fromTree, "tree"
 }
 
 // autoGainShare is the least share of the limit an automatic compaction must free. Under it, the context is back at its
