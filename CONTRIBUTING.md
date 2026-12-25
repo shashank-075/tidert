@@ -127,6 +127,24 @@ the caller.
 
 A module embeds `module.Base` from `runtime/pkg/module`, registers itself in an `init()` function and is compiled into the daemon by a blank import in `runtime/cmd/tided/main.go`. Follow [How to write a module](docs/howtos/write-a-module.md); `internal/infrastructure/modules/decide/` is a short reference.
 
+## The provider library
+
+The gateway and the runtime call providers through Bifrost, from our own fork
+[tidert/bifrost](https://github.com/tidert/bifrost). Every `go.mod` that needs
+it replaces `github.com/maximhq/bifrost/core` with a tag of the fork, such as
+`core/v1.16.0-tidert.1`, so a new Bifrost release never reaches TideRT by
+itself.
+
+- A change to the library goes to the fork's `tidert` branch, with a test, and
+  ships as a new tag: `core/vX.Y.Z-tidert.N`. Then the `replace` lines move to
+  that tag in `gateway`, `runtime`, `runtime/cmd/tided` and `harness`.
+- A Bifrost release is taken on purpose: merge its tag into the `tidert`
+  branch, keep every TideRT change, and run the fork's tests and the gateway's
+  `internal/app` tests before tagging. The gateway calls functions that exist
+  only in the fork, so a merge that loses one stops the build.
+- A change that helps every Bifrost user is also proposed to
+  [maximhq/bifrost](https://github.com/maximhq/bifrost).
+
 ## Reporting bugs
 
 A vulnerability is reported privately: see [SECURITY.md](SECURITY.md).

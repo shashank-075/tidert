@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"time"
 
+	providerutils "github.com/maximhq/bifrost/core/providers/utils"
 	"github.com/maximhq/bifrost/core/schemas"
 )
+
+const defaultConnectTimeoutMS = 5000
 
 func envPositiveInt(key string, fallback int) int {
 	if v := os.Getenv(key); v != "" {
@@ -23,6 +27,7 @@ func envPositiveInt(key string, fallback int) int {
 const maxCallsPerProvider = 10000
 
 func newProviderConfig() *schemas.ProviderConfig {
+	providerutils.SetConnectTimeout(time.Duration(envPositiveInt("TIDE_GATEWAY_PROVIDER_CONNECT_TIMEOUT_MS", defaultConnectTimeoutMS)) * time.Millisecond)
 	cfg := &schemas.ProviderConfig{
 		NetworkConfig: schemas.NetworkConfig{
 			MaxConnsPerHost: envPositiveInt("TIDE_GATEWAY_PROVIDER_MAX_CONNS_PER_HOST", maxCallsPerProvider),
