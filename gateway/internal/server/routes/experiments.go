@@ -70,7 +70,7 @@ func (h *AdminHandler) ListExperiments(w http.ResponseWriter, r *http.Request) {
 		) x
 		GROUP BY experiment
 		ORDER BY MAX(created_at) DESC
-	`, win.From, win.To)
+	`, win.From, win.Until())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not read the experiments"))
 		return
@@ -230,7 +230,7 @@ func (h *AdminHandler) UsageByVersion(w http.ResponseWriter, r *http.Request) {
 		WHERE created_at >= $1 AND created_at < $2
 		GROUP BY COALESCE(client_version, ''), date_trunc('day', created_at)
 		ORDER BY day ASC
-	`, win.From, win.To)
+	`, win.From, win.Until())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not read the experiments"))
 		return

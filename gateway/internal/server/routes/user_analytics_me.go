@@ -155,7 +155,7 @@ func (h *UserHandler) UsageMeSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	win, label := window{From: monthStart, To: now}, "month_to_date"
+	win, label := window{From: monthStart, To: now, Open: true}, "month_to_date"
 	if q := r.URL.Query(); q.Get("from") != "" || q.Get("to") != "" || q.Get("days") != "" || q.Get("hours") != "" {
 		var okW bool
 		if win, okW = mustWindow(w, r, 30, h.MaxDays); !okW {
@@ -181,7 +181,7 @@ func (h *UserHandler) UsageMeSummary(w http.ResponseWriter, r *http.Request) {
 			COALESCE(SUM(prompt_tokens) FILTER (WHERE kind IS DISTINCT FROM 'decision'), 0)
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3
-	`, uid, win.From, win.To).Scan(&requests, &tokens, &cacheRead, &cacheWrite, &promptTotal, &completionTotal, &audioSecs, &transcriptions, &audioCost, &billed, &estimated, &cacheable); err != nil {
+	`, uid, win.From, win.Until()).Scan(&requests, &tokens, &cacheRead, &cacheWrite, &promptTotal, &completionTotal, &audioSecs, &transcriptions, &audioCost, &billed, &estimated, &cacheable); err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not load usage summary"))
 		return
 	}
@@ -243,7 +243,7 @@ func (h *UserHandler) UsageMeTimeline(w http.ResponseWriter, r *http.Request) {
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3
 		GROUP BY 1 ORDER BY 1
-	`, uid, start, win.To)
+	`, uid, start, win.Until())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not load usage timeline"))
 		return
@@ -306,7 +306,7 @@ func (h *UserHandler) UsageMeTimelineStacked(w http.ResponseWriter, r *http.Requ
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3
 		GROUP BY 1, 2 ORDER BY 1, 2
-	`, uid, start, win.To)
+	`, uid, start, win.Until())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not load stacked timeline"))
 		return
@@ -360,7 +360,7 @@ func (h *UserHandler) UsageMeTopModels(w http.ResponseWriter, r *http.Request) {
 		GROUP BY model
 		ORDER BY tokens_total DESC, audio_seconds DESC
 		LIMIT $4
-	`, uid, win.From, win.To, limit)
+	`, uid, win.From, win.Until(), limit)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not load top models"))
 		return
@@ -468,7 +468,7 @@ func (h *UserHandler) UsageMeLatencyStats(w http.ResponseWriter, r *http.Request
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 AND latency_ms IS NOT NULL
 		GROUP BY model ORDER BY samples DESC LIMIT 50
-	`, uid, win.From, win.To)
+	`, uid, win.From, win.Until())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not load latency stats"))
 		return
@@ -499,13 +499,13 @@ func (h *UserHandler) UsageMeErrorBreakdown(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var total int64
-	_ = h.DB.QueryRow(r.Context(), `SELECT COUNT(*) FROM gateway_usage_events WHERE user_id = $1 AND created_at >= $2 AND created_at < $3`, uid, win.From, win.To).Scan(&total)
+	_ = h.DB.QueryRow(r.Context(), `SELECT COUNT(*) FROM gateway_usage_events WHERE user_id = $1 AND created_at >= $2 AND created_at < $3`, uid, win.From, win.Until()).Scan(&total)
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT model, error_class, COUNT(*) AS errors
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 AND error_class IS NOT NULL AND error_class <> ''
 		GROUP BY model, error_class ORDER BY errors DESC LIMIT 100
-	`, uid, win.From, win.To)
+	`, uid, win.From, win.Until())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not load error breakdown"))
 		return
@@ -546,7 +546,7 @@ func (h *UserHandler) UsageMeHourlyHeatmap(w http.ResponseWriter, r *http.Reques
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3
 		GROUP BY 1, 2 ORDER BY 1, 2
-	`, uid, win.From, win.To)
+	`, uid, win.From, win.Until())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not load heatmap"))
 		return
@@ -576,7 +576,7 @@ func (h *UserHandler) UsageMeCacheStats(w http.ResponseWriter, r *http.Request) 
 	_ = h.DB.QueryRow(r.Context(), `
 		SELECT COUNT(*), COUNT(*) FILTER (WHERE cache_hit)
 		FROM gateway_usage_events WHERE user_id = $1 AND created_at >= $2 AND created_at < $3
-	`, uid, win.From, win.To).Scan(&total, &hits)
+	`, uid, win.From, win.Until()).Scan(&total, &hits)
 	rate := 0.0
 	if total > 0 {
 		rate = float64(hits) / float64(total)
@@ -588,7 +588,7 @@ func (h *UserHandler) UsageMeCacheStats(w http.ResponseWriter, r *http.Request) 
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3
 		GROUP BY day ORDER BY day
-	`, uid, win.From, win.To)
+	`, uid, win.From, win.Until())
 	timeline := []map[string]any{}
 	if rows != nil {
 		defer rows.Close()
@@ -640,7 +640,7 @@ func (h *UserHandler) UsageMeByApp(w http.ResponseWriter, r *http.Request) {
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 AND app_id IS NOT NULL
 		GROUP BY app_id ORDER BY tokens_total DESC LIMIT $4
-	`, uid, win.From, win.To, limit)
+	`, uid, win.From, win.Until(), limit)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not load apps"))
 		return
@@ -1259,7 +1259,7 @@ func (h *UserHandler) UsageMeCompareAliases(w http.ResponseWriter, r *http.Reque
 		       COALESCE(SUM(total_cost_usd), 0)::float8
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND model = $2 AND created_at >= $3 AND created_at < $4
-	`, uid, source, win.From, win.To).Scan(&reqs, &trans, &promptTok, &complTok, &cacheRead, &cacheWrite, &audioSecs, &actualCost)
+	`, uid, source, win.From, win.Until()).Scan(&reqs, &trans, &promptTok, &complTok, &cacheRead, &cacheWrite, &audioSecs, &actualCost)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not aggregate source traffic"))
 		return

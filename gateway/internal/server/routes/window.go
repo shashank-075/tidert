@@ -15,6 +15,16 @@ type window struct {
 	From, To time.Time
 	// Custom is true when the request gave from or to: the period does not end now.
 	Custom bool
+	Open   bool
+}
+
+var openEnd = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func (w window) Until() time.Time {
+	if w.Open {
+		return openEnd
+	}
+	return w.To
 }
 
 // Days is the window's length in whole days, at least 1: the number of points of a daily series.
@@ -48,13 +58,13 @@ func parseInstant(raw string, endOfDay bool) (time.Time, error) {
 func parseWindow(r *http.Request, defDays, maxDays int, now time.Time) (window, error) {
 	q := r.URL.Query()
 	now = now.UTC()
-	w := window{To: now}
+	w := window{To: now, Open: true}
 	if raw := q.Get("to"); raw != "" {
 		t, err := parseInstant(raw, true)
 		if err != nil {
 			return window{}, fmt.Errorf("to: %w", err)
 		}
-		w.To, w.Custom = t, true
+		w.To, w.Custom, w.Open = t, true, false
 	}
 	switch {
 	case q.Get("from") != "":
