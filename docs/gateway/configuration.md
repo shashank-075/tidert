@@ -31,6 +31,8 @@ The quickstart's `up.sh` generates the two keys at random;
 | --- | --- | --- |
 | `TIDE_GATEWAY_ADDR` | `:8002` | Listen address. |
 | `TIDE_GATEWAY_TLS_CERT_FILE`, `TIDE_GATEWAY_TLS_KEY_FILE` | | Serve HTTPS directly, without a reverse proxy. |
+| `TIDE_GATEWAY_DASHBOARD` | `auto` | `on` serves the dashboard at `/dashboard/`, from the gateway itself. `off` never serves it. `auto` serves it only when the gateway listens on this machine alone (`127.0.0.1`, `::1` or `localhost`), so a gateway open to the network does not show it unless you ask. Any other value stops the start. |
+| `TIDE_GATEWAY_DASHBOARD_CONFIG` | | A JSON file served as the dashboard's `config.json` (brand, sign-in methods). Without it, the dashboard signs in with the admin key and calls this gateway. |
 | `TIDE_GATEWAY_CORS_ALLOW_ORIGINS` | local dashboard ports | Origins allowed to call the gateway from a browser, separated by commas. Add your dashboard's. |
 | `TIDE_GATEWAY_MAX_REQUEST_BYTES` | 20 MB | Largest request body, in bytes. |
 | `TIDE_GATEWAY_READ_HEADER_S` | 10 | Longest time to read a request's headers. |

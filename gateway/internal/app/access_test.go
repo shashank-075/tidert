@@ -40,6 +40,7 @@ func TestAccess_NoAdminRouteAnswersANonAdmin(t *testing.T) {
 var publicRoutes = map[string]bool{
 	"GET /healthz": true, "GET /readyz": true, "GET /v1/billing/plans": true,
 	"GET /v1/billing/products/{product}/plans": true, "POST /webhooks/stripe": true,
+	"GET /dashboard": true, "HEAD /dashboard": true, "GET /dashboard/*": true, "HEAD /dashboard/*": true,
 }
 
 func TestAccess_OnlyTheKnownPublicRoutesAnswerWithoutAToken(t *testing.T) {

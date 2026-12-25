@@ -9,6 +9,7 @@ import (
 
 	"github.com/tidert/tidert/gateway/internal/account"
 	"github.com/tidert/tidert/gateway/internal/alerts"
+	"github.com/tidert/tidert/gateway/internal/dashboardui"
 	"github.com/tidert/tidert/gateway/internal/datasets"
 	"github.com/tidert/tidert/gateway/internal/extension"
 
@@ -80,6 +81,13 @@ func New(cfg config.Config, deps Deps) *Server {
 	r.Use(mw.MaxBody(cfg.MaxRequestBytes))
 
 	r.Get("/healthz", routes.Healthz)
+	if cfg.ServesDashboard() {
+		ui := dashboardui.Handler(dashboardui.Options{ConfigFile: cfg.DashboardConfigFile})
+		for _, path := range []string{dashboardui.Prefix, dashboardui.Prefix + "/*"} {
+			r.Get(path, ui.ServeHTTP)
+			r.Head(path, ui.ServeHTTP)
+		}
+	}
 	if deps.DB != nil {
 		health := &routes.HealthHandler{DB: deps.DB}
 		r.Get("/readyz", health.Readyz)

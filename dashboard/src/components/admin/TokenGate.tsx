@@ -7,6 +7,7 @@ import { BrandMark } from "@/components/admin/BrandMark";
 import { appConfig } from "@/lib/appConfig";
 import { api, GatewayApiError, getApiToken, setApiToken, SIGNED_OUT_EVENT } from "@/lib/api/client";
 import { CALLBACK_PATH, finishSignIn, startSignIn } from "@/lib/oidc";
+import { withBase } from "@/lib/base";
 
 type Access = "checking" | "admin" | "not_admin" | "invalid" | "unreachable";
 
@@ -66,7 +67,7 @@ function Callback({ onDone }: { onDone: () => void }) {
           <p className="flex gap-2 text-sm text-destructive">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {error}
           </p>
-          <Button variant="outline" className="w-full" onClick={() => window.location.assign("/")}>
+          <Button variant="outline" className="w-full" onClick={() => window.location.assign(withBase(""))}>
             Back to sign-in
           </Button>
         </div>

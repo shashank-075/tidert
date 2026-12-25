@@ -63,9 +63,36 @@ jobs:
             echo "publish=$publish"
           } >> "$GITHUB_OUTPUT"
 
+  dashboard:
+    name: Dashboard
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Build the dashboard served by the gateway at /dashboard/
+        working-directory: dashboard
+        env:
+          DASHBOARD_BASE: /dashboard/
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          test -f dist/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-dist
+          path: dashboard/dist
+          retention-days: 3
+
   build:
     name: Build ${{ matrix.os }}/${{ matrix.arch }}
-    needs: version
+    needs: [version, dashboard]
     strategy:
       fail-fast: true
       matrix:
@@ -88,6 +115,11 @@ jobs:
             runtime/go.sum
             gateway/go.sum
             clients/cli/go.sum
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dashboard-dist
+          path: gateway/internal/dashboardui/dist
 
       - name: Cross-compilers
         if: matrix.cross_cc
@@ -138,6 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           ./bin/tide version
+          grep -aq '/dashboard/assets/index-' ./bin/tide-gateway
           for b in tided tide-gateway tide-worker tide-worker-llm; do
             ./bin/$b -h >/dev/null 2>&1 || test $? -le 2
           done

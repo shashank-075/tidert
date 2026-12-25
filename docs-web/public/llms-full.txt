@@ -4527,6 +4527,8 @@ The quickstart's `up.sh` generates the two keys at random;
 | --- | --- | --- |
 | `TIDE_GATEWAY_ADDR` | `:8002` | Listen address. |
 | `TIDE_GATEWAY_TLS_CERT_FILE`, `TIDE_GATEWAY_TLS_KEY_FILE` | | Serve HTTPS directly, without a reverse proxy. |
+| `TIDE_GATEWAY_DASHBOARD` | `auto` | `on` serves the dashboard at `/dashboard/`, from the gateway itself. `off` never serves it. `auto` serves it only when the gateway listens on this machine alone (`127.0.0.1`, `::1` or `localhost`), so a gateway open to the network does not show it unless you ask. Any other value stops the start. |
+| `TIDE_GATEWAY_DASHBOARD_CONFIG` | | A JSON file served as the dashboard's `config.json` (brand, sign-in methods). Without it, the dashboard signs in with the admin key and calls this gateway. |
 | `TIDE_GATEWAY_CORS_ALLOW_ORIGINS` | local dashboard ports | Origins allowed to call the gateway from a browser, separated by commas. Add your dashboard's. |
 | `TIDE_GATEWAY_MAX_REQUEST_BYTES` | 20 MB | Largest request body, in bytes. |
 | `TIDE_GATEWAY_READ_HEADER_S` | 10 | Longest time to read a request's headers. |
@@ -4803,6 +4805,25 @@ cd tidert/deploy/quickstart
 | Gateway API | `http://127.0.0.1:8002` |
 | Dashboard | `http://127.0.0.1:8080` |
 | Admin key, to sign in | `TIDE_GATEWAY_ADMIN_KEY` in `deploy/quickstart/.env` |
+
+**Without Docker.** From the release after v0.6.2, the `tide-gateway` binary
+that the installer puts in `~/.local/bin` serves the dashboard itself, at
+`/dashboard/` on the gateway's own address. Generate the two keys and keep
+them in a file only you can read, then start it on this machine alone:
+
+```bash
+umask 077
+printf 'TIDE_GATEWAY_ADMIN_KEY=%s\nTIDE_GATEWAY_MASTER_KEY=%s\n' \
+  "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > ~/.tide/gateway.env
+set -a; . ~/.tide/gateway.env; set +a
+TIDE_GATEWAY_ADDR=127.0.0.1:8002 \
+TIDE_GATEWAY_DATABASE_URL=sqlite:$HOME/.tide/gateway.db \
+tide-gateway
+```
+
+Then open `http://127.0.0.1:8002/dashboard/`. A gateway that listens beyond
+this machine serves the dashboard only with `TIDE_GATEWAY_DASHBOARD=on`
+([configuration](/docs/gateway/configuration#server)).
 
 Two features are off by default. Turn them on before you go further, or
 the Traces page stays empty and the API Keys page answers `404 page not found`.

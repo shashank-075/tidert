@@ -4,8 +4,9 @@
  * browser). Works with any provider that publishes a discovery document.
  */
 import type { OidcConfig } from "@/lib/appConfig";
+import { withBase } from "@/lib/base";
 
-export const CALLBACK_PATH = "/auth/callback";
+export const CALLBACK_PATH = withBase("auth/callback");
 
 const STATE_KEY = "gateway_oidc_state";
 

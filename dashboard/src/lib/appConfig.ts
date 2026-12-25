@@ -2,6 +2,7 @@
  * Runtime configuration, read from /config.json before the app renders, so
  * one build serves any gateway and any brand: edit the file, reload.
  */
+import { withBase } from "@/lib/base";
 
 export interface OidcConfig {
   /** The identity provider's issuer URL; its discovery document is read. */
@@ -62,10 +63,10 @@ export function mergeConfig(raw: unknown): AppConfig {
   };
 }
 
-/** Reads /config.json; a missing or broken file keeps the defaults. */
+/** Reads config.json beside the app; a missing or broken file keeps the defaults. */
 export async function loadAppConfig(): Promise<AppConfig> {
   try {
-    const resp = await fetch("/config.json", { cache: "no-store" });
+    const resp = await fetch(withBase("config.json"), { cache: "no-store" });
     if (resp.ok) current = mergeConfig(await resp.json());
   } catch {
     current = defaultConfig;

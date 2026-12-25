@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BASE } from "@/lib/base";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -55,6 +56,7 @@ const App = () => (
       <Sonner />
       <TokenGate>
         <BrowserRouter
+          basename={BASE || undefined}
           future={{
             // Opt in early to React Router v7 behaviour. Removes the
             // dev-console warnings and matches the v7 contract we'll

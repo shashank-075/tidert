@@ -29,6 +29,7 @@ import {
   useUpstreamModels,
 } from "@/lib/api/config";
 import { UpstreamModelsPanel } from "@/components/admin/UpstreamModelsPanel";
+import { withBase } from "@/lib/base";
 
 const blank: ProviderInput = {
   slug: "",
@@ -394,7 +395,7 @@ export default function Providers() {
                         action: {
                           label: "Open Credentials",
                           onClick: () => {
-                            window.location.href = "/credentials";
+                            window.location.href = withBase("credentials");
                           },
                         },
                         duration: 8000,

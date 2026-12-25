@@ -24,6 +24,7 @@ import (
 	"github.com/tidert/tidert/gateway/internal/categories"
 	"github.com/tidert/tidert/gateway/internal/config"
 	"github.com/tidert/tidert/gateway/internal/credentials"
+	"github.com/tidert/tidert/gateway/internal/dashboardui"
 	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/directory"
 	"github.com/tidert/tidert/gateway/internal/globalcost"
@@ -92,6 +93,20 @@ func tuneDefaultHTTPTransport() {
 
 // Build wires the gateway from its configuration.
 func Build(parent context.Context, cfg config.Config) (*App, error) {
+	switch cfg.Dashboard {
+	case "auto", "on", "off":
+	default:
+		return nil, fmt.Errorf("TIDE_GATEWAY_DASHBOARD must be auto, on or off, not %q", cfg.Dashboard)
+	}
+	if cfg.ServesDashboard() {
+		if dashboardui.Built() {
+			log.Info().Str("path", dashboardui.Prefix+"/").Msg("the dashboard is served by the gateway")
+		} else {
+			log.Info().Msg("this gateway was built without its dashboard; the release binaries include it")
+		}
+	} else if cfg.Dashboard == "auto" {
+		log.Info().Msg("the dashboard is not served because the gateway listens beyond this machine; set TIDE_GATEWAY_DASHBOARD=on to serve it")
+	}
 	tuneDefaultHTTPTransport()
 	staticAcc := account.New()
 	registerProviders(staticAcc)

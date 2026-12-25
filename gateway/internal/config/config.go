@@ -13,6 +13,8 @@ import (
 type Config struct {
 	AnalyticsMaxDays       int
 	ListenAddr             string
+	Dashboard              string
+	DashboardConfigFile    string
 	LogLevel               string
 	ShutdownGracePeriod    time.Duration
 	ReadHeaderTimeout      time.Duration
@@ -142,6 +144,8 @@ type TracesConfig struct {
 func Load() Config {
 	return Config{
 		ListenAddr:          getString("TIDE_GATEWAY_ADDR", ":8002"),
+		Dashboard:           strings.ToLower(strings.TrimSpace(getString("TIDE_GATEWAY_DASHBOARD", "auto"))),
+		DashboardConfigFile: getString("TIDE_GATEWAY_DASHBOARD_CONFIG", ""),
 		LogLevel:            getString("TIDE_GATEWAY_LOG_LEVEL", "info"),
 		ShutdownGracePeriod: getDuration("TIDE_GATEWAY_SHUTDOWN_GRACE_S", 15),
 		ReadHeaderTimeout:   getDuration("TIDE_GATEWAY_READ_HEADER_S", 10),
@@ -326,6 +330,17 @@ func getDuration(key string, fallbackSec int) time.Duration {
 
 func (c Config) ServiceSecret() string {
 	return strings.TrimSpace(c.GatewayServiceSecret)
+}
+
+func (c Config) ServesDashboard() bool {
+	switch c.Dashboard {
+	case "on":
+		return true
+	case "off":
+		return false
+	default:
+		return ListensLocally(c.ListenAddr)
+	}
 }
 
 // ListensLocally reports whether the address is reachable from this machine

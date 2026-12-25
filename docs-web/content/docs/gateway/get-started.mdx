@@ -20,6 +20,25 @@ cd tidert/deploy/quickstart
 | Dashboard | `http://127.0.0.1:8080` |
 | Admin key, to sign in | `TIDE_GATEWAY_ADMIN_KEY` in `deploy/quickstart/.env` |
 
+**Without Docker.** From the release after v0.6.2, the `tide-gateway` binary
+that the installer puts in `~/.local/bin` serves the dashboard itself, at
+`/dashboard/` on the gateway's own address. Generate the two keys and keep
+them in a file only you can read, then start it on this machine alone:
+
+```bash
+umask 077
+printf 'TIDE_GATEWAY_ADMIN_KEY=%s\nTIDE_GATEWAY_MASTER_KEY=%s\n' \
+  "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > ~/.tide/gateway.env
+set -a; . ~/.tide/gateway.env; set +a
+TIDE_GATEWAY_ADDR=127.0.0.1:8002 \
+TIDE_GATEWAY_DATABASE_URL=sqlite:$HOME/.tide/gateway.db \
+tide-gateway
+```
+
+Then open `http://127.0.0.1:8002/dashboard/`. A gateway that listens beyond
+this machine serves the dashboard only with `TIDE_GATEWAY_DASHBOARD=on`
+([configuration](/docs/gateway/configuration#server)).
+
 Two features are off by default. Turn them on before you go further, or
 the Traces page stays empty and the API Keys page answers `404 page not found`.
 Create `deploy/quickstart/compose.override.yaml`:
