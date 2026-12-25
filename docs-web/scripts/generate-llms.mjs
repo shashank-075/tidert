@@ -61,10 +61,18 @@ function urlPath(rel) {
   return segs.length ? `/docs/${segs.join("/")}` : "/docs";
 }
 
+function withoutTags(text) {
+  let out = text;
+  let before;
+  do {
+    before = out;
+    out = out.replace(/<[^<>]*>/g, "");
+  } while (out !== before);
+  return out.replace(/[<>]/g, "");
+}
+
 function firstSentence(text) {
-  const clean = text
-    .replace(/```[\s\S]*?```/g, "")
-    .replace(/<[^>]+>/g, "")
+  const clean = withoutTags(text.replace(/```[\s\S]*?```/g, ""))
     .replace(/^#.*$/gm, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")

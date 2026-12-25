@@ -65,6 +65,9 @@ func v1InspectGitRepo(dir string) *v1GitInfo {
 					target = filepath.Join(cur, target)
 				}
 				gitDir = filepath.Clean(target)
+				if !v1LooksLikeGitDir(gitDir) {
+					return nil
+				}
 			}
 			headRaw, herr := os.ReadFile(filepath.Join(gitDir, "HEAD"))
 			if herr != nil || len(headRaw) > 1024 {
@@ -104,8 +107,13 @@ func v1InspectGitRepo(dir string) *v1GitInfo {
 	}
 }
 
+func v1LooksLikeGitDir(dir string) bool {
+	sep := string(filepath.Separator)
+	return filepath.Base(dir) == ".git" || strings.HasSuffix(dir, ".git") || strings.Contains(dir+sep, sep+".git"+sep)
+}
+
 func v1ResolveGitRefSHA(gitDir, ref string) string {
-	if ref == "" || strings.Contains(ref, "..") {
+	if !strings.HasPrefix(ref, "refs/") || strings.Contains(ref, "..") {
 		return ""
 	}
 	commonDir := gitDir
@@ -116,6 +124,9 @@ func v1ResolveGitRefSHA(gitDir, ref string) string {
 				commonDir = filepath.Clean(rel)
 			} else {
 				commonDir = filepath.Clean(filepath.Join(gitDir, rel))
+			}
+			if !v1LooksLikeGitDir(commonDir) {
+				commonDir = gitDir
 			}
 		}
 	}

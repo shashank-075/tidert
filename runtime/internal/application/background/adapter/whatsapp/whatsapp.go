@@ -132,6 +132,8 @@ func (a *Adapter) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		q := r.URL.Query()
 		if q.Get("hub.mode") == "subscribe" && q.Get("hub.verify_token") == p.VerifyToken && p.VerifyToken != "" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(q.Get("hub.challenge")))
 			return

@@ -279,9 +279,12 @@ func (m *Module) resolveInWorkdir(ctx context.Context, rel string) (string, erro
 	if !ok || !pp.HasWorkdir() {
 		return "", fmt.Errorf("no workspace available for this session")
 	}
-	clean := filepath.Clean("/" + strings.TrimSpace(rel)) // force relative, strip ..
-	abs := filepath.Join(pp.Root(), strings.TrimPrefix(clean, "/"))
-	if abs != pp.Root() && !strings.HasPrefix(abs, pp.Root()+string(os.PathSeparator)) {
+	clean := strings.TrimPrefix(filepath.Clean("/"+strings.TrimSpace(rel)), "/")
+	if clean == "" {
+		return "", fmt.Errorf("path escapes the workspace")
+	}
+	abs, err := workdir.NewPolicy(workdir.Options{Root: pp.Root()}).Enforce(clean)
+	if err != nil {
 		return "", fmt.Errorf("path escapes the workspace")
 	}
 	return abs, nil

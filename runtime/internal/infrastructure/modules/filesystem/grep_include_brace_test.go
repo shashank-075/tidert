@@ -35,3 +35,17 @@ func TestGrep_IncludePlainStillWorks(t *testing.T) {
 		t.Fatalf("plain include *.ts broken: %v", r.Data)
 	}
 }
+
+func TestExpandRange_AHugeStepNeverOverflows(t *testing.T) {
+	for _, in := range []string{"a..z..-9223372036854775808", "a..z..4294967393", "1..3..-9223372036854775808"} {
+		out := expandRange(in)
+		if len(out) > 1 && in != "1..3..-9223372036854775808" {
+			t.Fatalf("%s: %v, want at most the first letter", in, out)
+		}
+		for _, s := range out {
+			if s != "a" && s != "1" {
+				t.Fatalf("%s gave %q", in, s)
+			}
+		}
+	}
+}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/http/pprof"
 	"strings"
@@ -631,8 +632,10 @@ func New(cfg config.Config, deps Deps) *Server {
 	// clients can multiplex too — Caddy / nginx terminate TLS in front
 	// and forward h2c over loopback for max throughput.
 	h2MaxStreams := uint32(4096)
-	if cfg.H2MaxConcurrentStreams > 0 {
-		h2MaxStreams = uint32(cfg.H2MaxConcurrentStreams)
+	if n := int64(cfg.H2MaxConcurrentStreams); n > math.MaxUint32 {
+		h2MaxStreams = math.MaxUint32
+	} else if n > 0 {
+		h2MaxStreams = uint32(n)
 	}
 	h2s := &http2.Server{
 		MaxConcurrentStreams: h2MaxStreams,

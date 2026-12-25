@@ -173,3 +173,26 @@ func TestAppChannelTest_UnknownProviderIs404(t *testing.T) {
 		t.Fatalf("want 404 for an unknown provider, got %d", code)
 	}
 }
+
+func TestAppChannelTest_APathOutsideTheAppsWebhookIsRefused(t *testing.T) {
+	h := channelsTestHarness(t, "x", "y")
+	if code, body := h.do(t, "POST", "/api/apps/install", "alice", map[string]any{"source": h.srcDir}); code != http.StatusOK {
+		t.Fatalf("install: %d %v", code, body)
+	}
+	hits := 0
+	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = w.Write([]byte(`{"internal":"secret"}`))
+	}))
+	defer internal.Close()
+	h.daemon.cfg.Background.OpsURL = internal.URL
+	for _, path := range []string{"/admin/queues", "/hook/otherapp/token", "/../ops"} {
+		code, body := h.do(t, "POST", "/api/apps/chanapp/channels/test", "alice", map[string]any{"path": path, "payload": map[string]any{"text": "hi"}})
+		if code != http.StatusBadRequest {
+			t.Fatalf("path %q: want 400, got %d %v", path, code, body)
+		}
+	}
+	if hits != 0 {
+		t.Fatalf("the internal webhook server was reached %d times", hits)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tidert/tidert/runtime/internal/application/docstore"
 )
@@ -20,7 +21,11 @@ func (d *Daemon) seedDocuments(ctx context.Context, appID, wd string) {
 		if doc.Seed == "" {
 			continue
 		}
-		composed := filepath.Join(wd, filepath.FromSlash(doc.Seed))
+		composed, inside := documentSeedPath(wd, doc.Seed)
+		if !inside {
+			d.logger.Warn("docstore: a document seed outside the workdir is ignored", "app", appID, "doc", doc.Seed)
+			continue
+		}
 		docDir := composed + docstore.DirSuffix
 		if _, err := os.Stat(filepath.Join(docDir, docstore.ManifestFile)); err == nil {
 			continue
@@ -35,4 +40,12 @@ func (d *Daemon) seedDocuments(ctx context.Context, appID, wd string) {
 			d.logger.Warn("docstore: manifest seed failed", "app", appID, "doc", doc.Seed, "err", e.Error())
 		}
 	}
+}
+
+func documentSeedPath(wd, seed string) (string, bool) {
+	rel := filepath.Clean(filepath.FromSlash(seed))
+	if filepath.IsAbs(rel) || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return filepath.Join(wd, rel), true
 }

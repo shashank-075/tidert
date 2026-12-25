@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"unicode"
@@ -441,7 +442,7 @@ func expandRange(inner string) []string {
 	step := 1
 	if len(parts) == 3 {
 		v, err := strconv.Atoi(parts[2])
-		if err != nil || v == 0 {
+		if err != nil || v == 0 || v == math.MinInt {
 			return nil
 		}
 		step = v
@@ -486,15 +487,16 @@ func rangeInts(lo, hi, step int, loStr, hiStr string) []string {
 
 func rangeRunes(lo, hi rune, step int) []string {
 	var out []string
-	for c := lo; (lo <= hi && c <= hi) || (lo > hi && c >= hi); {
-		out = append(out, string(c))
+	from, to := int(lo), int(hi)
+	for c := from; (from <= to && c <= to) || (from > to && c >= to); {
+		out = append(out, string(rune(c)))
 		if len(out) > braceExpansionCap {
 			break
 		}
-		if lo <= hi {
-			c += rune(step)
+		if from <= to {
+			c += step
 		} else {
-			c -= rune(step)
+			c -= step
 		}
 	}
 	return out

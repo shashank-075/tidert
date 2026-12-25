@@ -80,7 +80,7 @@ func (p *Provider) Generate(ctx context.Context, modelRealID, apiKey string, req
 	// Stability has no native batch for SD3 — N>1 = N sequential calls.
 	// We pay the latency once per image but keep the contract OpenAI-compat
 	// (data[] with N entries). 99% of callers ask N=1 anyway.
-	images := make([]modal.GeneratedImage, 0, n)
+	var images []modal.GeneratedImage
 	for i := 0; i < n; i++ {
 		img, err := p.singleGenerate(ctx, endpoint, mode, apiKey, modelRealID, req)
 		if err != nil {

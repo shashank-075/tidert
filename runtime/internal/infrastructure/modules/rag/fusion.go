@@ -29,7 +29,7 @@ func rrfFuse(rankings [][]string, weights []float64, topK int) []string {
 		}
 		return arr[i].id < arr[j].id
 	})
-	out := make([]string, 0, topK)
+	out := make([]string, 0)
 	for _, p := range arr {
 		if topK > 0 && len(out) >= topK {
 			break

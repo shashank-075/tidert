@@ -35,6 +35,9 @@ func TestVerificationChallenge(t *testing.T) {
 	if w.Code != 200 || w.Body.String() != "12345" {
 		t.Fatalf("challenge echo failed: code=%d body=%q", w.Code, w.Body.String())
 	}
+	if w.Header().Get("Content-Type") != "text/plain; charset=utf-8" || w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("the echoed challenge is plain text a browser never runs: %v", w.Header())
+	}
 
 	r2 := httptest.NewRequest(http.MethodGet, "/wa?hub.mode=subscribe&hub.verify_token=nope&hub.challenge=x", nil)
 	w2 := httptest.NewRecorder()

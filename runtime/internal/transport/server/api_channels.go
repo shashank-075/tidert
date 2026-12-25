@@ -339,6 +339,10 @@ func (d *Daemon) appChannelTest(w http.ResponseWriter, r *http.Request) {
 
 	inboundPath, secretKey := d.webhookChannelMeta(r.Context(), appID)
 	if body.Path != "" {
+		if body.Path != inboundPath && body.Path != d.perUserWebhookPath(r.Context(), appID, uid) {
+			writeError(w, http.StatusBadRequest, "bad_request", "path must be this app's webhook path")
+			return
+		}
 		inboundPath = body.Path
 	}
 	if body.SecretKey != "" {

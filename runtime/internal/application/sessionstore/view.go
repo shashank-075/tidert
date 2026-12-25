@@ -329,7 +329,7 @@ func BuildEvents(events []Event, opts ViewOptions) *EventsResponse {
 	if maxN <= 0 {
 		maxN = len(sorted)
 	}
-	out := make([]HistoryEvent, 0, maxN)
+	out := make([]HistoryEvent, 0)
 	for i := range sorted {
 		ev := &sorted[i]
 		if ev.Seq <= opts.StartSeq {

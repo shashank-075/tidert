@@ -141,10 +141,15 @@ func (b *builder) ref(n *html.Node) string {
 // string, and the agent gains nothing from any of them.
 func (b *builder) href(n *html.Node) string {
 	raw := strings.TrimSpace(attr(n, "href"))
-	if raw == "" || strings.HasPrefix(raw, "javascript:") || raw == "#" {
+	if raw == "" || raw == "#" || scriptLink(raw) {
 		return ""
 	}
 	return relative(b.base, raw)
+}
+
+func scriptLink(raw string) bool {
+	scheme, _, ok := strings.Cut(strings.ToLower(strings.Join(strings.Fields(raw), "")), ":")
+	return ok && (scheme == "javascript" || scheme == "vbscript" || scheme == "data")
 }
 
 // relativeTo is the same rule, for callers that hold the page URL as a string
