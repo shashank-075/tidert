@@ -104,6 +104,8 @@ const InputImage = schema.InputImage
 const InputJSON = schema.InputJSON
 const InputText = schema.InputText
 
+var MaxIdleSearchesOf = schema.MaxIdleSearchesOf
+
 type MiddlewareEntry = schema.MiddlewareEntry
 
 const ModeBackground = schema.ModeBackground

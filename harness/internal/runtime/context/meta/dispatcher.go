@@ -312,6 +312,9 @@ func (m *MetaDispatcher) handleSearchTools(ctx context.Context, idx *index.ToolI
 	if g := directPrimitiveGuide(idx, query); g != nil {
 		return jsonOutcome(map[string]any{"hits": []map[string]any{g}})
 	}
+	if n := runtime.SearchesStopped(ctx); n > 0 && !idx.NamesTool(query) {
+		return stoppedSearch(n)
+	}
 	limit := intArg(args, "limit", 5)
 	if limit < 1 {
 		limit = 5
@@ -425,6 +428,17 @@ func (m *MetaDispatcher) handleSearchTools(ctx context.Context, idx *index.ToolI
 	}
 	out["note"] = note
 	return withSearchInfo(jsonOutcome(out), info)
+}
+
+// stoppedSearch answers a search made after tool_focus.max_idle_searches others led to no call.
+func stoppedSearch(searches int) runtime.ToolOutcome {
+	return withSearchInfo(jsonOutcome(map[string]any{
+		"hits":             []any{},
+		"searches_stopped": true,
+		"note": fmt.Sprintf("Not searched: your last %d searches of this turn led you to call none of the tools they found, so no tool does this job. "+
+			"Do not search with other words. If a tool you already have or already found does part of it, call that one; else tell the user plainly what cannot be done. "+
+			"A search with a tool's exact name still works.", searches),
+	}), index.SearchInfo{Ranking: "stopped"})
 }
 
 // withSearchInfo records on the outcome how the search was ranked, for the trace (never shown to the agent).

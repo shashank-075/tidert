@@ -89,6 +89,32 @@ two runs each, alternated):
 No argument error on the tools called through `execute_tool`. These were short
 conversations: in long ones each break bills more history again.
 
+### Stop searches that lead nowhere: `max_idle_searches`
+
+Search always returns the closest tools, so an agent asked for something no
+tool does can keep searching in other words. Set how many searches in a row may
+lead to nothing:
+
+```yaml
+runtime:
+  tool_focus:
+    max_idle_searches: 4    # default: 0, no limit
+```
+
+After four searches with no call of a tool they found, `search_tools` no longer
+searches: it answers that no tool does the job, and asks the agent to use what
+it has or to tell the user. The count is kept per turn, in memory.
+
+- Running a tool a search found starts the count again. A tool the agent
+  already had does not: it needed no search.
+- Searches sent together in one step all run, so a turn can make a few more
+  than the limit.
+- A search with a tool's exact name always works.
+- In a trace, a search that was stopped has the ranking `stopped`.
+
+A low value can stop an agent that needs several tools for one request. Read
+your traces first: how many searches do the turns that succeed make?
+
 ## How tools are ranked
 
 ```mermaid

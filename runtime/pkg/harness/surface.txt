@@ -104,6 +104,7 @@ schema internal/application/compiler/schema
 	InputImage
 	InputJSON
 	InputText
+	MaxIdleSearchesOf
 	MiddlewareEntry
 	ModeBackground
 	ModeConversation

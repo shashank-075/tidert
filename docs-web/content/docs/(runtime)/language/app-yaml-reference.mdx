@@ -282,6 +282,7 @@ fields for one agent.
 | `runtime.tool_focus.core` | list of `module.tool` | Tools sent from the start of every turn. |
 | `runtime.tool_focus.budget` | int | Tokens the loaded tools may take. |
 | `runtime.tool_focus.add_used` | `immediately`, `at_compaction` | When a tool the agent found joins its list. Default `immediately`. |
+| `runtime.tool_focus.max_idle_searches` | int ≥ 0 | Searches in a row, in one turn, that may lead to no call of a tool they found. Past it, `search_tools` answers that no tool does the job. Default `0`: no limit. |
 
 ### `runtime.hooks`
 
