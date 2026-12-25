@@ -7,13 +7,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tidert/tidert/runtime/pkg/channel"
@@ -321,6 +324,7 @@ func (a *account) do(req *http.Request, out any) error {
 		return channel.Temporary(0, "WhatsApp does not answer: %v", cause(err))
 	}
 	defer func() { _ = res.Body.Close() }()
+	a.checkVersion(res.Header)
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
 		return channel.Temporary(0, "WhatsApp's answer was cut: %v", err)
@@ -335,6 +339,24 @@ func (a *account) do(req *http.Request, out any) error {
 		return channel.Temporary(0, "WhatsApp's answer is not the expected JSON")
 	}
 	return nil
+}
+
+var (
+	versionForm = regexp.MustCompile(`^v[0-9]+\.[0-9]+$`)
+	// versionsTold holds what checkVersion has already said: once for all the numbers.
+	versionsTold sync.Map
+)
+
+// checkVersion says when Meta answers with another version than the one asked for. It does so without an error once a
+// version has expired, about two years after its release, and answers may then have another shape.
+func (a *account) checkVersion(answer http.Header) {
+	used := answer.Get("Facebook-Api-Version")
+	if used == "" || used == a.version {
+		return
+	}
+	if _, told := versionsTold.LoadOrStore(a.version+" "+used, true); !told {
+		log.Printf("instance %s: Meta answers with the version %s of its API and not with %s, which has expired or does not exist: set api_version", a.id, used, a.version)
+	}
 }
 
 // cause leaves out the address, which names the number.

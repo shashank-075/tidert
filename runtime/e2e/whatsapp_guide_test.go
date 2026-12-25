@@ -114,7 +114,12 @@ func TestWhatsAppGuide(t *testing.T) {
 			n, from, time.Now().Unix(), text)
 		mac := hmac.New(sha256.New, []byte(secret))
 		mac.Write([]byte(body))
-		code, _ := tunnel("POST", at, body, "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		code := 0
+		// The channel answers 503 while it opens with new settings, and Meta posts the message again.
+		waitFor(t, "the channel to take a message", func() bool {
+			code, _ = tunnel("POST", at, body, "sha256="+hex.EncodeToString(mac.Sum(nil)))
+			return code != http.StatusServiceUnavailable
+		})
 		return code
 	}
 	if code := say("33612345678", "a forged message", "guess"); code != http.StatusUnauthorized {
@@ -142,6 +147,8 @@ func TestWhatsAppGuide(t *testing.T) {
 		code, _ := rt.do(call{key: key}, "PUT", links, map[string]any{"user": "u_123"})
 		return code == http.StatusOK
 	})
-	say("447700900123", "now I am known", "app-secret")
+	if code := say("447700900123", "now I am known", "app-secret"); code != http.StatusOK {
+		t.Fatalf("a message after the settings changed: %d", code)
+	}
 	waitFor(t, "the answer to the linked person", reads("447700900123", "now I am known"))
 }

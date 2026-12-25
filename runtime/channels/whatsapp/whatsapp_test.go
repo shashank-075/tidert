@@ -416,3 +416,45 @@ func BenchmarkRender(b *testing.B) {
 		render(text)
 	}
 }
+
+func TestTheVersionOfMetasAPI(t *testing.T) {
+	t.Parallel()
+	var asked string
+	answered := "v98.0"
+	meta := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Path
+		w.Header().Set("facebook-api-version", answered)
+		_, _ = io.WriteString(w, `{"messages":[{"id":"m"}]}`)
+	}))
+	defer meta.Close()
+	with := func(version string) (*plugin, error) {
+		p := &plugin{accounts: map[string]*account{}}
+		return p, p.Open(t.Context(), channel.Instance{ID: "one", Config: map[string]any{"phone_number_id": 1001, "api_base": meta.URL, "api_version": version},
+			Secrets: map[string]string{"access_token": "tok", "app_secret": "sec", "verify_token": "ver"}}, nil)
+	}
+	for _, wrong := range []string{"27", "27.0", "v27", "latest", "v27.0/../v1.0"} {
+		if _, err := with(wrong); err == nil || channel.IsRetryable(err) || !strings.Contains(err.Error(), "api_version") {
+			t.Errorf("api_version %q: %v", wrong, err)
+		}
+	}
+	p, err := with("v97.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	told := func() bool { _, ok := versionsTold.Load("v97.0 v98.0"); return ok }
+	answered = "v97.0"
+	if err := send(t, p, "336", channel.Message{Type: channel.MessageText, Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if asked != "/v97.0/1001/messages" || told() {
+		t.Fatalf("asked %s, told %v", asked, told())
+	}
+	// The message is delivered all the same: only the log says that the version is no longer the one asked for.
+	answered = "v98.0"
+	if err := send(t, p, "336", channel.Message{Type: channel.MessageText, Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if !told() {
+		t.Error("nothing said that Meta used another version")
+	}
+}
