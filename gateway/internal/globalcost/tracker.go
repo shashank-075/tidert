@@ -2,25 +2,20 @@
 // running daily / monthly cost reaches the configured cap the gateway
 // short-circuits with HTTP 402 BEFORE dispatching anything upstream.
 //
-// Design constraints (in priority order):
-//  1. Zero overhead when no cap is configured (Allow is a single nil
-//     check followed by an atomic load — no allocs, no locks).
-//  2. Lock-free reads under all load (atomic float64 via Uint64 bits).
-//  3. Survive a process restart: every Record() flushes to a counter
-//     row in `gateway_global_cost` keyed by (period_start, period).
-//     On boot we Hydrate() from the DB into the in-memory counter.
-//  4. Period rollover is wall-clock driven, not deadline-driven — a
-//     dormant gateway that wakes up after midnight resets cleanly on
-//     the next Allow().
+// Allow is one atomic load when no cap is set. Record only adds in memory:
+// every syncEvery, each instance adds what it spent to its own row of
+// gateway_global_cost and reads the total of all the instances.
 package globalcost
 
 import (
 	"context"
+	"errors"
 	"math"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/rs/zerolog/log"
 	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/safego"
@@ -58,14 +53,29 @@ type Tracker struct {
 	spent       atomic.Uint64
 	periodStart atomic.Int64 // unix seconds
 
-	flushMu sync.Mutex
+	// mu guards pending and every change of spent and periodStart.
+	mu      sync.Mutex
+	pending map[window]float64
+
+	// syncMu guards rows, the row this instance adds to in each period.
+	syncMu sync.Mutex
+	rows   map[window]int64
 }
+
+// window is one period: its kind and when it started.
+type window struct {
+	period Period
+	start  int64
+}
+
+// syncEvery is how often an instance shares its spending with the others.
+const syncEvery = 5 * time.Second
 
 // New constructs a tracker. capUSD <= 0 disables enforcement but the
 // tracker is still returned and operable (e.g. SetCap from the admin
 // endpoint can enable it at runtime).
 func New(capUSD float64, period Period, pool *db.Pool) *Tracker {
-	t := &Tracker{pool: pool}
+	t := &Tracker{pool: pool, pending: map[window]float64{}, rows: map[window]int64{}}
 	t.cap.Store(math.Float64bits(capUSD))
 	t.period.Store(&period)
 	t.periodStart.Store(periodStart(time.Now().UTC(), period).Unix())
@@ -108,9 +118,11 @@ func (t *Tracker) SetCap(ctx context.Context, capUSD float64, p Period) error {
 	oldPeriod := t.Period()
 	t.cap.Store(math.Float64bits(capUSD))
 	if p != oldPeriod {
+		t.mu.Lock()
 		t.period.Store(&p)
 		t.spent.Store(0)
 		t.periodStart.Store(periodStart(time.Now().UTC(), p).Unix())
+		t.mu.Unlock()
 		log.Info().Str("from", string(oldPeriod)).Str("to", string(p)).Msg("global cost tracker period changed (spent reset)")
 	}
 	if t.pool != nil {
@@ -149,27 +161,22 @@ func (t *Tracker) Allow() (bool, float64, float64) {
 	return spent < cap, spent, cap
 }
 
-// Record adds a charge to the running total and best-effort persists
-// it to the DB. Caller never blocks on the DB flush — it runs in a
-// goroutine. A failed flush is logged but not fatal: the in-memory
-// counter is still authoritative within the process, and a restart
-// rehydrates from the last successful flush (i.e. we may double-count
-// at most the in-flight window of requests).
+// Record adds a charge to the running total, in memory only.
 func (t *Tracker) Record(costUSD float64) {
 	if t == nil || costUSD <= 0 {
 		return
 	}
 	t.rolloverIfNeeded(time.Now().UTC())
-	for {
-		old := t.spent.Load()
-		newVal := math.Float64bits(math.Float64frombits(old) + costUSD)
-		if t.spent.CompareAndSwap(old, newVal) {
-			break
-		}
-	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.spent.Store(math.Float64bits(math.Float64frombits(t.spent.Load()) + costUSD))
 	if t.pool != nil {
-		safego.Go("globalcost.flush", func() { t.flush(costUSD) })
+		t.pending[t.windowLocked()] += costUSD
 	}
+}
+
+func (t *Tracker) windowLocked() window {
+	return window{t.Period(), t.periodStart.Load()}
 }
 
 // Spent returns the current running total. Cheap read.
@@ -244,8 +251,8 @@ func (t *Tracker) rolloverIfNeeded(now time.Time) {
 	if !expectedStart.After(currStart) {
 		return
 	}
-	t.flushMu.Lock()
-	defer t.flushMu.Unlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	// Re-check under lock.
 	currStart = time.Unix(t.periodStart.Load(), 0).UTC()
 	expectedStart = periodStart(now, p)
@@ -260,17 +267,102 @@ func (t *Tracker) rolloverIfNeeded(now time.Time) {
 		Msg("global cost tracker rolled over")
 }
 
-func (t *Tracker) flush(costUSD float64) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	ps := time.Unix(t.periodStart.Load(), 0).UTC()
-	_, err := t.pool.Exec(ctx, `
-		INSERT INTO gateway_global_cost (period, period_start, cost_usd, recorded_at)
-		VALUES ($1, $2, $3, NOW())
-	`, string(t.Period()), ps, costUSD)
-	if err != nil {
-		log.Warn().Err(err).Msg("global cost flush failed (in-memory counter still authoritative)")
+// Start shares the spending with the other instances until ctx ends.
+func (t *Tracker) Start(ctx context.Context) {
+	if t == nil || t.pool == nil {
+		return
 	}
+	safego.GoForever(ctx, "globalcost.sync", func() {
+		tick := time.NewTicker(syncEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if err := t.Sync(ctx); err != nil {
+					log.Warn().Err(err).Msg("global cost not shared; trying again")
+				}
+			}
+		}
+	})
+}
+
+// Sync writes what this instance spent since the last call. When a cap is set
+// it also reads the total of all the instances.
+func (t *Tracker) Sync(ctx context.Context) error {
+	if t == nil || t.pool == nil {
+		return nil
+	}
+	t.syncMu.Lock()
+	defer t.syncMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	t.mu.Lock()
+	taken := t.pending
+	t.pending = map[window]float64{}
+	t.mu.Unlock()
+	for w, usd := range taken {
+		if err := t.add(ctx, w, usd); err != nil {
+			t.mu.Lock()
+			for w, usd := range taken {
+				t.pending[w] += usd
+			}
+			t.mu.Unlock()
+			return err
+		}
+		delete(taken, w)
+	}
+	if t.Cap() <= 0 {
+		return nil
+	}
+
+	t.mu.Lock()
+	w := t.windowLocked()
+	t.mu.Unlock()
+	total, err := t.total(ctx, w)
+	if err != nil {
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if w == t.windowLocked() {
+		t.spent.Store(math.Float64bits(total + t.pending[w]))
+	}
+	return nil
+}
+
+func (t *Tracker) add(ctx context.Context, w window, usd float64) error {
+	if id, ok := t.rows[w]; ok {
+		err := t.pool.QueryRow(ctx, `
+			UPDATE gateway_global_cost SET cost_usd = cost_usd + $2, recorded_at = NOW()
+			WHERE id = $1 RETURNING id
+		`, id, usd).Scan(&id)
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+	}
+	var id int64
+	err := t.pool.QueryRow(ctx, `
+		INSERT INTO gateway_global_cost (period, period_start, cost_usd, recorded_at)
+		VALUES ($1, $2, $3, NOW()) RETURNING id
+	`, string(w.period), time.Unix(w.start, 0).UTC(), usd).Scan(&id)
+	if err != nil {
+		return err
+	}
+	t.rows[w] = id
+	return nil
+}
+
+func (t *Tracker) total(ctx context.Context, w window) (float64, error) {
+	var usd float64
+	err := t.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(cost_usd), 0)::float8
+		FROM gateway_global_cost
+		WHERE period = $1 AND period_start = $2
+	`, string(w.period), time.Unix(w.start, 0).UTC()).Scan(&usd)
+	return usd, err
 }
 
 func periodStart(t time.Time, p Period) time.Time {

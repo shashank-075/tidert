@@ -188,7 +188,7 @@ keys long before the gateway itself starts struggling. Past
 
 When the running total reaches the cap, every new chat completion
 returns HTTP 402 with `{"detail": {"code": "global_cap_reached", ...}}`
-until the next period rollover. The in-memory counter is the source
-of truth within a single instance; the `gateway_global_cost` table
-persists it across restarts and aggregates across instances (one row
-per successful completion).
+until the next period rollover. The check reads memory only. Every five
+seconds each instance adds what it spent to its own row of
+`gateway_global_cost` and reads the total of all the instances, so
+together they can pass the cap by a few seconds of spending.

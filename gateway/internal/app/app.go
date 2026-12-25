@@ -296,6 +296,8 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		if hErr := globalCost.Hydrate(ctx); hErr != nil {
 			log.Warn().Err(hErr).Msg("global cost hydrate failed; starting from 0")
 		}
+		globalCost.Start(ctx)
+		a.onClose(stopWithin("global cost", globalCost.Sync))
 	}
 	if globalCost.Cap() > 0 {
 		log.Info().

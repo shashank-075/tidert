@@ -1,9 +1,11 @@
 package quota
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"hash/maphash"
+	"slices"
 	"sync"
 	"time"
 
@@ -113,7 +115,10 @@ type Bucket struct {
 	BucketStart time.Time
 	BucketEnd   time.Time
 	Value       float64
-	Dirty       bool
+	// Saved is the part of Value that the database already counts, from this
+	// instance and the others.
+	Saved float64
+	Dirty bool
 }
 
 // BlockInfo is a sticky block decision the supervisor wrote when a user
@@ -806,8 +811,8 @@ func (e *Engine) flushLoop(ctx context.Context) {
 	}
 }
 
-// flushOnce snapshots every dirty bucket and persists with a single batched
-// UPSERT. Buckets are kept in-memory after persistence (for the next read).
+// flushOnce adds what each dirty bucket gained since its last flush to the
+// database, in batches, and reads back the total of all the instances.
 func (e *Engine) flushOnce(ctx context.Context) (err error) {
 	type pending struct {
 		userID    string
@@ -815,13 +820,11 @@ func (e *Engine) flushOnce(ctx context.Context) (err error) {
 		windowKey string
 		value     float64
 		resetAt   time.Time
+		sh        *shard
+		b         *Bucket
+		done      bool
 	}
 	var batch []pending
-	type taken struct {
-		sh *shard
-		b  *Bucket
-	}
-	var flushed []taken
 	for _, sh := range e.shards {
 		sh.mu.Lock()
 		for userID, user := range sh.counters {
@@ -833,11 +836,12 @@ func (e *Engine) flushOnce(ctx context.Context) (err error) {
 					userID:    userID,
 					metric:    b.Metric,
 					windowKey: b.WindowKey,
-					value:     b.Value,
+					value:     b.Value - b.Saved,
 					resetAt:   b.BucketEnd,
+					sh:        sh,
+					b:         b,
 				})
 				b.Dirty = false
-				flushed = append(flushed, taken{sh, b})
 			}
 		}
 		sh.mu.Unlock()
@@ -846,16 +850,23 @@ func (e *Engine) flushOnce(ctx context.Context) (err error) {
 	// goes quiet does not lose their last counts.
 	defer func() {
 		if err != nil {
-			for _, t := range flushed {
-				t.sh.mu.Lock()
-				t.b.Dirty = true
-				t.sh.mu.Unlock()
+			for _, p := range batch {
+				if !p.done {
+					p.sh.mu.Lock()
+					p.b.Dirty = true
+					p.sh.mu.Unlock()
+				}
 			}
 		}
 	}()
 	if len(batch) == 0 || e.pool == nil {
 		return nil
 	}
+	// Every instance locks the rows in the same order, so two flushes at the
+	// same time cannot deadlock.
+	slices.SortFunc(batch, func(a, b pending) int {
+		return cmp.Or(cmp.Compare(a.userID, b.userID), cmp.Compare(a.metric, b.metric), cmp.Compare(a.windowKey, b.windowKey))
+	})
 	const flushChunkSize = 8192
 	for start := 0; start < len(batch); start += flushChunkSize {
 		chunk := batch[start:min(start+flushChunkSize, len(batch))]
@@ -872,7 +883,8 @@ func (e *Engine) flushOnce(ctx context.Context) (err error) {
 			resets[i] = p.resetAt
 		}
 		bg, cancel := context.WithTimeout(ctx, 10*time.Second)
-		_, err = e.pool.Exec(bg, `
+		var totals map[counterID]float64
+		totals, err = e.addCounters(bg, `
 			INSERT INTO gateway_quota_counters
 				(user_id, metric, window_key, value, reset_at, updated_at)
 			SELECT u, m, w, v, r, NOW()
@@ -884,15 +896,52 @@ func (e *Engine) flushOnce(ctx context.Context) (err error) {
 				$5::timestamptz[]
 			) AS x(u, m, w, v, r)
 			ON CONFLICT (user_id, metric, window_key) DO UPDATE
-			SET value = EXCLUDED.value,
+			SET value = gateway_quota_counters.value + EXCLUDED.value,
 			    updated_at = NOW()
+			RETURNING user_id, metric, window_key, value
 		`, users, metrics, keys, values, resets)
 		cancel()
 		if err != nil {
 			return err
 		}
+		for i := range chunk {
+			p := &chunk[i]
+			p.done = true
+			total, ok := totals[counterID{p.userID, p.metric, p.windowKey}]
+			if !ok {
+				continue
+			}
+			p.sh.mu.Lock()
+			others := total - p.b.Saved - p.value
+			p.b.Value += others
+			p.b.Saved = total
+			if others > 0 {
+				p.sh.dirty[p.userID] = struct{}{}
+			}
+			p.sh.mu.Unlock()
+		}
 	}
 	return nil
+}
+
+type counterID struct{ userID, metric, windowKey string }
+
+func (e *Engine) addCounters(ctx context.Context, sql string, args ...any) (map[counterID]float64, error) {
+	rows, err := e.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	totals := map[counterID]float64{}
+	for rows.Next() {
+		var id counterID
+		var total float64
+		if err := rows.Scan(&id.userID, &id.metric, &id.windowKey, &total); err != nil {
+			return nil, err
+		}
+		totals[id] = total
+	}
+	return totals, rows.Err()
 }
 
 // supervisorLoop walks dirty users and sets sticky blocks when a quota rule
@@ -1174,6 +1223,7 @@ func (e *Engine) Boot(ctx context.Context) error {
 			BucketStart: start,
 			BucketEnd:   resetAt,
 			Value:       value,
+			Saved:       value,
 			Dirty:       false,
 		}
 		sh.mu.Unlock()
