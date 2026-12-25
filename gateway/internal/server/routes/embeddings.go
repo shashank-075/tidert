@@ -457,6 +457,7 @@ func (h *ChatHandler) recordEmbeddingUsage(
 		Model:                req.Model,
 		Kind:                 "embedding",
 		LatencyMS:            time.Since(started).Milliseconds(),
+		LatencyNS:            time.Since(started).Nanoseconds(),
 		ServedBy:             servedBy,
 		Attempts:             attempts,
 		FailoverTrail:        trail,

@@ -38,7 +38,7 @@ var allowedUserPivotValues = map[string]string{
 	"tokens_input":   "COALESCE(SUM(prompt_tokens), 0)",
 	"tokens_output":  "COALESCE(SUM(completion_tokens), 0)",
 	"cost_usd":       "COALESCE(SUM(total_cost_usd), 0)",
-	"avg_latency_ms": "COALESCE(AVG(latency_ms), 0)",
+	"avg_latency_ms": "COALESCE(AVG(COALESCE(CAST(latency_ns AS DOUBLE PRECISION) / 1000000, latency_ms)), 0)",
 	"errors":         "COUNT(*) FILTER (WHERE error_class IS NOT NULL AND error_class != 'cache_hit')",
 	"cache_hits":     "COUNT(*) FILTER (WHERE cache_hit)",
 }
@@ -458,34 +458,12 @@ func (h *UserHandler) UsageMeLatencyStats(w http.ResponseWriter, r *http.Request
 	if !okW {
 		return
 	}
-	rows, err := h.DB.Query(r.Context(), `
-		SELECT model,
-		       COUNT(*) AS samples,
-		       COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms), 0)::int8 AS p50,
-		       COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms), 0)::int8 AS p95,
-		       COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY latency_ms), 0)::int8 AS p99,
-		       COALESCE(MAX(latency_ms), 0) AS max_ms
-		FROM gateway_usage_events
-		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 AND latency_ms IS NOT NULL
-		GROUP BY model ORDER BY samples DESC LIMIT 50
-	`, uid, win.From, win.Until())
+	rows, err := h.DB.Query(r.Context(), latencyStatsSQL("model", "user_id = $1 AND created_at >= $2 AND created_at < $3"), uid, win.From, win.Until())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, errPayload("db", "could not load latency stats"))
 		return
 	}
-	defer rows.Close()
-	out := []map[string]any{}
-	for rows.Next() {
-		var modelN *string
-		var samples, p50, p95, p99, maxMs int64
-		if err := rows.Scan(&modelN, &samples, &p50, &p95, &p99, &maxMs); err == nil {
-			name := "unknown"
-			if modelN != nil {
-				name = *modelN
-			}
-			out = append(out, map[string]any{"provider": name, "model": name, "samples": samples, "p50_ms": p50, "p95_ms": p95, "p99_ms": p99, "max_ms": maxMs})
-		}
-	}
+	out := scanLatencyStats(rows, "model", "provider")
 	writeJSON(w, http.StatusOK, map[string]any{"days": win.Days(), "providers": out})
 }
 
@@ -634,7 +612,7 @@ func (h *UserHandler) UsageMeByApp(w http.ResponseWriter, r *http.Request) {
 		       COALESCE(SUM(total_cost_usd), 0)::float8 AS cost,
 		       COUNT(DISTINCT agent_id) FILTER (WHERE agent_id IS NOT NULL) AS agents,
 		       COUNT(DISTINCT external_sid) FILTER (WHERE external_sid IS NOT NULL) AS sessions,
-		       AVG(latency_ms) AS avg_lat,
+		       AVG(COALESCE(CAST(latency_ns AS DOUBLE PRECISION) / 1000000, latency_ms)) AS avg_lat,
 		       MIN(created_at) AS first_seen,
 		       MAX(created_at) AS last_seen
 		FROM gateway_usage_events
@@ -701,7 +679,7 @@ func (h *UserHandler) UsageMeByAppAgents(w http.ResponseWriter, r *http.Request)
 		       COALESCE(SUM(prompt_tokens+completion_tokens), 0) AS tokens,
 		       COALESCE(SUM(total_cost_usd), 0)::float8 AS cost,
 		       COUNT(DISTINCT external_sid) FILTER (WHERE external_sid IS NOT NULL) AS sessions,
-		       COALESCE(AVG(latency_ms), 0)::float8 AS avg_latency_ms,
+		       COALESCE(AVG(COALESCE(CAST(latency_ns AS DOUBLE PRECISION) / 1000000, latency_ms)), 0)::float8 AS avg_latency_ms,
 		       MAX(created_at) AS last_seen_at
 		FROM gateway_usage_events
 		WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 AND app_id = $4 AND agent_id IS NOT NULL
@@ -981,7 +959,7 @@ func (h *UserHandler) UsageMeRequestsPage(w http.ResponseWriter, r *http.Request
 			       COALESCE(SUM(prompt_tokens), 0), COALESCE(SUM(completion_tokens), 0),
 			       COALESCE(SUM(cache_read_tokens), 0), COALESCE(SUM(cache_write_tokens), 0),
 			       COALESCE(SUM(total_cost_usd), 0)::float8,
-			       COALESCE(AVG(latency_ms), 0)::float8,
+			       COALESCE(AVG(COALESCE(CAST(latency_ns AS DOUBLE PRECISION) / 1000000, latency_ms)), 0)::float8,
 			       COUNT(*) FILTER (WHERE error_class IS NOT NULL AND error_class != ''),
 			       COUNT(DISTINCT model)
 			FROM gateway_usage_events

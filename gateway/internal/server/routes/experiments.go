@@ -225,7 +225,7 @@ func (h *AdminHandler) UsageByVersion(w http.ResponseWriter, r *http.Request) {
 		       COUNT(*), COUNT(DISTINCT trace_id), COALESCE(SUM(total_cost_usd), 0)::float8,
 		       COALESCE(SUM(prompt_tokens), 0)::bigint, COALESCE(SUM(cache_read_tokens), 0)::bigint,
 		       COUNT(*) FILTER (WHERE error_class IS NOT NULL AND error_class <> ''),
-		       COALESCE(AVG(latency_ms), 0)::float8
+		       COALESCE(AVG(COALESCE(CAST(latency_ns AS DOUBLE PRECISION) / 1000000, latency_ms)), 0)::float8
 		FROM gateway_usage_events
 		WHERE created_at >= $1 AND created_at < $2
 		GROUP BY COALESCE(client_version, ''), date_trunc('day', created_at)

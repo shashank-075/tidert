@@ -152,6 +152,7 @@ func (h *AudioHandler) recordUsage(ctx context.Context, r *http.Request, req *sp
 		TotalTokens:          chars,
 		EffectiveTokensTotal: chars,
 		LatencyMS:            dur.Milliseconds(),
+		LatencyNS:            dur.Nanoseconds(),
 		ServedBy:             "gateway-modal-go",
 		Attempts:             1,
 	}

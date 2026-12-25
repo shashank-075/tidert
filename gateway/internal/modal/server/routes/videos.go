@@ -224,6 +224,7 @@ func (h *VideosHandler) recordUsage(ctx context.Context, r *http.Request, modelA
 		PromptTokens: len(prompt),
 		AudioSeconds: durationS,
 		LatencyMS:    latency.Milliseconds(),
+		LatencyNS:    latency.Nanoseconds(),
 		ServedBy:     "gateway-modal-go",
 		Attempts:     1,
 	}

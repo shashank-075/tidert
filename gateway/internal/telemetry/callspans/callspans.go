@@ -84,6 +84,9 @@ func (s *Spans) Observe(e db.UsageEvent) {
 	if e.FinishReason != "" {
 		attrs = append(attrs, attribute.StringSlice("gen_ai.response.finish_reasons", []string{e.FinishReason}))
 	}
+	if e.FirstTokenNS > 0 {
+		attrs = append(attrs, attribute.Int64("gateway.first_token_ns", e.FirstTokenNS))
+	}
 	if e.FirstTokenMS > 0 {
 		attrs = append(attrs, attribute.Int64("gateway.first_token_ms", e.FirstTokenMS))
 	}

@@ -209,9 +209,9 @@ func (h *Handler) handleAudio(w http.ResponseWriter, r *http.Request, m mode) {
 		}
 	}
 
-	respBody, latencyMS, status, ferr := h.forward(quota.BilledToTheEnd(r.Context()), resolved, audioBytes, filename, model, languages, terms, prompt, "verbose_json", temperature, m)
+	respBody, latencyNS, status, ferr := h.forward(quota.BilledToTheEnd(r.Context()), resolved, audioBytes, filename, model, languages, terms, prompt, "verbose_json", temperature, m)
 	if ferr != nil {
-		h.record(p.UserID, modelEntry, 0, 0, latencyMS, "upstream_error", attribution(r), m.kind)
+		h.record(p.UserID, modelEntry, 0, 0, latencyNS, "upstream_error", attribution(r), m.kind)
 		// Forward 4xx verbatim (client bug — bad model, wrong audio
 		// format, prompt too long — they need the upstream detail to
 		// fix their request). Mask 5xx behind a generic 502 so a leaky
@@ -239,7 +239,7 @@ func (h *Handler) handleAudio(w http.ResponseWriter, r *http.Request, m mode) {
 		cost = (duration / 60.0) * modelEntry.CostPerMinuteAudio
 	}
 
-	h.record(p.UserID, modelEntry, duration, cost, latencyMS, "", attribution(r), m.kind)
+	h.record(p.UserID, modelEntry, duration, cost, latencyNS, "", attribution(r), m.kind)
 	if h.GlobalCost != nil && cost > 0 {
 		h.GlobalCost.Record(cost)
 	}
@@ -311,7 +311,7 @@ func (h *Handler) forward(ctx context.Context, resolved *credentials.Resolved, a
 		body, status, err := Soniox(ctx, h.HTTPClient, resolved, SonioxRequest{
 			Audio: audio, Filename: filename, Model: cmp.Or(resolved.RealModelID, model), Languages: languages, Prompt: prompt, Terms: terms,
 		})
-		return body, time.Since(started).Milliseconds(), status, err
+		return body, time.Since(started).Nanoseconds(), status, err
 	}
 	language, prompt := OpenAIHints(languages, terms, prompt)
 	var buf bytes.Buffer
@@ -366,7 +366,7 @@ func (h *Handler) forward(ctx context.Context, resolved *credentials.Resolved, a
 	}
 	started := time.Now()
 	resp, err := client.Do(req)
-	latency := time.Since(started).Milliseconds()
+	latency := time.Since(started).Nanoseconds()
 	if err != nil {
 		return nil, latency, http.StatusBadGateway, err
 	}
@@ -381,7 +381,7 @@ func (h *Handler) forward(ctx context.Context, resolved *credentials.Resolved, a
 	return body, latency, resp.StatusCode, nil
 }
 
-func (h *Handler) record(userID string, m *models.Model, duration, cost float64, latencyMS int64, errClass string, attr map[string]string, kind string) {
+func (h *Handler) record(userID string, m *models.Model, duration, cost float64, latencyNS int64, errClass string, attr map[string]string, kind string) {
 	if h.Recorder == nil {
 		return
 	}
@@ -404,7 +404,8 @@ func (h *Handler) record(userID string, m *models.Model, duration, cost float64,
 		Model:        model,
 		Kind:         kind,
 		AudioSeconds: duration,
-		LatencyMS:    latencyMS,
+		LatencyMS:    latencyNS / int64(time.Millisecond),
+		LatencyNS:    latencyNS,
 		TotalCostUSD: cost,
 		ServedBy:     servedBy,
 		Attempts:     1,

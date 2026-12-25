@@ -12,6 +12,7 @@ import {
   YAxis,
   Line,
 } from "recharts";
+import { dur } from "@/lib/traces/format";
 import { Activity, AlertTriangle, Boxes, Database, Layers3, Network, Scissors, Server, Timer, Users as UsersIcon, Zap } from "lucide-react";
 import { PageContainer, SectionHeader, StatCard } from "@/components/admin/Primitives";
 import { DeltaLine, PeriodControl } from "@/components/admin/PeriodControl";
@@ -947,7 +948,14 @@ interface LatencyRow {
   p95_ms: number;
   p99_ms: number;
   max_ms: number;
+  p50_ns?: number;
+  p95_ns?: number;
+  p99_ns?: number;
+  max_ns?: number;
+  first_token_p50_ns?: number | null;
 }
+
+const exactMs = (ns: number | null | undefined, ms: number) => (ns != null ? ns / 1e6 : ms);
 
 function LatencyTable({ rows }: { rows: LatencyRow[] }) {
   return (
@@ -962,6 +970,7 @@ function LatencyTable({ rows }: { rows: LatencyRow[] }) {
             <th className="px-2 py-2 text-right">p95</th>
             <th className="px-2 py-2 text-right">p99</th>
             <th className="px-2 py-2 text-right">max</th>
+            <th className="px-2 py-2 text-right">first token p50</th>
           </tr>
         </thead>
         <tbody>
@@ -969,12 +978,13 @@ function LatencyTable({ rows }: { rows: LatencyRow[] }) {
             <tr key={r.provider} className="border-b border-border/50 last:border-b-0">
               <td className="px-2 py-2 text-foreground">{r.provider}</td>
               <td className="px-2 py-2 text-right tabular-nums">{r.samples.toLocaleString()}</td>
-              <td className="px-2 py-2 text-right tabular-nums">{formatMs(r.p50_ms)}</td>
-              <td className="px-2 py-2 text-right tabular-nums">{formatMs(r.p95_ms)}</td>
-              <td className="px-2 py-2 text-right tabular-nums">{formatMs(r.p99_ms)}</td>
+              <td className="px-2 py-2 text-right tabular-nums">{dur(exactMs(r.p50_ns, r.p50_ms))}</td>
+              <td className="px-2 py-2 text-right tabular-nums">{dur(exactMs(r.p95_ns, r.p95_ms))}</td>
+              <td className="px-2 py-2 text-right tabular-nums">{dur(exactMs(r.p99_ns, r.p99_ms))}</td>
               <td className="px-2 py-2 text-right tabular-nums text-muted-foreground">
-                {formatMs(r.max_ms)}
+                {dur(exactMs(r.max_ns, r.max_ms))}
               </td>
+              <td className="px-2 py-2 text-right tabular-nums">{r.first_token_p50_ns != null ? dur(r.first_token_p50_ns / 1e6) : "—"}</td>
             </tr>
           ))}
         </tbody>
@@ -984,10 +994,6 @@ function LatencyTable({ rows }: { rows: LatencyRow[] }) {
   );
 }
 
-function formatMs(ms: number): string {
-  if (ms >= 1000) return `${(ms / 1000).toFixed(1)}s`;
-  return `${ms}ms`;
-}
 
 // ── Errors table ──────────────────────────────────────────────
 

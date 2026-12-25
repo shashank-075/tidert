@@ -120,6 +120,7 @@ func (h *DecisionsHandler) recordUsage(r *http.Request, alias string, out *modal
 		TotalTokens:          out.InputTokens + out.OutputTokens,
 		EffectiveTokensTotal: out.InputTokens + out.OutputTokens,
 		LatencyMS:            dur.Milliseconds(),
+		LatencyNS:            dur.Nanoseconds(),
 		ServedBy:             "gateway-modal-go",
 		Attempts:             1,
 	}
@@ -146,6 +147,7 @@ func (h *DecisionsHandler) recordFailure(r *http.Request, alias string, err erro
 		Model:     *named(128, c.model),
 		Kind:      "decision",
 		LatencyMS: dur.Milliseconds(),
+		LatencyNS: dur.Nanoseconds(),
 		ServedBy:  "gateway-modal-go",
 		Attempts:  1,
 	}

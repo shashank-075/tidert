@@ -150,6 +150,9 @@ func FromUsage(e db.UsageEvent) Span {
 	if e.FinishReason != "" {
 		s.Attributes["gen_ai.response.finish_reasons"] = e.FinishReason
 	}
+	if e.FirstTokenNS > 0 {
+		s.Attributes["gateway.first_token_ns"] = float64(e.FirstTokenNS)
+	}
 	if e.FirstTokenMS > 0 {
 		s.Attributes["gateway.first_token_ms"] = float64(e.FirstTokenMS)
 	}

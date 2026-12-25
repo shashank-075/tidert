@@ -159,9 +159,9 @@ func (h *AudioHandler) Transcriptions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	respBody, latencyMS, status, ferr := h.forward(billedToTheEnd(r.Context(), false), resolved, audioBytes, filename, model, languages, terms, prompt, "verbose_json", temperature)
+	respBody, latencyNS, status, ferr := h.forward(billedToTheEnd(r.Context(), false), resolved, audioBytes, filename, model, languages, terms, prompt, "verbose_json", temperature)
 	if ferr != nil {
-		h.record(p.UserID, modelEntry, 0, 0, latencyMS, "upstream_error", attribution(r))
+		h.record(p.UserID, modelEntry, 0, 0, latencyNS, "upstream_error", attribution(r))
 		writeJSON(w, status, errPayload("upstream_error", ferr.Error()))
 		return
 	}
@@ -185,7 +185,7 @@ func (h *AudioHandler) Transcriptions(w http.ResponseWriter, r *http.Request) {
 		cost = (duration / 60.0) * modelEntry.CostPerMinuteAudio * mult
 	}
 
-	h.record(p.UserID, modelEntry, duration, cost, latencyMS, "", attribution(r))
+	h.record(p.UserID, modelEntry, duration, cost, latencyNS, "", attribution(r))
 	if h.Quota != nil && !p.IsAdmin() {
 		incs := []quota.Increment{
 			{Metric: "requests", Delta: 1},
@@ -243,7 +243,7 @@ func (h *AudioHandler) forward(ctx context.Context, resolved *credentials.Resolv
 		body, status, err := transcribe.Soniox(ctx, h.HTTPClient, resolved, transcribe.SonioxRequest{
 			Audio: audio, Filename: filename, Model: cmp.Or(resolved.RealModelID, model), Languages: languages, Prompt: prompt, Terms: terms,
 		})
-		return body, time.Since(started).Milliseconds(), status, err
+		return body, time.Since(started).Nanoseconds(), status, err
 	}
 	language, prompt := transcribe.OpenAIHints(languages, terms, prompt)
 	var buf bytes.Buffer
@@ -308,7 +308,7 @@ func (h *AudioHandler) forward(ctx context.Context, resolved *credentials.Resolv
 	}
 	started := time.Now()
 	resp, err := client.Do(req)
-	latency := time.Since(started).Milliseconds()
+	latency := time.Since(started).Nanoseconds()
 	if err != nil {
 		return nil, latency, http.StatusBadGateway, err
 	}
@@ -376,7 +376,7 @@ func (h *AudioHandler) forwardCloudflare(_ interface{ Done() <-chan struct{} }, 
 	}
 	started := time.Now()
 	resp, err := client.Do(req)
-	latency := time.Since(started).Milliseconds()
+	latency := time.Since(started).Nanoseconds()
 	if err != nil {
 		return nil, latency, http.StatusBadGateway, err
 	}
@@ -434,7 +434,7 @@ func (h *AudioHandler) forwardCloudflare(_ interface{ Done() <-chan struct{} }, 
 	return ob, latency, resp.StatusCode, nil
 }
 
-func (h *AudioHandler) record(userID string, m *models.Model, duration, cost float64, latencyMS int64, errClass string, attr map[string]string) {
+func (h *AudioHandler) record(userID string, m *models.Model, duration, cost float64, latencyNS int64, errClass string, attr map[string]string) {
 	if h.Recorder == nil {
 		return
 	}
@@ -450,7 +450,8 @@ func (h *AudioHandler) record(userID string, m *models.Model, duration, cost flo
 		Model:        model,
 		Kind:         "transcription",
 		AudioSeconds: duration,
-		LatencyMS:    latencyMS,
+		LatencyMS:    latencyNS / int64(time.Millisecond),
+		LatencyNS:    latencyNS,
 		TotalCostUSD: cost,
 		ServedBy:     provider,
 		Attempts:     1,

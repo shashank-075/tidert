@@ -127,7 +127,7 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
     );
     const a = s.attributes;
     const finish = String(a["gen_ai.response.finish_reasons"] ?? "");
-    const first = Number(a["gateway.first_token_ms"] ?? 0);
+    const first = a["gateway.first_token_ns"] != null ? Number(a["gateway.first_token_ns"]) / 1e6 : Number(a["gateway.first_token_ms"] ?? 0);
     cells.push(
       ["Stopped because", finish === "length" ? "token limit" : finish === "tool_calls" ? "tool call" : finish || "—"],
       ["First token", first > 0 ? dur(first) : "—"],

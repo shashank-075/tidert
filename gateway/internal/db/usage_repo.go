@@ -31,6 +31,7 @@ type UsageEvent struct {
 	// the cost breakdown, not a column.
 	WebSearches   int
 	LatencyMS     int64
+	LatencyNS     int64
 	CostBreakdown map[string]any
 	TotalCostUSD  float64
 	// UpstreamCostUSD is what the provider charged; TotalCostUSD is what the
@@ -54,6 +55,7 @@ type UsageEvent struct {
 	Variant              *string
 	FinishReason         string
 	FirstTokenMS         int64
+	FirstTokenNS         int64
 	Temperature          *float64
 	MaxTokens            int
 	ToolsOffered         int
@@ -94,7 +96,8 @@ INSERT INTO gateway_usage_events (
     end_user, project_account, upstream_cost_usd,
     trace_id, parent_span_id,
     client_version, experiment, variant,
-    created_at, usage_source
+    created_at, usage_source,
+    latency_ns, first_token_ns
 ) VALUES (
     CASE WHEN $30::text IS NULL THEN $1
          ELSE (SELECT owner_user_id FROM gateway_project_accounts WHERE id = $30::text) END,
@@ -111,7 +114,8 @@ INSERT INTO gateway_usage_events (
     $29, $30::text, $31,
     $32, $33,
     $34, $35, $36,
-    $37, $38
+    $37, $38,
+    $39, $40
 )
 `
 
@@ -127,7 +131,7 @@ func (r *UsageRepo) Insert(ctx context.Context, e UsageEvent) error {
 	return err
 }
 
-// usageArgs are the 38 parameters of one usage row, in insertUsageEventSQL order.
+// usageArgs are the 40 parameters of one usage row, in insertUsageEventSQL order.
 func usageArgs(e UsageEvent) []any {
 	if len(e.CostBreakdown) == 0 && e.TotalCostUSD > 0 {
 		provider := e.Provider
@@ -168,6 +172,7 @@ func usageArgs(e UsageEvent) []any {
 		e.TraceID, e.ParentSpanID,
 		e.ClientVersion, e.Experiment, e.Variant,
 		callTime(e.At), usageSource(e.UsageSource),
+		nsOrNull(e.LatencyNS), nsOrNull(e.FirstTokenNS),
 	}
 }
 
@@ -180,7 +185,7 @@ func callTime(at time.Time) time.Time {
 	return at.UTC()
 }
 
-const usageArgCount = 38
+const usageArgCount = 40
 
 // MaxUsageBatch is the most rows one InsertBatch writes in a statement.
 const MaxUsageBatch = 256
@@ -265,4 +270,11 @@ func (r *UsageRepo) insertBatchInOneTx(ctx context.Context, events []UsageEvent)
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+func nsOrNull(ns int64) any {
+	if ns <= 0 {
+		return nil
+	}
+	return ns
 }

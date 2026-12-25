@@ -224,6 +224,7 @@ func (h *ImagesHandler) recordEditUsage(ctx context.Context, r *http.Request, mo
 		TotalTokens:          nImages,
 		EffectiveTokensTotal: nImages,
 		LatencyMS:            dur.Milliseconds(),
+		LatencyNS:            dur.Nanoseconds(),
 		ServedBy:             "gateway-modal-go",
 		Attempts:             1,
 	}
@@ -266,6 +267,7 @@ func (h *ImagesHandler) recordUsage(ctx context.Context, r *http.Request, req *g
 		TotalTokens:          nImages,
 		EffectiveTokensTotal: nImages,
 		LatencyMS:            dur.Milliseconds(),
+		LatencyNS:            dur.Nanoseconds(),
 		ServedBy:             "gateway-modal-go",
 		Attempts:             1,
 	}

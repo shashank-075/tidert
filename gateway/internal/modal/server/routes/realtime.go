@@ -449,6 +449,7 @@ func (h *RealtimeHandler) recordUsage(ctx context.Context, r *http.Request, mode
 		EffectiveTokensTotal: total,
 		AudioSeconds:         audioInS + audioOutS,
 		LatencyMS:            dur.Milliseconds(),
+		LatencyNS:            dur.Nanoseconds(),
 		ServedBy:             "gateway-modal-go",
 		Attempts:             1,
 	}

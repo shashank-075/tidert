@@ -118,6 +118,15 @@ request. Then timelines and top lists by user, provider and model, latency
 percentiles per provider, errors per provider and an hour-by-weekday heatmap.
 Every table can be exported.
 
+Each call's duration and the time to its first streamed token are kept to the
+nanosecond, and averages and percentiles are computed from those exact values.
+`GET /admin/usage/latency-stats` and `GET /v1/usage/me/latency-stats` return
+them as `p50_ns`, `p95_ns`, `p99_ns`, `max_ns` and `first_token_p50_ns`,
+`first_token_p95_ns`, `first_token_p99_ns`, next to `p50_ms`, `p95_ms`,
+`p99_ms` and `max_ms`, the same values rounded to whole milliseconds. Calls
+recorded before this version kept only whole milliseconds, cut rather than
+rounded, and are counted as such.
+
 ![Tokens by provider and by model, cost timeline and latency per provider](/img/gateway/usage-2.webp)
 
 ## Users
