@@ -39,7 +39,7 @@ func (d *Daemon) v1ListKnowledge(w http.ResponseWriter, r *http.Request) {
 		Bases []map[string]any `json:"knowledge_bases"`
 	}
 	if x.decode(&body) != nil {
-		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "upstream", Message: "knowledge could not be read"})
+		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "knowledge_failed", Message: "The knowledge bases could not be read. Retry later."})
 		return
 	}
 	out := make([]map[string]any, 0, len(body.Bases))
@@ -81,7 +81,7 @@ func (d *Daemon) v1SearchKnowledge(w http.ResponseWriter, r *http.Request) {
 		Hits []map[string]any `json:"hits"`
 	}
 	if x.decode(&out) != nil {
-		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "upstream", Message: "the search could not be read"})
+		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "knowledge_failed", Message: "The search could not finish. Retry later."})
 		return
 	}
 	hits := nonNil(out.Hits)
@@ -102,7 +102,7 @@ func (d *Daemon) v1ListKnowledgeDocuments(w http.ResponseWriter, r *http.Request
 		Documents []map[string]any `json:"documents"`
 	}
 	if x.decode(&body) != nil {
-		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "upstream", Message: "documents could not be read"})
+		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "knowledge_failed", Message: "The documents could not be read. Retry later."})
 		return
 	}
 	docs := nonNil(body.Documents)

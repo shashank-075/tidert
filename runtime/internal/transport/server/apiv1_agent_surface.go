@@ -450,9 +450,9 @@ func (d *Daemon) v1InvokeAgent(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, harness.ErrOneShotNotOneShotMode):
 			v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "not_one_shot", Message: "this agent uses conversations; open one with POST /v1/conversations"})
 		case errors.Is(err, context.DeadlineExceeded):
-			v1Fail(w, r, v1Problem{Status: http.StatusGatewayTimeout, Code: "timeout", Message: "the invocation timed out", Retryable: true})
+			v1Fail(w, r, v1Problem{Status: http.StatusGatewayTimeout, Code: "timeout", Message: "The agent did not finish within the timeout.", Retryable: true})
 		default:
-			v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "invoke_failed", Message: "the invocation could not finish", Retryable: true})
+			v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "invoke_failed", Message: "The agent could not finish. Retry later.", Retryable: true})
 		}
 		return
 	}
@@ -724,7 +724,7 @@ func (d *Daemon) v1ConnectConnector(w http.ResponseWriter, r *http.Request) {
 	}
 	authURL, state, err := d.mcpOAuth.AuthorizeReturning(r.Context(), cfg, caller, appID, connectorID, req.ReturnURL)
 	if err != nil {
-		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "authorize_failed", Message: "could not start OAuth authorization"})
+		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "authorize_failed", Message: "The sign-in could not be started with the service. Retry later."})
 		return
 	}
 	d.setMCPOAuthCookie(w, r, state)

@@ -75,7 +75,7 @@ func (d *Daemon) v1CompleteConnector(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := d.mcpOAuth.Exchange(r.Context(), cfg, p, req.Code); err != nil {
-		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "authorize_failed", Message: "the provider refused the authorization code"})
+		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "authorize_failed", Message: "The service refused the code. Start the sign-in again with connect."})
 		return
 	}
 	if d.mcpCatalog != nil {

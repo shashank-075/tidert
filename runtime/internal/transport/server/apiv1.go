@@ -102,8 +102,12 @@ type v1Problem struct {
 }
 
 func v1Fail(w http.ResponseWriter, r *http.Request, p v1Problem) {
+	upstream := (p.Status == http.StatusBadGateway || p.Status == http.StatusGatewayTimeout) && p.Code != ""
+	if p.Status >= 500 && p.Status != http.StatusServiceUnavailable && !upstream {
+		p.Code, p.Message = "internal_error", "Something went wrong on our side. Retry later."
+	}
 	if p.Status >= 500 && p.Status != http.StatusServiceUnavailable {
-		p.Code, p.Message, p.Retryable = "internal_error", "Something went wrong on our side. Retry later.", true
+		p.Retryable = true
 	}
 	if p.Status == http.StatusServiceUnavailable && p.Code == "" {
 		p.Code, p.Message = "unavailable", "This service is not available right now. Retry later."

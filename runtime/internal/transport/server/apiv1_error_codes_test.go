@@ -75,7 +75,8 @@ func v1LoadCodeGraph(t *testing.T) *v1CodeGraph {
 }
 
 func (g *v1CodeGraph) add(f *v1ErrorFacts, status int, code string) {
-	if status >= 500 && status != http.StatusServiceUnavailable {
+	upstream := (status == http.StatusBadGateway || status == http.StatusGatewayTimeout) && code != ""
+	if status >= 500 && status != http.StatusServiceUnavailable && !upstream {
 		code = "internal_error"
 	}
 	if status == http.StatusServiceUnavailable && code == "" {

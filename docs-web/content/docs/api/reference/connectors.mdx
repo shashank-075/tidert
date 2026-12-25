@@ -212,7 +212,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `connect_not_found` | No sign-in that this user started on this connector waits under this `state`: it expired after 10 minutes, was already finished, or another user started it. Start again with `connect`. |
 | `404` | `connector_not_found` | This agent has no user connector with this id. |
 | `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
-| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `502` | `authorize_failed` | The sign-in could not be started with the service, or the service refused it. Retry later. |
 | `503` | `oauth_unavailable` | Connector sign-in is not configured on this runtime. |
 
 This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
@@ -318,7 +318,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
 | `404` | `connector_not_found` | This agent has no user connector with this id. |
 | `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
-| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `502` | `authorize_failed` | The sign-in could not be started with the service, or the service refused it. Retry later. |
 | `503` | `oauth_unavailable` | Connector sign-in is not configured on this runtime. |
 
 This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.

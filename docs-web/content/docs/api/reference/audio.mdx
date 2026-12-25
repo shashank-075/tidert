@@ -67,7 +67,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `413` | `invalid_multipart` | The multipart upload is invalid or larger than 25 MB. |
 | `415` | `unsupported_media_type` | Send the audio as the multipart field `file`, or as raw bytes with an audio `Content-Type` such as `audio/webm`. |
 | `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
-| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `502` | `transcription_failed` | The audio could not be transcribed. Retry later. |
 | `503` | `transcription_unavailable` | Speech to text is not available on this runtime. |
 
 ```bash tab="curl"

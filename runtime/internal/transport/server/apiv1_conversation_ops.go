@@ -688,7 +688,7 @@ func (d *Daemon) v1TranscribeAudio(w http.ResponseWriter, r *http.Request) {
 		Timeout:  60 * time.Second,
 	})
 	if err != nil {
-		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "transcription_failed", Message: "audio transcription could not finish", Retryable: true})
+		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "transcription_failed", Message: "The audio could not be transcribed. Retry later.", Retryable: true})
 		return
 	}
 	out := map[string]any{"text": strings.TrimSpace(text)}

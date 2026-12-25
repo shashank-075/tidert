@@ -52,7 +52,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | Status | `code` | When |
 | --- | --- | --- |
 | `403` | `account_only` | This route takes an account key (`dk_`) or a connected application, not a project key or a client token. |
-| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `502` | `knowledge_failed` | The knowledge bases could not be read or searched. Retry later. |
 
 This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
 
@@ -121,7 +121,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | Status | `code` | When |
 | --- | --- | --- |
 | `403` | `account_only` | This route takes an account key (`dk_`) or a connected application, not a project key or a client token. |
-| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `502` | `knowledge_failed` | The knowledge bases could not be read or searched. Retry later. |
 
 This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
 
@@ -334,7 +334,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | Status | `code` | When |
 | --- | --- | --- |
 | `403` | `account_only` | This route takes an account key (`dk_`) or a connected application, not a project key or a client token. |
-| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `502` | `knowledge_failed` | The knowledge bases could not be read or searched. Retry later. |
 
 This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
 

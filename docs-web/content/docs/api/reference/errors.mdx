@@ -143,6 +143,13 @@ The audio is larger than 25 MB.
 
 - `413` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
 
+### `authorize_failed` [#authorize-failed]
+
+The sign-in could not be started with the service, or the service refused it. Retry later.
+
+- `502` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/complete](/docs/api/reference/connectors#completeconnector)
+- `502` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
+
 ### `binary_file` [#binary-file]
 
 The file is not UTF-8 text. Ask for a download link with `POST .../files/link`.
@@ -328,15 +335,6 @@ The connected application was not granted the scope this route needs. `message` 
 
 Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts.
 
-- `502` [GET /v1/knowledge](/docs/api/reference/knowledge#listknowledge)
-- `502` [GET /v1/knowledge/&#123;kb&#125;/documents](/docs/api/reference/knowledge#listknowledgedocuments)
-- `502` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/complete](/docs/api/reference/connectors#completeconnector)
-- `502` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
-- `502` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
-- `502` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
-- `502` [POST /v1/knowledge/&#123;kb&#125;/search](/docs/api/reference/knowledge#searchknowledge)
-- `504` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
-
 ### `invalid_multipart` [#invalid-multipart]
 
 The multipart upload is invalid or larger than 25 MB.
@@ -346,6 +344,20 @@ The multipart upload is invalid or larger than 25 MB.
 ### `invalid_request` [#invalid-request]
 
 The request is not valid. `fields` names each field at fault and why; `message` says it in a sentence.
+
+### `invoke_failed` [#invoke-failed]
+
+The agent could not finish its answer. Retry later.
+
+- `502` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
+
+### `knowledge_failed` [#knowledge-failed]
+
+The knowledge bases could not be read or searched. Retry later.
+
+- `502` [GET /v1/knowledge](/docs/api/reference/knowledge#listknowledge)
+- `502` [GET /v1/knowledge/&#123;kb&#125;/documents](/docs/api/reference/knowledge#listknowledgedocuments)
+- `502` [POST /v1/knowledge/&#123;kb&#125;/search](/docs/api/reference/knowledge#searchknowledge)
 
 ### `link_not_found` [#link-not-found]
 
@@ -531,11 +543,23 @@ This conversation is a sub-agent's run. Write to its parent conversation instead
 - `409` [POST /v1/conversations/&#123;conversation&#125;/voice](/docs/api/reference/conversations#openvoice)
 - `409` [PUT /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#writeconversationfile)
 
+### `timeout` [#timeout]
+
+The agent did not finish within the time it was given.
+
+- `504` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
+
 ### `too_few_messages` [#too-few-messages]
 
 The recording holds fewer messages than `before` asks for.
 
 - `422` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+
+### `transcription_failed` [#transcription-failed]
+
+The audio could not be transcribed. Retry later.
+
+- `502` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
 
 ### `transcription_unavailable` [#transcription-unavailable]
 

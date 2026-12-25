@@ -542,9 +542,9 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
 | `422` | `not_one_shot` | This agent works in conversations. Open one with `POST /v1/conversations`. |
 | `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
-| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `502` | `invoke_failed` | The agent could not finish its answer. Retry later. |
 | `503` | `restarting` | The runtime is restarting. Retry after `retry_after_seconds`. |
-| `504` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `504` | `timeout` | The agent did not finish within the time it was given. |
 
 This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
 

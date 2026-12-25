@@ -160,6 +160,7 @@ components:
         approval_not_found: 'No action waits with this id in this conversation.'
         approve_in_app: 'A connected application may deny an action but never approve it. The person approves it in the app.'
         audio_too_large: 'The audio is larger than 25 MB.'
+        authorize_failed: 'The sign-in could not be started with the service, or the service refused it. Retry later.'
         binary_file: 'The file is not UTF-8 text. Ask for a download link with `POST .../files/link`.'
         body_too_large: 'The request body is larger than this route accepts.'
         channel_not_found: 'No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.'
@@ -186,6 +187,8 @@ components:
         internal_error: 'Something went wrong on the runtime''s side. Retry later, and quote `trace_id` if it lasts.'
         invalid_multipart: 'The multipart upload is invalid or larger than 25 MB.'
         invalid_request: 'The request is not valid. `fields` names each field at fault and why; `message` says it in a sentence.'
+        invoke_failed: 'The agent could not finish its answer. Retry later.'
+        knowledge_failed: 'The knowledge bases could not be read or searched. Retry later.'
         link_not_found: 'This sender is not linked to a user.'
         live_replay_off: 'This runtime does not run replayed tools for real. Set `replay.live` on a runtime whose tools reach test systems only.'
         message_not_found: 'No message with this id was sent on this channel, or it is too old.'
@@ -212,7 +215,9 @@ components:
         skill_not_found: 'The user has no skill with this name.'
         snippet_not_found: 'No saved prompt with this id.'
         subagent_conversation: 'This conversation is a sub-agent''s run. Write to its parent conversation instead.'
+        timeout: 'The agent did not finish within the time it was given.'
         too_few_messages: 'The recording holds fewer messages than `before` asks for.'
+        transcription_failed: 'The audio could not be transcribed. Retry later.'
         transcription_unavailable: 'Speech to text is not available on this runtime.'
         unauthorized: 'The key or token is missing, invalid, expired or revoked, or is a publishable or visitor key, which cannot call the API.'
         unavailable: 'This part of the runtime is not available right now, or not on this runtime. Retry later.'
@@ -3420,12 +3425,12 @@ paths:
           x-error-codes: [user_required]
         '502':
           description: |-
-            `internal_error`: Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts.
+            `authorize_failed`: The sign-in could not be started with the service. Retry later.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [internal_error]
+          x-error-codes: [authorize_failed]
         '503':
           description: |-
             `oauth_unavailable`: Connector sign-in is not configured on this runtime.
@@ -3511,12 +3516,12 @@ paths:
           x-error-codes: [user_required]
         '502':
           description: |-
-            `internal_error`: The service refused the code, or something went wrong on the runtime's side. Start the sign-in again; quote `trace_id` if it lasts.
+            `authorize_failed`: The service refused the code. Start the sign-in again with `connect`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [internal_error]
+          x-error-codes: [authorize_failed]
         '503':
           description: |-
             `oauth_unavailable`: Connector sign-in is not configured on this runtime.
@@ -3812,12 +3817,12 @@ paths:
           x-error-codes: [not_one_shot, user_required]
         '502':
           description: |-
-            `internal_error`: Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts.
+            `invoke_failed`: The agent could not finish. Retry later.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [internal_error]
+          x-error-codes: [invoke_failed]
         '503':
           description: |-
             `restarting`: The runtime is restarting. Retry after `retry_after_seconds`.
@@ -3828,12 +3833,12 @@ paths:
           x-error-codes: [restarting]
         '504':
           description: |-
-            `internal_error`: Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts.
+            `timeout`: The agent did not finish within `timeout` seconds. Retry, or give it more time.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [internal_error]
+          x-error-codes: [timeout]
         default:
           description: Any other error, in the same shape. This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`).
           x-relays-errors: true
@@ -4397,12 +4402,12 @@ paths:
           x-error-codes: [user_required]
         '502':
           description: |-
-            `internal_error`: Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts.
+            `transcription_failed`: The audio could not be transcribed. Retry later.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [internal_error]
+          x-error-codes: [transcription_failed]
         '503':
           description: |-
             `transcription_unavailable`: Speech to text is not available on this runtime.
@@ -7875,12 +7880,12 @@ paths:
           x-error-codes: [account_only]
         '502':
           description: |-
-            `internal_error`: Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts.
+            `knowledge_failed`: The knowledge bases could not be read. Retry later.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [internal_error]
+          x-error-codes: [knowledge_failed]
         default:
           description: Any other error, in the same shape. This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`).
           x-relays-errors: true
@@ -7936,12 +7941,12 @@ paths:
           x-error-codes: [account_only]
         '502':
           description: |-
-            `internal_error`: Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts.
+            `knowledge_failed`: The documents could not be read. Retry later.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [internal_error]
+          x-error-codes: [knowledge_failed]
         default:
           description: Any other error, in the same shape. This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`).
           x-relays-errors: true
@@ -8143,12 +8148,12 @@ paths:
           x-error-codes: [account_only]
         '502':
           description: |-
-            `internal_error`: Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts.
+            `knowledge_failed`: The search could not finish. Retry later.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [internal_error]
+          x-error-codes: [knowledge_failed]
         default:
           description: Any other error, in the same shape. This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`).
           x-relays-errors: true
