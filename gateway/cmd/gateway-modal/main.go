@@ -79,7 +79,7 @@ func main() {
 	if cfg.DatabaseURL == "" {
 		log.Fatal().Msg("TIDE_GATEWAY_DATABASE_URL is required")
 	}
-	pool, err := db.New(ctx, cfg.DatabaseURL)
+	pool, err := db.NewSized(ctx, cfg.DatabaseURL, cfg.DBMaxConns)
 	if err != nil {
 		log.Fatal().Err(err).Msg("db init failed")
 	}

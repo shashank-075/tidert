@@ -11,6 +11,14 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/tidert/tidert/gateway/internal/db"
+)
+
+// What a caller reads when a model's settings or key could not be read.
+const (
+	UnavailableCode    = "gateway_database_unavailable"
+	UnavailableMessage = "The gateway could not read this model's settings from its database. Nothing was sent to the provider: try again."
 )
 
 // WriteJSON writes payload as JSON with the given status.
@@ -39,6 +47,17 @@ func ErrPayload(t, msg string) map[string]any {
 		"error":  map[string]any{"message": msg, "type": t, "code": t},
 		"detail": detail,
 	}
+}
+
+// WriteIfUnavailable answers 503 when err says the database did not answer,
+// and reports whether it did.
+func WriteIfUnavailable(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, db.ErrUnavailable) {
+		return false
+	}
+	w.Header().Set("Retry-After", "1")
+	WriteJSON(w, http.StatusServiceUnavailable, ErrPayload(UnavailableCode, UnavailableMessage))
+	return true
 }
 
 // DecodeJSON reads a JSON body of at most 4 MiB into dest.

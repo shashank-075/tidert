@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,7 +72,19 @@ func (p *Pool) Ping(ctx context.Context) error {
 	return p.pg.Ping(ctx)
 }
 
+// New opens the pool with TIDE_GATEWAY_DB_MAX_CONNS connections, or as many as
+// the server allows one service to take when it is not set.
 func New(ctx context.Context, dsn string) (*Pool, error) {
+	asked := int32(0)
+	if n, err := strconv.ParseInt(os.Getenv("TIDE_GATEWAY_DB_MAX_CONNS"), 10, 32); err == nil && n > 0 {
+		asked = int32(n)
+	}
+	return NewSized(ctx, dsn, asked)
+}
+
+// NewSized opens a pool of at most asked connections. 0 chooses the size from
+// what the server accepts.
+func NewSized(ctx context.Context, dsn string, asked int32) (*Pool, error) {
 	if dsn == "" {
 		return nil, errors.New("db: DSN is empty")
 	}
@@ -86,21 +99,12 @@ func New(ctx context.Context, dsn string) (*Pool, error) {
 		return nil, fmt.Errorf("db: parse DSN: %w", err)
 	}
 
-	// Default sized for a prod Postgres with max_connections=500+
-	// (managed or self-hosted). 200 covers ~5K req/s steady-state on the gateway
-	// because the credential + model + plan caches absorb ~95% of reads.
-	// For a smaller Postgres or one shared with other services, lower
-	// via TIDE_GATEWAY_DB_MAX_CONNS; for >10K req/s put PgBouncer
-	// or pgcat in front and crank this to 800+.
-	maxConns := int32(200)
-	if v := os.Getenv("TIDE_GATEWAY_DB_MAX_CONNS"); v != "" {
-		var n int
-		if _, err := fmt.Sscanf(v, "%d", &n); err == nil && n > 0 {
-			maxConns = int32(n)
-		}
+	maxConns, err := poolSize(ctx, pgxCfg.ConnConfig, asked)
+	if err != nil {
+		return nil, err
 	}
 	pgxCfg.MaxConns = maxConns
-	pgxCfg.MinConns = 10
+	pgxCfg.MinConns = min(10, maxConns)
 	pgxCfg.MaxConnLifetime = 30 * time.Minute
 	// Release idle conns aggressively so a burst doesn't keep the pool at max
 	// long after the burst ends, freeing budget for other clients.

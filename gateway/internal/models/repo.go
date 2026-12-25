@@ -199,7 +199,10 @@ func (r *Repo) load(ctx context.Context, alias string) (Model, error) {
 		&metaBytes,
 		&m.Description, &m.SupportsReasoning, &m.ReasoningType, &lvlBytes,
 	); err != nil {
-		return Model{}, fmt.Errorf("models: alias %q not found: %w", alias, err)
+		if db.IsNoRows(err) {
+			return Model{}, fmt.Errorf("models: alias %q not found: %w", alias, err)
+		}
+		return Model{}, fmt.Errorf("models: alias %q: %w", alias, db.LookupError(err))
 	}
 	if len(metaBytes) > 0 {
 		_ = json.Unmarshal(metaBytes, &m.Metadata)

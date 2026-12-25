@@ -98,7 +98,8 @@ TIDE_GATEWAY_ADDR=127.0.0.1:8002
 
 # --- database (your Postgres) ---
 TIDE_GATEWAY_DATABASE_URL=postgres://USER:PASS@HOST:5432/tide_auth_prod?ssl=require
-TIDE_GATEWAY_DB_MAX_CONNS=200
+# Default: two fifths of what the server accepts, 200 at most.
+# TIDE_GATEWAY_DB_MAX_CONNS=
 
 # --- credentials encryption (32 random bytes base64) ---
 TIDE_GATEWAY_MASTER_KEY=REPLACE_ME_WITH_32_RANDOM_BYTES_B64URL

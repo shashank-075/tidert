@@ -2,7 +2,6 @@ package credentials
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -139,7 +138,7 @@ func (r *Repo) entryState(expireAt time.Time) cacheState {
 }
 
 func isNoRows(err error) bool {
-	return errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows)
+	return db.IsNoRows(err)
 }
 
 func (r *Repo) routesCacheGet(alias string) ([]Resolved, cacheState) {
@@ -317,7 +316,7 @@ func (r *Repo) loadAndCacheForProvider(ctx context.Context, cacheKey, alias, pro
 		if isNoRows(derr) {
 			r.cache.Delete(cacheKey)
 		}
-		return Resolved{}, fmt.Errorf("credentials: no route for alias %q AND no default credential for provider %q: route=%w default=%v",
+		return Resolved{}, fmt.Errorf("credentials: no route for alias %q AND no default credential for provider %q: route=%w default=%w",
 			alias, providerSlugFallback, err, derr)
 	}
 	resolved, err = r.resolveByCredentialID(ctx, credID, providerSlugFallback)
@@ -367,7 +366,7 @@ func (r *Repo) resolveOneShot(ctx context.Context, alias string) (Resolved, erro
 		&authType, &compat, &providerMeta,
 	)
 	if err != nil {
-		return Resolved{}, fmt.Errorf("credentials: no active route for alias %q: %w", alias, err)
+		return Resolved{}, fmt.Errorf("credentials: no active route for alias %q: %w", alias, db.LookupError(err))
 	}
 	resolved, aerr := r.assembleResolved(credID, routeProv, realModelID, baseURL, dispatchRaw,
 		credProvider, label, encrypted, authType, compat, providerMeta)
@@ -429,7 +428,7 @@ func (r *Repo) queryRoutesForAlias(ctx context.Context, alias string) ([]Resolve
 		ORDER BY r.priority ASC, r.updated_at DESC
 	`, alias)
 	if err != nil {
-		return nil, fmt.Errorf("credentials: list routes %q: %w", alias, err)
+		return nil, fmt.Errorf("credentials: list routes %q: %w", alias, db.LookupError(err))
 	}
 	defer rows.Close()
 	var out []Resolved
@@ -465,7 +464,7 @@ func (r *Repo) queryRoutesForAlias(ctx context.Context, alias string) ([]Resolve
 		out = append(out, resolved)
 	}
 	if rerr := rows.Err(); rerr != nil {
-		return nil, rerr
+		return nil, db.LookupError(rerr)
 	}
 	if len(out) == 0 {
 		r.routesCache.Delete(alias)
@@ -526,7 +525,7 @@ func (r *Repo) queryActiveForProvider(ctx context.Context, providerSlug string) 
 		ORDER BY c.created_at DESC
 	`, providerSlug)
 	if err != nil {
-		return nil, fmt.Errorf("credentials: list active for provider %q: %w", providerSlug, err)
+		return nil, fmt.Errorf("credentials: list active for provider %q: %w", providerSlug, db.LookupError(err))
 	}
 	defer rows.Close()
 	var out []Resolved
@@ -555,7 +554,7 @@ func (r *Repo) queryActiveForProvider(ctx context.Context, providerSlug string) 
 		out = append(out, resolved)
 	}
 	if rerr := rows.Err(); rerr != nil {
-		return nil, rerr
+		return nil, db.LookupError(rerr)
 	}
 	if len(out) == 0 {
 		r.providerCache.Delete(providerSlug)
@@ -585,7 +584,7 @@ func (r *Repo) resolveByCredentialID(ctx context.Context, credID uuid.UUID, prov
 		WHERE c.id = $1 AND c.status = 'active'
 	`, credID).Scan(&credProvider, &label, &encrypted, &category, &authType, &compat, &providerMeta)
 	if err != nil {
-		return Resolved{}, fmt.Errorf("credentials: load %s: %w", credID, err)
+		return Resolved{}, fmt.Errorf("credentials: load %s: %w", credID, db.LookupError(err))
 	}
 	routeProv := providerSlugFallback
 	resolved, aerr := r.assembleResolved(credID, &routeProv, nil, nil, nil,
@@ -699,7 +698,7 @@ func (r *Repo) loadDefaultCredentialForProvider(ctx context.Context, providerSlu
 		LIMIT 1
 	`, providerSlug)
 	if err := row.Scan(&id); err != nil {
-		return uuid.Nil, fmt.Errorf("no active credential for provider %s: %w", providerSlug, err)
+		return uuid.Nil, fmt.Errorf("no active credential for provider %s: %w", providerSlug, db.LookupError(err))
 	}
 	return id, nil
 }
