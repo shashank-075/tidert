@@ -1027,14 +1027,17 @@ func (b *Bus) evictLocked(sid string, persist bool) {
 	defer mu.Unlock()
 	if persist {
 		_ = b.SyncMetaToDisk(sid)
+	}
+	if b.cfg.Seqs != nil {
 		b.cfg.Seqs.Drop(sid)
 	}
-	b.sessionLocks.Delete(sid)
 	if _, ok := b.states.LoadAndDelete(sid); ok {
 		b.statesCount.Add(-1)
 		b.statesEvicted.Add(1)
 	}
 	b.lastTouch.Delete(sid)
+	// The lock goes last: from here on, an append takes a new one and no longer waits for this eviction.
+	b.sessionLocks.Delete(sid)
 	if b.cfg.OnEvict != nil {
 		safego.Run("sessionstore.onEvict", func() { b.cfg.OnEvict(sid) })
 	}
@@ -1133,9 +1136,6 @@ func (b *Bus) Drop(sid string) {
 	b.evictLocked(sid, false)
 	if b.cfg.Flusher != nil {
 		b.cfg.Flusher.DropFD(sid)
-	}
-	if b.cfg.Seqs != nil {
-		b.cfg.Seqs.Drop(sid)
 	}
 }
 

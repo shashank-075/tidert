@@ -87,3 +87,44 @@ func TestBus_EvictDuringAppend_NoSeqCorruption(t *testing.T) {
 		t.Fatalf("seqs not contiguous 1..%d : first=%d last=%d", len(seqs), seqs[0], seqs[len(seqs)-1])
 	}
 }
+
+// Whoever holds a session's lock must keep its state: an append writes its event there, and the next eviction saves
+// the last number from it.
+func TestBus_EvictNeverTakesTheStateOfASessionSomeoneElseLocked(t *testing.T) {
+	bus, _, cleanup := startBus(t, t.TempDir())
+	defer cleanup()
+
+	const sid = "held-sess"
+	stop := make(chan struct{})
+	var evicting sync.WaitGroup
+	evicting.Add(1)
+	go func() {
+		defer evicting.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				bus.evictLocked(sid, false)
+			}
+		}
+	}()
+
+	lost := 0
+	for range 500_000 {
+		unlock := bus.LockSession(sid)
+		bus.Begin(sid)
+		for range 20 {
+			if _, ok := bus.states.Load(sid); !ok {
+				lost++
+				break
+			}
+		}
+		unlock()
+	}
+	close(stop)
+	evicting.Wait()
+	if lost > 0 {
+		t.Fatalf("the state was evicted %d times under someone else's lock", lost)
+	}
+}
