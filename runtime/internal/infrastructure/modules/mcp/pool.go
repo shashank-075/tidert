@@ -154,14 +154,14 @@ func (p *pool) connect(ctx context.Context, id string, spec connectSpec) (server
 func (p *pool) refreshCaps(ctx context.Context, ent *serverEntry) {
 	tctx, cancel := context.WithTimeout(ctx, capTimeout)
 	defer cancel()
-	if tools, err := ent.conn.listTools(tctx); err == nil {
+	if tools, err := ent.conn.listTools(tctx); err == nil || len(tools) > 0 {
 		ent.tools = tools
 		ent.toolsAt = p.now()
 	}
-	if res, err := ent.conn.listResources(tctx); err == nil {
+	if res, err := ent.conn.listResources(tctx); err == nil || len(res) > 0 {
 		ent.resources = res
 	}
-	if pr, err := ent.conn.listPrompts(tctx); err == nil {
+	if pr, err := ent.conn.listPrompts(tctx); err == nil || len(pr) > 0 {
 		ent.prompts = pr
 	}
 }

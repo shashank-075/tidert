@@ -102,12 +102,33 @@ func normTransport(t string) string {
 	}
 }
 
-func (c *conn) listTools(ctx context.Context) ([]*mcpsdk.Tool, error) {
-	res, err := c.session.ListTools(ctx, nil)
-	if err != nil {
-		return nil, classify(err)
+// allPages reads a list to its last page. When a page fails, it returns what the pages before it held, with the error. A
+// server that hands out a cursor it already gave has nothing new to say.
+func allPages[T any](page func(cursor string) ([]T, string, error)) ([]T, error) {
+	var all []T
+	seen := map[string]bool{"": true}
+	for cursor := ""; ; {
+		items, next, err := page(cursor)
+		if err != nil {
+			return all, err
+		}
+		all = append(all, items...)
+		if seen[next] {
+			return all, nil
+		}
+		seen[next] = true
+		cursor = next
 	}
-	return res.Tools, nil
+}
+
+func (c *conn) listTools(ctx context.Context) ([]*mcpsdk.Tool, error) {
+	return allPages(func(cursor string) ([]*mcpsdk.Tool, string, error) {
+		res, err := c.session.ListTools(ctx, &mcpsdk.ListToolsParams{Cursor: cursor})
+		if err != nil {
+			return nil, "", classify(err)
+		}
+		return res.Tools, res.NextCursor, nil
+	})
 }
 
 func (c *conn) callTool(ctx context.Context, name string, args any) (*mcpsdk.CallToolResult, error) {
@@ -119,19 +140,23 @@ func (c *conn) callTool(ctx context.Context, name string, args any) (*mcpsdk.Cal
 }
 
 func (c *conn) listResources(ctx context.Context) ([]*mcpsdk.Resource, error) {
-	res, err := c.session.ListResources(ctx, nil)
-	if err != nil {
-		return nil, classify(err)
-	}
-	return res.Resources, nil
+	return allPages(func(cursor string) ([]*mcpsdk.Resource, string, error) {
+		res, err := c.session.ListResources(ctx, &mcpsdk.ListResourcesParams{Cursor: cursor})
+		if err != nil {
+			return nil, "", classify(err)
+		}
+		return res.Resources, res.NextCursor, nil
+	})
 }
 
 func (c *conn) listPrompts(ctx context.Context) ([]*mcpsdk.Prompt, error) {
-	res, err := c.session.ListPrompts(ctx, nil)
-	if err != nil {
-		return nil, classify(err)
-	}
-	return res.Prompts, nil
+	return allPages(func(cursor string) ([]*mcpsdk.Prompt, string, error) {
+		res, err := c.session.ListPrompts(ctx, &mcpsdk.ListPromptsParams{Cursor: cursor})
+		if err != nil {
+			return nil, "", classify(err)
+		}
+		return res.Prompts, res.NextCursor, nil
+	})
 }
 
 func (c *conn) getPrompt(ctx context.Context, name string, args map[string]string) (*mcpsdk.GetPromptResult, error) {
