@@ -230,7 +230,7 @@ func TestDifferentTopics(t *testing.T) {
 
 func TestBusFullDropsEvent(t *testing.T) {
 	bus := &Bus{
-		subscribers: make(map[string][]ports.EventHandlerFunc),
+		subscribers: make(map[string][]*subscriber),
 		logger:      slog.Default(),
 		events:      make(chan ports.Event, 1),
 		workers:     1,
@@ -311,4 +311,48 @@ func TestAHandlerThatPanicsStopsNeitherTheOthersNorTheNextEvents(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("the healthy handler received %d of 3 events after another handler panicked", got)
+}
+
+func TestUnsubscribe_RemovesItsOwnHandlerInAnyOrder(t *testing.T) {
+	bus := New(nil)
+	defer bus.Close(context.Background())
+	got := make(chan string, 8)
+	stop := map[string]func(){}
+	for _, name := range []string{"a", "b", "c"} {
+		off, err := bus.Subscribe("t", func(context.Context, ports.Event) error { got <- name; return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop[name] = off
+	}
+	stop["a"]()
+	stop["b"]()
+	stop["b"]()
+	if err := bus.Publish(context.Background(), ports.Event{Topic: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case name := <-got:
+		if name != "c" {
+			t.Fatalf("%s was removed and still hears the events", name)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("c no longer hears the events: another one's removal took it away")
+	}
+}
+
+func TestPublish_WhileTheBusClosesIsRefusedAndNeverPanics(t *testing.T) {
+	for range 200 {
+		bus := New(slog.New(slog.DiscardHandler))
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				for bus.Publish(context.Background(), ports.Event{Topic: "t"}) != ErrBusClosed {
+				}
+			})
+		}
+		_ = bus.Close(context.Background())
+		_ = bus.Close(context.Background())
+		wg.Wait()
+	}
 }

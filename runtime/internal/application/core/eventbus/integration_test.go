@@ -14,6 +14,7 @@ func TestIntegration_FullFlow(t *testing.T) {
 	defer bus.Close(context.Background())
 
 	type eventBuffer struct {
+		sync.Mutex
 		events []ports.Event
 	}
 	buf := &eventBuffer{}
@@ -23,6 +24,8 @@ func TestIntegration_FullFlow(t *testing.T) {
 			evt.Metadata = make(map[string]any)
 		}
 		evt.Metadata["timestamp"] = time.Now().UTC().Format(time.RFC3339)
+		buf.Lock()
+		defer buf.Unlock()
 		buf.events = append(buf.events, evt)
 		return nil
 	})
@@ -51,6 +54,8 @@ func TestIntegration_FullFlow(t *testing.T) {
 
 	time.Sleep(100 * time.Millisecond)
 
+	buf.Lock()
+	defer buf.Unlock()
 	if len(buf.events) != 1 {
 		t.Fatalf("expected 1 event, got %d", len(buf.events))
 	}

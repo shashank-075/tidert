@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -20,9 +21,13 @@ const (
 	defaultChannelSize = 1024
 )
 
+type subscriber struct {
+	handle ports.EventHandlerFunc
+}
+
 type Bus struct {
 	mu          sync.RWMutex
-	subscribers map[string][]ports.EventHandlerFunc
+	subscribers map[string][]*subscriber
 	closed      bool
 	logger      *slog.Logger
 
@@ -40,7 +45,7 @@ func New(logger *slog.Logger) *Bus {
 		logger = slog.Default()
 	}
 	b := &Bus{
-		subscribers: make(map[string][]ports.EventHandlerFunc),
+		subscribers: make(map[string][]*subscriber),
 		logger:      logger,
 		events:      make(chan ports.Event, defaultChannelSize),
 		workers:     defaultWorkerCount,
@@ -62,7 +67,7 @@ func (b *Bus) worker() {
 			b.mu.RUnlock()
 			return
 		}
-		var handlers []ports.EventHandlerFunc
+		var handlers []*subscriber
 		if h, ok := b.subscribers[evt.Topic]; ok {
 			handlers = append(handlers, h...)
 		}
@@ -72,7 +77,7 @@ func (b *Bus) worker() {
 		b.mu.RUnlock()
 
 		for _, h := range handlers {
-			if err := callHandler(h, evt); err != nil {
+			if err := callHandler(h.handle, evt); err != nil {
 				b.handlerErrs.Add(1)
 				b.logger.Warn("eventbus: handler error",
 					slog.String("topic", evt.Topic),
@@ -85,12 +90,12 @@ func (b *Bus) worker() {
 }
 
 func (b *Bus) Publish(_ context.Context, evt ports.Event) error {
+	// Held while sending, which never waits: Close cannot close the channel in between.
 	b.mu.RLock()
+	defer b.mu.RUnlock()
 	if b.closed {
-		b.mu.RUnlock()
 		return ErrBusClosed
 	}
-	b.mu.RUnlock()
 
 	select {
 	case b.events <- evt:
@@ -111,22 +116,22 @@ func (b *Bus) Subscribe(topic string, handler ports.EventHandlerFunc) (func(), e
 	if b.closed {
 		return nil, ErrBusClosed
 	}
-	b.subscribers[topic] = append(b.subscribers[topic], handler)
-	topicCopy := topic
-	handlerIdx := len(b.subscribers[topic]) - 1
+	sub := &subscriber{handle: handler}
+	b.subscribers[topic] = append(b.subscribers[topic], sub)
 	return func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		if handlers, ok := b.subscribers[topicCopy]; ok {
-			b.subscribers[topicCopy] = append(handlers[:handlerIdx], handlers[handlerIdx+1:]...)
-		}
+		b.subscribers[topic] = slices.DeleteFunc(b.subscribers[topic], func(s *subscriber) bool { return s == sub })
 	}, nil
 }
 
 func (b *Bus) Close(_ context.Context) error {
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil
+	}
 	b.closed = true
-	b.mu.Unlock()
 	close(b.events)
 	return nil
 }

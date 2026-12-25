@@ -29,6 +29,7 @@ type IndexWriter struct {
 	post      []postEntry
 	postFile  []*os.File
 	postIndex *bufWriter
+	sorter    postSorter
 
 	inbuf []byte
 	main  *bufWriter
@@ -233,7 +234,7 @@ func (ix *IndexWriter) flushPost() {
 	if ix.Verbose {
 		log.Printf("flush %d entries to %s", len(ix.post), w.Name())
 	}
-	sortPost(ix.post)
+	ix.sorter.sort(ix.post)
 
 	data := (*[npost * 8]byte)(unsafe.Pointer(&ix.post[0]))[:len(ix.post)*8]
 	if n, err := w.Write(data); err != nil || n < len(data) {
@@ -257,7 +258,7 @@ func (ix *IndexWriter) mergePost(out *bufWriter) {
 	for _, f := range ix.postFile {
 		h.addFile(f)
 	}
-	sortPost(ix.post)
+	ix.sorter.sort(ix.post)
 	h.addMem(ix.post)
 
 	npost := 0
@@ -541,14 +542,18 @@ func validUTF8(c1, c2 uint32) bool {
 
 const sortK = 12
 
-var sortTmp []postEntry
-var sortN [1 << sortK]int
+// postSorter holds the working memory of a sort. Each writer has its own: several indexes are built at the same time.
+type postSorter struct {
+	tmp []postEntry
+	n   [1 << sortK]int
+}
 
-func sortPost(post []postEntry) {
-	if len(post) > len(sortTmp) {
-		sortTmp = make([]postEntry, len(post))
+func (s *postSorter) sort(post []postEntry) {
+	if len(post) > len(s.tmp) {
+		s.tmp = make([]postEntry, len(post))
 	}
-	tmp := sortTmp[:len(post)]
+	tmp := s.tmp[:len(post)]
+	sortN := &s.n
 
 	const k = sortK
 	for i := range sortN {
