@@ -15,7 +15,7 @@ Oldest first. Project secret key (`sk_`) only.
 
 <TypeTable
   type={{
-    "limit": { description: <>{"(min 1, max 100)"}</>, type: "integer", default: "50" },
+    "limit": { description: <>{"How many users per page, 1 to 100. (min 1, max 100)"}</>, type: "integer", default: "50" },
     "cursor": { description: <>{"The "}<code>{"next_cursor"}</code>{" of the previous page."}</>, type: "string" },
   }}
 />
@@ -26,7 +26,7 @@ One page of users.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "User[]", typeDescriptionLink: "/docs/api/reference/objects#user", required: true },
+    "data": { description: <>{"The project's users."}</>, type: "User[]", typeDescriptionLink: "/docs/api/reference/objects#user", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -132,8 +132,8 @@ A [UserProfile](/docs/api/reference/objects#userprofile) object.
 
 <TypeTable
   type={{
-    "email": { description: '', type: "string (email)" },
-    "name": { description: <>{"(max length 200)"}</>, type: "string" },
+    "email": { description: <>{"The user's email."}</>, type: "string (email)" },
+    "name": { description: <>{"The user's name, 200 characters at most. (max length 200)"}</>, type: "string" },
     "disabled": { description: <>{"A disabled user is refused on every call."}</>, type: "boolean" },
     "claims": { description: <>{"Facts only your server states, such as a tier or a role. The agent reads them. Replaces the previous ones; at most 1000 bytes of JSON."}</>, type: "object" },
   }}
@@ -205,8 +205,8 @@ Deleted.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
-    "deleted": { description: '', type: "true", required: true },
+    "id": { description: <>{"Your id for the user."}</>, type: "string", required: true },
+    "deleted": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
   }}
 />
 
@@ -259,8 +259,8 @@ Optional.
 
 <TypeTable
   type={{
-    "email": { description: '', type: "string (email)" },
-    "name": { description: <>{"(max length 200)"}</>, type: "string" },
+    "email": { description: <>{"The user's email, saved on the user."}</>, type: "string (email)" },
+    "name": { description: <>{"The user's name, saved on the user, up to 200 characters. (max length 200)"}</>, type: "string" },
     "claims": { description: <>{"Replaces the user's claims. At most 1000 bytes of JSON."}</>, type: "object" },
     "app_url": { description: <>{"Your published app's address. Must be on one of the project's allowed sites."}</>, type: "string" },
   }}
@@ -274,18 +274,18 @@ The sign-in.
   type={{
     "user": { description: <>{"One of your users."}</>, type: "User", typeDescriptionLink: "/docs/api/reference/objects#user", required: true },
     "user.id": { description: <>{"Your own id for this user, the one you name in "}<code>{"Runtime-User"}</code>{" and in "}<code>{"/v1/users/{user}"}</code>{"."}</>, type: "string", required: true },
-    "user.email": { description: '', type: "string" },
-    "user.name": { description: '', type: "string" },
+    "user.email": { description: <>{"The user's email, as you set it."}</>, type: "string" },
+    "user.name": { description: <>{"The user's name, as you set it."}</>, type: "string" },
     "user.disabled": { description: <>{"Disabled users are refused on every call."}</>, type: "boolean", required: true },
-    "user.created_at": { description: '', type: "string (date-time)", required: true },
+    "user.created_at": { description: <>{"When the user was created."}</>, type: "string (date-time)", required: true },
     "user.plan": { description: <>{"Key of their plan among "}<code>{"GET /v1/plans"}</code>{"."}</>, type: "string" },
     "user.plan_until": { description: <>{"When the plan ends."}</>, type: "string (date-time)" },
-    "user.last_seen_at": { description: '', type: "string (date-time)" },
+    "user.last_seen_at": { description: <>{"The last call made as this user."}</>, type: "string (date-time)" },
     "user.claims": { description: <>{"The claims you set on the user, read by the agent's prompt."}</>, type: "object" },
     "user.created": { description: <><code>{"true"}</code>{" when this call created the user."}</>, type: "boolean" },
     "fragment": { description: <><code>{"#signin=<ticket>"}</code>{", to put at the end of your app's address."}</>, type: "string", required: true },
     "url": { description: <>{"The address to open, when "}<code>{"app_url"}</code>{" was given or the project has one."}</>, type: "string" },
-    "expires_at": { description: '', type: "string (date-time)", required: true },
+    "expires_at": { description: <>{"When the link stops working, 2 minutes after it was made. It works once."}</>, type: "string (date-time)", required: true },
   }}
 />
 
@@ -432,8 +432,8 @@ Signed out.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
-    "signed_out": { description: '', type: "true", required: true },
+    "id": { description: <>{"Your id for the user."}</>, type: "string", required: true },
+    "signed_out": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
   }}
 />
 
@@ -482,8 +482,8 @@ Optional.
 
 <TypeTable
   type={{
-    "email": { description: '', type: "string (email)" },
-    "name": { description: <>{"(max length 200)"}</>, type: "string" },
+    "email": { description: <>{"The user's email, saved on the user."}</>, type: "string (email)" },
+    "name": { description: <>{"The user's name, saved on the user, up to 200 characters. (max length 200)"}</>, type: "string" },
     "claims": { description: <>{"Replaces the user's claims. At most 1000 bytes of JSON."}</>, type: "object" },
     "ttl": { description: <>{"Seconds the token lasts. (min 60, max 86400)"}</>, type: "integer", default: "3600" },
     "agents": { description: <>{"Only these agents, among those the project exposes. All of them when absent. (max items 100)"}</>, type: "string[]" },
@@ -499,22 +499,22 @@ The token.
 <TypeTable
   type={{
     "token": { description: <>{"Starts with "}<code>{"eut_"}</code>{"."}</>, type: "string", required: true },
-    "token_type": { description: '', type: "\"Bearer\"", required: true },
-    "expires_in": { description: '', type: "integer", required: true },
-    "expires_at": { description: '', type: "string (date-time)", required: true },
+    "token_type": { description: <>{"Always "}<code>{"Bearer"}</code>{"."}</>, type: "\"Bearer\"", required: true },
+    "expires_in": { description: <>{"Seconds until it stops working."}</>, type: "integer", required: true },
+    "expires_at": { description: <>{"When the token stops working."}</>, type: "string (date-time)", required: true },
     "user": { description: <>{"One of your users."}</>, type: "User", typeDescriptionLink: "/docs/api/reference/objects#user", required: true },
     "user.id": { description: <>{"Your own id for this user, the one you name in "}<code>{"Runtime-User"}</code>{" and in "}<code>{"/v1/users/{user}"}</code>{"."}</>, type: "string", required: true },
-    "user.email": { description: '', type: "string" },
-    "user.name": { description: '', type: "string" },
+    "user.email": { description: <>{"The user's email, as you set it."}</>, type: "string" },
+    "user.name": { description: <>{"The user's name, as you set it."}</>, type: "string" },
     "user.disabled": { description: <>{"Disabled users are refused on every call."}</>, type: "boolean", required: true },
-    "user.created_at": { description: '', type: "string (date-time)", required: true },
+    "user.created_at": { description: <>{"When the user was created."}</>, type: "string (date-time)", required: true },
     "user.plan": { description: <>{"Key of their plan among "}<code>{"GET /v1/plans"}</code>{"."}</>, type: "string" },
     "user.plan_until": { description: <>{"When the plan ends."}</>, type: "string (date-time)" },
-    "user.last_seen_at": { description: '', type: "string (date-time)" },
+    "user.last_seen_at": { description: <>{"The last call made as this user."}</>, type: "string (date-time)" },
     "user.claims": { description: <>{"The claims you set on the user, read by the agent's prompt."}</>, type: "object" },
     "user.created": { description: <><code>{"true"}</code>{" when this call created the user."}</>, type: "boolean" },
     "agents": { description: <>{"When "}<code>{"agents"}</code>{" was sent, the agents the token reaches."}</>, type: "string[]" },
-    "allow_workdir": { description: '', type: "boolean" },
+    "allow_workdir": { description: <>{"Present and "}<code>{"true"}</code>{" when the token may set "}<code>{"workdir"}</code>{"."}</>, type: "boolean" },
   }}
 />
 
@@ -634,7 +634,7 @@ The plans.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "Plan[]", typeDescriptionLink: "/docs/api/reference/objects#plan", required: true },
+    "data": { description: <>{"The project's plans, by "}<code>{"position"}</code>{"."}</>, type: "Plan[]", typeDescriptionLink: "/docs/api/reference/objects#plan", required: true },
   }}
 />
 
@@ -704,10 +704,10 @@ A project holds 20 plans at most.
 
 <TypeTable
   type={{
-    "name": { description: <>{"(min length 1, max length 80)"}</>, type: "string", required: true },
+    "name": { description: <>{"The plan's name, 1 to 80 characters. (min length 1, max length 80)"}</>, type: "string", required: true },
     "is_default": { description: <>{"New users get the default plan. Mark another plan to change it; unmarking does nothing."}</>, type: "boolean" },
     "position": { description: <>{"Order in lists."}</>, type: "integer" },
-    "limits": { description: <>{"(max items 30)"}</>, type: "PlanLimit[]", typeDescriptionLink: "/docs/api/reference/objects#planlimit" },
+    "limits": { description: <>{"What a user on this plan may use per period, up to 30. Replaces the previous ones. (max items 30)"}</>, type: "PlanLimit[]", typeDescriptionLink: "/docs/api/reference/objects#planlimit" },
     "features": { description: <>{"Your own values, given back in "}<code>{"/v1/me"}</code>{" and to the agent. (max keys 50)"}</>, type: "object" },
   }}
 />

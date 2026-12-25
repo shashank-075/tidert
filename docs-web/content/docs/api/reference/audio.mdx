@@ -19,7 +19,7 @@ server has no transcription.
   type={{
     "name": { description: <>{"With raw bytes, a file name."}</>, type: "string" },
     "language": { description: <>{"With raw bytes, the language spoken, such as "}<code>{"fr"}</code>{"."}</>, type: "string" },
-    "agent": { description: <>{"With raw bytes, the agent the speech is for; its settings choose the model."}</>, type: "string" },
+    "agent": { description: <>{"With raw bytes, the agent the speech is for. Its usage is counted to it. The model is the server's, set in "}<code>{"voice.stt_model"}</code>{"."}</>, type: "string" },
   }}
 />
 
@@ -27,10 +27,10 @@ server has no transcription.
 
 <TypeTable
   type={{
-    "file": { description: '', type: "binary" },
+    "file": { description: <>{"The audio file."}</>, type: "binary" },
     "audio": { description: <>{"The same as "}<code>{"file"}</code>{"."}</>, type: "binary" },
-    "language": { description: '', type: "string" },
-    "agent": { description: '', type: "string" },
+    "language": { description: <>{"The language spoken, such as "}<code>{"fr"}</code>{"."}</>, type: "string" },
+    "agent": { description: <>{"The agent the speech is for. Its usage is counted to it. The model is the server's, set in "}<code>{"voice.stt_model"}</code>{"."}</>, type: "string" },
   }}
 />
 
@@ -44,7 +44,7 @@ The text.
 
 <TypeTable
   type={{
-    "text": { description: '', type: "string", required: true },
+    "text": { description: <>{"What was said, as text."}</>, type: "string", required: true },
     "language": { description: <>{"The language that was given."}</>, type: "string" },
   }}
 />

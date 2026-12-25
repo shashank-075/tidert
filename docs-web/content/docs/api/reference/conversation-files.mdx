@@ -23,7 +23,7 @@ The files in the conversation's workspace, whose path contains `q`. `data` and `
 
 <TypeTable
   type={{
-    "q": { description: <>{"(max length 200)"}</>, type: "string" },
+    "q": { description: <>{"Keeps the files whose path holds this text, case ignored, up to 200 characters. (max length 200)"}</>, type: "string" },
   }}
 />
 
@@ -41,16 +41,16 @@ The files.
 
 <TypeTable
   type={{
-    "conversation": { description: '', type: "string", required: true },
-    "data": { description: '', type: "WorkspaceFile[]", typeDescriptionLink: "/docs/api/reference/objects#workspacefile", required: true },
+    "conversation": { description: <>{"The conversation's id."}</>, type: "string", required: true },
+    "data": { description: <>{"The files in the conversation folder."}</>, type: "WorkspaceFile[]", typeDescriptionLink: "/docs/api/reference/objects#workspacefile", required: true },
     "files": { description: <>{"The same list as "}<code>{"data"}</code>{", kept for older clients."}</>, type: "WorkspaceFile[]", typeDescriptionLink: "/docs/api/reference/objects#workspacefile", required: true },
     "truncated": { description: <>{"More files match than the list holds."}</>, type: "boolean", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
     "git": { description: <>{"The Git repository the folder is in."}</>, type: "WorkspaceGit", typeDescriptionLink: "/docs/api/reference/objects#workspacegit" },
-    "git.is_repo": { description: '', type: "boolean", required: true },
-    "git.branch": { description: '', type: "string" },
+    "git.is_repo": { description: <>{"Whether the folder is inside a Git repository."}</>, type: "boolean", required: true },
+    "git.branch": { description: <>{"The branch checked out, or "}<code>{"HEAD"}</code>{" when "}<code>{"detached"}</code>{"."}</>, type: "string" },
     "git.head": { description: <>{"The commit checked out."}</>, type: "string" },
-    "git.detached": { description: '', type: "boolean" },
+    "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
     "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
   }}
 />
@@ -139,10 +139,10 @@ The file.
 
 <TypeTable
   type={{
-    "path": { description: '', type: "string", required: true },
-    "size": { description: '', type: "integer", required: true },
-    "type": { description: '', type: "string", required: true },
-    "content": { description: '', type: "string", required: true },
+    "path": { description: <>{"The file's path, relative to the conversation folder."}</>, type: "string", required: true },
+    "size": { description: <>{"The file's size in bytes."}</>, type: "integer", required: true },
+    "type": { description: <>{"The file's media type, guessed from its name."}</>, type: "string", required: true },
+    "content": { description: <>{"The file's text."}</>, type: "string", required: true },
   }}
 />
 
@@ -218,7 +218,7 @@ without a workspace.
 
 <TypeTable
   type={{
-    "content": { description: <>{"(max length 204800)"}</>, type: "string", required: true },
+    "content": { description: <>{"The file's whole new text. (max length 204800)"}</>, type: "string", required: true },
   }}
 />
 
@@ -404,14 +404,14 @@ The revisions, oldest first.
 
 <TypeTable
   type={{
-    "path": { description: '', type: "string", required: true },
-    "data": { description: '', type: "object[]", required: true },
+    "path": { description: <>{"The file's path."}</>, type: "string", required: true },
+    "data": { description: <>{"The revisions, oldest first."}</>, type: "object[]", required: true },
     "data[].revision": { description: <>{"Counted from 1."}</>, type: "integer", required: true },
-    "data[].message": { description: '', type: "string", required: true },
-    "data[].additions": { description: '', type: "integer", required: true },
-    "data[].deletions": { description: '', type: "integer", required: true },
-    "data[].approved_at": { description: '', type: "string (date-time)" },
-    "data[].size": { description: '', type: "integer" },
+    "data[].message": { description: <>{"The revision's commit message."}</>, type: "string", required: true },
+    "data[].additions": { description: <>{"Lines added since the revision before."}</>, type: "integer", required: true },
+    "data[].deletions": { description: <>{"Lines removed since the revision before."}</>, type: "integer", required: true },
+    "data[].approved_at": { description: <>{"When the revision was made."}</>, type: "string (date-time)" },
+    "data[].size": { description: <>{"The file's size in bytes at that revision. Absent when the file was empty or gone."}</>, type: "integer" },
   }}
 />
 
@@ -497,7 +497,7 @@ A link anyone can open, for a while, to download the file. Works for any file, b
 
 <TypeTable
   type={{
-    "path": { description: '', type: "string", required: true },
+    "path": { description: <>{"The file's path, relative to the conversation folder."}</>, type: "string", required: true },
   }}
 />
 
@@ -507,9 +507,9 @@ The link.
 
 <TypeTable
   type={{
-    "path": { description: '', type: "string", required: true },
-    "size": { description: '', type: "integer", required: true },
-    "type": { description: '', type: "string", required: true },
+    "path": { description: <>{"The file's path."}</>, type: "string", required: true },
+    "size": { description: <>{"The file's size in bytes."}</>, type: "integer", required: true },
+    "type": { description: <>{"The file's media type, guessed from its name."}</>, type: "string", required: true },
     "url": { description: <>{"A path on this runtime, signed, that downloads the file without a key. Put the runtime's address before it."}</>, type: "string", required: true },
     "expires_in": { description: <>{"Seconds the link works."}</>, type: "integer", required: true },
   }}
@@ -576,7 +576,7 @@ const data = await res.json();
 
 <TypeTable
   type={{
-    "op": { description: '', type: "\"delete\" | \"move\"", required: true },
+    "op": { description: <><code>{"delete"}</code>{" removes "}<code>{"path"}</code>{". "}<code>{"move"}</code>{" moves it to "}<code>{"to"}</code>{"."}</>, type: "\"delete\" | \"move\"", required: true },
     "path": { description: <>{"Relative to the workspace."}</>, type: "string", required: true },
     "to": { description: <>{"With "}<code>{"move"}</code>{", where to, relative to the workspace."}</>, type: "string" },
   }}
@@ -588,8 +588,8 @@ Done.
 
 <TypeTable
   type={{
-    "op": { description: '', type: "\"delete\" | \"move\"", required: true },
-    "path": { description: '', type: "string", required: true },
+    "op": { description: <>{"The operation done."}</>, type: "\"delete\" | \"move\"", required: true },
+    "path": { description: <>{"The file's path."}</>, type: "string", required: true },
     "to": { description: <>{"With "}<code>{"move"}</code>{"."}</>, type: "string" },
     "deleted": { description: <>{"With "}<code>{"delete"}</code>{"."}</>, type: "true" },
   }}
@@ -663,9 +663,9 @@ const data = await res.json();
 
 <TypeTable
   type={{
-    "action": { description: '', type: "\"approve\" | \"accept\" | \"reject\" | \"commit\" | \"revert\"", required: true },
+    "action": { description: <><code>{"approve"}</code>{" (or "}<code>{"accept"}</code>{") keeps the pending changes and records a revision. "}<code>{"reject"}</code>{" undoes them. "}<code>{"commit"}</code>{" records the staged changes. "}<code>{"revert"}</code>{" brings one file back to a "}<code>{"revision"}</code>{"."}</>, type: "\"approve\" | \"accept\" | \"reject\" | \"commit\" | \"revert\"", required: true },
     "path": { description: <>{"One file; added to "}<code>{"paths"}</code>{". The one file of "}<code>{"revert"}</code>{"."}</>, type: "string" },
-    "paths": { description: '', type: "string[]" },
+    "paths": { description: <>{"The files to act on, relative to the conversation folder. With "}<code>{"approve"}</code>{", none means every pending change."}</>, type: "string[]" },
     "message": { description: <>{"The commit message for "}<code>{"approve"}</code>{" and "}<code>{"commit"}</code>{"."}</>, type: "string" },
     "revision": { description: <>{"With "}<code>{"revert"}</code>{". (min 1)"}</>, type: "integer" },
     "all": { description: <>{"With "}<code>{"reject"}</code>{" and no "}<code>{"paths"}</code>{", undo every pending change."}</>, type: "boolean" },
@@ -678,10 +678,10 @@ Done.
 
 <TypeTable
   type={{
-    "approved": { description: '', type: "integer | \"all\"" },
-    "rejected": { description: '', type: "integer" },
-    "reverted": { description: '', type: "integer" },
-    "sha": { description: '', type: "string" },
+    "approved": { description: <>{"With "}<code>{"approve"}</code>{": how many files were approved, "}<code>{"all"}</code>{" when no "}<code>{"paths"}</code>{" were given, "}<code>{"0"}</code>{" when there was nothing to approve."}</>, type: "integer | \"all\"" },
+    "rejected": { description: <>{"With "}<code>{"reject"}</code>{": how many files were undone."}</>, type: "integer" },
+    "reverted": { description: <>{"With "}<code>{"revert"}</code>{": the revision the file was brought back to."}</>, type: "integer" },
+    "sha": { description: <>{"With "}<code>{"approve"}</code>{" and "}<code>{"commit"}</code>{": the id of the revision recorded."}</>, type: "string" },
   }}
 />
 

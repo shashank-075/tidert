@@ -45,7 +45,7 @@ func (d *Daemon) v1PatchConversation(w http.ResponseWriter, r *http.Request) {
 			v1Invalid(w, r, "title", "1 to 200 characters")
 			return
 		}
-		x := d.v1Call(r, http.MethodPatch, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid, nil, map[string]any{"title": t})
+		x := d.v1Call(r, http.MethodPatch, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid), nil, map[string]any{"title": t})
 		if x.Status >= 300 {
 			v1Relay(w, r, x)
 			return
@@ -89,7 +89,7 @@ func (d *Daemon) v1PatchConversation(w http.ResponseWriter, r *http.Request) {
 		rctx.URLParams.Add("app_id", agent)
 		rctx.URLParams.Add("session_id", sid)
 		mctx := context.WithValue(withUserID(r.Context(), v1Caller(p)), chi.RouteCtxKey, rctx)
-		mreq := httptest.NewRequest(http.MethodPut, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/model", bytes.NewReader(rawBody)).WithContext(mctx)
+		mreq := httptest.NewRequest(http.MethodPut, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid)+"/model", bytes.NewReader(rawBody)).WithContext(mctx)
 		mrec := httptest.NewRecorder()
 		d.putSessionModel(mrec, mreq)
 		if mrec.Code >= 300 {
@@ -145,7 +145,7 @@ func (d *Daemon) v1DeleteQueueEntry(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "entry", "a queue entry id")
 		return
 	}
-	x := d.v1Call(r, http.MethodDelete, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/queue/"+url.PathEscape(entry), nil, nil)
+	x := d.v1Call(r, http.MethodDelete, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid)+"/queue/"+url.PathEscape(entry), nil, nil)
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return
@@ -165,7 +165,7 @@ func (d *Daemon) v1CompactConversation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute))
-	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/compact", nil, map[string]any{})
+	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid)+"/compact", nil, map[string]any{})
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return
@@ -199,7 +199,7 @@ func (d *Daemon) v1ForkConversation(w http.ResponseWriter, r *http.Request) {
 	if req.BeforeSeq > 0 {
 		q.Set("before_seq", strconv.FormatUint(req.BeforeSeq, 10))
 	}
-	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/fork", q, map[string]any{})
+	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid)+"/fork", q, map[string]any{})
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return
@@ -245,7 +245,7 @@ func (d *Daemon) v1ExportConversation(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "format", "markdown, json or events")
 		return
 	}
-	x := d.v1Call(r, http.MethodGet, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/export", url.Values{"format": {format}}, nil)
+	x := d.v1Call(r, http.MethodGet, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid)+"/export", url.Values{"format": {format}}, nil)
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return
@@ -312,7 +312,7 @@ func (d *Daemon) v1CancelTask(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "task", "a task id")
 		return
 	}
-	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/tasks/"+url.PathEscape(taskID)+"/cancel", nil, map[string]any{})
+	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid)+"/tasks/"+url.PathEscape(taskID)+"/cancel", nil, map[string]any{})
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return
@@ -491,7 +491,7 @@ func (d *Daemon) v1OpenVoice(w http.ResponseWriter, r *http.Request) {
 	if body == nil {
 		body = map[string]any{}
 	}
-	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/voice/room", nil, body)
+	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid)+"/voice/room", nil, body)
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return

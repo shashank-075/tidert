@@ -31,10 +31,10 @@ The counts and the calls.
 
 <TypeTable
   type={{
-    "mode": { description: '', type: "\"recorded\" | \"live\"", required: true },
+    "mode": { description: <><code>{"recorded"}</code>{": tools answer from the recording. "}<code>{"live"}</code>{": they run for real."}</>, type: "\"recorded\" | \"live\"", required: true },
     "matches": { description: <>{"Calls by how they were answered: "}<code>{"exact"}</code>{", "}<code>{"repeat"}</code>{", "}<code>{"diverged"}</code>{", "}<code>{"not_recorded"}</code>{", "}<code>{"live"}</code>{"."}</>, type: "map<string, integer>", required: true },
     "verdicts": { description: <>{"In "}<code>{"live"}</code>{" mode, calls by verdict: "}<code>{"both_completed"}</code>{", "}<code>{"fixed"}</code>{", "}<code>{"broke"}</code>{", "}<code>{"still_failing"}</code>{", "}<code>{"new_call"}</code>{", "}<code>{"not_called"}</code>{"."}</>, type: "map<string, integer>", required: true },
-    "calls": { description: '', type: "ReplayComparison[]", typeDescriptionLink: "/docs/api/reference/objects#replaycomparison", required: true },
+    "calls": { description: <>{"Each tool call of the replay so far, beside the original one."}</>, type: "ReplayComparison[]", typeDescriptionLink: "/docs/api/reference/objects#replaycomparison", required: true },
   }}
 />
 
@@ -117,9 +117,9 @@ The recording loaded.
 
 <TypeTable
   type={{
-    "conversation": { description: '', type: "string", required: true },
-    "mode": { description: '', type: "\"recorded\" | \"live\"", required: true },
-    "tool_calls": { description: '', type: "integer", required: true },
+    "conversation": { description: <>{"The conversation's id."}</>, type: "string", required: true },
+    "mode": { description: <><code>{"recorded"}</code>{": tools answer from the recording. "}<code>{"live"}</code>{": they run for real."}</>, type: "\"recorded\" | \"live\"", required: true },
+    "tool_calls": { description: <>{"How many finished tool calls the recording holds."}</>, type: "integer", required: true },
     "tools": { description: <>{"Calls by tool name."}</>, type: "map<string, integer>", required: true },
     "errored": { description: <>{"Recorded calls that failed."}</>, type: "integer", required: true },
   }}
@@ -254,10 +254,10 @@ The history written.
 
 <TypeTable
   type={{
-    "conversation": { description: '', type: "string", required: true },
+    "conversation": { description: <>{"The conversation's id."}</>, type: "string", required: true },
     "messages": { description: <>{"Messages given, "}<code>{"before - 1"}</code>{"."}</>, type: "integer", required: true },
-    "events": { description: '', type: "integer", required: true },
-    "from_message": { description: '', type: "integer", required: true },
+    "events": { description: <>{"How many events of the original were kept."}</>, type: "integer", required: true },
+    "from_message": { description: <>{"The original's message the replay takes up at, the "}<code>{"before"}</code>{" sent."}</>, type: "integer", required: true },
   }}
 />
 

@@ -33,7 +33,7 @@ The skills, without their instructions.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "Skill[]", typeDescriptionLink: "/docs/api/reference/objects#skill", required: true },
+    "data": { description: <>{"The user's skills for this agent."}</>, type: "Skill[]", typeDescriptionLink: "/docs/api/reference/objects#skill", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -261,8 +261,8 @@ Deleted.
 
 <TypeTable
   type={{
-    "name": { description: '', type: "string", required: true },
-    "deleted": { description: '', type: "true", required: true },
+    "name": { description: <>{"The skill's name."}</>, type: "string", required: true },
+    "deleted": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
   }}
 />
 
@@ -326,7 +326,7 @@ The snippets.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "Snippet[]", typeDescriptionLink: "/docs/api/reference/objects#snippet", required: true },
+    "data": { description: <>{"The user's snippets for this agent."}</>, type: "Snippet[]", typeDescriptionLink: "/docs/api/reference/objects#snippet", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -383,10 +383,10 @@ Creates the snippet under this id (`201`) or replaces it (`200`).
 
 <TypeTable
   type={{
-    "title": { description: <>{"(min length 1, max length 200)"}</>, type: "string", required: true },
+    "title": { description: <>{"The snippet's title. Required. (min length 1, max length 200)"}</>, type: "string", required: true },
     "body": { description: <>{"The text the snippet sends. (min length 1)"}</>, type: "string", required: true },
-    "emoji": { description: <>{"(max length 16)"}</>, type: "string" },
-    "tags": { description: '', type: "string[]" },
+    "emoji": { description: <>{"An emoji to show next to it. Empty or absent for none. (max length 16)"}</>, type: "string" },
+    "tags": { description: <>{"Words to sort or find it by. Replaces the previous ones."}</>, type: "string[]" },
   }}
 />
 
@@ -457,8 +457,8 @@ Deleted.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
-    "deleted": { description: '', type: "true", required: true },
+    "id": { description: <>{"The id given in the path."}</>, type: "string", required: true },
+    "deleted": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
   }}
 />
 

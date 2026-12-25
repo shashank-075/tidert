@@ -33,7 +33,7 @@ and its name in `?name=`.
 
 <TypeTable
   type={{
-    "file": { description: '', type: "binary", required: true },
+    "file": { description: <>{"The file's bytes."}</>, type: "binary", required: true },
   }}
 />
 
@@ -83,7 +83,7 @@ that holds it, or pass a `grant` from a link the agent shared.
 
 <TypeTable
   type={{
-    "hash": { description: '', type: "string", required: true },
+    "hash": { description: <>{"The "}<code>{"hash"}</code>{" that "}<code>{"POST /v1/files"}</code>{" returned."}</>, type: "string", required: true },
   }}
 />
 

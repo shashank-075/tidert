@@ -33,7 +33,7 @@ The connectors, by id.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "Connector[]", typeDescriptionLink: "/docs/api/reference/objects#connector", required: true },
+    "data": { description: <>{"The connectors each user must connect, sorted by "}<code>{"id"}</code>{"."}</>, type: "Connector[]", typeDescriptionLink: "/docs/api/reference/objects#connector", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -108,9 +108,9 @@ Disconnected.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
-    "status": { description: '', type: "\"disconnected\"", required: true },
-    "deleted": { description: '', type: "true", required: true },
+    "id": { description: <>{"The connector's id."}</>, type: "string", required: true },
+    "status": { description: <>{"Always "}<code>{"disconnected"}</code>{"."}</>, type: "\"disconnected\"", required: true },
+    "deleted": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
   }}
 />
 
@@ -181,12 +181,12 @@ Optional.
 
 <TypeTable
   type={{
-    "access_token": { description: '', type: "string" },
-    "refresh_token": { description: '', type: "string" },
-    "token_type": { description: '', type: "string" },
+    "access_token": { description: <>{"The user's token for the service. Required for a "}<code>{"token_deposit"}</code>{" connector. Without it, an "}<code>{"oauth2"}</code>{" connector starts a sign-in."}</>, type: "string" },
+    "refresh_token": { description: <>{"The token that gets a new "}<code>{"access_token"}</code>{" once it expires."}</>, type: "string" },
+    "token_type": { description: <>{"The token's type, such as "}<code>{"Bearer"}</code>{"."}</>, type: "string" },
     "expires_at": { description: <>{"Unix time in seconds."}</>, type: "integer" },
     "expires_in": { description: <>{"Seconds from now, when "}<code>{"expires_at"}</code>{" is absent."}</>, type: "integer" },
-    "scope": { description: '', type: "string" },
+    "scope": { description: <>{"The permissions the token grants, as the service names them."}</>, type: "string" },
   }}
 />
 
@@ -196,10 +196,10 @@ Optional.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
-    "status": { description: '', type: "\"connected\" | \"pending\"", required: true },
+    "id": { description: <>{"The connector's id."}</>, type: "string", required: true },
+    "status": { description: <><code>{"connected"}</code>{": the token was deposited. "}<code>{"pending"}</code>{": open "}<code>{"authorize_url"}</code>{" so the user signs in."}</>, type: "\"connected\" | \"pending\"", required: true },
     "authorize_url": { description: <>{"With "}<code>{"pending"}</code>{", the service's sign-in page to open for the user."}</>, type: "string" },
-    "state": { description: '', type: "string" },
+    "state": { description: <>{"With "}<code>{"pending"}</code>{": the sign-in's state, also set in a cookie, that the service sends back."}</>, type: "string" },
     "expires_in": { description: <>{"Seconds "}<code>{"authorize_url"}</code>{" stays valid."}</>, type: "integer" },
   }}
 />

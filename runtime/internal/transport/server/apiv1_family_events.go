@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
 )
@@ -63,12 +62,7 @@ func v1FamilySenderOpts(w io.Writer, root string, folder func(string) string, si
 		if !v1DecorateEventData(kind, data, folder(ev.SessionID), showInternal) {
 			return false
 		}
-		data["seq"] = ev.Seq
-		data["conversation"] = v1PublicID(ev.SessionID)
-		data["path"] = v1RunPath(root, ev.SessionID)
-		if ev.TsUnixNano > 0 {
-			data["at"] = ev.Time().Format(time.RFC3339Nano)
-		}
+		v1FamilyEnvelope(data, ev, root)
 		raw, err := json.Marshal(data)
 		if err != nil {
 			return false

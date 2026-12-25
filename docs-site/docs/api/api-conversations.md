@@ -354,10 +354,14 @@ Download it with `GET /v1/files/{hash}?conversation={id}`.
 
 ## Sub-agents
 
-An agent can delegate parallel tasks to sub-agents. Each sub-agent run owns a
-conversation whose ID starts with `sub_`. `GET /v1/conversations/{id}/agents`
-lists the runs in the order they started (`limit` 1 to 200, 50 by default;
-`cursor` = `next_cursor`):
+An agent can hand a task to a sub-agent. Each run of a sub-agent has its own
+conversation, whose id starts with `sub_`. You follow that conversation exactly
+like a main one: read its messages, follow its events, answer its questions.
+
+### List the runs
+
+`GET /v1/conversations/{id}/agents` lists the runs of a conversation in the
+order they started (`limit` 1 to 200, 50 by default; `cursor` = `next_cursor`):
 
 ```bash
 curl https://agents.example.com/v1/conversations/34428ad3-.../agents \
@@ -388,15 +392,81 @@ curl https://agents.example.com/v1/conversations/34428ad3-.../agents \
 `status` is `queued`, `running`, `completed`, `failed`, or `cancelled`.
 `ended_at` and `result` appear once the run ends, `error` when it failed,
 `current_tool` while it runs a tool, and `parent_run` for a sub-agent started
-by another sub-agent. You can
-read a `sub_` conversation, inspect its `?include=parts` messages, approve its
-actions, or `POST /v1/conversations/{sub_id}/cancel` to stop that sub-agent
-alone. Sending new user messages to or deleting a `sub_` conversation directly
-returns `409 subagent_conversation`.
+by another sub-agent.
 
-With `agents=all` (on `/events` or alongside `stream: true`), sub-agent events
-arrive inline on the parent stream with `conversation` (the `sub_` ID) and
-`path` (the chain of run IDs from the parent down to that sub-agent).
+### Know when a run starts
+
+The parent's stream says when a run starts, moves on and ends, with
+`agent.started`, `agent.progress` and `agent.ended`. Each of them carries:
+
+| Field | What it is |
+| --- | --- |
+| `run` | The run's id, such as `writer#3fa9c1d2e4`. |
+| `child_conversation` | The run's own `sub_` conversation. The same on every stream. |
+| `child_agent` | The sub-agent's id. The same on every stream. |
+| `conversation` | On the parent's own stream, the run's `sub_` conversation. On the family stream and on `GET /v1/events`, the conversation the event belongs to: the parent's. |
+| `agent` | On `GET /v1/events`, the parent's agent. On the other streams, the sub-agent. |
+
+Read `child_conversation` and `child_agent`: they never change with the
+stream.
+
+### Follow a run like a main conversation
+
+Use the `sub_` id in place of a conversation id. Every route that reads works
+the same way:
+
+- `GET /v1/conversations/{sub_id}`: its `status`, `pending_approvals`, `todos`
+  and the rest.
+- `GET /v1/conversations/{sub_id}/messages?include=parts`: its messages, tool
+  calls and cards.
+- `GET /v1/conversations/{sub_id}/events`: its live events.
+- `GET /v1/conversations/{sub_id}/export`, `/files`, `/context`, `/memory`,
+  `/tasks`, `/queue`: as for any conversation.
+
+There are three ways to follow a run's events. Pick one:
+
+| Stream | What you get |
+| --- | --- |
+| `GET /v1/conversations/{sub_id}/events` | The run's events only. |
+| `GET /v1/conversations/{id}/events?agents=all` (or `agents: "all"` with `stream: true`) | The parent's events and those of every run under it, on one stream. Each event has `conversation` (the conversation it belongs to) and `path` (the run ids from the parent down to it). |
+| `GET /v1/events` | Every conversation of the user. Each event has `conversation`, `agent`, and `parent` for a run. |
+
+### Answer a run's questions
+
+A sub-agent asks its questions in its own conversation. The question arrives
+as `approval.requested` on all three streams above. On the family stream and on
+`GET /v1/events`, its `conversation` is the run's `sub_` id.
+
+Answer it on the run's conversation, as you would on a main one:
+
+```bash
+curl -X POST https://agents.example.com/v1/conversations/sub_MzQ0Mjhh.../approvals/ap-42 \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"decision": "approve"}'
+```
+
+The run's question is in the run's `pending_approvals`, not in the parent's.
+A client that reads only the parent's `pending_approvals`, or follows only the
+parent's own stream without `agents=all`, does not see it. Follow the family
+stream, `GET /v1/events`, or the run's own conversation.
+
+### Stop a run
+
+`POST /v1/conversations/{sub_id}/cancel` stops that run alone.
+
+### What a run refuses
+
+The parent drives the run, so these routes answer `409 subagent_conversation`
+on a `sub_` conversation. Use the parent instead:
+
+| Route | Why |
+| --- | --- |
+| `POST /v1/conversations/{sub_id}/messages` | Only the parent gives a run its work. |
+| `PATCH /v1/conversations/{sub_id}` | Change the parent. |
+| `DELETE /v1/conversations/{sub_id}` | Deleting the parent deletes its runs. |
+| `PUT .../files/content`, `POST .../files/ops`, `POST .../files/review` | Change files through the parent. |
+| `POST .../fork`, `POST .../compact`, `POST .../voice` | Fork, compact or talk to the parent. |
 
 ## Queue, compaction, branching, export, and memory
 

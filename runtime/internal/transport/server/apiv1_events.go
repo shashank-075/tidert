@@ -553,10 +553,7 @@ func v1EventSenderOpts(w io.Writer, sid, folder string, since uint64, settled, s
 		if !v1DecorateEventData(kind, data, folder, showInternal) {
 			return false
 		}
-		data["seq"] = ev.Seq
-		if ev.TsUnixNano > 0 {
-			data["at"] = ev.Time().Format(time.RFC3339Nano)
-		}
+		v1ConversationEnvelope(data, ev)
 		raw, err := json.Marshal(data)
 		if err != nil {
 			return false

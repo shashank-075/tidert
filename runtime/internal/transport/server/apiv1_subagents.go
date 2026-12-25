@@ -112,9 +112,10 @@ func v1AgentEvent(view sessionstore.Event) (string, map[string]any, bool) {
 	if a == nil || a.RunID == "" {
 		return "", nil, false
 	}
-	out := map[string]any{"run": a.RunID, "agent": a.Kind}
+	out := map[string]any{"run": a.RunID, "agent": a.Kind, "child_agent": a.Kind}
 	if a.ChildSessionID != "" {
 		out["conversation"] = v1PublicID(a.ChildSessionID)
+		out["child_conversation"] = v1PublicID(a.ChildSessionID)
 	}
 	if a.ParentRunID != "" {
 		out["parent_run"] = a.ParentRunID

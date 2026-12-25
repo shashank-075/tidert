@@ -33,7 +33,7 @@ The agents.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "Agent[]", typeDescriptionLink: "/docs/api/reference/objects#agent", required: true },
+    "data": { description: <>{"The agents this key may use."}</>, type: "Agent[]", typeDescriptionLink: "/docs/api/reference/objects#agent", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -81,7 +81,7 @@ Case and accents are ignored. `409 agent_ambiguous` with `candidates` when sever
 
 <TypeTable
   type={{
-    "name": { description: <>{"(min length 1, max length 200)"}</>, type: "string", required: true },
+    "name": { description: <>{"The agent's name, 1 to 200 characters. Case, accents and repeated spaces do not count. (min length 1, max length 200)"}</>, type: "string", required: true },
   }}
 />
 
@@ -243,10 +243,10 @@ The pages, in the order the app lists them.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "object[]", required: true },
-    "data[].id": { description: '', type: "string", required: true },
-    "data[].title": { description: '', type: "string", required: true },
-    "data[].section": { description: '', type: "string" },
+    "data": { description: <>{"The agent's pages, in the order its author gave."}</>, type: "object[]", required: true },
+    "data[].id": { description: <>{"The page's id, used in "}<code>{"GET /v1/agents/{agent}/docs/{page}"}</code>{"."}</>, type: "string", required: true },
+    "data[].title": { description: <>{"The page's title, or its id when it has none."}</>, type: "string", required: true },
+    "data[].section": { description: <>{"The section the page belongs to. Absent when none."}</>, type: "string" },
     "default_page": { description: <>{"The page to open first. Empty when the agent has no pages."}</>, type: "string", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
@@ -298,7 +298,7 @@ const data = await res.json();
 <TypeTable
   type={{
     "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
-    "page": { description: '', type: "string", required: true },
+    "page": { description: <>{"A page's "}<code>{"id"}</code>{" from "}<code>{"GET /v1/agents/{agent}/docs"}</code>{"."}</>, type: "string", required: true },
   }}
 />
 
@@ -316,9 +316,9 @@ The page.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
-    "title": { description: '', type: "string", required: true },
-    "markdown": { description: '', type: "string", required: true },
+    "id": { description: <>{"The page's id."}</>, type: "string", required: true },
+    "title": { description: <>{"The page's title, or its id when it has none."}</>, type: "string", required: true },
+    "markdown": { description: <>{"The page, in Markdown."}</>, type: "string", required: true },
   }}
 />
 
@@ -366,7 +366,7 @@ Runs one of the agent's functions marked for screens, with no model involved, an
 <TypeTable
   type={{
     "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
-    "function": { description: <>{"(max length 128)"}</>, type: "string", required: true },
+    "function": { description: <>{"The function's name, as the agent declares it. (max length 128)"}</>, type: "string", required: true },
   }}
 />
 
@@ -508,7 +508,7 @@ conversations answers `422 not_one_shot`. Counts as a message in the user's plan
 
 <TypeTable
   type={{
-    "input": { description: <>{"(min length 1, max length 100000)"}</>, type: "string", required: true },
+    "input": { description: <>{"What the agent works on, 1 to 100000 characters. (min length 1, max length 100000)"}</>, type: "string", required: true },
     "timeout_seconds": { description: <>{"Give up after this many seconds ("}<code>{"504 timeout"}</code>{"). "}<code>{"0"}</code>{" or absent waits up to 15 minutes. (min 0, max 300)"}</>, type: "number" },
   }}
 />
@@ -519,9 +519,9 @@ The output.
 
 <TypeTable
   type={{
-    "agent": { description: '', type: "string", required: true },
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
     "output": { description: <>{"The agent's answer. Parsed JSON when the agent answers JSON, its text otherwise."}</>, type: "any", required: true },
-    "duration_ms": { description: '', type: "integer", required: true },
+    "duration_ms": { description: <>{"How long the call took, in milliseconds."}</>, type: "integer", required: true },
   }}
 />
 

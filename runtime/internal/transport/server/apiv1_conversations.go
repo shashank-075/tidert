@@ -1095,7 +1095,7 @@ func (d *Daemon) v1DeleteConversation(w http.ResponseWriter, r *http.Request) {
 	if !ok || v1RefuseRun(w, r, sid, "delete") {
 		return
 	}
-	x := d.v1Call(r, http.MethodDelete, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid, nil, nil)
+	x := d.v1Call(r, http.MethodDelete, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid), nil, nil)
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return
@@ -1163,7 +1163,7 @@ func (d *Daemon) v1PostWithOpts(r *http.Request, sid, agent, content string, opt
 	if focus != nil {
 		body["focus"] = focus
 	}
-	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/messages", nil, body)
+	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid)+"/messages", nil, body)
 	if x.Status != http.StatusCreated && x.Status != http.StatusAccepted && x.Status != http.StatusOK {
 		rec := &v1Recorder{h: http.Header{}}
 		v1Relay(rec, r, x)
@@ -1493,7 +1493,7 @@ func (d *Daemon) v1Cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.v1SupersedePendingApprovals(r, sid, agent)
-	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+sid+"/abort", nil, map[string]any{})
+	x := d.v1Call(r, http.MethodPost, "/api/apps/"+url.PathEscape(agent)+"/sessions/"+url.PathEscape(sid)+"/abort", nil, map[string]any{})
 	if x.Status >= 300 {
 		v1Relay(w, r, x)
 		return

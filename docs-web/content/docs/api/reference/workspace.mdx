@@ -28,20 +28,20 @@ The folder.
 <TypeTable
   type={{
     "workdir": { description: <>{"The folder's absolute path."}</>, type: "string", required: true },
-    "name": { description: '', type: "string", required: true },
+    "name": { description: <>{"The folder's name."}</>, type: "string", required: true },
     "parent": { description: <>{"The folder above. Empty at the root."}</>, type: "string", required: true },
     "home": { description: <>{"The server user's home folder."}</>, type: "string", required: true },
     "is_project": { description: <>{"The folder holds a code project."}</>, type: "boolean", required: true },
     "directories": { description: <>{"Folders inside it, by name, at most 250. Hidden ones are left out."}</>, type: "object[]", required: true },
-    "directories[].name": { description: '', type: "string", required: true },
-    "directories[].path": { description: '', type: "string", required: true },
-    "directories[].is_git_repo": { description: '', type: "boolean", required: true },
-    "directories[].is_project": { description: '', type: "boolean", required: true },
+    "directories[].name": { description: <>{"The folder's name."}</>, type: "string", required: true },
+    "directories[].path": { description: <>{"The folder's absolute path."}</>, type: "string", required: true },
+    "directories[].is_git_repo": { description: <>{"The folder holds a "}<code>{".git"}</code>{"."}</>, type: "boolean", required: true },
+    "directories[].is_project": { description: <>{"The folder holds a code project."}</>, type: "boolean", required: true },
     "git": { description: <>{"The Git repository the folder is in."}</>, type: "WorkspaceGit", typeDescriptionLink: "/docs/api/reference/objects#workspacegit" },
-    "git.is_repo": { description: '', type: "boolean", required: true },
-    "git.branch": { description: '', type: "string" },
+    "git.is_repo": { description: <>{"Whether the folder is inside a Git repository."}</>, type: "boolean", required: true },
+    "git.branch": { description: <>{"The branch checked out, or "}<code>{"HEAD"}</code>{" when "}<code>{"detached"}</code>{"."}</>, type: "string" },
     "git.head": { description: <>{"The commit checked out."}</>, type: "string" },
-    "git.detached": { description: '', type: "boolean" },
+    "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
     "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
   }}
 />
@@ -102,7 +102,7 @@ Files whose path contains `q`, to mention one in a message. `data` and `files` h
 <TypeTable
   type={{
     "workdir": { description: <>{"An absolute path, or "}<code>{"~/..."}</code>{". The server user's home folder when absent."}</>, type: "string" },
-    "q": { description: <>{"(max length 200)"}</>, type: "string" },
+    "q": { description: <>{"Keeps the files whose path holds this text, case ignored, up to 200 characters. (max length 200)"}</>, type: "string" },
   }}
 />
 
@@ -112,16 +112,16 @@ The files.
 
 <TypeTable
   type={{
-    "workdir": { description: '', type: "string", required: true },
-    "data": { description: '', type: "WorkspaceFile[]", typeDescriptionLink: "/docs/api/reference/objects#workspacefile", required: true },
+    "workdir": { description: <>{"The folder, as an absolute path."}</>, type: "string", required: true },
+    "data": { description: <>{"The files in the folder."}</>, type: "WorkspaceFile[]", typeDescriptionLink: "/docs/api/reference/objects#workspacefile", required: true },
     "files": { description: <>{"The same list as "}<code>{"data"}</code>{", kept for older clients."}</>, type: "WorkspaceFile[]", typeDescriptionLink: "/docs/api/reference/objects#workspacefile", required: true },
     "truncated": { description: <>{"More files match than the list holds."}</>, type: "boolean", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
     "git": { description: <>{"The Git repository the folder is in."}</>, type: "WorkspaceGit", typeDescriptionLink: "/docs/api/reference/objects#workspacegit" },
-    "git.is_repo": { description: '', type: "boolean", required: true },
-    "git.branch": { description: '', type: "string" },
+    "git.is_repo": { description: <>{"Whether the folder is inside a Git repository."}</>, type: "boolean", required: true },
+    "git.branch": { description: <>{"The branch checked out, or "}<code>{"HEAD"}</code>{" when "}<code>{"detached"}</code>{"."}</>, type: "string" },
     "git.head": { description: <>{"The commit checked out."}</>, type: "string" },
-    "git.detached": { description: '', type: "boolean" },
+    "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
     "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
   }}
 />
@@ -211,11 +211,11 @@ The file.
 
 <TypeTable
   type={{
-    "workdir": { description: '', type: "string", required: true },
-    "path": { description: '', type: "string", required: true },
-    "size": { description: '', type: "integer", required: true },
+    "workdir": { description: <>{"The folder, as an absolute path."}</>, type: "string", required: true },
+    "path": { description: <>{"The file's path, relative to "}<code>{"workdir"}</code>{"."}</>, type: "string", required: true },
+    "size": { description: <>{"The file's size in bytes."}</>, type: "integer", required: true },
     "type": { description: <>{"Its media type, such as "}<code>{"text/typescript"}</code>{"."}</>, type: "string", required: true },
-    "content": { description: '', type: "string", required: true },
+    "content": { description: <>{"The file's text."}</>, type: "string", required: true },
   }}
 />
 

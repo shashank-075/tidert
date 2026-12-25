@@ -23,7 +23,7 @@ Use it when you do not know the sender's id. The first person to send the code o
 
 <TypeTable
   type={{
-    "user": { description: '', type: "string", required: true },
+    "user": { description: <>{"Your id for the user the code links to."}</>, type: "string", required: true },
     "ttl": { description: <>{"Seconds the code lasts. 900 when absent or "}<code>{"0"}</code>{". (min 0, max 86400)"}</>, type: "integer" },
     "context": { description: <>{"The link's context, up to 16 KB of JSON."}</>, type: "object" },
   }}
@@ -35,7 +35,7 @@ The code.
 
 <TypeTable
   type={{
-    "code": { description: '', type: "string", required: true },
+    "code": { description: <>{"The code the person sends on the channel."}</>, type: "string", required: true },
     "expires_in": { description: <>{"Seconds."}</>, type: "integer", required: true },
   }}
 />
@@ -94,7 +94,7 @@ In the order of the senders. Experimental, behind the `channel_plugins` feature 
 <TypeTable
   type={{
     "user": { description: <>{"Only this user's senders."}</>, type: "string" },
-    "limit": { description: <>{"(min 1, max 100)"}</>, type: "integer", default: "50" },
+    "limit": { description: <>{"How many links per page, 1 to 100. (min 1, max 100)"}</>, type: "integer", default: "50" },
     "cursor": { description: <>{"The "}<code>{"next_cursor"}</code>{" of the previous page."}</>, type: "string" },
   }}
 />
@@ -105,7 +105,7 @@ One page of links.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "ChannelLink[]", typeDescriptionLink: "/docs/api/reference/objects#channellink", required: true },
+    "data": { description: <>{"The links, in the order of their senders."}</>, type: "ChannelLink[]", typeDescriptionLink: "/docs/api/reference/objects#channellink", required: true },
     "next_cursor": { description: <>{"Send it as "}<code>{"cursor"}</code>{" for the next page. Empty on the last page."}</>, type: "string", required: true },
   }}
 />
@@ -297,7 +297,7 @@ Removed.
 
 <TypeTable
   type={{
-    "deleted": { description: '', type: "true", required: true },
+    "deleted": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
   }}
 />
 
@@ -353,14 +353,14 @@ on the channel: name one with `sender`.
 
 <TypeTable
   type={{
-    "user": { description: '', type: "string" },
-    "sender": { description: <>{"(max length 191)"}</>, type: "string" },
+    "user": { description: <>{"Your id for a user linked on this channel. Give "}<code>{"user"}</code>{" or "}<code>{"sender"}</code>{", not both."}</>, type: "string" },
+    "sender": { description: <>{"The platform's id of the person. Give "}<code>{"user"}</code>{" or "}<code>{"sender"}</code>{", not both. (max length 191)"}</>, type: "string" },
     "text": { description: <>{"A text, "}<code>{"attachments"}</code>{" or a "}<code>{"template"}</code>{" is needed. (max length 100000)"}</>, type: "string" },
     "attachments": { description: <>{"Files uploaded with "}<code>{"POST /v1/files"}</code>{". Each needs a "}<code>{"name"}</code>{", which the person sees."}</>, type: "AttachmentRef[]", typeDescriptionLink: "/docs/api/reference/objects#attachmentref" },
     "template": { description: <>{"A message the platform accepts outside its window, approved on the platform beforehand."}</>, type: "ChannelTemplate", typeDescriptionLink: "/docs/api/reference/objects#channeltemplate" },
-    "template.name": { description: <>{"(max length 512)"}</>, type: "string", required: true },
-    "template.language": { description: '', type: "string" },
-    "template.params": { description: '', type: "string[]" },
+    "template.name": { description: <>{"The template's name, as approved on the platform. (max length 512)"}</>, type: "string", required: true },
+    "template.language": { description: <>{"The template's language code, as approved on the platform, such as "}<code>{"en_US"}</code>{"."}</>, type: "string" },
+    "template.params": { description: <>{"The values for the template's placeholders, in order."}</>, type: "string[]" },
     "client_message_id": { description: <>{"Your id for the message, 1 to 128 visible ASCII characters. A retry with the same id sends nothing more."}</>, type: "string" },
   }}
 />
@@ -482,15 +482,15 @@ background: the call answers once it is accepted. The same `client_message_id` r
 
 <TypeTable
   type={{
-    "user": { description: '', type: "string" },
-    "sender": { description: <>{"(max length 191)"}</>, type: "string" },
-    "text": { description: <>{"(min length 1, max length 100000)"}</>, type: "string", required: true },
+    "user": { description: <>{"Your id for a user linked on this channel. Give "}<code>{"user"}</code>{" or "}<code>{"sender"}</code>{", not both."}</>, type: "string" },
+    "sender": { description: <>{"The platform's id of the person. Give "}<code>{"user"}</code>{" or "}<code>{"sender"}</code>{", not both. (max length 191)"}</>, type: "string" },
+    "text": { description: <>{"What the agent must do, up to 100000 characters. (min length 1, max length 100000)"}</>, type: "string", required: true },
     "context": { description: <>{"Added to the link's context for this turn; together at most 16 KB of JSON."}</>, type: "object" },
     "conversation": { description: <><code>{"new"}</code>{" runs the turn in a conversation of its own. The sender's conversation when absent."}</>, type: "\"new\"" },
     "template": { description: <>{"A message the platform accepts outside its window, approved on the platform beforehand."}</>, type: "ChannelTemplate", typeDescriptionLink: "/docs/api/reference/objects#channeltemplate" },
-    "template.name": { description: <>{"(max length 512)"}</>, type: "string", required: true },
-    "template.language": { description: '', type: "string" },
-    "template.params": { description: '', type: "string[]" },
+    "template.name": { description: <>{"The template's name, as approved on the platform. (max length 512)"}</>, type: "string", required: true },
+    "template.language": { description: <>{"The template's language code, as approved on the platform, such as "}<code>{"en_US"}</code>{"."}</>, type: "string" },
+    "template.params": { description: <>{"The values for the template's placeholders, in order."}</>, type: "string[]" },
     "client_message_id": { description: <>{"1 to 128 visible ASCII characters. "}<code>{"turn_<uuid>"}</code>{" when absent."}</>, type: "string" },
   }}
 />

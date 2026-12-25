@@ -49,13 +49,13 @@ The description.
 
 <TypeTable
   type={{
-    "openapi": { description: '', type: "string", required: true },
-    "info": { description: '', type: "object", required: true },
-    "servers": { description: '', type: "object[]" },
-    "security": { description: '', type: "object[]" },
-    "paths": { description: '', type: "object", required: true },
-    "components": { description: '', type: "object", required: true },
-    "tags": { description: '', type: "object[]" },
+    "openapi": { description: <>{"The OpenAPI version, "}<code>{"3.1.0"}</code>{"."}</>, type: "string", required: true },
+    "info": { description: <>{"The API's title, version and description."}</>, type: "object", required: true },
+    "servers": { description: <>{"Where the API is served."}</>, type: "object[]" },
+    "security": { description: <>{"The authentication every route needs unless it says otherwise."}</>, type: "object[]" },
+    "paths": { description: <>{"Every route, with what it takes and returns."}</>, type: "object", required: true },
+    "components": { description: <>{"The schemas, parameters and responses the paths refer to."}</>, type: "object", required: true },
+    "tags": { description: <>{"The groups the routes belong to."}</>, type: "object[]" },
   }}
 />
 

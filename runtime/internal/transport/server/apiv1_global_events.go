@@ -79,16 +79,12 @@ func (d *Daemon) v1StreamAll(w http.ResponseWriter, r *http.Request, owner strin
 		if !v1DecorateEventData(kind, data, folderOf(ev.SessionID), showInternal) {
 			return
 		}
-		conversation := v1PublicID(ev.SessionID)
-		data["seq"], data["conversation"], data["agent"] = ev.Seq, conversation, ev.AppID
-		if root, _, isRun := v1SplitRun(ev.SessionID); isRun {
-			data["parent"] = root
-		}
+		v1GlobalEnvelope(data, ev)
 		raw, err := json.Marshal(data)
 		if err != nil {
 			return
 		}
-		fmt.Fprintf(w, "id: %s/%s\nevent: %s\ndata: %s\n\n", conversation, strconv.FormatUint(ev.Seq, 10), kind, raw)
+		fmt.Fprintf(w, "id: %s/%s\nevent: %s\ndata: %s\n\n", v1PublicID(ev.SessionID), strconv.FormatUint(ev.Seq, 10), kind, raw)
 	}
 	heartbeat := time.NewTicker(v1EventsHeartbeat)
 	defer heartbeat.Stop()

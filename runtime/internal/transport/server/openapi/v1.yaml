@@ -294,8 +294,10 @@ components:
             required: [title]
             properties:
               title:
+                description: The step, in a few words.
                 type: string
               detail:
+                description: More about the step. Absent when none.
                 type: string
         approve_label:
           type: string
@@ -405,25 +407,34 @@ components:
           type: boolean
           description: The answer must hold it (`422` with `fields["answer.<name>"]` otherwise).
         description:
+          description: Help text to show under the field.
           type: string
         placeholder:
+          description: A hint to show in the empty field.
           type: string
-        default: {}
+        default:
+          description: The value to fill the field with before the user answers.
         allow_custom:
+          description: 'For `select` and `multiselect`: whether the user may type a value that is not in `options`. The runtime does not check it.'
           type: boolean
         min:
+          description: 'For `number`, `range` and `rating`: the lowest value. The runtime does not check it; your interface should.'
           type: number
         max:
+          description: 'For `number`, `range` and `rating`: the highest value. The runtime does not check it; your interface should.'
           type: number
         step:
+          description: 'For `range`: the step between two values.'
           type: number
         min_length:
+          description: The shortest text to accept. The runtime does not check it; your interface should.
           type: integer
         max_length:
+          description: The longest text to accept. The runtime does not check it; your interface should.
           type: integer
         pattern:
           type: string
-          description: A regular expression the value must match.
+          description: A regular expression the value must match. The runtime does not check it; your interface should.
         country:
           type: string
           description: For `phone`, the default country (ISO code such as `CI`).
@@ -435,12 +446,16 @@ components:
     Attachment:
       properties:
         hash:
+          description: 'The file''s id: the `hash` `POST /v1/files` returned. Send it in a message''s `attachments`.'
           type: string
         mime:
+          description: The file's media type, such as `image/png`.
           type: string
         name:
+          description: The file's name.
           type: string
         size:
+          description: The file's size in bytes.
           type: integer
       required:
       - hash
@@ -591,6 +606,7 @@ components:
         user:
           $ref: '#/components/schemas/User'
         message_error:
+          description: 'Only when the conversation was opened with a first message that could not be sent: why. The conversation exists; send the message again with `POST /v1/conversations/{conversation}/messages`.'
           $ref: '#/components/schemas/Error/properties/error'
     SentMessage:
       type: object
@@ -601,6 +617,7 @@ components:
           type: string
           description: Its id in the conversation. `"0"` while it is queued; use `queue_id` then.
         role:
+          description: Always `user`.
           type: string
           enum: [user]
         queued:
@@ -630,6 +647,7 @@ components:
           type: boolean
           description: Sending the message again can succeed.
         at:
+          description: When the error happened.
           type: string
           format: date-time
     Retry:
@@ -693,10 +711,13 @@ components:
       required: [input_tokens, output_tokens]
       properties:
         input_tokens:
+          description: Tokens sent to the model.
           type: integer
         output_tokens:
+          description: Tokens the model wrote.
           type: integer
         reasoning_tokens:
+          description: Tokens the model spent reasoning, when the provider reports them.
           type: integer
         cache_read_tokens:
           type: integer
@@ -713,21 +734,26 @@ components:
           type: string
           description: Id to cancel it with `DELETE .../queue/{entry}`.
         message:
+          description: The text of the waiting message.
           type: string
         position:
           type: integer
           description: Place in the queue, from 1.
         status:
+          description: 'Always `queued`: a message leaves the list once its turn starts.'
           type: string
           enum: [queued]
         client_message_id:
+          description: The `client_message_id` sent with the message, or the one the runtime made.
           type: string
         inject:
           type: boolean
           description: 'Sent with `mid_turn_mode: inject`.'
         attachment_count:
+          description: How many files the message carries. Absent when none.
           type: integer
         created_at:
+          description: When the message was queued.
           type: string
           format: date-time
     Todo:
@@ -735,8 +761,10 @@ components:
       required: [id, title, status]
       properties:
         id:
+          description: The step's id.
           type: string
         title:
+          description: What the step is.
           type: string
         status:
           type: string
@@ -746,6 +774,7 @@ components:
       required: [id, kind]
       properties:
         id:
+          description: The widget's id. No part of the runtime fills `widgets` today.
           type: string
         kind:
           type: string
@@ -758,12 +787,16 @@ components:
       required: [id]
       properties:
         id:
+          description: The preview's id. No part of the runtime fills `previews` today.
           type: string
         url:
+          description: The address to show in the preview.
           type: string
         status:
+          description: The preview's state, as its producer set it.
           type: string
         payload:
+          description: Data for the preview, as its producer set it.
           type: object
     Run:
       type: object
@@ -771,6 +804,7 @@ components:
       required: [id]
       properties:
         id:
+          description: 'The run''s id, such as `writer#3fa9c1d2e4`.'
           type: string
         agent:
           type: string
@@ -787,15 +821,19 @@ components:
       required: [is_repo]
       properties:
         is_repo:
+          description: Whether the folder is inside a Git repository.
           type: boolean
         branch:
+          description: The branch checked out, or `HEAD` when `detached`.
           type: string
         head:
           type: string
           description: Commit hash.
         detached:
+          description: Whether the repository is on a commit rather than a branch.
           type: boolean
         root:
+          description: The repository's top folder.
           type: string
     User:
       type: object
@@ -806,13 +844,16 @@ components:
           type: string
           description: Your own id for this user, the one you name in `Runtime-User` and in `/v1/users/{user}`.
         email:
+          description: The user's email, as you set it.
           type: string
         name:
+          description: The user's name, as you set it.
           type: string
         disabled:
           type: boolean
           description: Disabled users are refused on every call.
         created_at:
+          description: When the user was created.
           type: string
           format: date-time
         plan:
@@ -823,6 +864,7 @@ components:
           format: date-time
           description: When the plan ends.
         last_seen_at:
+          description: The last call made as this user.
           type: string
           format: date-time
         claims:
@@ -837,6 +879,7 @@ components:
       required: [error]
       properties:
         error:
+          description: What went wrong.
           type: object
           required: [code, message, retryable, trace_id]
           properties:
@@ -886,6 +929,7 @@ components:
           type: number
           description: What was used in the period.
         period:
+          description: The period of the limit. `lifetime` never starts again.
           type: string
           enum: [day, week, month, lifetime]
         plan:
@@ -915,10 +959,13 @@ components:
           description: Another agent wrote this message into the conversation. It has `role` `user`, but no person wrote it. `kind` is `agent_message` or `agent_reply`.
           properties:
             agent:
+              description: The agent that wrote the message.
               type: string
             conversation:
+              description: The conversation the agent wrote it from.
               type: string
             kind:
+              description: '`agent_message` for a request from another agent, `agent_reply` for its answer.'
               type: string
           required:
           - agent
@@ -1123,8 +1170,10 @@ components:
             required: [title]
             properties:
               title:
+                description: The step, in a few words.
                 type: string
               detail:
+                description: More about the step. Absent when none.
                 type: string
           description: '`approval`.'
         task:
@@ -1163,6 +1212,7 @@ components:
           pattern: '^[\x21-\x7e]{1,128}$'
           description: Your id for the first message (1 to 128 visible ASCII characters), echoed on its `message` event.
         title:
+          description: The conversation's title, 200 characters at most. Without it the agent may name the conversation.
           type: string
           maxLength: 200
         model:
@@ -1297,12 +1347,15 @@ components:
           type: string
           description: On a plan card, the mode to switch to once approved.
         wait:
+          description: 0 to 100 seconds to wait for the turn to end before answering. `0`, the default, answers at once. Not with `stream`.
           type: integer
           minimum: 0
           maximum: 100
         stream:
+          description: Answer with the events that follow the decision as `text/event-stream`, `conversation` first, until `turn.ended` or a card that waits for the user. Not with `wait`.
           type: boolean
         agents:
+          description: '`all`, with `stream`, also sends the events of the sub-agents.'
           type: string
           enum: [all]
     AttachmentRef:
@@ -1313,17 +1366,20 @@ components:
           type: string
           description: The `hash` `POST /v1/files` returned.
         name:
+          description: The name to give the file, 200 bytes at most. Slashes, backslashes and control characters are removed.
           type: string
         mime:
           type: string
           description: Read from the file's content when absent.
         size:
+          description: 'Ignored: the runtime reads the stored file''s size.'
           type: integer
     ClientInfo:
       type: object
       description: Which interface is connected.
       properties:
         surface:
+          description: The kind of interface the user is on. The agent sees it on this turn.
           type: string
           enum: [web, desktop, terminal, mobile, api]
         tools:
@@ -1355,15 +1411,20 @@ components:
       required: [id, agent, title, status]
       properties:
         id:
+          description: The conversation id.
           type: string
         agent:
+          description: The agent of the conversation.
           type: string
         title:
+          description: The conversation's title, empty until it has one.
           type: string
         status:
+          description: '`idle`, `running` while a turn runs, or `waiting_approval` while a card waits for the user.'
           type: string
           enum: [idle, running, waiting_approval]
         updated_at:
+          description: When the conversation last changed. The list is sorted by it, most recent first.
           type: string
           format: date-time
     NextCursor:
@@ -1395,18 +1456,23 @@ components:
           items:
             type: string
         project:
+          description: The project the key belongs to. Absent for an account key.
           type: object
           required: [id, name]
           properties:
             id:
+              description: The project's id.
               type: string
             name:
+              description: The project's name.
               type: string
         account:
+          description: The account of an account key. Absent for a project key.
           type: object
           required: [id]
           properties:
             id:
+              description: The account's id.
               type: string
         user:
           $ref: '#/components/schemas/User'
@@ -1424,8 +1490,10 @@ components:
       required: [key, name, features, usage]
       properties:
         key:
+          description: The plan's key.
           type: string
         name:
+          description: The plan's name.
           type: string
         until:
           type: [string, 'null']
@@ -1435,6 +1503,7 @@ components:
           type: object
           description: The plan's features, as you declared them on `PUT /v1/plans/{plan}`.
         usage:
+          description: Each limit of the plan, with what was used.
           type: array
           items:
             $ref: '#/components/schemas/UsageLine'
@@ -1447,9 +1516,11 @@ components:
           type: string
           description: What is counted, such as `messages`.
         period:
+          description: The period counted. `lifetime` never starts again.
           type: string
           enum: [day, week, month, lifetime]
         used:
+          description: What was used in the current period.
           type: number
         limit:
           type: [number, 'null']
@@ -1466,10 +1537,13 @@ components:
           type: string
           description: The agent's id, sent as `agent` when opening a conversation.
         name:
+          description: The agent's name to show.
           type: string
         description:
+          description: What the agent does, as its author wrote it.
           type: string
         category:
+          description: The category its author gave it in `app.yaml`. Absent when none.
           type: string
         kind:
           type: string
@@ -1499,10 +1573,13 @@ components:
             required: [label, message]
             properties:
               label:
+                description: The text on the suggestion.
                 type: string
               message:
+                description: The message to send when the user taps it.
                 type: string
               icon:
+                description: An icon name, as the author wrote it. Absent when none.
                 type: string
         slash_commands:
           description: 'Commands to offer in the composer: `command`, `description`, and the `template` to send.'
@@ -1515,6 +1592,7 @@ components:
                 type: string
                 description: Such as `/rider`.
               description:
+                description: What the command does, to show next to it.
                 type: string
               template:
                 type: string
@@ -1527,8 +1605,10 @@ components:
             required: [name, description, display]
             properties:
               name:
+                description: The tool's name, as `tool` in the `client_tool` card the agent sends.
                 type: string
               description:
+                description: What the tool does, as the agent reads it.
                 type: string
               display:
                 type: boolean
@@ -1553,6 +1633,7 @@ components:
               items:
                 type: string
             max_file_bytes:
+              description: 'The largest file `POST /v1/files` accepts, in bytes: 33554432 (32 MiB).'
               type: integer
             max_files:
               type: integer
@@ -1565,8 +1646,10 @@ components:
             required: [id, default]
             properties:
               id:
+                description: The model's id, to send as `model`.
                 type: string
               default:
+                description: Whether a conversation uses this model when it names none.
                 type: boolean
         workdir_mode:
           type: string
@@ -1580,14 +1663,19 @@ components:
             required: [id, default]
             properties:
               id:
+                description: The mode's id, to send as `mode`.
                 type: string
               default:
+                description: Whether a conversation starts in this mode.
                 type: boolean
               label:
+                description: The mode's name to show.
                 type: string
               description:
+                description: What the mode changes, to show.
                 type: string
               icon:
+                description: An icon name, as the author wrote it.
                 type: string
               accent:
                 type: string
@@ -1613,8 +1701,10 @@ components:
               type: boolean
               description: Show the model's reasoning.
             subagents:
+              description: Whether the agent can start sub-agents.
               type: boolean
             workspace:
+              description: Whether the agent works in a folder. `false` when `workdir_mode` is `none`.
               type: boolean
             user_skills:
               type: boolean
@@ -1641,6 +1731,7 @@ components:
           type: string
           description: 1 to 64 characters among `a-z`, `0-9` and `-`.
         description:
+          description: When the agent should use the skill, 300 characters at most. The agent picks a skill by this sentence.
           type: string
         instructions:
           type: string
@@ -1650,6 +1741,7 @@ components:
           format: date-time
           description: Absent in lists.
         updated_at:
+          description: When the skill last changed.
           type: string
           format: date-time
     Snippet:
@@ -1657,24 +1749,31 @@ components:
       required: [id, app_id, title, body, created_at, updated_at]
       properties:
         id:
+          description: The snippet's id. A snippet made with `PUT .../snippets/{snippet}` gets an id computed from yours; `PUT` and `DELETE` accept either.
           type: string
         app_id:
           type: string
           description: The agent's id.
         title:
+          description: The snippet's title.
           type: string
         body:
+          description: The text the snippet inserts.
           type: string
         emoji:
+          description: An emoji to show next to it. Absent when none.
           type: string
         tags:
+          description: Words to sort or find it by. Absent when none.
           type: array
           items:
             type: string
         created_at:
+          description: When it was created.
           type: string
           format: date-time
         updated_at:
+          description: When it last changed.
           type: string
           format: date-time
     Connector:
@@ -1682,8 +1781,10 @@ components:
       required: [id, kind, provider, mode, required, status]
       properties:
         id:
+          description: The connector's id, used in `/v1/agents/{agent}/connectors/{connector}`.
           type: string
         kind:
+          description: 'Always `mcp`: a tool server the agent calls.'
           type: string
           enum: [mcp]
         provider:
@@ -1694,8 +1795,10 @@ components:
           enum: [oauth2, token_deposit]
           description: '`oauth2`: the user signs in. `token_deposit`: your server deposits their token.'
         required:
+          description: 'Always `true`: only connectors each user must connect are listed.'
           type: boolean
         status:
+          description: '`connected` when the user has a valid token for it.'
           type: string
           enum: [connected, disconnected]
     RunView:
@@ -1704,6 +1807,7 @@ components:
       required: [run, agent, conversation, status, task, tool_calls, duration_ms, usage, started_at]
       properties:
         run:
+          description: 'The run''s id, such as `writer#3fa9c1d2e4`.'
           type: string
         agent:
           type: string
@@ -1715,43 +1819,55 @@ components:
           type: string
           description: '`running`, `completed`, `failed` or `cancelled`.'
         task:
+          description: The task the sub-agent was given.
           type: string
         tool_calls:
+          description: The tool calls the run has made.
           type: integer
         duration_ms:
+          description: How long the run has lasted, in milliseconds.
           type: integer
         usage:
           $ref: '#/components/schemas/Usage'
         started_at:
+          description: When the run started.
           type: string
           format: date-time
         ended_at:
+          description: When the run ended. Absent while it runs.
           type: string
           format: date-time
         parent_run:
+          description: The run that started this one, when a sub-agent started it.
           type: string
         result:
           type: string
           description: What it returned, in short.
         error:
+          description: Why the run did not complete. Absent when it completed or still runs.
           type: string
         current_tool:
+          description: The tool the run is calling now. Absent between two tool calls and once it ended.
           type: string
     ConversationExport:
       type: object
       required: [id, agent, format, turns, message_count]
       properties:
         id:
+          description: The conversation id.
           type: string
         agent:
+          description: The agent of the conversation.
           type: string
         format:
+          description: 'The format asked for with `format`: `markdown`, the default, or `json`.'
           type: string
           enum: [markdown, json]
         turns:
           type: integer
           description: Messages the user wrote.
         message_count:
+          description: How many messages the export holds.
           type: integer
         content:
           type: string
@@ -1781,53 +1897,71 @@ components:
       required: [seq, role, content, ts]
       properties:
         seq:
+          description: The message's place in the conversation's journal.
           type: integer
         role:
+          description: '`user`, `assistant`, `system` or `tool`.'
           type: string
         content:
+          description: The message's text.
           type: string
         ts:
           type: integer
           description: When it was written, in nanoseconds since 1970.
         parts:
+          description: 'The message''s parts as the runtime stores them: text, tool calls and their results.'
           type: array
           items:
             type: object
         reasoning:
+          description: On an assistant message, the model's reasoning, when it shared it.
           type: string
         reasoning_started_at:
+          description: When the reasoning started, in nanoseconds since 1970.
           type: integer
         reasoning_ended_at:
+          description: When the reasoning ended, in nanoseconds since 1970.
           type: integer
         step_id:
+          description: The model call the message came from. Messages of the same call share it.
           type: string
         tool_call_ids:
+          description: On an assistant message, the ids of the tools it called.
           type: array
           items:
             type: string
         attachments:
+          description: 'The files sent with the message: `hash`, `mime`, `size` and `name`.'
           type: array
           items:
             type: object
         trigger_event:
+          description: On a message a trigger started, the event that started it.
           type: object
         internal:
+          description: Whether the message is a note for the agent that interfaces do not show.
           type: boolean
         author:
+          description: On a message another agent wrote into the conversation, that agent.
           type: object
         written_by:
+          description: 'Who wrote a `user` message that is not the user''s own words: `trigger`, `agent`, `contact` (a person writing on a channel) or `runtime` (text the agent''s configuration adds).'
           type: string
         tokens:
+          description: The message's size in tokens, for `tokens_model`.
           type: integer
         tokens_model:
+          description: The model whose tokenizer counted `tokens`.
           type: string
     UserProfile:
       type: object
       properties:
         email:
+          description: The user's email.
           type: string
           format: email
         name:
+          description: The user's name, 200 characters at most.
           type: string
           maxLength: 200
         disabled:
@@ -1841,10 +1975,13 @@ components:
       required: [access_token]
       properties:
         access_token:
+          description: The token the agent sends to the service.
           type: string
         refresh_token:
+          description: The token that gets a new `access_token` once it expires.
           type: string
         token_type:
+          description: The token's type, such as `Bearer`.
           type: string
         expires_at:
           type: integer
@@ -1853,23 +1990,30 @@ components:
           type: integer
           description: Seconds from now, when `expires_at` is absent.
         scope:
+          description: The permissions the token grants, as the service names them.
           type: string
     UserUsage:
       type: object
       required: [user, plan, plan_name, plan_until, features, usage]
       properties:
         user:
+          description: Your id for the user.
           type: string
         plan:
+          description: 'The key of the plan the user is on now: theirs while it lasts, otherwise the default plan.'
           type: string
         plan_name:
+          description: That plan's name.
           type: string
         plan_until:
+          description: When the user's plan ends. `null` when it does not.
           type: [string, 'null']
           format: date-time
         features:
+          description: That plan's features, as you declared them.
           type: object
         usage:
+          description: Each limit of that plan, with what the user used.
           type: array
           items:
             $ref: '#/components/schemas/UsageLine'
@@ -1881,28 +2025,35 @@ components:
           type: string
           description: A lowercase letter, then up to 39 of `a-z`, `0-9`, `_` and `-`.
         name:
+          description: The plan's name to show.
           type: string
         is_default:
+          description: Whether users without a plan, or whose plan ended, are on this one. The first plan of a project is the default; marking another plan as default unmarks it.
           type: boolean
         position:
+          description: Where the plan comes in `GET /v1/plans`, smallest first.
           type: integer
         limits:
+          description: What a user on this plan may use per period.
           type: array
           items:
             $ref: '#/components/schemas/PlanLimit'
         features:
+          description: 'Your own flags for the plan, such as `{"voice": true}`. Returned as they are; the runtime does not read them.'
           type: object
     PlanLimit:
       type: object
       required: [counter, amount, period]
       properties:
         counter:
+          description: 'What is counted. `messages`: the messages a user sends.'
           type: string
           enum: [messages]
         amount:
           type: number
           description: A whole number.
         period:
+          description: The period the amount applies to. `lifetime` never starts again.
           type: string
           enum: [day, week, month, lifetime]
     ChannelLink:
@@ -1913,11 +2064,13 @@ components:
           type: string
           description: The id the platform gives the person, as the channel receives it.
         user:
+          description: Your id for the user the sender is linked to.
           type: string
         conversation:
           type: string
           description: The sender's conversation, once they wrote.
         context:
+          description: The context set with the link. Absent when none.
           type: object
     ChannelTemplate:
       type: object
@@ -1925,11 +2078,14 @@ components:
       required: [name]
       properties:
         name:
+          description: The template's name, as approved on the platform.
           type: string
           maxLength: 512
         language:
+          description: The template's language code, as approved on the platform, such as `en_US`.
           type: string
         params:
+          description: The values for the template's placeholders, in order.
           type: array
           items:
             type: string
@@ -1941,6 +2097,7 @@ components:
           type: string
           description: The `client_message_id`, or `msg_<uuid>` when none was given.
         sender:
+          description: The platform's id of the person the message goes to.
           type: string
         status:
           type: string
@@ -1954,10 +2111,13 @@ components:
       required: [id, name, created_at]
       properties:
         id:
+          description: The knowledge base's id, used in `/v1/knowledge/{kb}`.
           type: string
         name:
+          description: The knowledge base's name.
           type: string
         created_at:
+          description: When it was created.
           type: string
           format: date-time
     KnowledgeHit:
@@ -1981,12 +2141,16 @@ components:
       required: [id, name, folder, source_type, status, chunks, bytes, created_at]
       properties:
         id:
+          description: The document's id, used in `DELETE /v1/knowledge/{kb}/documents/{document}`.
           type: string
         name:
+          description: The document's name.
           type: string
         folder:
+          description: The folder it was added to.
           type: string
         source_type:
+          description: 'Where it came from: an uploaded `file`, a `website`, or a `connector`.'
           type: string
           enum: [file, website, connector]
         url:
@@ -2000,6 +2164,7 @@ components:
           enum: [daily, weekly, monthly]
           description: For a website read again on a schedule, how often. Absent otherwise.
         status:
+          description: '`indexing` while it is being read, `ready` once searchable, `failed` otherwise (see `error`).'
           type: string
           enum: [indexing, ready, failed]
         error:
@@ -2009,8 +2174,10 @@ components:
           type: integer
           description: Passages it was cut into.
         bytes:
+          description: The size of what was read, in bytes.
           type: integer
         created_at:
+          description: When it was added.
           type: string
           format: date-time
     WorkspaceGit:
@@ -2019,13 +2186,16 @@ components:
       required: [is_repo]
       properties:
         is_repo:
+          description: Whether the folder is inside a Git repository.
           type: boolean
         branch:
+          description: The branch checked out, or `HEAD` when `detached`.
           type: string
         head:
           type: string
           description: The commit checked out.
         detached:
+          description: Whether the repository is on a commit rather than a branch.
           type: boolean
         root:
           type: string
@@ -2035,6 +2205,7 @@ components:
       required: [workdir, initialized, git]
       properties:
         workdir:
+          description: The folder, as an absolute path.
           type: string
         initialized:
           type: boolean
@@ -2049,10 +2220,13 @@ components:
           type: string
           description: Relative to `workdir`.
         size:
+          description: The file's size in bytes.
           type: integer
         type:
+          description: The file's media type, guessed from its name, such as `text/markdown`. `application/octet-stream` when unknown.
           type: string
         modified_at:
+          description: When the file last changed.
           type: string
           format: date-time
     FileChanges:
@@ -2061,6 +2235,7 @@ components:
       required: [data, files, diff, count, next_cursor]
       properties:
         data:
+          description: The changed files.
           type: array
           items:
             $ref: '#/components/schemas/FileChange'
@@ -2073,10 +2248,13 @@ components:
           type: string
           description: The pending changes of every file, as one unified diff.
         count:
+          description: How many files changed.
           type: integer
         total_insertions_pending:
+          description: Lines added in the files still waiting for review.
           type: integer
         total_deletions_pending:
+          description: Lines removed in the files still waiting for review.
           type: integer
         next_cursor:
           $ref: '#/components/schemas/NextCursor'
@@ -2085,19 +2263,24 @@ components:
       required: [path, status, validation, diff, additions, deletions]
       properties:
         path:
+          description: The file's path, relative to the conversation folder.
           type: string
         status:
+          description: 'How the file changed since the folder''s starting point: `added`, `modified`, `deleted`, `renamed` or `copied`.'
           type: string
           enum: [added, modified, deleted, renamed, copied]
         validation:
+          description: '`pending` while the change waits for review, `approved` once accepted with `POST /v1/conversations/{conversation}/files/review`.'
           type: string
           enum: [pending, approved]
         diff:
           type: string
           description: The change waiting for review, as a unified diff. Empty once approved.
         additions:
+          description: Lines added, while the change is `pending`. `0` once approved.
           type: integer
         deletions:
+          description: Lines removed, while the change is `pending`. `0` once approved.
           type: integer
     FileDiff:
       type: object
@@ -2105,6 +2288,7 @@ components:
       required: [path, diff, unified, additions, deletions]
       properties:
         path:
+          description: The file's path, relative to the conversation folder.
           type: string
         diff:
           type: string
@@ -2113,28 +2297,35 @@ components:
           type: string
           description: The same as `diff`.
         additions:
+          description: Lines added.
           type: integer
         insertions:
           type: integer
           description: The same as `additions`.
         deletions:
+          description: Lines removed.
           type: integer
     ReplayComparison:
       type: object
       required: [tool, args, same_args, verdict]
       properties:
         tool:
+          description: The tool that was called.
           type: string
         args:
           type: string
           description: The call's arguments, as JSON.
         original:
+          description: What the call returned in the recorded conversation. Absent for a `new_call`.
           $ref: '#/components/schemas/ReplayOutcome'
         replay:
+          description: What the call returned during the replay. Absent for `not_called`.
           $ref: '#/components/schemas/ReplayOutcome'
         same_args:
+          description: Whether the replay called the tool with the same arguments as the original.
           type: boolean
         verdict:
+          description: '`both_completed`: it worked both times. `fixed`: it failed in the original and works now. `broke`: it worked and fails now. `still_failing`: it fails both times. `new_call`: the replay made a call the original did not. `not_called`: the original made a call the replay did not.'
           type: string
           enum: [both_completed, fixed, broke, still_failing, new_call, not_called]
     ReplayOutcome:
@@ -2145,8 +2336,10 @@ components:
           type: string
           description: The tool's status, `errored` for a failure.
         error:
+          description: Why the call failed. Absent when it worked.
           type: string
         text:
+          description: The text the tool returned.
           type: string
     EventFields:
       type: object
@@ -2184,6 +2377,7 @@ components:
       properties:
         <<: *event_fields
         status:
+          description: '`done`, `errored`, or `interrupted` when the turn was stopped.'
           type: string
           enum: [done, errored, interrupted]
     TextDeltaEvent:
@@ -2193,6 +2387,7 @@ components:
       properties:
         <<: *event_fields
         text:
+          description: The next piece of the agent's answer. Append it to what came before; the `message` event that follows holds the whole text.
           type: string
     ThinkingDeltaEvent:
       type: object
@@ -2201,6 +2396,7 @@ components:
       properties:
         <<: *event_fields
         text:
+          description: The next piece of the model's reasoning. Append it to what came before.
           type: string
     MessageEvent:
       type: object
@@ -2209,14 +2405,17 @@ components:
       properties:
         <<: *event_fields
         role:
+          description: '`user` or `assistant`.'
           type: string
           enum: [user, assistant]
         content:
+          description: The whole text of the message.
           type: string
         client_message_id:
           type: string
           description: Always present on a user message, yours or one the runtime made.
         attachments:
+          description: The files sent with the message.
           type: array
           items:
             $ref: '#/components/schemas/Attachment'
@@ -2226,8 +2425,10 @@ components:
           required: [agent]
           properties:
             agent:
+              description: The agent that wrote the message.
               type: string
             conversation:
+              description: The conversation the agent wrote it from.
               type: string
             kind:
               type: string
@@ -2248,8 +2449,10 @@ components:
           type: string
           description: The full tool name, `server.tool` when it comes from a server.
         tool:
+          description: 'The tool''s own name, without its module or server: `send` for `mcp_mail__send`, `read` for `filesystem.read`.'
           type: string
         server:
+          description: 'The module or server the tool belongs to: `mail` for `mcp_mail__send`, `filesystem` for `filesystem.read`. Absent when the name has no module.'
           type: string
         intent:
           type: string
@@ -2266,10 +2469,13 @@ components:
           type: string
           description: The call's id. Inside `run_parallel`, `<call id>:<index>` for each sub-call.
         name:
+          description: The tool's full name, as in `tool.call`.
           type: string
         tool:
+          description: 'The tool''s own name, without its module or server: `send` for `mcp_mail__send`, `read` for `filesystem.read`.'
           type: string
         server:
+          description: 'The module or server the tool belongs to: `mail` for `mcp_mail__send`, `filesystem` for `filesystem.read`. Absent when the name has no module.'
           type: string
         status:
           type: string
@@ -2287,12 +2493,16 @@ components:
       properties:
         <<: *event_fields
         id:
+          description: The call this result answers, as `id` in `tool.call`.
           type: string
         name:
+          description: The tool's full name, as in `tool.call`.
           type: string
         tool:
+          description: 'The tool''s own name, without its module or server: `send` for `mcp_mail__send`, `read` for `filesystem.read`.'
           type: string
         server:
+          description: 'The module or server the tool belongs to: `mail` for `mcp_mail__send`, `filesystem` for `filesystem.read`. Absent when the name has no module.'
           type: string
         status:
           type: string
@@ -2314,6 +2524,7 @@ components:
           items:
             $ref: '#/components/schemas/Attachment'
         error:
+          description: Why the call failed. Absent when it succeeded.
           type: string
     ApprovalRequestedEvent:
       type: object
@@ -2328,14 +2539,17 @@ components:
       properties:
         <<: *event_fields
         id:
+          description: The approval that was decided, as in `approval.requested`.
           type: string
         decision:
+          description: '`approved`, `denied`, or `answered` for a question the user answered.'
           type: string
           enum: [approved, denied, answered]
         scope:
           type: string
           description: '`session` when approved for the rest of the conversation.'
         reason:
+          description: The reason given with the decision, or the answer to a question.
           type: string
     QueueUpdatedEvent:
       type: object
@@ -2344,21 +2558,26 @@ components:
       properties:
         <<: *event_fields
         action:
+          description: '`queued`: a message waits its turn. `started`: it is being answered. `cancelled`: it was taken out of the queue. `cleared`: the whole queue was emptied.'
           type: string
           enum: [queued, started, cancelled, cleared]
         id:
           type: string
           description: The queued message's id. Cancel it with `DELETE /v1/conversations/{conversation}/queue/{id}`.
         client_message_id:
+          description: The `client_message_id` sent with the message, or the one the runtime made.
           type: string
         message:
+          description: On `queued`, the text of the waiting message.
           type: string
         position:
+          description: On `queued`, the message's place in the queue.
           type: integer
         inject:
           type: boolean
           description: The message goes into the running turn instead of waiting for the next.
         attachment_count:
+          description: On `queued`, how many files the waiting message carries. Absent when none.
           type: integer
     UsageUpdatedEvent:
       type: object
@@ -2369,12 +2588,16 @@ components:
           type: integer
           description: The turn's total over all its model calls, as for the next three.
         output_tokens:
+          description: Tokens the model wrote.
           type: integer
         reasoning_tokens:
+          description: Tokens the model spent reasoning, when the provider reports them.
           type: integer
         cache_read_tokens:
+          description: Input tokens the provider read from its prompt cache.
           type: integer
         cache_write_tokens:
+          description: Input tokens the provider wrote to its prompt cache.
           type: integer
         used_tokens:
           type: integer
@@ -2386,6 +2609,7 @@ components:
       properties:
         <<: *event_fields
         tokens:
+          description: The size of the context now, in tokens.
           type: integer
         window:
           type: integer
@@ -2397,6 +2621,7 @@ components:
           type: number
           description: '`0` while the window is unknown.'
         window_known:
+          description: Whether the model's context window is known. While it is `false`, `limit` and `pressure` are `0` and `window` and `compact_at` are absent.
           type: boolean
         compact_at:
           type: integer
@@ -2410,12 +2635,16 @@ components:
       properties:
         <<: *event_fields
         cutoff_seq:
+          description: The last message, by `seq`, that leaves the context.
           type: integer
         reason:
+          description: 'Why it started: `threshold` (the next request reached the compaction point during a turn), `threshold_at_rest` (between two turns), `provider_refused` (the provider refused the request as too long), `model_change`, `requested` (`POST /v1/conversations/{conversation}/compact`), `hook`, `recap_update` or `unspecified`.'
           type: string
         strategy:
+          description: '`summarize`: the messages that leave are summarized. `truncate`: they leave without a summary.'
           type: string
         used_tokens:
+          description: The size of the context before the compaction, in tokens.
           type: integer
     ContextCompactedEvent:
       type: object
@@ -2427,8 +2656,10 @@ components:
           type: integer
           description: Events up to this one are now summarized.
         used_tokens:
+          description: The size of the context after the compaction, in tokens.
           type: integer
         tokens_freed:
+          description: How many tokens the compaction took out of the context.
           type: integer
     ConversationUpdatedEvent:
       type: object
@@ -2437,6 +2668,7 @@ components:
       properties:
         <<: *event_fields
         title:
+          description: The conversation's new title.
           type: string
     ModeChangedEvent:
       type: object
@@ -2445,8 +2677,10 @@ components:
       properties:
         <<: *event_fields
         mode:
+          description: The id of the mode the conversation is now in, among the agent's `modes`.
           type: string
         label:
+          description: The mode's name to show.
           type: string
     PlanUpdatedEvent:
       type: object
@@ -2454,12 +2688,15 @@ components:
       properties:
         <<: *event_fields
         goal:
+          description: The goal the agent set for the conversation.
           type: string
         todo:
+          description: A step of the agent's plan that was added or changed.
           type: object
           required: [id, status]
           properties:
             id:
+              description: The step's id. A later event with the same id updates the same step.
               type: string
             status:
               type: string
@@ -2474,15 +2711,19 @@ components:
       properties:
         <<: *event_fields
         task_id:
+          description: The background task's id. Pass it to `POST /v1/conversations/{conversation}/tasks/{task}/cancel`.
           type: string
         status:
           type: string
           description: '`running`, then `completed`, `errored` or `cancelled`.'
         tool:
+          description: The tool the task runs.
           type: string
         label:
+          description: A short name for the task, to show.
           type: string
         error:
+          description: Why the task failed, when it did.
           type: string
     TurnRetryEvent:
       type: object
@@ -2497,37 +2738,46 @@ components:
           type: integer
           description: Tries in all.
         message:
+          description: A sentence safe to show while the runtime waits to try again.
           type: string
         retry_in_ms:
+          description: How long the runtime waits before the next try, in milliseconds.
           type: integer
         code:
           type: string
           description: A code of the `error` event.
     WidgetUpdatedEvent:
       type: object
-      description: Render or update a widget.
+      description: Render or update a widget. No part of the runtime sends this event today; the kind is reserved.
       required: [id, kind, state]
       properties:
         <<: *event_fields
         id:
+          description: The widget's id. A later event with the same id updates it.
           type: string
         kind:
+          description: The kind of widget, as its producer set it.
           type: string
         state:
+          description: The widget's whole state, as its producer set it.
           type: object
     PreviewUpdatedEvent:
       type: object
-      description: Open or refresh a live preview.
+      description: Open or refresh a live preview. No part of the runtime sends this event today; the kind is reserved.
       required: [id]
       properties:
         <<: *event_fields
         id:
+          description: The preview's id. A later event with the same id updates it.
           type: string
         url:
+          description: The address to show in the preview.
           type: string
         status:
+          description: The preview's state, as its producer set it.
           type: string
         payload:
+          description: Data for the preview, as its producer set it.
           type: object
     FileChangedEvent:
       type: object
@@ -2539,9 +2789,11 @@ components:
           type: string
           description: Relative to the conversation folder.
         action:
+          description: '`created`, `modified` or `deleted`.'
           type: string
           enum: [created, modified, deleted]
         size:
+          description: The file's size in bytes after the change. Absent for a deleted or empty file.
           type: integer
     AgentStartedEvent:
       type: object
@@ -2549,17 +2801,26 @@ components:
       required: [run, agent]
       properties:
         <<: *event_fields
+        child_conversation:
+          type: string
+          description: The sub-agent's own conversation, the same on every stream. Open it like any conversation to read its messages, follow its events and answer its approvals.
+        child_agent:
+          type: string
+          description: The sub-agent, the same on every stream.
         run:
+          description: 'The run''s id, such as `writer#3fa9c1d2e4`. The same id names the run in `agent.progress`, `agent.ended` and `GET /v1/conversations/{conversation}/agents`.'
           type: string
         agent:
           type: string
-          description: The sub-agent. On `GET /v1/events` it is replaced by the agent of the conversation.
+          description: The sub-agent. On `GET /v1/events` it is replaced by the agent of the conversation; `child_agent` keeps it.
         conversation:
           type: string
-          description: The sub-agent's own conversation. On `GET /v1/events` and in a family stream it is replaced by the conversation the event belongs to.
+          description: The sub-agent's own conversation. On the family stream (`agents=all`) and on `GET /v1/events` it is replaced by the conversation the event belongs to, the parent's; `child_conversation` keeps it.
         parent_run:
+          description: The run that started this one, when a sub-agent started it. Absent when the conversation's own agent started it.
           type: string
         task:
+          description: The task the sub-agent was given.
           type: string
     AgentProgressEvent:
       type: object
@@ -2567,28 +2828,45 @@ components:
       required: [run, agent, status, tool_calls, duration_ms, usage]
       properties:
         <<: *event_fields
+        child_conversation:
+          type: string
+          description: The sub-agent's own conversation, the same on every stream. Open it like any conversation to read its messages, follow its events and answer its approvals.
+        child_agent:
+          type: string
+          description: The sub-agent, the same on every stream.
         run:
+          description: The run's id, as in `agent.started`.
           type: string
         agent:
           type: string
+          description: The sub-agent. On `GET /v1/events` it is replaced by the agent of the conversation; `child_agent` keeps it.
         conversation:
           type: string
+          description: The sub-agent's own conversation. On the family stream (`agents=all`) and on `GET /v1/events` it is replaced by the conversation the event belongs to, the parent's; `child_conversation` keeps it.
         parent_run:
+          description: The run that started this one, when a sub-agent started it.
           type: string
         status:
+          description: '`queued` while the run waits for a free slot, then `running`.'
           type: string
         tool_calls:
+          description: The tool calls the run has made so far.
           type: integer
         duration_ms:
+          description: Milliseconds since the run started.
           type: integer
         usage:
+          description: The tokens the run has used so far.
           type: object
           properties:
             input_tokens:
+              description: Tokens sent to the model, over all the run's model calls so far.
               type: integer
             output_tokens:
+              description: Tokens the model wrote, over all the run's model calls so far.
               type: integer
         current_tool:
+          description: The tool the run is calling now. Absent between two tool calls.
           type: string
     AgentEndedEvent:
       type: object
@@ -2596,30 +2874,48 @@ components:
       required: [run, agent, status, tool_calls, duration_ms, usage]
       properties:
         <<: *event_fields
+        child_conversation:
+          type: string
+          description: The sub-agent's own conversation, the same on every stream. Open it like any conversation to read its messages, follow its events and answer its approvals.
+        child_agent:
+          type: string
+          description: The sub-agent, the same on every stream.
         run:
+          description: The run's id, as in `agent.started`.
           type: string
         agent:
           type: string
+          description: The sub-agent. On `GET /v1/events` it is replaced by the agent of the conversation; `child_agent` keeps it.
         conversation:
           type: string
+          description: The sub-agent's own conversation. On the family stream (`agents=all`) and on `GET /v1/events` it is replaced by the conversation the event belongs to, the parent's; `child_conversation` keeps it.
         parent_run:
+          description: The run that started this one, when a sub-agent started it.
           type: string
         status:
+          description: '`completed`, `failed`, or `cancelled` when the run was stopped.'
           type: string
         tool_calls:
+          description: The tool calls the run made.
           type: integer
         duration_ms:
+          description: How long the run lasted, in milliseconds.
           type: integer
         usage:
+          description: The tokens the run used.
           type: object
           properties:
             input_tokens:
+              description: Tokens sent to the model, over all the run's model calls.
               type: integer
             output_tokens:
+              description: Tokens the model wrote, over all the run's model calls.
               type: integer
         result:
+          description: The start of the run's final answer, 500 characters at most. Read the whole answer in the run's conversation.
           type: string
         error:
+          description: Why the run did not complete. Absent when `status` is `completed`.
           type: string
     ErrorEvent:
       type: object
@@ -2632,22 +2928,30 @@ components:
       properties:
         <<: *event_fields
         code:
+          description: A stable code to branch on. The codes are listed on the Errors page.
           type: string
         message:
+          description: A sentence safe to show to the user.
           type: string
         retryable:
+          description: Whether the same request may succeed if sent again.
           type: boolean
         status:
+          description: 'Only when a stream opened with `stream: true` could not start the turn: the HTTP status the request would have had.'
           type: integer
         trace_id:
+          description: 'Only when a stream opened with `stream: true` could not start the turn: the id to quote when reporting the problem.'
           type: string
         retry_after_seconds:
+          description: 'Only when a stream opened with `stream: true` could not start the turn, and a limit was reached: how long to wait before trying again.'
           type: integer
         fields:
+          description: 'Only when a stream opened with `stream: true` could not start the turn because of the request: each field that was refused, with why.'
           type: object
         quota:
           $ref: '#/components/schemas/QuotaBlock'
         candidates:
+          description: 'Only for `agent_ambiguous`: the ids of the agents that have this name.'
           type: array
           items:
             type: string
@@ -2746,6 +3050,7 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The agents this key may use.
                     type: array
                     items:
                       $ref: '#/components/schemas/Agent'
@@ -2767,6 +3072,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/RuntimeUser'
         - name: name
+          description: The agent's name, 1 to 200 characters. Case, accents and repeated spaces do not count.
           in: query
           required: true
           schema:
@@ -2892,6 +3198,7 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The connectors each user must connect, sorted by `id`.
                     type: array
                     items:
                       $ref: '#/components/schemas/Connector'
@@ -2944,11 +3251,14 @@ paths:
                 required: [id, status, deleted]
                 properties:
                   id:
+                    description: The connector's id.
                     type: string
                   status:
+                    description: Always `disconnected`.
                     type: string
                     enum: [disconnected]
                   deleted:
+                    description: Always `true`.
                     type: boolean
                     enum: [true]
         '404':
@@ -3005,10 +3315,13 @@ paths:
               type: object
               properties:
                 access_token:
+                  description: The user's token for the service. Required for a `token_deposit` connector. Without it, an `oauth2` connector starts a sign-in.
                   type: string
                 refresh_token:
+                  description: The token that gets a new `access_token` once it expires.
                   type: string
                 token_type:
+                  description: The token's type, such as `Bearer`.
                   type: string
                 expires_at:
                   type: integer
@@ -3017,6 +3330,7 @@ paths:
                   type: integer
                   description: Seconds from now, when `expires_at` is absent.
                 scope:
+                  description: The permissions the token grants, as the service names them.
                   type: string
       responses:
         '200':
@@ -3031,14 +3345,17 @@ paths:
                 required: [id, status]
                 properties:
                   id:
+                    description: The connector's id.
                     type: string
                   status:
+                    description: '`connected`: the token was deposited. `pending`: open `authorize_url` so the user signs in.'
                     type: string
                     enum: [connected, pending]
                   authorize_url:
                     type: string
                     description: With `pending`, the service's sign-in page to open for the user.
                   state:
+                    description: 'With `pending`: the sign-in''s state, also set in a cookie, that the service sends back.'
                     type: string
                   expires_in:
                     type: integer
@@ -3107,16 +3424,20 @@ paths:
                 required: [data, default_page, next_cursor]
                 properties:
                   data:
+                    description: The agent's pages, in the order its author gave.
                     type: array
                     items:
                       type: object
                       required: [id, title]
                       properties:
                         id:
+                          description: The page's id, used in `GET /v1/agents/{agent}/docs/{page}`.
                           type: string
                         title:
+                          description: The page's title, or its id when it has none.
                           type: string
                         section:
+                          description: The section the page belongs to. Absent when none.
                           type: string
                   default_page:
                     type: string
@@ -3147,6 +3468,7 @@ paths:
         - $ref: '#/components/parameters/Agent'
         - $ref: '#/components/parameters/RuntimeUser'
         - name: page
+          description: A page's `id` from `GET /v1/agents/{agent}/docs`.
           in: path
           required: true
           schema:
@@ -3168,10 +3490,13 @@ paths:
                 required: [id, title, markdown]
                 properties:
                   id:
+                    description: The page's id.
                     type: string
                   title:
+                    description: The page's title, or its id when it has none.
                     type: string
                   markdown:
+                    description: The page, in Markdown.
                     type: string
         '404':
           description: |-
@@ -3199,6 +3524,7 @@ paths:
         - $ref: '#/components/parameters/Agent'
         - $ref: '#/components/parameters/RuntimeUser'
         - name: function
+          description: The function's name, as the agent declares it.
           in: path
           required: true
           schema:
@@ -3303,6 +3629,7 @@ paths:
               required: [input]
               properties:
                 input:
+                  description: What the agent works on, 1 to 100000 characters.
                   type: string
                   minLength: 1
                   maxLength: 100000
@@ -3327,10 +3654,12 @@ paths:
                 required: [agent, output, duration_ms]
                 properties:
                   agent:
+                    description: The agent's id.
                     type: string
                   output:
                     description: The agent's answer. Parsed JSON when the agent answers JSON, its text otherwise.
                   duration_ms:
+                    description: How long the call took, in milliseconds.
                     type: integer
         '404':
           description: |-
@@ -3435,6 +3764,7 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The user's skills for this agent.
                     type: array
                     items:
                       $ref: '#/components/schemas/Skill'
@@ -3624,8 +3954,10 @@ paths:
                 required: [name, deleted]
                 properties:
                   name:
+                    description: The skill's name.
                     type: string
                   deleted:
+                    description: Always `true`.
                     type: boolean
                     enum: [true]
         '403':
@@ -3678,6 +4010,7 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The user's snippets for this agent.
                     type: array
                     items:
                       $ref: '#/components/schemas/Snippet'
@@ -3725,6 +4058,7 @@ paths:
               required: [title, body]
               properties:
                 title:
+                  description: The snippet's title. Required.
                   type: string
                   minLength: 1
                   maxLength: 200
@@ -3733,9 +4067,11 @@ paths:
                   minLength: 1
                   description: The text the snippet sends.
                 emoji:
+                  description: An emoji to show next to it. Empty or absent for none.
                   type: string
                   maxLength: 16
                 tags:
+                  description: Words to sort or find it by. Replaces the previous ones.
                   type: array
                   items:
                     type: string
@@ -3796,8 +4132,10 @@ paths:
                 required: [id, deleted]
                 properties:
                   id:
+                    description: The id given in the path.
                     type: string
                   deleted:
+                    description: Always `true`.
                     type: boolean
                     enum: [true]
         '404':
@@ -3846,7 +4184,7 @@ paths:
             type: string
         - name: agent
           in: query
-          description: With raw bytes, the agent the speech is for; its settings choose the model.
+          description: With raw bytes, the agent the speech is for. Its usage is counted to it. The model is the server's, set in `voice.stt_model`.
           schema:
             type: string
       requestBody:
@@ -3857,6 +4195,7 @@ paths:
               type: object
               properties:
                 file:
+                  description: The audio file.
                   type: string
                   format: binary
                 audio:
@@ -3864,8 +4203,10 @@ paths:
                   format: binary
                   description: The same as `file`.
                 language:
+                  description: The language spoken, such as `fr`.
                   type: string
                 agent:
+                  description: The agent the speech is for. Its usage is counted to it. The model is the server's, set in `voice.stt_model`.
                   type: string
           audio/*:
             schema:
@@ -3884,6 +4225,7 @@ paths:
                 required: [text]
                 properties:
                   text:
+                    description: What was said, as text.
                     type: string
                   language:
                     type: string
@@ -3956,6 +4298,7 @@ paths:
               required: [user]
               properties:
                 user:
+                  description: Your id for the user the code links to.
                   type: string
                 ttl:
                   type: integer
@@ -3981,6 +4324,7 @@ paths:
                 required: [code, expires_in]
                 properties:
                   code:
+                    description: The code the person sends on the channel.
                     type: string
                   expires_in:
                     type: integer
@@ -4020,6 +4364,7 @@ paths:
           schema:
             type: string
         - name: limit
+          description: How many links per page, 1 to 100.
           in: query
           schema:
             type: integer
@@ -4045,6 +4390,7 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The links, in the order of their senders.
                     type: array
                     items:
                       $ref: '#/components/schemas/ChannelLink'
@@ -4197,6 +4543,7 @@ paths:
                 required: [deleted]
                 properties:
                   deleted:
+                    description: Always `true`.
                     type: boolean
                     enum: [true]
         '404':
@@ -4240,8 +4587,10 @@ paths:
               type: object
               properties:
                 user:
+                  description: Your id for a user linked on this channel. Give `user` or `sender`, not both.
                   type: string
                 sender:
+                  description: The platform's id of the person. Give `user` or `sender`, not both.
                   type: string
                   maxLength: 191
                 text:
@@ -4368,11 +4717,14 @@ paths:
               required: [text]
               properties:
                 user:
+                  description: Your id for a user linked on this channel. Give `user` or `sender`, not both.
                   type: string
                 sender:
+                  description: The platform's id of the person. Give `user` or `sender`, not both.
                   type: string
                   maxLength: 191
                 text:
+                  description: What the agent must do, up to 100000 characters.
                   type: string
                   minLength: 1
                   maxLength: 100000
@@ -4552,6 +4904,7 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The conversations.
                     type: array
                     items:
                       $ref: '#/components/schemas/ConversationSummary'
@@ -4666,6 +5019,7 @@ paths:
               minProperties: 1
               properties:
                 title:
+                  description: The new title, 1 to 200 characters.
                   type: string
                   minLength: 1
                   maxLength: 200
@@ -4673,6 +5027,7 @@ paths:
                   type: string
                   description: A model id the agent allows, as on creation.
                 reasoning_effort:
+                  description: How much the model thinks before it answers, from the next turn on.
                   type: string
                   enum: [none, minimal, low, medium, high, xhigh]
             example:
@@ -4754,8 +5109,10 @@ paths:
                 required: [id, deleted]
                 properties:
                   id:
+                    description: The conversation's id.
                     type: string
                   deleted:
+                    description: Always `true`.
                     type: boolean
                     enum: [true]
         '404':
@@ -4799,6 +5156,7 @@ paths:
         - $ref: '#/components/parameters/Conversation'
         - $ref: '#/components/parameters/RuntimeUser'
         - name: limit
+          description: How many runs per page, 1 to 100.
           in: query
           schema:
             type: integer
@@ -4816,6 +5174,7 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The sub-agent runs, as `RunView`.
                     type: array
                     items:
                       $ref: '#/components/schemas/RunView'
@@ -5145,6 +5504,7 @@ paths:
                 required: [id, tokens, window, limit, available, pressure, compact_at, window_known, compactions, breakdown]
                 properties:
                   id:
+                    description: The conversation's id.
                     type: string
                   tokens:
                     type: integer
@@ -5165,8 +5525,10 @@ paths:
                     type: integer
                     description: Tokens at which the runtime compacts the conversation.
                   window_known:
+                    description: Whether the runtime knows the size of the model's window.
                     type: boolean
                   compactions:
+                    description: How many times the history was compacted.
                     type: integer
                   breakdown:
                     type: [object, 'null']
@@ -5270,6 +5632,7 @@ paths:
         - $ref: '#/components/parameters/Conversation'
         - $ref: '#/components/parameters/RuntimeUser'
         - name: format
+          description: '`markdown` (default), `json` or `events`.'
           in: query
           schema:
             type: string
@@ -5335,10 +5698,12 @@ paths:
               required: [message_id, rating]
               properties:
                 message_id:
+                  description: The id of the agent's message, 1 to 64 characters.
                   type: string
                   minLength: 1
                   maxLength: 64
                 rating:
+                  description: '`up`, `down`, or `none` to remove the rating.'
                   type: string
                   enum: [up, down, none]
             example:
@@ -5357,8 +5722,10 @@ paths:
                 required: [message_id, rating]
                 properties:
                   message_id:
+                    description: The message rated.
                     type: string
                   rating:
+                    description: The rating now.
                     type: string
         '404':
           description: |-
@@ -5388,6 +5755,7 @@ paths:
         - $ref: '#/components/parameters/Conversation'
         - $ref: '#/components/parameters/RuntimeUser'
         - name: q
+          description: Keeps the files whose path holds this text, case ignored, up to 200 characters.
           in: query
           schema:
             type: string
@@ -5416,8 +5784,10 @@ paths:
                 required: [conversation, data, files, truncated, next_cursor]
                 properties:
                   conversation:
+                    description: The conversation's id.
                     type: string
                   data:
+                    description: The files in the conversation folder.
                     type: array
                     items:
                       $ref: '#/components/schemas/WorkspaceFile'
@@ -5480,12 +5850,16 @@ paths:
                 required: [path, size, type, content]
                 properties:
                   path:
+                    description: The file's path, relative to the conversation folder.
                     type: string
                   size:
+                    description: The file's size in bytes.
                     type: integer
                   type:
+                    description: The file's media type, guessed from its name.
                     type: string
                   content:
+                    description: The file's text.
                     type: string
         '404':
           description: |-
@@ -5544,6 +5918,7 @@ paths:
               required: [content]
               properties:
                 content:
+                  description: The file's whole new text.
                   type: string
                   maxLength: 204800
             example:
@@ -5731,8 +6106,10 @@ paths:
                 required: [path, data]
                 properties:
                   path:
+                    description: The file's path.
                     type: string
                   data:
+                    description: The revisions, oldest first.
                     type: array
                     items:
                       type: object
@@ -5742,15 +6119,20 @@ paths:
                           type: integer
                           description: Counted from 1.
                         message:
+                          description: The revision's commit message.
                           type: string
                         additions:
+                          description: Lines added since the revision before.
                           type: integer
                         deletions:
+                          description: Lines removed since the revision before.
                           type: integer
                         approved_at:
+                          description: When the revision was made.
                           type: string
                           format: date-time
                         size:
+                          description: The file's size in bytes at that revision. Absent when the file was empty or gone.
                           type: integer
         '404':
           description: |-
@@ -5789,6 +6171,7 @@ paths:
               required: [path]
               properties:
                 path:
+                  description: The file's path, relative to the conversation folder.
                   type: string
             example:
               path: report.pdf
@@ -5808,10 +6191,13 @@ paths:
                 required: [path, size, type, url, expires_in]
                 properties:
                   path:
+                    description: The file's path.
                     type: string
                   size:
+                    description: The file's size in bytes.
                     type: integer
                   type:
+                    description: The file's media type, guessed from its name.
                     type: string
                   url:
                     type: string
@@ -5855,6 +6241,7 @@ paths:
               required: [op, path]
               properties:
                 op:
+                  description: '`delete` removes `path`. `move` moves it to `to`.'
                   type: string
                   enum: [delete, move]
                 path:
@@ -5881,9 +6268,11 @@ paths:
                 required: [op, path]
                 properties:
                   op:
+                    description: The operation done.
                     type: string
                     enum: [delete, move]
                   path:
+                    description: The file's path.
                     type: string
                   to:
                     type: string
@@ -5944,12 +6333,14 @@ paths:
               required: [action]
               properties:
                 action:
+                  description: '`approve` (or `accept`) keeps the pending changes and records a revision. `reject` undoes them. `commit` records the staged changes. `revert` brings one file back to a `revision`.'
                   type: string
                   enum: [approve, accept, reject, commit, revert]
                 path:
                   type: string
                   description: One file; added to `paths`. The one file of `revert`.
                 paths:
+                  description: The files to act on, relative to the conversation folder. With `approve`, none means every pending change.
                   type: array
                   items:
                     type: string
@@ -5978,15 +6369,19 @@ paths:
                 type: object
                 properties:
                   approved:
+                    description: 'With `approve`: how many files were approved, `all` when no `paths` were given, `0` when there was nothing to approve.'
                     oneOf:
                       - type: integer
                       - type: string
                         enum: [all]
                   rejected:
+                    description: 'With `reject`: how many files were undone.'
                     type: integer
                   reverted:
+                    description: 'With `revert`: the revision the file was brought back to.'
                     type: integer
                   sha:
+                    description: 'With `approve` and `commit`: the id of the revision recorded.'
                     type: string
         '404':
           description: |-
@@ -6036,6 +6431,7 @@ paths:
                   type: integer
                   description: Copy only what came before this message id.
                 title:
+                  description: The new conversation's title, up to 200 characters.
                   type: string
                   maxLength: 200
             example:
@@ -6134,12 +6530,15 @@ paths:
                     additionalProperties:
                       type: string
                   facts:
+                    description: Facts the agent chose to keep, without repeats.
                     type: array
                     items:
                       type: string
                   goal:
+                    description: The goal the agent set. Empty when none, or once all its todos are done.
                     type: string
                   todos:
+                    description: The agent's todo list.
                     type: array
                     items:
                       $ref: '#/components/schemas/Todo'
@@ -6257,6 +6656,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/RuntimeUser'
         - name: include
+          description: '`parts` adds each message''s `parts`.'
           in: query
           schema:
             type: string
@@ -6385,6 +6785,7 @@ paths:
                 properties:
                   <<: *conversation
                   data:
+                    description: The messages.
                     type: array
                     items:
                       $ref: '#/components/schemas/Message'
@@ -6434,20 +6835,26 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The user's pins, most recent first.
                     type: array
                     items:
                       type: object
                       required: [message_id, text, author, message_ts, pinned_at]
                       properties:
                         message_id:
+                          description: The pinned message's id.
                           type: string
                         text:
+                          description: The message's text, as sent when pinning.
                           type: string
                         author:
+                          description: Who wrote the message, as sent when pinning.
                           type: string
                         message_ts:
+                          description: The message's time, as sent when pinning.
                           type: string
                         pinned_at:
+                          description: When it was pinned.
                           type: string
                           format: date-time
                   next_cursor:
@@ -6486,6 +6893,7 @@ paths:
               required: [message_id]
               properties:
                 message_id:
+                  description: The message's id, 1 to 64 characters.
                   type: string
                   minLength: 1
                   maxLength: 64
@@ -6496,6 +6904,7 @@ paths:
                   type: string
                   description: Text to show for the pin, cut at 2000 characters.
                 author:
+                  description: Who wrote the message, to show with the pin. 128 characters kept.
                   type: string
                 message_ts:
                   type: string
@@ -6517,8 +6926,10 @@ paths:
                 required: [message_id, pinned]
                 properties:
                   message_id:
+                    description: The message's id.
                     type: string
                   pinned:
+                    description: Whether it is pinned now.
                     type: boolean
         '404':
           description: |-
@@ -6565,6 +6976,7 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The messages waiting, in the order they will run.
                     type: array
                     items:
                       $ref: '#/components/schemas/QueueEntry'
@@ -6616,8 +7028,10 @@ paths:
                 required: [id, deleted]
                 properties:
                   id:
+                    description: The entry's id.
                     type: string
                   deleted:
+                    description: Always `true`.
                     type: boolean
                     enum: [true]
         '404':
@@ -6689,11 +7103,14 @@ paths:
                 required: [conversation, mode, tool_calls, tools, errored]
                 properties:
                   conversation:
+                    description: The conversation's id.
                     type: string
                   mode:
+                    description: '`recorded`: tools answer from the recording. `live`: they run for real.'
                     type: string
                     enum: [recorded, live]
                   tool_calls:
+                    description: How many finished tool calls the recording holds.
                     type: integer
                   tools:
                     type: object
@@ -6754,6 +7171,7 @@ paths:
                 required: [mode, matches, verdicts, calls]
                 properties:
                   mode:
+                    description: '`recorded`: tools answer from the recording. `live`: they run for real.'
                     type: string
                     enum: [recorded, live]
                   matches:
@@ -6767,6 +7185,7 @@ paths:
                     additionalProperties:
                       type: integer
                   calls:
+                    description: Each tool call of the replay so far, beside the original one.
                     type: array
                     items:
                       $ref: '#/components/schemas/ReplayComparison'
@@ -6858,13 +7277,16 @@ paths:
                 required: [conversation, messages, events, from_message]
                 properties:
                   conversation:
+                    description: The conversation's id.
                     type: string
                   messages:
                     type: integer
                     description: Messages given, `before - 1`.
                   events:
+                    description: How many events of the original were kept.
                     type: integer
                   from_message:
+                    description: The original's message the replay takes up at, the `before` sent.
                     type: integer
         '404':
           description: |-
@@ -6937,23 +7359,29 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The background tasks.
                     type: array
                     items:
                       type: object
                       required: [id, status]
                       properties:
                         id:
+                          description: The task's id, used in `POST .../tasks/{task}/cancel`.
                           type: string
                         status:
                           type: string
                           description: '`running` while it runs; `interrupted` when the daemon restarted during it; otherwise the state the tool reported.'
                         tool:
+                          description: The tool running it. Absent when none.
                           type: string
                         label:
+                          description: What the task does, in words. Absent when none.
                           type: string
                         error:
+                          description: Why it failed. Absent otherwise.
                           type: string
                         duration_ms:
+                          description: How long the task has run, in milliseconds. Absent at first.
                           type: integer
                   next_cursor:
                     $ref: '#/components/schemas/NextCursor'
@@ -6984,6 +7412,7 @@ paths:
         - $ref: '#/components/parameters/Conversation'
         - $ref: '#/components/parameters/RuntimeUser'
         - name: task
+          description: A task's `id` from `GET /v1/conversations/{conversation}/tasks`.
           in: path
           required: true
           schema:
@@ -7001,8 +7430,10 @@ paths:
                 required: [id, cancelled]
                 properties:
                   id:
+                    description: The task's id.
                     type: string
                   cancelled:
+                    description: Always `true`.
                     type: boolean
                     enum: [true]
         '404':
@@ -7062,6 +7493,7 @@ paths:
                     type: string
                     description: The user's token for the room.
                   room:
+                    description: The room's name.
                     type: string
                   agent:
                     type: string
@@ -7167,6 +7599,7 @@ paths:
               required: [file]
               properties:
                 file:
+                  description: The file's bytes.
                   type: string
                   format: binary
           application/octet-stream:
@@ -7209,6 +7642,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/RuntimeUser'
         - name: hash
+          description: The `hash` that `POST /v1/files` returned.
           in: path
           required: true
           schema:
@@ -7278,6 +7712,7 @@ paths:
                 required: [data, knowledge, next_cursor]
                 properties:
                   data:
+                    description: The knowledge bases.
                     type: array
                     items:
                       $ref: '#/components/schemas/KnowledgeBase'
@@ -7343,6 +7778,7 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The documents.
                     type: array
                     items:
                       $ref: '#/components/schemas/KnowledgeDocument'
@@ -7454,6 +7890,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/KnowledgeBase'
         - name: document
+          description: A document's `id` from `GET /v1/knowledge/{kb}/documents`.
           in: path
           required: true
           schema:
@@ -7471,8 +7908,10 @@ paths:
                 required: [id, deleted]
                 properties:
                   id:
+                    description: The document's id.
                     type: string
                   deleted:
+                    description: Always `true`.
                     type: boolean
                     enum: [true]
         '403':
@@ -7510,6 +7949,7 @@ paths:
               required: [query]
               properties:
                 query:
+                  description: What to look for, 1 to 2000 characters.
                   type: string
                   minLength: 1
                   maxLength: 2000
@@ -7542,6 +7982,7 @@ paths:
                 required: [data, hits]
                 properties:
                   data:
+                    description: The passages found.
                     type: array
                     items:
                       $ref: '#/components/schemas/KnowledgeHit'
@@ -7734,22 +8175,29 @@ paths:
                 required: [openapi, info, paths, components]
                 properties:
                   openapi:
+                    description: The OpenAPI version, `3.1.0`.
                     type: string
                   info:
+                    description: The API's title, version and description.
                     type: object
                   servers:
+                    description: Where the API is served.
                     type: array
                     items:
                       type: object
                   security:
+                    description: The authentication every route needs unless it says otherwise.
                     type: array
                     items:
                       type: object
                   paths:
+                    description: Every route, with what it takes and returns.
                     type: object
                   components:
+                    description: The schemas, parameters and responses the paths refer to.
                     type: object
                   tags:
+                    description: The groups the routes belong to.
                     type: array
                     items:
                       type: object
@@ -7788,6 +8236,7 @@ paths:
                 required: [data]
                 properties:
                   data:
+                    description: The project's plans, by `position`.
                     type: array
                     items:
                       $ref: '#/components/schemas/Plan'
@@ -7810,6 +8259,7 @@ paths:
               required: [name]
               properties:
                 name:
+                  description: The plan's name, 1 to 80 characters.
                   type: string
                   minLength: 1
                   maxLength: 80
@@ -7820,6 +8270,7 @@ paths:
                   type: integer
                   description: Order in lists.
                 limits:
+                  description: What a user on this plan may use per period, up to 30. Replaces the previous ones.
                   type: array
                   maxItems: 30
                   items:
@@ -7891,6 +8342,7 @@ paths:
       description: Oldest first. Project secret key (`sk_`) only.
       parameters:
         - name: limit
+          description: How many users per page, 1 to 100.
           in: query
           schema:
             type: integer
@@ -7927,6 +8379,7 @@ paths:
                 required: [data, next_cursor]
                 properties:
                   data:
+                    description: The project's users.
                     type: array
                     items:
                       $ref: '#/components/schemas/User'
@@ -8015,8 +8468,10 @@ paths:
                 required: [id, deleted]
                 properties:
                   id:
+                    description: Your id for the user.
                     type: string
                   deleted:
+                    description: Always `true`.
                     type: boolean
                     enum: [true]
         '503':
@@ -8047,9 +8502,11 @@ paths:
               type: object
               properties:
                 email:
+                  description: The user's email, saved on the user.
                   type: string
                   format: email
                 name:
+                  description: The user's name, saved on the user, up to 200 characters.
                   type: string
                   maxLength: 200
                 claims:
@@ -8091,6 +8548,7 @@ paths:
                     type: string
                     description: The address to open, when `app_url` was given or the project has one.
                   expires_at:
+                    description: When the link stops working, 2 minutes after it was made. It works once.
                     type: string
                     format: date-time
         '422':
@@ -8184,8 +8642,10 @@ paths:
                 required: [id, signed_out]
                 properties:
                   id:
+                    description: Your id for the user.
                     type: string
                   signed_out:
+                    description: Always `true`.
                     type: boolean
                     enum: [true]
         default:
@@ -8208,9 +8668,11 @@ paths:
               type: object
               properties:
                 email:
+                  description: The user's email, saved on the user.
                   type: string
                   format: email
                 name:
+                  description: The user's name, saved on the user, up to 200 characters.
                   type: string
                   maxLength: 200
                 claims:
@@ -8270,11 +8732,14 @@ paths:
                     type: string
                     description: Starts with `eut_`.
                   token_type:
+                    description: Always `Bearer`.
                     type: string
                     enum: [Bearer]
                   expires_in:
+                    description: Seconds until it stops working.
                     type: integer
                   expires_at:
+                    description: When the token stops working.
                     type: string
                     format: date-time
                   user:
@@ -8285,6 +8750,7 @@ paths:
                     items:
                       type: string
                   allow_workdir:
+                    description: Present and `true` when the token may set `workdir`.
                     type: boolean
         default:
           $ref: '#/components/responses/Error'
@@ -8361,6 +8827,7 @@ paths:
                     type: string
                     description: The folder's absolute path.
                   name:
+                    description: The folder's name.
                     type: string
                   parent:
                     type: string
@@ -8379,12 +8846,16 @@ paths:
                       required: [name, path, is_git_repo, is_project]
                       properties:
                         name:
+                          description: The folder's name.
                           type: string
                         path:
+                          description: The folder's absolute path.
                           type: string
                         is_git_repo:
+                          description: The folder holds a `.git`.
                           type: boolean
                         is_project:
+                          description: The folder holds a code project.
                           type: boolean
                   git:
                     $ref: '#/components/schemas/WorkspaceGit'
@@ -8407,6 +8878,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Workdir'
         - name: q
+          description: Keeps the files whose path holds this text, case ignored, up to 200 characters.
           in: query
           schema:
             type: string
@@ -8448,8 +8920,10 @@ paths:
                 required: [workdir, data, files, truncated, next_cursor]
                 properties:
                   workdir:
+                    description: The folder, as an absolute path.
                     type: string
                   data:
+                    description: The files in the folder.
                     type: array
                     items:
                       $ref: '#/components/schemas/WorkspaceFile'
@@ -8509,15 +8983,19 @@ paths:
                 required: [workdir, path, size, type, content]
                 properties:
                   workdir:
+                    description: The folder, as an absolute path.
                     type: string
                   path:
+                    description: The file's path, relative to `workdir`.
                     type: string
                   size:
+                    description: The file's size in bytes.
                     type: integer
                   type:
                     type: string
                     description: Its media type, such as `text/typescript`.
                   content:
+                    description: The file's text.
                     type: string
         '404':
           description: |-

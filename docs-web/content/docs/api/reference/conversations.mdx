@@ -36,7 +36,7 @@ One page of conversations.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "ConversationSummary[]", typeDescriptionLink: "/docs/api/reference/objects#conversationsummary", required: true },
+    "data": { description: <>{"The conversations."}</>, type: "ConversationSummary[]", typeDescriptionLink: "/docs/api/reference/objects#conversationsummary", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -109,14 +109,14 @@ A [CreateConversationRequest](/docs/api/reference/objects#createconversationrequ
     "message": { description: <>{"The first message. Without "}<code>{"message"}</code>{" or "}<code>{"attachments"}</code>{", the conversation opens and no turn runs. (max length 100000)"}</>, type: "string" },
     "attachments": { description: <>{"Files from "}<code>{"POST /v1/files"}</code>{". Files alone, without "}<code>{"message"}</code>{", open the turn too. (max items 10)"}</>, type: "AttachmentRef[]", typeDescriptionLink: "/docs/api/reference/objects#attachmentref" },
     "client_message_id": { description: <>{"Your id for the first message (1 to 128 visible ASCII characters), echoed on its "}<code>{"message"}</code>{" event."}</>, type: "string" },
-    "title": { description: <>{"(max length 200)"}</>, type: "string" },
+    "title": { description: <>{"The conversation's title, 200 characters at most. Without it the agent may name the conversation. (max length 200)"}</>, type: "string" },
     "model": { description: <>{"A model for this conversation. A client token ("}<code>{"eut_"}</code>{") may only pick one the agent declares ("}<code>{"403 model_not_allowed"}</code>{" otherwise); a secret key ("}<code>{"sk_"}</code>{") may pick any model of the gateway."}</>, type: "string" },
     "mode": { description: <>{"A mode id from the agent's "}<code>{"interface.modes"}</code>{" ("}<code>{"422"}</code>{" otherwise). (max length 64)"}</>, type: "string" },
     "skill": { description: <>{"A skill to use on the first turn. (max length 128)"}</>, type: "string" },
     "workdir": { description: <>{"An absolute folder for the agent to work in. Only for a local daemon, an admin key ("}<code>{"dk_"}</code>{") or a token minted with "}<code>{"allow_workdir"}</code>{" ("}<code>{"403 workdir_forbidden"}</code>{" otherwise). (max length 1024)"}</>, type: "string" },
     "context": { description: <>{"What the user is looking at (up to 16 KB of JSON). The agent sees it on this turn."}</>, type: "object" },
     "client": { description: <>{"Which interface is connected."}</>, type: "ClientInfo", typeDescriptionLink: "/docs/api/reference/objects#clientinfo" },
-    "client.surface": { description: '', type: "\"web\" | \"desktop\" | \"terminal\" | \"mobile\" | \"api\"" },
+    "client.surface": { description: <>{"The kind of interface the user is on. The agent sees it on this turn."}</>, type: "\"web\" | \"desktop\" | \"terminal\" | \"mobile\" | \"api\"" },
     "client.tools": { description: <>{"Names of the client tools this interface can run now."}</>, type: "string[]" },
     "focus": { description: <>{"Narrows the tools and skills of the turn."}</>, type: "Focus", typeDescriptionLink: "/docs/api/reference/objects#focus" },
     "focus.required": { description: <>{"On an agent that chooses its tools by focus, tools the model gets on this turn whatever its budget."}</>, type: "string[]" },
@@ -307,9 +307,9 @@ Only while no turn runs (`409` otherwise). Send at least one field.
 
 <TypeTable
   type={{
-    "title": { description: <>{"(min length 1, max length 200)"}</>, type: "string" },
+    "title": { description: <>{"The new title, 1 to 200 characters. (min length 1, max length 200)"}</>, type: "string" },
     "model": { description: <>{"A model id the agent allows, as on creation."}</>, type: "string" },
-    "reasoning_effort": { description: '', type: "\"none\" | \"minimal\" | \"low\" | \"medium\" | \"high\" | \"xhigh\"" },
+    "reasoning_effort": { description: <>{"How much the model thinks before it answers, from the next turn on."}</>, type: "\"none\" | \"minimal\" | \"low\" | \"medium\" | \"high\" | \"xhigh\"" },
   }}
 />
 
@@ -392,8 +392,8 @@ Deleted.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
-    "deleted": { description: '', type: "true", required: true },
+    "id": { description: <>{"The conversation's id."}</>, type: "string", required: true },
+    "deleted": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
   }}
 />
 
@@ -448,7 +448,7 @@ The sub-agents the conversation started, in the order they started. Each run's o
 
 <TypeTable
   type={{
-    "limit": { description: <>{"(min 1, max 200)"}</>, type: "integer", default: "50" },
+    "limit": { description: <>{"How many runs per page, 1 to 100. (min 1, max 200)"}</>, type: "integer", default: "50" },
     "cursor": { description: <>{"The "}<code>{"next_cursor"}</code>{" of the previous page."}</>, type: "string" },
   }}
 />
@@ -467,7 +467,7 @@ One page of runs.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "RunView[]", typeDescriptionLink: "/docs/api/reference/objects#runview", required: true },
+    "data": { description: <>{"The sub-agent runs, as "}<code>{"RunView"}</code>{"."}</>, type: "RunView[]", typeDescriptionLink: "/docs/api/reference/objects#runview", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -533,9 +533,9 @@ A [DecisionRequest](/docs/api/reference/objects#decisionrequest) object.
     "error": { description: <>{"A client tool's failure. Implies "}<code>{"deny"}</code>{"."}</>, type: "string" },
     "secret": { description: <>{"On a "}<code>{"secret"}</code>{" card, the value to store. It is never written into the conversation. (max length 16384)"}</>, type: "string" },
     "mode": { description: <>{"On a plan card, the mode to switch to once approved."}</>, type: "string" },
-    "wait": { description: <>{"(min 0, max 100)"}</>, type: "integer" },
-    "stream": { description: '', type: "boolean" },
-    "agents": { description: '', type: "\"all\"" },
+    "wait": { description: <>{"0 to 100 seconds to wait for the turn to end before answering. "}<code>{"0"}</code>{", the default, answers at once. Not with "}<code>{"stream"}</code>{". (min 0, max 100)"}</>, type: "integer" },
+    "stream": { description: <>{"Answer with the events that follow the decision as "}<code>{"text/event-stream"}</code>{", "}<code>{"conversation"}</code>{" first, until "}<code>{"turn.ended"}</code>{" or a card that waits for the user. Not with "}<code>{"wait"}</code>{"."}</>, type: "boolean" },
+    "agents": { description: <><code>{"all"}</code>{", with "}<code>{"stream"}</code>{", also sends the events of the sub-agents."}</>, type: "\"all\"" },
   }}
 />
 
@@ -741,17 +741,17 @@ The conversation, with `compacted`.
     "model": { description: <>{"Model chosen for the conversation, when one was set."}</>, type: "string" },
     "workdir": { description: <>{"Local folder the agent works in. Only for local or admin callers."}</>, type: "string" },
     "git": { description: <>{"The git state of "}<code>{"workdir"}</code>{"."}</>, type: "GitInfo", typeDescriptionLink: "/docs/api/reference/objects#gitinfo" },
-    "git.is_repo": { description: '', type: "boolean", required: true },
-    "git.branch": { description: '', type: "string" },
+    "git.is_repo": { description: <>{"Whether the folder is inside a Git repository."}</>, type: "boolean", required: true },
+    "git.branch": { description: <>{"The branch checked out, or "}<code>{"HEAD"}</code>{" when "}<code>{"detached"}</code>{"."}</>, type: "string" },
     "git.head": { description: <>{"Commit hash."}</>, type: "string" },
-    "git.detached": { description: '', type: "boolean" },
-    "git.root": { description: '', type: "string" },
+    "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
+    "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
     "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
     "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
     "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
     "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
     "last_error.retryable": { description: <>{"Sending the message again can succeed."}</>, type: "boolean", required: true },
-    "last_error.at": { description: '', type: "string (date-time)" },
+    "last_error.at": { description: <>{"When the error happened."}</>, type: "string (date-time)" },
     "active_retry": { description: <>{"While the runtime retries a model call that failed."}</>, type: "Retry", typeDescriptionLink: "/docs/api/reference/objects#retry" },
     "active_retry.attempt": { description: <>{"This retry's number, from 1."}</>, type: "integer", required: true },
     "active_retry.max": { description: <>{"How many retries the runtime makes before giving up."}</>, type: "integer", required: true },
@@ -770,9 +770,9 @@ The conversation, with `compacted`.
     "context_window.compacting": { description: <>{"A compaction runs now."}</>, type: "boolean" },
     "context_window.breakdown": { description: <>{"What fills the context, by part (system prompt, tools, history...). For dashboards; a chat can ignore it."}</>, type: "object" },
     "usage": { description: <>{"Tokens spent."}</>, type: "Usage", typeDescriptionLink: "/docs/api/reference/objects#usage" },
-    "usage.input_tokens": { description: '', type: "integer", required: true },
-    "usage.output_tokens": { description: '', type: "integer", required: true },
-    "usage.reasoning_tokens": { description: '', type: "integer" },
+    "usage.input_tokens": { description: <>{"Tokens sent to the model."}</>, type: "integer", required: true },
+    "usage.output_tokens": { description: <>{"Tokens the model wrote."}</>, type: "integer", required: true },
+    "usage.reasoning_tokens": { description: <>{"Tokens the model spent reasoning, when the provider reports them."}</>, type: "integer" },
     "usage.cache_read_tokens": { description: <>{"Input tokens read from the model's cache, billed less."}</>, type: "integer" },
     "usage.llm_calls": { description: <>{"Model calls made."}</>, type: "integer" },
     "queue": { description: <>{"Messages sent while a turn ran, waiting their turn. Absent when none."}</>, type: "QueueEntry[]", typeDescriptionLink: "/docs/api/reference/objects#queueentry" },
@@ -782,7 +782,7 @@ The conversation, with `compacted`.
     "previews": { description: <>{"Previews the agent opened (a web page it serves, a document), keyed by id."}</>, type: "map<string, Preview>" },
     "parent": { description: <>{"On a sub-agent run, the id of the conversation that started it."}</>, type: "string" },
     "run": { description: <>{"A sub-agent's run, when the conversation is one."}</>, type: "Run", typeDescriptionLink: "/docs/api/reference/objects#run" },
-    "run.id": { description: '', type: "string", required: true },
+    "run.id": { description: <>{"The run's id, such as "}<code>{"writer#3fa9c1d2e4"}</code>{"."}</>, type: "string", required: true },
     "run.agent": { description: <>{"The sub-agent's kind."}</>, type: "string" },
     "run.task": { description: <>{"What it was asked to do."}</>, type: "string" },
     "run.status": { description: <><code>{"running"}</code>{", "}<code>{"completed"}</code>{", "}<code>{"failed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "string" },
@@ -876,15 +876,15 @@ The context.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
+    "id": { description: <>{"The conversation's id."}</>, type: "string", required: true },
     "tokens": { description: <>{"Tokens the next model call will carry."}</>, type: "integer", required: true },
     "window": { description: <>{"The model's window. "}<code>{"0"}</code>{" when unknown."}</>, type: "integer", required: true },
     "limit": { description: <>{"The share of the window the conversation may use."}</>, type: "integer", required: true },
     "available": { description: <>{"Tokens left before "}<code>{"limit"}</code>{"."}</>, type: "integer", required: true },
     "pressure": { description: <><code>{"tokens"}</code>{" over "}<code>{"limit"}</code>{", from 0 to 1."}</>, type: "number", required: true },
     "compact_at": { description: <>{"Tokens at which the runtime compacts the conversation."}</>, type: "integer", required: true },
-    "window_known": { description: '', type: "boolean", required: true },
-    "compactions": { description: '', type: "integer", required: true },
+    "window_known": { description: <>{"Whether the runtime knows the size of the model's window."}</>, type: "boolean", required: true },
+    "compactions": { description: <>{"How many times the history was compacted."}</>, type: "integer", required: true },
     "breakdown": { description: <>{"What fills the context, by part. "}<code>{"null"}</code>{" until it was measured."}</>, type: "object | null", required: true },
   }}
 />
@@ -968,7 +968,7 @@ const data = await res.json();
 
 <TypeTable
   type={{
-    "format": { description: '', type: "\"markdown\" | \"json\" | \"events\"", default: "\"markdown\"" },
+    "format": { description: <><code>{"markdown"}</code>{" (default), "}<code>{"json"}</code>{" or "}<code>{"events"}</code>{"."}</>, type: "\"markdown\" | \"json\" | \"events\"", default: "\"markdown\"" },
   }}
 />
 
@@ -1051,8 +1051,8 @@ Records the user's thumbs up or down on one of the agent's messages. `none` remo
 
 <TypeTable
   type={{
-    "message_id": { description: <>{"(min length 1, max length 64)"}</>, type: "string", required: true },
-    "rating": { description: '', type: "\"up\" | \"down\" | \"none\"", required: true },
+    "message_id": { description: <>{"The id of the agent's message, 1 to 64 characters. (min length 1, max length 64)"}</>, type: "string", required: true },
+    "rating": { description: <><code>{"up"}</code>{", "}<code>{"down"}</code>{", or "}<code>{"none"}</code>{" to remove the rating."}</>, type: "\"up\" | \"down\" | \"none\"", required: true },
   }}
 />
 
@@ -1062,8 +1062,8 @@ Recorded.
 
 <TypeTable
   type={{
-    "message_id": { description: '', type: "string", required: true },
-    "rating": { description: '', type: "string", required: true },
+    "message_id": { description: <>{"The message rated."}</>, type: "string", required: true },
+    "rating": { description: <>{"The rating now."}</>, type: "string", required: true },
   }}
 />
 
@@ -1129,7 +1129,7 @@ Optional.
 <TypeTable
   type={{
     "before_seq": { description: <>{"Copy only what came before this message id."}</>, type: "integer" },
-    "title": { description: <>{"(max length 200)"}</>, type: "string" },
+    "title": { description: <>{"The new conversation's title, up to 200 characters. (max length 200)"}</>, type: "string" },
   }}
 />
 
@@ -1151,17 +1151,17 @@ The new conversation.
     "model": { description: <>{"Model chosen for the conversation, when one was set."}</>, type: "string" },
     "workdir": { description: <>{"Local folder the agent works in. Only for local or admin callers."}</>, type: "string" },
     "git": { description: <>{"The git state of "}<code>{"workdir"}</code>{"."}</>, type: "GitInfo", typeDescriptionLink: "/docs/api/reference/objects#gitinfo" },
-    "git.is_repo": { description: '', type: "boolean", required: true },
-    "git.branch": { description: '', type: "string" },
+    "git.is_repo": { description: <>{"Whether the folder is inside a Git repository."}</>, type: "boolean", required: true },
+    "git.branch": { description: <>{"The branch checked out, or "}<code>{"HEAD"}</code>{" when "}<code>{"detached"}</code>{"."}</>, type: "string" },
     "git.head": { description: <>{"Commit hash."}</>, type: "string" },
-    "git.detached": { description: '', type: "boolean" },
-    "git.root": { description: '', type: "string" },
+    "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
+    "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
     "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
     "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
     "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
     "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
     "last_error.retryable": { description: <>{"Sending the message again can succeed."}</>, type: "boolean", required: true },
-    "last_error.at": { description: '', type: "string (date-time)" },
+    "last_error.at": { description: <>{"When the error happened."}</>, type: "string (date-time)" },
     "active_retry": { description: <>{"While the runtime retries a model call that failed."}</>, type: "Retry", typeDescriptionLink: "/docs/api/reference/objects#retry" },
     "active_retry.attempt": { description: <>{"This retry's number, from 1."}</>, type: "integer", required: true },
     "active_retry.max": { description: <>{"How many retries the runtime makes before giving up."}</>, type: "integer", required: true },
@@ -1180,9 +1180,9 @@ The new conversation.
     "context_window.compacting": { description: <>{"A compaction runs now."}</>, type: "boolean" },
     "context_window.breakdown": { description: <>{"What fills the context, by part (system prompt, tools, history...). For dashboards; a chat can ignore it."}</>, type: "object" },
     "usage": { description: <>{"Tokens spent."}</>, type: "Usage", typeDescriptionLink: "/docs/api/reference/objects#usage" },
-    "usage.input_tokens": { description: '', type: "integer", required: true },
-    "usage.output_tokens": { description: '', type: "integer", required: true },
-    "usage.reasoning_tokens": { description: '', type: "integer" },
+    "usage.input_tokens": { description: <>{"Tokens sent to the model."}</>, type: "integer", required: true },
+    "usage.output_tokens": { description: <>{"Tokens the model wrote."}</>, type: "integer", required: true },
+    "usage.reasoning_tokens": { description: <>{"Tokens the model spent reasoning, when the provider reports them."}</>, type: "integer" },
     "usage.cache_read_tokens": { description: <>{"Input tokens read from the model's cache, billed less."}</>, type: "integer" },
     "usage.llm_calls": { description: <>{"Model calls made."}</>, type: "integer" },
     "queue": { description: <>{"Messages sent while a turn ran, waiting their turn. Absent when none."}</>, type: "QueueEntry[]", typeDescriptionLink: "/docs/api/reference/objects#queueentry" },
@@ -1192,7 +1192,7 @@ The new conversation.
     "previews": { description: <>{"Previews the agent opened (a web page it serves, a document), keyed by id."}</>, type: "map<string, Preview>" },
     "parent": { description: <>{"On a sub-agent run, the id of the conversation that started it."}</>, type: "string" },
     "run": { description: <>{"A sub-agent's run, when the conversation is one."}</>, type: "Run", typeDescriptionLink: "/docs/api/reference/objects#run" },
-    "run.id": { description: '', type: "string", required: true },
+    "run.id": { description: <>{"The run's id, such as "}<code>{"writer#3fa9c1d2e4"}</code>{"."}</>, type: "string", required: true },
     "run.agent": { description: <>{"The sub-agent's kind."}</>, type: "string" },
     "run.task": { description: <>{"What it was asked to do."}</>, type: "string" },
     "run.status": { description: <><code>{"running"}</code>{", "}<code>{"completed"}</code>{", "}<code>{"failed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "string" },
@@ -1281,9 +1281,9 @@ The memory.
 <TypeTable
   type={{
     "entries": { description: <>{"Notes by key."}</>, type: "map<string, string>", required: true },
-    "facts": { description: '', type: "string[]", required: true },
-    "goal": { description: '', type: "string", required: true },
-    "todos": { description: '', type: "Todo[]", typeDescriptionLink: "/docs/api/reference/objects#todo", required: true },
+    "facts": { description: <>{"Facts the agent chose to keep, without repeats."}</>, type: "string[]", required: true },
+    "goal": { description: <>{"The goal the agent set. Empty when none, or once all its todos are done."}</>, type: "string", required: true },
+    "todos": { description: <>{"The agent's todo list."}</>, type: "Todo[]", typeDescriptionLink: "/docs/api/reference/objects#todo", required: true },
   }}
 />
 
@@ -1343,7 +1343,7 @@ conversation's fields: one call redraws a whole screen.
 
 <TypeTable
   type={{
-    "include": { description: '', type: "\"parts\"" },
+    "include": { description: <><code>{"parts"}</code>{" adds each message's "}<code>{"parts"}</code>{"."}</>, type: "\"parts\"" },
     "after": { description: <>{"Only the messages after this message id. Pass "}<code>{"next_cursor"}</code>{" to read the next page."}</>, type: "string" },
     "limit": { description: <>{"How many items per page, 1 to 100. (min 1, max 100)"}</>, type: "integer" },
   }}
@@ -1375,17 +1375,17 @@ One page of messages. With `include=parts`, also the conversation's fields.
     "model": { description: <>{"Model chosen for the conversation, when one was set."}</>, type: "string" },
     "workdir": { description: <>{"Local folder the agent works in. Only for local or admin callers."}</>, type: "string" },
     "git": { description: <>{"The git state of "}<code>{"workdir"}</code>{"."}</>, type: "GitInfo", typeDescriptionLink: "/docs/api/reference/objects#gitinfo" },
-    "git.is_repo": { description: '', type: "boolean", required: true },
-    "git.branch": { description: '', type: "string" },
+    "git.is_repo": { description: <>{"Whether the folder is inside a Git repository."}</>, type: "boolean", required: true },
+    "git.branch": { description: <>{"The branch checked out, or "}<code>{"HEAD"}</code>{" when "}<code>{"detached"}</code>{"."}</>, type: "string" },
     "git.head": { description: <>{"Commit hash."}</>, type: "string" },
-    "git.detached": { description: '', type: "boolean" },
-    "git.root": { description: '', type: "string" },
+    "git.detached": { description: <>{"Whether the repository is on a commit rather than a branch."}</>, type: "boolean" },
+    "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
     "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval" },
     "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
     "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
     "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
     "last_error.retryable": { description: <>{"Sending the message again can succeed."}</>, type: "boolean", required: true },
-    "last_error.at": { description: '', type: "string (date-time)" },
+    "last_error.at": { description: <>{"When the error happened."}</>, type: "string (date-time)" },
     "active_retry": { description: <>{"While the runtime retries a model call that failed."}</>, type: "Retry", typeDescriptionLink: "/docs/api/reference/objects#retry" },
     "active_retry.attempt": { description: <>{"This retry's number, from 1."}</>, type: "integer", required: true },
     "active_retry.max": { description: <>{"How many retries the runtime makes before giving up."}</>, type: "integer", required: true },
@@ -1404,9 +1404,9 @@ One page of messages. With `include=parts`, also the conversation's fields.
     "context_window.compacting": { description: <>{"A compaction runs now."}</>, type: "boolean" },
     "context_window.breakdown": { description: <>{"What fills the context, by part (system prompt, tools, history...). For dashboards; a chat can ignore it."}</>, type: "object" },
     "usage": { description: <>{"Tokens spent."}</>, type: "Usage", typeDescriptionLink: "/docs/api/reference/objects#usage" },
-    "usage.input_tokens": { description: '', type: "integer", required: true },
-    "usage.output_tokens": { description: '', type: "integer", required: true },
-    "usage.reasoning_tokens": { description: '', type: "integer" },
+    "usage.input_tokens": { description: <>{"Tokens sent to the model."}</>, type: "integer", required: true },
+    "usage.output_tokens": { description: <>{"Tokens the model wrote."}</>, type: "integer", required: true },
+    "usage.reasoning_tokens": { description: <>{"Tokens the model spent reasoning, when the provider reports them."}</>, type: "integer" },
     "usage.cache_read_tokens": { description: <>{"Input tokens read from the model's cache, billed less."}</>, type: "integer" },
     "usage.llm_calls": { description: <>{"Model calls made."}</>, type: "integer" },
     "queue": { description: <>{"Messages sent while a turn ran, waiting their turn. Absent when none."}</>, type: "QueueEntry[]", typeDescriptionLink: "/docs/api/reference/objects#queueentry" },
@@ -1416,11 +1416,11 @@ One page of messages. With `include=parts`, also the conversation's fields.
     "previews": { description: <>{"Previews the agent opened (a web page it serves, a document), keyed by id."}</>, type: "map<string, Preview>" },
     "parent": { description: <>{"On a sub-agent run, the id of the conversation that started it."}</>, type: "string" },
     "run": { description: <>{"A sub-agent's run, when the conversation is one."}</>, type: "Run", typeDescriptionLink: "/docs/api/reference/objects#run" },
-    "run.id": { description: '', type: "string", required: true },
+    "run.id": { description: <>{"The run's id, such as "}<code>{"writer#3fa9c1d2e4"}</code>{"."}</>, type: "string", required: true },
     "run.agent": { description: <>{"The sub-agent's kind."}</>, type: "string" },
     "run.task": { description: <>{"What it was asked to do."}</>, type: "string" },
     "run.status": { description: <><code>{"running"}</code>{", "}<code>{"completed"}</code>{", "}<code>{"failed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "string" },
-    "data": { description: '', type: "Message[]", typeDescriptionLink: "/docs/api/reference/objects#message", required: true },
+    "data": { description: <>{"The messages."}</>, type: "Message[]", typeDescriptionLink: "/docs/api/reference/objects#message", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -1639,7 +1639,7 @@ A [SendMessageRequest](/docs/api/reference/objects#sendmessagerequest) object.
     "skill": { description: <>{"A skill of the agent to use on this turn, by its name. (max length 128)"}</>, type: "string" },
     "context": { description: <>{"A JSON object of at most 16 KB the agent sees on this turn, also passed to the MCP tools that set "}<code>{"forward_context"}</code>{". It informs the agent and grants nothing."}</>, type: "object" },
     "client": { description: <>{"Which interface is connected."}</>, type: "ClientInfo", typeDescriptionLink: "/docs/api/reference/objects#clientinfo" },
-    "client.surface": { description: '', type: "\"web\" | \"desktop\" | \"terminal\" | \"mobile\" | \"api\"" },
+    "client.surface": { description: <>{"The kind of interface the user is on. The agent sees it on this turn."}</>, type: "\"web\" | \"desktop\" | \"terminal\" | \"mobile\" | \"api\"" },
     "client.tools": { description: <>{"Names of the client tools this interface can run now."}</>, type: "string[]" },
     "focus": { description: <>{"Narrows the tools and skills of the turn."}</>, type: "Focus", typeDescriptionLink: "/docs/api/reference/objects#focus" },
     "focus.required": { description: <>{"On an agent that chooses its tools by focus, tools the model gets on this turn whatever its budget."}</>, type: "string[]" },
@@ -1732,12 +1732,12 @@ The pins.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "object[]", required: true },
-    "data[].message_id": { description: '', type: "string", required: true },
-    "data[].text": { description: '', type: "string", required: true },
-    "data[].author": { description: '', type: "string", required: true },
-    "data[].message_ts": { description: '', type: "string", required: true },
-    "data[].pinned_at": { description: '', type: "string (date-time)", required: true },
+    "data": { description: <>{"The user's pins, most recent first."}</>, type: "object[]", required: true },
+    "data[].message_id": { description: <>{"The pinned message's id."}</>, type: "string", required: true },
+    "data[].text": { description: <>{"The message's text, as sent when pinning."}</>, type: "string", required: true },
+    "data[].author": { description: <>{"Who wrote the message, as sent when pinning."}</>, type: "string", required: true },
+    "data[].message_ts": { description: <>{"The message's time, as sent when pinning."}</>, type: "string", required: true },
+    "data[].pinned_at": { description: <>{"When it was pinned."}</>, type: "string (date-time)", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -1804,10 +1804,10 @@ const data = await res.json();
 
 <TypeTable
   type={{
-    "message_id": { description: <>{"(min length 1, max length 64)"}</>, type: "string", required: true },
+    "message_id": { description: <>{"The message's id, 1 to 64 characters. (min length 1, max length 64)"}</>, type: "string", required: true },
     "pinned": { description: <><code>{"false"}</code>{" unpins it."}</>, type: "boolean" },
     "text": { description: <>{"Text to show for the pin, cut at 2000 characters."}</>, type: "string" },
-    "author": { description: '', type: "string" },
+    "author": { description: <>{"Who wrote the message, to show with the pin. 128 characters kept."}</>, type: "string" },
     "message_ts": { description: <>{"When the message was written, as you show it."}</>, type: "string" },
   }}
 />
@@ -1818,8 +1818,8 @@ Done.
 
 <TypeTable
   type={{
-    "message_id": { description: '', type: "string", required: true },
-    "pinned": { description: '', type: "boolean", required: true },
+    "message_id": { description: <>{"The message's id."}</>, type: "string", required: true },
+    "pinned": { description: <>{"Whether it is pinned now."}</>, type: "boolean", required: true },
   }}
 />
 
@@ -1884,7 +1884,7 @@ The queue.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "QueueEntry[]", typeDescriptionLink: "/docs/api/reference/objects#queueentry", required: true },
+    "data": { description: <>{"The messages waiting, in the order they will run."}</>, type: "QueueEntry[]", typeDescriptionLink: "/docs/api/reference/objects#queueentry", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -1956,8 +1956,8 @@ Cancelled.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
-    "deleted": { description: '', type: "true", required: true },
+    "id": { description: <>{"The entry's id."}</>, type: "string", required: true },
+    "deleted": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
   }}
 />
 
@@ -2021,13 +2021,13 @@ The tasks.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "object[]", required: true },
-    "data[].id": { description: '', type: "string", required: true },
+    "data": { description: <>{"The background tasks."}</>, type: "object[]", required: true },
+    "data[].id": { description: <>{"The task's id, used in "}<code>{"POST .../tasks/{task}/cancel"}</code>{"."}</>, type: "string", required: true },
     "data[].status": { description: <><code>{"running"}</code>{" while it runs; "}<code>{"interrupted"}</code>{" when the daemon restarted during it; otherwise the state the tool reported."}</>, type: "string", required: true },
-    "data[].tool": { description: '', type: "string" },
-    "data[].label": { description: '', type: "string" },
-    "data[].error": { description: '', type: "string" },
-    "data[].duration_ms": { description: '', type: "integer" },
+    "data[].tool": { description: <>{"The tool running it. Absent when none."}</>, type: "string" },
+    "data[].label": { description: <>{"What the task does, in words. Absent when none."}</>, type: "string" },
+    "data[].error": { description: <>{"Why it failed. Absent otherwise."}</>, type: "string" },
+    "data[].duration_ms": { description: <>{"How long the task has run, in milliseconds. Absent at first."}</>, type: "integer" },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -2078,7 +2078,7 @@ const data = await res.json();
 <TypeTable
   type={{
     "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
-    "task": { description: '', type: "string", required: true },
+    "task": { description: <>{"A task's "}<code>{"id"}</code>{" from "}<code>{"GET /v1/conversations/{conversation}/tasks"}</code>{"."}</>, type: "string", required: true },
   }}
 />
 
@@ -2096,8 +2096,8 @@ Stopped.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
-    "cancelled": { description: '', type: "true", required: true },
+    "id": { description: <>{"The task's id."}</>, type: "string", required: true },
+    "cancelled": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
   }}
 />
 
@@ -2164,7 +2164,7 @@ The room.
   type={{
     "url": { description: <>{"The LiveKit server to connect to."}</>, type: "string", required: true },
     "token": { description: <>{"The user's token for the room."}</>, type: "string", required: true },
-    "room": { description: '', type: "string", required: true },
+    "room": { description: <>{"The room's name."}</>, type: "string", required: true },
     "agent": { description: <>{"The agent's identity in the room."}</>, type: "string", required: true },
     "topic": { description: <>{"The data topic the agent's events travel on."}</>, type: "string", required: true },
     "expires_in": { description: <>{"Seconds the token stays valid."}</>, type: "integer", required: true },

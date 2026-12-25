@@ -8,6 +8,8 @@ field Agent.name
 field Agent.owned
 field AgentEndedEvent.agent
 field AgentEndedEvent.at
+field AgentEndedEvent.child_agent
+field AgentEndedEvent.child_conversation
 field AgentEndedEvent.conversation
 field AgentEndedEvent.duration_ms
 field AgentEndedEvent.error
@@ -48,6 +50,8 @@ field AgentInterface.theme
 field AgentInterface.workdir_mode
 field AgentProgressEvent.agent
 field AgentProgressEvent.at
+field AgentProgressEvent.child_agent
+field AgentProgressEvent.child_conversation
 field AgentProgressEvent.conversation
 field AgentProgressEvent.current_tool
 field AgentProgressEvent.duration_ms
@@ -63,6 +67,8 @@ field AgentProgressEvent.usage.input_tokens
 field AgentProgressEvent.usage.output_tokens
 field AgentStartedEvent.agent
 field AgentStartedEvent.at
+field AgentStartedEvent.child_agent
+field AgentStartedEvent.child_conversation
 field AgentStartedEvent.conversation
 field AgentStartedEvent.parent
 field AgentStartedEvent.parent_run

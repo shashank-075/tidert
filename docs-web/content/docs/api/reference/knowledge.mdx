@@ -19,7 +19,7 @@ The knowledge bases.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "KnowledgeBase[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgebase", required: true },
+    "data": { description: <>{"The knowledge bases."}</>, type: "KnowledgeBase[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgebase", required: true },
     "knowledge": { description: <>{"The same list as "}<code>{"data"}</code>{", kept for older clients."}</>, type: "KnowledgeBase[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgebase", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
@@ -91,7 +91,7 @@ The documents.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "KnowledgeDocument[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgedocument", required: true },
+    "data": { description: <>{"The documents."}</>, type: "KnowledgeDocument[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgedocument", required: true },
     "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
   }}
 />
@@ -225,7 +225,7 @@ Account key (`dk_`) or connected application only: `403 account_only` with a pro
 <TypeTable
   type={{
     "kb": { description: <>{"The knowledge base's id, from "}<code>{"GET /v1/knowledge"}</code>{"."}</>, type: "string", required: true },
-    "document": { description: '', type: "string", required: true },
+    "document": { description: <>{"A document's "}<code>{"id"}</code>{" from "}<code>{"GET /v1/knowledge/{kb}/documents"}</code>{"."}</>, type: "string", required: true },
   }}
 />
 
@@ -235,8 +235,8 @@ Removed.
 
 <TypeTable
   type={{
-    "id": { description: '', type: "string", required: true },
-    "deleted": { description: '', type: "true", required: true },
+    "id": { description: <>{"The document's id."}</>, type: "string", required: true },
+    "deleted": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
   }}
 />
 
@@ -290,7 +290,7 @@ Account key (`dk_`) or connected application only: `403 account_only` with a pro
 
 <TypeTable
   type={{
-    "query": { description: <>{"(min length 1, max length 2000)"}</>, type: "string", required: true },
+    "query": { description: <>{"What to look for, 1 to 2000 characters. (min length 1, max length 2000)"}</>, type: "string", required: true },
     "top_k": { description: <>{"Passages to return. 8 when absent or "}<code>{"0"}</code>{". (min 0, max 20)"}</>, type: "integer" },
   }}
 />
@@ -301,7 +301,7 @@ The passages.
 
 <TypeTable
   type={{
-    "data": { description: '', type: "KnowledgeHit[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgehit", required: true },
+    "data": { description: <>{"The passages found."}</>, type: "KnowledgeHit[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgehit", required: true },
     "hits": { description: <>{"The same list as "}<code>{"data"}</code>{", kept for older clients."}</>, type: "KnowledgeHit[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgehit", required: true },
   }}
 />
