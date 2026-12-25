@@ -319,6 +319,12 @@ type ToolPayload struct {
 	Files []BlobRef `json:"files,omitempty"`
 }
 
+// Screen is what the tool shows to the user besides its result, for an interface that can display it.
+func (t *ToolPayload) Screen() map[string]any {
+	screen, _ := t.Metadata["screen"].(map[string]any)
+	return screen
+}
+
 // ApprovalAnswered is the status of an approval_denied event whose card a message of the user closed: the action was
 // not run, and was not refused.
 const ApprovalAnswered = "answered"

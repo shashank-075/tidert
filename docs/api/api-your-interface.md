@@ -292,7 +292,7 @@ know.
 | `context` | `tokens`, `window`, `limit`, `pressure`, `window_known`, `compact_at`, `breakdown` | Update the circular context window gauge and its [part-by-part breakdown](../language/06-context-management.md#what-the-context-is-made-of) (`total`, `instructions`, `tools`, `summary`, `recalls`, `user`, `last_user`, `assistant`, `tool_calls`, `tool_results`, `media`, `framing`; `exact` is `false` while a part is still being counted). Sent each time the context changes, so several times in a turn. `window` and `compact_at` are left out while the model's window is unknown (`window_known: false`); `limit` and `pressure` are then `0`. |
 | `tool.call` | `id`, `name`, `tool`, `server`, `intent`, `arguments` | Finalize parsed tool arguments and mark execution active on step `id` (use `intent` when present, or `tool` and `server`). |
 | `tool.progress` | `id`, `name`, `tool`, `server`, `status`, `detail`, `live_tokens`, `progress`, `total` | `status: "running"`: the tool says how far it has gone, `progress` out of `total` when it knows it, with a short text in `detail`. `status: "streaming"`: the model is writing a call's arguments, before `tool.call`, with the same `id` and `name`; `detail` is a short preview (a path, a command) and `live_tokens` grows. Upsert the step by `id`. Inside `run_parallel`, each finished sub-call also sends one, `id` being `<call id>:<index>` and `status` `completed` or `errored`. A command's output is not streamed: it arrives in `tool.result`. |
-| `tool.result` | `id`, `name`, `tool`, `server`, `status` (`completed` or `errored`), `duration_ms`, `output`, `result`, `diff`, `files`, `error` | Mark the tool step done. `duration_ms` is the tool's own run time, without an approval wait. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. A call the user denied ends here with `status: "errored"` and an `error` that says so. |
+| `tool.result` | `id`, `name`, `tool`, `server`, `status` (`completed` or `errored`), `duration_ms`, `output`, `result`, `diff`, `files`, `screen`, `error` | Mark the tool step done. `duration_ms` is the tool's own run time, without an approval wait. `result` is already parsed when `output` is JSON, and `diff` holds the unified diff on file edits. A call the user denied ends here with `status: "errored"` and an `error` that says so. |
 | `turn.retry` | `attempt`, `max`, `message`, `retry_in_ms`, `code` | Update one transient retry banner in place and clear it as soon as the turn resumes or ends. `attempt` is the try about to start, after `retry_in_ms` (2 for the first retry), out of `max` tries in all; `code` and `message` are those of the [`error` event](#error-codes-on-the-error-event). |
 | `mode.changed` | `mode`, `label` | Update the active mode selector in the composer. |
 | `widget.updated` | `id`, `kind`, `state` | Reserved: no part of the runtime sends it today. |
@@ -342,6 +342,39 @@ code needs a change first.
 For an end user of a published agent, the `message` of a billing,
 configuration or authentication error is "This assistant is not available
 right now.", never its cause.
+
+### Show the screen of a tool
+
+When an MCP server has [`screens: true`](../language/04d-mcp.md#tools-that-show-a-screen),
+the `tool.result` of a tool that has a page carries
+`screen: {uri, result}`. To show it:
+
+1. Read the page. The answer holds its HTML in `result.contents[0].text`,
+   and the sites it may reach in `result.contents[0]._meta.ui.csp`:
+
+   ```bash
+   curl -X POST "$RUNTIME_URL/v1/conversations/$CONVERSATION/screens/$CALL_ID" \
+     -H "Authorization: Bearer $USER_TOKEN" -H "Content-Type: application/json" \
+     -d '{"method":"resources/read","params":{"uri":"ui://shop/board.html"}}'
+   ```
+
+2. Display it in a sandboxed frame, on another origin than your
+   application, with a content security policy made from that list. The
+   page is code you did not write: never insert it in your own page. The
+   `AppBridge` of the `@modelcontextprotocol/ext-apps` package speaks
+   with the page.
+3. Give the page the arguments of the `tool.call`, then `screen.result`.
+4. Send each `tools/call` and `resources/read` of the page to the same
+   route, and give the page the `result` of the answer.
+
+The page only reaches the MCP server of its own call. Its calls follow
+the agent's rules: one that needs an approval sends `approval.requested`,
+and the route answers after the user decides. A refused call answers `422`
+with `tool_failed`.
+
+What the page writes to the conversation (`ui/message`) is a message of
+the user: send it with `POST /v1/conversations/{conversation}/messages`,
+after asking them.
 
 ### Clean tool names and parsed results
 

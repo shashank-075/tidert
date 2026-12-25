@@ -35,6 +35,8 @@ type connectSpec struct {
 	Timeout   time.Duration
 	AuthFP    string
 	owner     owner
+	// screens tells the server that its screens can be shown.
+	screens bool
 	// changed is told each time the server says that its tools changed.
 	changed func()
 }
@@ -45,7 +47,8 @@ func (s connectSpec) digest() string {
 		Transport, Command, URL string
 		Args                    []string
 		Env, Headers            map[string]string
-	}{s.Transport, s.Command, s.URL, s.Args, s.Env, s.Headers})
+		Screens                 bool `json:",omitempty"`
+	}{s.Transport, s.Command, s.URL, s.Args, s.Env, s.Headers, s.screens})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:8])
 }

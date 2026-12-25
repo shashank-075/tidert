@@ -33,7 +33,7 @@ func TestAPI_NoRouteAnswers5xxToABadRequest(t *testing.T) {
 		"conversation": convID, "agent": "shop", "user": "smoke", "plan": "noplan",
 		"hash": strings.Repeat("ab", 32), "channel": "shop.whatsapp", "sender": "336",
 		"message": "m1", "skill": "s1", "snippet": "n1", "connector": "gmail", "function": "fn",
-		"page": "p1", "task": "t1", "entry": "e1", "approval": "a1", "kb": "kb1", "document": "d1",
+		"page": "p1", "task": "t1", "entry": "e1", "approval": "a1", "call": "c1", "kb": "kb1", "document": "d1",
 	}
 	checked := 0
 	for _, route := range names {

@@ -303,6 +303,9 @@ A tool call ended.
     "result": { description: <><code>{"output"}</code>{" already parsed when it is JSON; otherwise the same text."}</>, type: "any" },
     "diff": { description: <>{"The unified diff of a file edit."}</>, type: "string" },
     "files": { description: <>{"Files the tool made for the user."}</>, type: "Attachment[]", typeDescriptionLink: "/docs/api/reference/objects#attachment" },
+    "screen": { description: <>{"The page an MCP tool shows to the user, when the server has "}<code>{"screens"}</code>{" on. Read it with "}<code>{"POST /v1/conversations/{conversation}/screens/{call}"}</code>{" and display it in a sandboxed frame."}</>, type: "ToolScreen", typeDescriptionLink: "/docs/api/reference/objects#toolscreen" },
+    "screen.uri": { description: <>{"The page's address on its MCP server. It starts with "}<code>{"ui://"}</code>{"."}</>, type: "string", required: true },
+    "screen.result": { description: <>{"The tool's MCP result as the server wrote it, for the page."}</>, type: "object", required: true },
     "error": { description: <>{"Why the call failed. Absent when it succeeded."}</>, type: "string" },
   }}
 />

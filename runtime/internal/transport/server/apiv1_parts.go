@@ -700,6 +700,9 @@ func v1ToolPartOf(tc *sessionstore.ToolCallState, folder string, sessionRunning 
 	if len(tc.Files) > 0 {
 		part["files"] = tc.Files
 	}
+	if tc.Screen != nil {
+		part["screen"] = tc.Screen
+	}
 	if tc.Error != "" {
 		part["error"] = tc.Error
 	}

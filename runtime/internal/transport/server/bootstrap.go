@@ -166,6 +166,7 @@ type Daemon struct {
 	harnessFactory   harness.Factory
 	engine           harness.Runner
 	grantOnce        func(sessionID, toolName string, params map[string]any)
+	toolBus          harness.ToolDispatcher
 	oneShot          harness.OneShotInvoker
 	hookSrc          *hookSource
 	recall           *recallService
@@ -964,6 +965,7 @@ func (d *Daemon) buildEngine() {
 	host.Notifications = &bgNotifierAdapter{mgr: bgMgr}
 	busAdapter.Progress = d.showToolProgress
 	host.Tools = busAdapter
+	d.toolBus = busAdapter
 	host.Background = bgMgr
 
 	ownSkills := userSkillLayer{d: d}

@@ -592,6 +592,7 @@ field MessagePart.resolved_at
 field MessagePart.response_type
 field MessagePart.result
 field MessagePart.run
+field MessagePart.screen
 field MessagePart.secret_key
 field MessagePart.server
 field MessagePart.size
@@ -806,10 +807,13 @@ field ToolResultEvent.output
 field ToolResultEvent.parent
 field ToolResultEvent.path
 field ToolResultEvent.result
+field ToolResultEvent.screen
 field ToolResultEvent.seq
 field ToolResultEvent.server
 field ToolResultEvent.status
 field ToolResultEvent.tool
+field ToolScreen.result
+field ToolScreen.uri
 field Turn.conversation
 field Turn.error
 field Turn.files
@@ -992,6 +996,7 @@ object Todo
 object ToolCallEvent
 object ToolProgressEvent
 object ToolResultEvent
+object ToolScreen
 object Turn
 object TurnEndedEvent
 object TurnError
@@ -1086,6 +1091,7 @@ route POST /v1/conversations/{conversation}/messages
 route POST /v1/conversations/{conversation}/pins
 route POST /v1/conversations/{conversation}/replay
 route POST /v1/conversations/{conversation}/replay/history
+route POST /v1/conversations/{conversation}/screens/{call}
 route POST /v1/conversations/{conversation}/tasks/{task}/cancel
 route POST /v1/conversations/{conversation}/voice
 route POST /v1/files

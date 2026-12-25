@@ -98,6 +98,9 @@ func open(ctx context.Context, spec connectSpec, protocol string) (*conn, error)
 		}},
 		MultiRoundTrip: &mcpsdk.MultiRoundTripOptions{Disabled: true},
 	}
+	if spec.screens {
+		opts.Capabilities.AddExtension(screensExtension, map[string]any{"mimeTypes": []string{screenMIME}})
+	}
 	if spec.changed != nil {
 		opts.ToolListChangedHandler = func(context.Context, *mcpsdk.ToolListChangedRequest) { spec.changed() }
 	}

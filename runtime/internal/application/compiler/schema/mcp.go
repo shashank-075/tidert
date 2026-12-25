@@ -36,6 +36,7 @@ type MCPServerConfig struct {
 	CacheableTools []string          `yaml:"cacheable_tools,omitempty" json:"cacheable_tools,omitempty"`
 	ForwardContext bool              `yaml:"forward_context,omitempty" json:"forward_context,omitempty"`
 	ApprovalCard   bool              `yaml:"approval_card,omitempty" json:"approval_card,omitempty"`
+	Screens        bool              `yaml:"screens,omitempty" json:"screens,omitempty"`
 	Extra          map[string]any    `yaml:",inline" json:"-"`
 }
 

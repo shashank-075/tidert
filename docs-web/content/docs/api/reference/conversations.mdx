@@ -2006,6 +2006,94 @@ const res = await fetch(`https://agents.example.com/v1/conversations/${conversat
 const data = await res.json();
 ```
 
+## Pass on what a tool's screen asks [#callfromscreen]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/screens/{call}" />
+
+A tool call whose result has a `screen` shows a page of its MCP server. Read that page with `resources/read` and the screen's `uri`, then pass on here each `tools/call` and `resources/read` the page sends.
+They reach the server of that call only, with the user's own access. The page itself is read at once. Every other request follows the agent's rules: one that needs an approval sends `approval.requested` and is answered after the user's decision.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+    "call": { description: <>{"The "}<code>{"id"}</code>{" of the tool call that has the "}<code>{"screen"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "method": { description: <>{"The MCP method the page asks for."}</>, type: "\"resources/read\" | \"tools/call\"", required: true },
+    "params": { description: <>{"The parameters of the method, as the page sent them."}</>, type: "object", required: true },
+    "params.uri": { description: <><code>{"resources/read"}</code>{": the resource to read."}</>, type: "string" },
+    "params.name": { description: <><code>{"tools/call"}</code>{": the tool, by the name its server gives it."}</>, type: "string" },
+    "params.arguments": { description: <><code>{"tools/call"}</code>{": the arguments."}</>, type: "object" },
+  }}
+/>
+
+### Response `200`
+
+The server's answer.
+
+<TypeTable
+  type={{
+    "result": { description: <>{"The MCP result, as the server wrote it. A tool that failed answers with "}<code>{"isError"}</code>{"."}</>, type: "object", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "result": {
+    "contents": [
+      {
+        "uri": "ui://shop/board.html",
+        "mimeType": "text/html;profile=mcp-app",
+        "text": "<!doctype html><title>Orders</title>"
+      }
+    ]
+  }
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `404` | `screen_not_found` | No tool call with this id shows a screen in this conversation. |
+| `422` | `tool_failed` | The agent's rules or the user refused the call, or the MCP server could not be reached. `message` says which. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/screens/{call}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"method": "resources/read", "params": {"uri": "ui://shop/board.html"}}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/screens/${call}`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"method": "resources/read", "params": {"uri": "ui://shop/board.html"}}),
+});
+const data = await res.json();
+```
+
 ## List background tasks [#listtasks]
 
 <Endpoint method="GET" path="/v1/conversations/{conversation}/tasks" />

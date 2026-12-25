@@ -188,6 +188,7 @@ type ToolCallState struct {
 	PreviousContent string         `json:"previous_content,omitempty"`
 	NewContent      string         `json:"new_content,omitempty"`
 	Files           []BlobRef      `json:"files,omitempty"`
+	Screen          map[string]any `json:"screen,omitempty"`
 }
 
 type ApprovalState struct {

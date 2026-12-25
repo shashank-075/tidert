@@ -162,6 +162,9 @@ func v1PublicEvent(ev sessionstore.Event) (string, map[string]any, bool) {
 		if len(t.Files) > 0 {
 			out["files"] = t.Files
 		}
+		if screen := t.Screen(); screen != nil {
+			out["screen"] = screen
+		}
 		if t.Error != "" {
 			out["error"] = t.Error
 		}

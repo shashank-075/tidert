@@ -158,6 +158,7 @@ func (m *Module) Invoke(ctx context.Context, toolName string, params []byte) (to
 		return tool.Result{Success: false, Error: "mcp: unroutable tool " + toolName},
 			fmt.Errorf("mcp: unroutable tool %q", toolName)
 	}
+	ctx = withServers(ctx)
 	key, ok := m.ensureConnected(ctx, server)[server]
 	if !ok {
 		return tool.Result{Success: false, Error: "mcp: no server " + server}, fmt.Errorf("mcp: no server %q for this app", server)
@@ -172,6 +173,7 @@ func (m *Module) Invoke(ctx context.Context, toolName string, params []byte) (to
 		args = map[string]any{}
 	}
 
+	screenCall := module.IsScreenCall(ctx)
 	switch action {
 	case "list_prompts":
 		return wrapJSON(server, map[string]any{"server_id": server, "prompts": m.pool.promptsOf(key)}), nil
@@ -194,9 +196,15 @@ func (m *Module) Invoke(ctx context.Context, toolName string, params []byte) (to
 		if err != nil {
 			return failResult(err), nil
 		}
+		if screenCall {
+			return asWritten(res), nil
+		}
 		return wrapJSON(server, res), nil
 	}
 
+	if refused := m.pool.refusedCaller(key, action, screenCall); refused != "" {
+		return tool.Result{Error: refused}, nil
+	}
 	ctx = withCallMeta(ctx, m.callMeta(ctx, server))
 	if module.ApprovalCardAsked(ctx) {
 		return m.approvalCard(ctx, server, key, action, args, timeout), nil
@@ -223,21 +231,38 @@ func (m *Module) Invoke(ctx context.Context, toolName string, params []byte) (to
 	if res.NeedsInput() {
 		return questionsOf(res), nil
 	}
+	if screenCall {
+		return asWritten(res), nil
+	}
 	readCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	files, told := userFiles(readCtx, res, func(c context.Context, uri string) (*mcpsdk.ReadResourceResult, error) {
 		return m.pool.readResource(c, key, uri)
 	})
-	return wrapResult(server, action, res, files, told), nil
+	out := wrapResult(server, action, res, files, told)
+	if sc, ok := m.serverConfig(ctx, server); ok && sc.Screens {
+		out = withScreen(out, m.pool.screenOf(key, action, res))
+	}
+	return out, nil
+}
+
+type serversKey struct{}
+
+// withServers reads the servers of the call's app once, for everything that the call asks of them.
+func withServers(ctx context.Context) context.Context {
+	return context.WithValue(ctx, serversKey{}, serversOf(ctx))
+}
+
+func serversOf(ctx context.Context) map[string]schema.MCPServerConfig {
+	if servers, ok := ctx.Value(serversKey{}).(map[string]schema.MCPServerConfig); ok {
+		return servers
+	}
+	servers, _ := schema.NormalizeServers(module.ModuleConfigFrom(ctx)["servers"])
+	return servers
 }
 
 func (m *Module) serverConfig(ctx context.Context, server string) (schema.MCPServerConfig, bool) {
-	cfg := module.ModuleConfigFrom(ctx)
-	if len(cfg) == 0 {
-		return schema.MCPServerConfig{}, false
-	}
-	servers, _ := schema.NormalizeServers(cfg["servers"])
-	sc, ok := servers[server]
+	sc, ok := serversOf(ctx)[server]
 	return sc, ok
 }
 
@@ -293,12 +318,8 @@ func (m *Module) callMeta(ctx context.Context, server string) mcpsdk.Meta {
 // already-connected server previously had no deadline at all), falling back
 // to defaultTimeout when unset or the server config can't be resolved.
 func (m *Module) serverCallTimeout(ctx context.Context, server string) time.Duration {
-	if cfg := module.ModuleConfigFrom(ctx); len(cfg) > 0 {
-		if servers, _ := schema.NormalizeServers(cfg["servers"]); servers != nil {
-			if sc, ok := servers[server]; ok && sc.Timeout > 0 {
-				return time.Duration(sc.Timeout * float64(time.Second))
-			}
-		}
+	if sc, ok := m.serverConfig(ctx, server); ok && sc.Timeout > 0 {
+		return time.Duration(sc.Timeout * float64(time.Second))
 	}
 	return defaultTimeout
 }
@@ -409,6 +430,7 @@ func toConnectSpec(sc schema.MCPServerConfig) (connectSpec, bool) {
 		URL:       sc.URL,
 		Headers:   sc.Headers,
 		Timeout:   timeout,
+		screens:   sc.Screens,
 	}, true
 }
 
@@ -426,7 +448,7 @@ func (m *Module) ensureConnected(ctx context.Context, onlyServer string) map[str
 		}
 		return keys
 	}
-	servers, _ := schema.NormalizeServers(cfg["servers"])
+	servers := serversOf(ctx)
 	userID := callerUserID(ctx)
 	appID := callerAppID(ctx)
 	authCtx, _ := module.AuthContextFrom(ctx)

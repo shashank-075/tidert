@@ -1299,6 +1299,9 @@ One piece of a message, ready to render. `type` says which; only the fields of t
     "result": { description: <><code>{"tool"}</code>{": the result parsed as JSON when it is JSON. "}<code>{"subagent"}</code>{": what the run returned."}</>, type: "any" },
     "run": { description: <><code>{"subagent"}</code>{": the run's id."}</>, type: "string" },
     "secret_key": { description: <><code>{"approval"}</code>{"."}</>, type: "string" },
+    "screen": { description: <>{"The page an MCP tool shows to the user, when the server has "}<code>{"screens"}</code>{" on. Read it with "}<code>{"POST /v1/conversations/{conversation}/screens/{call}"}</code>{" and display it in a sandboxed frame."}</>, type: "ToolScreen", typeDescriptionLink: "/docs/api/reference/objects#toolscreen" },
+    "screen.uri": { description: <>{"The page's address on its MCP server. It starts with "}<code>{"ui://"}</code>{"."}</>, type: "string", required: true },
+    "screen.result": { description: <>{"The tool's MCP result as the server wrote it, for the page."}</>, type: "object", required: true },
     "server": { description: <><code>{"tool"}</code>{", "}<code>{"approval"}</code>{": the server or module of the tool."}</>, type: "string" },
     "size": { description: <><code>{"attachment"}</code>{": bytes."}</>, type: "integer" },
     "started_at": { description: <><code>{"tool"}</code>{", "}<code>{"subagent"}</code>{"."}</>, type: "string (date-time)" },
@@ -1750,7 +1753,21 @@ A tool call ended.
     "result": { description: <><code>{"output"}</code>{" already parsed when it is JSON; otherwise the same text."}</>, type: "any" },
     "diff": { description: <>{"The unified diff of a file edit."}</>, type: "string" },
     "files": { description: <>{"Files the tool made for the user."}</>, type: "Attachment[]", typeDescriptionLink: "/docs/api/reference/objects#attachment" },
+    "screen": { description: <>{"The page an MCP tool shows to the user, when the server has "}<code>{"screens"}</code>{" on. Read it with "}<code>{"POST /v1/conversations/{conversation}/screens/{call}"}</code>{" and display it in a sandboxed frame."}</>, type: "ToolScreen", typeDescriptionLink: "/docs/api/reference/objects#toolscreen" },
+    "screen.uri": { description: <>{"The page's address on its MCP server. It starts with "}<code>{"ui://"}</code>{"."}</>, type: "string", required: true },
+    "screen.result": { description: <>{"The tool's MCP result as the server wrote it, for the page."}</>, type: "object", required: true },
     "error": { description: <>{"Why the call failed. Absent when it succeeded."}</>, type: "string" },
+  }}
+/>
+
+## ToolScreen [#toolscreen]
+
+The page an MCP tool shows to the user, when the server has `screens` on. Read it with `POST /v1/conversations/{conversation}/screens/{call}` and display it in a sandboxed frame.
+
+<TypeTable
+  type={{
+    "uri": { description: <>{"The page's address on its MCP server. It starts with "}<code>{"ui://"}</code>{"."}</>, type: "string", required: true },
+    "result": { description: <>{"The tool's MCP result as the server wrote it, for the page."}</>, type: "object", required: true },
   }}
 />
 

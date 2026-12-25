@@ -34,6 +34,7 @@ type InvokeRequest struct {
 	CallID        string         `json:"call_id,omitempty"`
 	ClientContext map[string]any `json:"client_context,omitempty"`
 	ApprovalCard  bool           `json:"approval_card,omitempty"`
+	ScreenCall    bool           `json:"screen_call,omitempty"`
 
 	Input *pkgmodule.ToolInput `json:"input,omitempty"`
 }

@@ -51,6 +51,34 @@ There is nothing to configure. These work when your server speaks MCP
   proxy cut the stream, the runtime still reads the list every two
   minutes.
 
+## Tools that show a screen
+
+A tool can show the user a page of its own, such as a board, a map or a
+form. This is the MCP Apps extension (`2026-01-26`). Turn it on for each
+server, when your interface can display the pages:
+
+```yaml
+          shop:
+            transport: streamable_http
+            url: "https://shop.example.com/mcp"
+            screens: true
+```
+
+It is off by default because a server may shorten its answer when it
+believes that a page is shown. Leave it off for an agent that answers on
+Telegram or WhatsApp.
+
+With it on, a call to a tool that names a page has a `screen` in its
+[`tool.result`](/docs/api/api-your-interface) event and in the
+conversation's messages: the page's `uri`, and the tool's `result` as
+the server wrote it. See
+[Show the screen of a tool](/docs/api/api-your-interface#show-the-screen-of-a-tool).
+
+A server can also say who may call a tool, with `_meta.ui.visibility`. A
+tool that is only for `app` is never offered to the agent, whether
+`screens` is on or not. A tool that is only for `model` cannot be called
+by a page.
+
 ## Configure servers
 
 ```yaml

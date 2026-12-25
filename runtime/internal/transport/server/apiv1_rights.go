@@ -84,6 +84,7 @@ var v1Rights = []v1ScopedRoute{
 	{http.MethodGet, "/v1/conversations/{conversation}/export", v1AnyCaller, "conversations:read"},
 	{http.MethodGet, "/v1/conversations/{conversation}/tasks", v1AnyCaller, "conversations:read"},
 	{http.MethodPost, "/v1/conversations/{conversation}/tasks/{task}/cancel", v1AnyCaller, "agents:run"},
+	{http.MethodPost, "/v1/conversations/{conversation}/screens/{call}", v1AnyCaller, "agents:run"},
 	{http.MethodGet, "/v1/conversations/{conversation}/memory", v1AnyCaller, "conversations:read"},
 	{http.MethodPost, "/v1/conversations/{conversation}/feedback", v1AnyCaller, "agents:run"},
 	{http.MethodGet, "/v1/conversations/{conversation}/pins", v1AnyCaller, "conversations:read"},

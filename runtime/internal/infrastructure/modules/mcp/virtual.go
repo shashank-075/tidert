@@ -70,6 +70,7 @@ func virtualToolSpec(server string, t *mcpsdk.Tool) tool.Spec {
 		Params:       schemaToParams(t.InputSchema),
 		RiskLevel:    risk,
 		Irreversible: irreversible,
+		Internal:     !callableBy(t, forModel),
 		Tags:         append([]string{"mcp", server}, groupsOf(t)...),
 	}
 }

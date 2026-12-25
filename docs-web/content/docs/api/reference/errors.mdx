@@ -235,6 +235,7 @@ No conversation with this id is reachable with this key.
 - `404` [POST /v1/conversations/&#123;conversation&#125;/pins](/docs/api/reference/conversations#pinmessage)
 - `404` [POST /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#loadreplay)
 - `404` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/screens/&#123;call&#125;](/docs/api/reference/conversations#callfromscreen)
 - `404` [POST /v1/conversations/&#123;conversation&#125;/tasks/&#123;task&#125;/cancel](/docs/api/reference/conversations#canceltask)
 - `404` [POST /v1/conversations/&#123;conversation&#125;/voice](/docs/api/reference/conversations#openvoice)
 - `404` [PUT /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#writeconversationfile)
@@ -490,6 +491,12 @@ This sub-agent's run has not started yet or has ended, so it reads no more messa
 
 - `409` [POST /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#sendmessage)
 
+### `screen_not_found` [#screen-not-found]
+
+No tool call with this id shows a screen in this conversation.
+
+- `404` [POST /v1/conversations/&#123;conversation&#125;/screens/&#123;call&#125;](/docs/api/reference/conversations#callfromscreen)
+
 ### `server_only` [#server-only]
 
 A secret key was sent from a browser. Secret keys stay on your server.
@@ -554,6 +561,12 @@ The agent did not finish within the time it was given.
 The recording holds fewer messages than `before` asks for.
 
 - `422` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+
+### `tool_failed` [#tool-failed]
+
+The agent's rules or the user refused the call, or the MCP server could not be reached. `message` says which.
+
+- `422` [POST /v1/conversations/&#123;conversation&#125;/screens/&#123;call&#125;](/docs/api/reference/conversations#callfromscreen)
 
 ### `transcription_failed` [#transcription-failed]
 
@@ -642,6 +655,7 @@ Conversations belong to a user. Name them with the `Runtime-User` header.
 - `422` [POST /v1/conversations/&#123;conversation&#125;/pins](/docs/api/reference/conversations#pinmessage)
 - `422` [POST /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#loadreplay)
 - `422` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/screens/&#123;call&#125;](/docs/api/reference/conversations#callfromscreen)
 - `422` [POST /v1/conversations/&#123;conversation&#125;/tasks/&#123;task&#125;/cancel](/docs/api/reference/conversations#canceltask)
 - `422` [POST /v1/conversations/&#123;conversation&#125;/voice](/docs/api/reference/conversations#openvoice)
 - `422` [PUT /v1/agents/&#123;agent&#125;/snippets/&#123;snippet&#125;](/docs/api/reference/skills-and-snippets#putsnippet)

@@ -263,19 +263,24 @@ func notConnected(key string, ent *serverEntry) error {
 	return te
 }
 
-func (p *pool) repeatable(id, tool string) bool {
+func (p *pool) toolOf(id, name string) *mcpsdk.Tool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	ent := p.entries[id]
 	if ent == nil {
-		return false
+		return nil
 	}
 	for _, t := range ent.tools {
-		if t.Name == tool {
-			return t.Annotations != nil && (t.Annotations.ReadOnlyHint || t.Annotations.IdempotentHint)
+		if t != nil && t.Name == name {
+			return t
 		}
 	}
-	return false
+	return nil
+}
+
+func (p *pool) repeatable(id, tool string) bool {
+	t := p.toolOf(id, tool)
+	return t != nil && t.Annotations != nil && (t.Annotations.ReadOnlyHint || t.Annotations.IdempotentHint)
 }
 
 func (p *pool) callTool(ctx context.Context, id, tool string, args any) (*mcpsdk.CallToolResult, error) {

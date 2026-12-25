@@ -110,7 +110,11 @@ func (a registryActions) ForApp(appID, userID string) []policy.AvailableAction {
 	if allowed := a.mcpAllowedServers(appID); allowed != nil {
 		mcpActions = filterMCPByServer(mcpActions, allowed)
 	}
-	out = append(out, mcpActions...)
+	for _, action := range mcpActions {
+		if action.Spec == nil || !action.Spec.Internal {
+			out = append(out, action)
+		}
+	}
 	if a.Connector != nil {
 		out = append(out, a.Connector.forApp(appID, userID)...)
 	}
