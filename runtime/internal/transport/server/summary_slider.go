@@ -12,6 +12,7 @@ import (
 
 	"github.com/tidert/tidert/runtime/internal/application/contextcompact"
 	"github.com/tidert/tidert/runtime/internal/application/sessionstore"
+	"github.com/tidert/tidert/runtime/internal/application/tokencount"
 	"github.com/tidert/tidert/runtime/internal/platform/safego"
 )
 
@@ -303,7 +304,7 @@ func (m *summarySlider) consolidate(sid string) {
 	}
 	cfg, brain, agentID, byok := m.compactor.resolveContextConfig(context.Background(), snap.AppID, sid)
 	summaryMax := summaryMaxTokens(cfg)
-	if len(text)/4 <= 2*summaryMax {
+	if tokencount.NearestCount(text, brain.Model) <= 2*summaryMax {
 		return
 	}
 	m.mu.Lock()
