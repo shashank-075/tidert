@@ -1,0 +1,355 @@
+---
+title: Knowledge
+description: Knowledge bases, their documents and search.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## List the knowledge bases [#listknowledge]
+
+<Endpoint method="GET" path="/v1/knowledge" />
+
+The knowledge bases the key reaches. `data` and `knowledge` hold the same list.
+
+Account key (`dk_`) or connected application only: `403 account_only` with a project key or a client token.
+
+### Response `200`
+
+The knowledge bases.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "KnowledgeBase[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgebase", required: true },
+    "knowledge": { description: <>{"The same list as "}<code>{"data"}</code>{", kept for older clients."}</>, type: "KnowledgeBase[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgebase", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "created_at": "2026-12-01T10:00:00Z",
+      "id": "kb1",
+      "name": "Support"
+    }
+  ],
+  "knowledge": [
+    {
+      "created_at": "2026-12-01T10:00:00Z",
+      "id": "kb1",
+      "name": "Support"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `account_only` | This route takes an account key (`dk_`) or a connected application, not a project key or a client token. |
+| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/knowledge" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/knowledge`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## List a knowledge base's documents [#listknowledgedocuments]
+
+<Endpoint method="GET" path="/v1/knowledge/{kb}/documents" />
+
+Newest first.
+
+Account key (`dk_`) or connected application only: `403 account_only` with a project key or a client token.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "kb": { description: <>{"The knowledge base's id, from "}<code>{"GET /v1/knowledge"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+The documents.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "KnowledgeDocument[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgedocument", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "bytes": 2048,
+      "chunks": 4,
+      "created_at": "2026-12-01T10:00:00Z",
+      "folder": "",
+      "id": "doc1",
+      "name": "warranty.pdf",
+      "source_type": "file",
+      "status": "ready"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `account_only` | This route takes an account key (`dk_`) or a connected application, not a project key or a client token. |
+| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/knowledge/{kb}/documents" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/knowledge/${kb}/documents`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Add a document or a website [#addknowledgedocument]
+
+<Endpoint method="POST" path="/v1/knowledge/{kb}/documents" />
+
+Give `file_hash` and `name` for a file uploaded with `POST /v1/files` (50 MB at most), or `url`
+for a website, not both. The document is `indexing` at first: read the list until it is
+`ready` or `failed`.
+
+Account key (`dk_`) or connected application only: `403 account_only` with a project key or a client token.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "kb": { description: <>{"The knowledge base's id, from "}<code>{"GET /v1/knowledge"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "file_hash": { description: <>{"The "}<code>{"hash"}</code>{" from "}<code>{"POST /v1/files"}</code>{"."}</>, type: "string" },
+    "name": { description: <>{"The file name with its extension, which says how to read it. Needed with "}<code>{"file_hash"}</code>{"."}</>, type: "string" },
+    "url": { description: <>{"A website to read."}</>, type: "string" },
+    "folder": { description: <>{"A folder to file it under."}</>, type: "string" },
+  }}
+/>
+
+### Response `201`
+
+The document.
+
+A [KnowledgeDocument](/docs/api/reference/objects#knowledgedocument) object.
+
+```json title="Example"
+{
+  "bytes": 0,
+  "chunks": 0,
+  "created_at": "2026-12-02T10:00:00Z",
+  "folder": "",
+  "id": "doc2",
+  "name": "example.com",
+  "source_type": "website",
+  "status": "indexing",
+  "url": "https://example.com"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `account_only` | This route takes an account key (`dk_`) or a connected application, not a project key or a client token. |
+| `503` | `files_unavailable` | File storage is not available on this runtime. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/knowledge/{kb}/documents" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"file_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "name": "warranty.pdf"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/knowledge/${kb}/documents`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"file_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "name": "warranty.pdf"}),
+});
+const data = await res.json();
+```
+
+## Remove a document [#deleteknowledgedocument]
+
+<Endpoint method="DELETE" path="/v1/knowledge/{kb}/documents/{document}" />
+
+Account key (`dk_`) or connected application only: `403 account_only` with a project key or a client token.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "kb": { description: <>{"The knowledge base's id, from "}<code>{"GET /v1/knowledge"}</code>{"."}</>, type: "string", required: true },
+    "document": { description: '', type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+Removed.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "deleted": { description: '', type: "true", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "deleted": true,
+  "id": "doc1"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `account_only` | This route takes an account key (`dk_`) or a connected application, not a project key or a client token. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/knowledge/{kb}/documents/{document}" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/knowledge/${kb}/documents/${document}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Search a knowledge base [#searchknowledge]
+
+<Endpoint method="POST" path="/v1/knowledge/{kb}/search" />
+
+The passages closest in meaning to `query`, best first. `data` and `hits` hold the same list.
+
+Account key (`dk_`) or connected application only: `403 account_only` with a project key or a client token.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "kb": { description: <>{"The knowledge base's id, from "}<code>{"GET /v1/knowledge"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "query": { description: <>{"(min length 1, max length 2000)"}</>, type: "string", required: true },
+    "top_k": { description: <>{"Passages to return. 8 when absent or "}<code>{"0"}</code>{". (min 0, max 20)"}</>, type: "integer" },
+  }}
+/>
+
+### Response `200`
+
+The passages.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "KnowledgeHit[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgehit", required: true },
+    "hits": { description: <>{"The same list as "}<code>{"data"}</code>{", kept for older clients."}</>, type: "KnowledgeHit[]", typeDescriptionLink: "/docs/api/reference/objects#knowledgehit", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "chunk": 0,
+      "score": 0.91,
+      "source": "warranty.pdf",
+      "text": "Two years."
+    }
+  ],
+  "hits": [
+    {
+      "chunk": 0,
+      "score": 0.91,
+      "source": "warranty.pdf",
+      "text": "Two years."
+    }
+  ]
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `account_only` | This route takes an account key (`dk_`) or a connected application, not a project key or a client token. |
+| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/knowledge/{kb}/search" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "How long is the warranty?", "top_k": 5}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/knowledge/${kb}/search`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"query": "How long is the warranty?", "top_k": 5}),
+});
+const data = await res.json();
+```

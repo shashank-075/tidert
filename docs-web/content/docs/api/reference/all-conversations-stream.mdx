@@ -1,0 +1,128 @@
+---
+title: Stream of every conversation
+description: Follow all the conversations of a user, or of the project, on one stream.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## Follow a conversation [#conversationevents]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/events" />
+
+Server-sent events: each frame's `id` is the event's `seq`, `event` its type and `data` its
+JSON. Stored events after `since` come first, then live ones. The event types and what each
+carries are in the guide, under "Events".
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "since": { description: <>{"Send events whose "}<code>{"seq"}</code>{" is above this. "}<code>{"Last-Event-ID"}</code>{" when absent, else "}<code>{"0"}</code>{". (min 0)"}</>, type: "integer" },
+    "until": { description: <><code>{"settled"}</code>{": close on the first "}<code>{"turn.ended"}</code>{" or "}<code>{"approval.requested"}</code>{" after "}<code>{"since"}</code>{". "}<code>{"now"}</code>{": send the stored events and close. Absent: stay open, with heartbeats."}</>, type: "\"settled\" | \"now\"" },
+    "agents": { description: <><code>{"all"}</code>{" adds the events of the sub-agents."}</>, type: "\"all\"" },
+    "internal": { description: <><code>{"true"}</code>{" adds the runtime's own calls, such as "}<code>{"context_builder.*"}</code>{"."}</>, type: "boolean" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+    "Last-Event-ID": { description: <>{"What a browser's "}<code>{"EventSource"}</code>{" sends when it reconnects."}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The stream.
+
+`text/event-stream`: a stream of server-sent events.
+
+Each frame is `event: <name>` and `data: <JSON>`. The names and their fields are on [Events](/docs/api/reference/events).
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/events" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/events`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+// Read the stream with an EventSource-style reader: one event per frame.
+```
+
+## Follow every conversation of a user [#allevents]
+
+<Endpoint method="GET" path="/v1/events" />
+
+Server-sent events of every conversation of the caller (an account key, `sk_` with
+`Runtime-User`, or a client token), live only. Each frame's data adds `conversation`,
+`agent` and, for a sub-agent, `parent`.
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"Only this agent's conversations."}</>, type: "string" },
+    "deltas": { description: <><code>{"true"}</code>{" adds the "}<code>{"text.delta"}</code>{" frames."}</>, type: "boolean" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The stream.
+
+`text/event-stream`: a stream of server-sent events.
+
+Each frame is `event: <name>` and `data: <JSON>`. The names and their fields are on [Events](/docs/api/reference/events).
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/events" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/events`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+// Read the stream with an EventSource-style reader: one event per frame.
+```

@@ -105,6 +105,9 @@ func v1Fail(w http.ResponseWriter, r *http.Request, p v1Problem) {
 	if p.Status >= 500 && p.Status != http.StatusServiceUnavailable {
 		p.Code, p.Message, p.Retryable = "internal_error", "Something went wrong on our side. Retry later.", true
 	}
+	if p.Status == http.StatusServiceUnavailable && p.Code == "" {
+		p.Code, p.Message = "unavailable", "This service is not available right now. Retry later."
+	}
 	if p.Status == http.StatusTooManyRequests || p.Status == http.StatusServiceUnavailable {
 		p.Retryable = true
 	}

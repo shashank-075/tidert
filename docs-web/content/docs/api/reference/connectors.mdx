@@ -1,0 +1,243 @@
+---
+title: Connectors
+description: The services each user connects with their own account.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## List the services the user connects [#listconnectors]
+
+<Endpoint method="GET" path="/v1/agents/{agent}/connectors" />
+
+The agent's connectors that each user connects with their own account, and whether this user did.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The connectors, by id.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "Connector[]", typeDescriptionLink: "/docs/api/reference/objects#connector", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "id": "crm",
+      "kind": "mcp",
+      "mode": "token_deposit",
+      "provider": "host:shop:crm",
+      "required": true,
+      "status": "disconnected"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/agents/{agent}/connectors" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/connectors`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Disconnect a service [#disconnectconnector]
+
+<Endpoint method="DELETE" path="/v1/agents/{agent}/connectors/{connector}" />
+
+Forgets the user's token for this connector.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+    "connector": { description: <>{"The connector's id, from "}<code>{"GET /v1/agents/{agent}/connectors"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+Disconnected.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "status": { description: '', type: "\"disconnected\"", required: true },
+    "deleted": { description: '', type: "true", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "deleted": true,
+  "id": "crm",
+  "status": "disconnected"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `404` | `connector_not_found` | This agent has no user connector with this id. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+| `503` | `oauth_unavailable` | Connector sign-in is not configured on this runtime. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/agents/{agent}/connectors/{connector}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/connectors/${connector}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Connect a service [#connectconnector]
+
+<Endpoint method="POST" path="/v1/agents/{agent}/connectors/{connector}/connect" />
+
+With `access_token`, your server deposits the user's token: the connector is `connected` at once.
+Without it, on an `oauth2` connector, the answer gives `authorize_url`: open it for the user,
+who signs in to the service; the connector reads `connected` once they are back.
+A `token_deposit` connector needs `access_token` (`422` otherwise).
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+    "connector": { description: <>{"The connector's id, from "}<code>{"GET /v1/agents/{agent}/connectors"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+Optional.
+
+<TypeTable
+  type={{
+    "access_token": { description: '', type: "string" },
+    "refresh_token": { description: '', type: "string" },
+    "token_type": { description: '', type: "string" },
+    "expires_at": { description: <>{"Unix time in seconds."}</>, type: "integer" },
+    "expires_in": { description: <>{"Seconds from now, when "}<code>{"expires_at"}</code>{" is absent."}</>, type: "integer" },
+    "scope": { description: '', type: "string" },
+  }}
+/>
+
+### Response `200`
+
+`connected`, or `pending` with the page to open.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "status": { description: '', type: "\"connected\" | \"pending\"", required: true },
+    "authorize_url": { description: <>{"With "}<code>{"pending"}</code>{", the service's sign-in page to open for the user."}</>, type: "string" },
+    "state": { description: '', type: "string" },
+    "expires_in": { description: <>{"Seconds "}<code>{"authorize_url"}</code>{" stays valid."}</>, type: "integer" },
+  }}
+/>
+
+```json title="Example"
+{
+  "id": "crm",
+  "status": "connected"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `404` | `connector_not_found` | This agent has no user connector with this id. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `503` | `oauth_unavailable` | Connector sign-in is not configured on this runtime. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/agents/{agent}/connectors/{connector}/connect" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"access_token": "string", "refresh_token": "string", "token_type": "string", "expires_at": 0, "expires_in": 0, "scope": "string"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/connectors/${connector}/connect`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"access_token": "string", "refresh_token": "string", "token_type": "string", "expires_at": 0, "expires_in": 0, "scope": "string"}),
+});
+const data = await res.json();
+```

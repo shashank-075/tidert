@@ -1,0 +1,302 @@
+---
+title: Replay
+description: Run a recorded conversation again, with its tools answering from the recording.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## How the replayed calls were answered [#replaystatus]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/replay" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The counts and the calls.
+
+<TypeTable
+  type={{
+    "mode": { description: '', type: "\"recorded\" | \"live\"", required: true },
+    "matches": { description: <>{"Calls by how they were answered: "}<code>{"exact"}</code>{", "}<code>{"repeat"}</code>{", "}<code>{"diverged"}</code>{", "}<code>{"not_recorded"}</code>{", "}<code>{"live"}</code>{"."}</>, type: "map<string, integer>", required: true },
+    "verdicts": { description: <>{"In "}<code>{"live"}</code>{" mode, calls by verdict: "}<code>{"both_completed"}</code>{", "}<code>{"fixed"}</code>{", "}<code>{"broke"}</code>{", "}<code>{"still_failing"}</code>{", "}<code>{"new_call"}</code>{", "}<code>{"not_called"}</code>{"."}</>, type: "map<string, integer>", required: true },
+    "calls": { description: '', type: "ReplayComparison[]", typeDescriptionLink: "/docs/api/reference/objects#replaycomparison", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "calls": [],
+  "matches": {
+    "exact": 1
+  },
+  "mode": "recorded",
+  "verdicts": {}
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `404` | `not_a_replay` | This conversation is not a replay. |
+| `404` | `replay_off` | Replays are off on this runtime. Set `replay.enabled` to turn them on. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/replay" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/replay`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Replay a recorded conversation [#loadreplay]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/replay" />
+
+Makes this new conversation's tools answer from a recording, so you can run it again with
+another prompt or model and compare. Send the original's events, one JSON object per line,
+as `GET .../export?format=events` gives them. Project secret key only; `404 replay_off` when
+replays are off on the runtime.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "mode": { description: <><code>{"recorded"}</code>{": tools answer from the recording only. "}<code>{"live"}</code>{": they run for real and are compared with the original's; "}<code>{"403 live_replay_off"}</code>{" unless the runtime allows it."}</>, type: "\"recorded\" | \"live\"", default: "\"recorded\"" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+The raw bytes.
+
+### Response `200`
+
+The recording loaded.
+
+<TypeTable
+  type={{
+    "conversation": { description: '', type: "string", required: true },
+    "mode": { description: '', type: "\"recorded\" | \"live\"", required: true },
+    "tool_calls": { description: '', type: "integer", required: true },
+    "tools": { description: <>{"Calls by tool name."}</>, type: "map<string, integer>", required: true },
+    "errored": { description: <>{"Recorded calls that failed."}</>, type: "integer", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "conversation": "conv-root-0001",
+  "errored": 1,
+  "mode": "recorded",
+  "tool_calls": 2,
+  "tools": {
+    "gmail_create_draft": 1,
+    "gmail_get_thread": 1
+  }
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `live_replay_off` | This runtime does not run replayed tools for real. Set `replay.live` on a runtime whose tools reach test systems only. |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `404` | `replay_off` | Replays are off on this runtime. Set `replay.enabled` to turn them on. |
+| `422` | `empty_recording` | The recording holds no finished tool call to answer from. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/replay" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/x-ndjson" \
+  --data-binary @file
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/replay`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Forget the recording [#endreplay]
+
+<Endpoint method="DELETE" path="/v1/conversations/{conversation}/replay" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `204`
+
+Forgotten.
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `404` | `replay_off` | Replays are off on this runtime. Set `replay.enabled` to turn them on. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/conversations/{conversation}/replay" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/replay`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+```
+
+## Start a replay part way [#replayhistory]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/replay/history" />
+
+Gives this new conversation the original's history up to its `before`-th message, so the
+replay starts there. `409 conversation_started` when the conversation already has a message.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "before": { description: <>{"The original's message to start at, 2 or more. (min 2)"}</>, type: "integer", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+The raw bytes.
+
+### Response `200`
+
+The history written.
+
+<TypeTable
+  type={{
+    "conversation": { description: '', type: "string", required: true },
+    "messages": { description: <>{"Messages given, "}<code>{"before - 1"}</code>{"."}</>, type: "integer", required: true },
+    "events": { description: '', type: "integer", required: true },
+    "from_message": { description: '', type: "integer", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "conversation": "conv-replay-0002",
+  "events": 5,
+  "from_message": 3,
+  "messages": 2
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `404` | `replay_off` | Replays are off on this runtime. Set `replay.enabled` to turn them on. |
+| `409` | `conversation_changed` | The conversation changed while its history was written. Start again on a new conversation. |
+| `409` | `conversation_started` | A history can only be given to a conversation that has no message yet. |
+| `422` | `too_few_messages` | The recording holds fewer messages than `before` asks for. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+| `429` | `append_failed` | The conversation's history could not be written. Retry; the status says whether the store was busy (`429`) or stopping (`503`). |
+| `503` | `append_failed` | The conversation's history could not be written. Retry; the status says whether the store was busy (`429`) or stopping (`503`). |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/replay/history" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/x-ndjson" \
+  --data-binary @file
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/replay/history`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```

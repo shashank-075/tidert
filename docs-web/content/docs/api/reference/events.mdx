@@ -1,0 +1,600 @@
+---
+title: Events
+description: Every event of the /v1 streams and its fields.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+The streams of `/v1` are server-sent events. Each frame has `event: <name>` and `data: <JSON>`; the frames of a conversation's own stream also have `id: <seq>`, to resume with `Last-Event-ID`. New events and fields may come in any release, and none is ever removed or renamed: ignore what you do not know.
+
+```text title="A turn on the wire"
+event: turn.started
+data: {"seq":12,"at":"2026-12-25T10:00:00Z"}
+
+event: text.delta
+data: {"text":"Your order ships","seq":13,"at":"2026-12-25T10:00:01Z"}
+
+event: turn.ended
+data: {"status":"done","seq":15,"at":"2026-12-25T10:00:02Z"}
+```
+
+| Event | What it says |
+| --- | --- |
+| [`conversation`](#conversation) | The new conversation. With `message` and `wait`, it also carries the turn's outcome |
+| [`turn.started`](#turn-started) | The agent started a turn. Show a working indicator. |
+| [`thinking.delta`](#thinking-delta) | A piece of the model's reasoning. Absent when the agent hides its work. |
+| [`text.delta`](#text-delta) | A piece of the answer being written. Append `text` to the assistant message in progress. |
+| [`message`](#message) | A whole message. For the assistant, `content` holds all the text the `text.delta` events streamed. |
+| [`conversation.updated`](#conversation-updated) | The conversation got a title. |
+| [`usage.updated`](#usage-updated) | Sent once per turn, after its last model call. A field that is zero is left out. |
+| [`context`](#context) | The context changed. Sent several times in a turn. |
+| [`tool.call`](#tool-call) | The agent calls a tool with these arguments. |
+| [`tool.progress`](#tool-progress) | A step of a tool call. With `status` `streaming`, the model is still writing the call's arguments. |
+| [`tool.result`](#tool-result) | A tool call ended. |
+| [`turn.retry`](#turn-retry) | A model call failed and will be tried again. Show one banner and update it in place. |
+| [`mode.changed`](#mode-changed) | The agent's mode changed. |
+| [`widget.updated`](#widget-updated) | Render or update a widget. |
+| [`preview.updated`](#preview-updated) | Open or refresh a live preview. |
+| [`plan.updated`](#plan-updated) | The goal or an item of the agent's checklist changed. One of `goal` and `todo` is present. |
+| [`approval.requested`](#approval-requested) | Something waits for the user. The fields are those of an [Approval](/docs/api/reference/objects#approval); answer it with `POST /v1/conversations/{conversation}/approvals/{id}`. |
+| [`approval.resolved`](#approval-resolved) | A waiting card was answered. Collapse its controls and show the outcome. |
+| [`queue.updated`](#queue-updated) | The queue of messages sent during a turn changed. |
+| [`agent.started`](#agent-started) | A sub-agent started a run. |
+| [`agent.progress`](#agent-progress) | A sub-agent's run moved on. |
+| [`agent.ended`](#agent-ended) | A sub-agent's run ended. |
+| [`task.updated`](#task-updated) | A command or a download running as a task changed state. |
+| [`file.changed`](#file-changed) | A file of the conversation folder changed through the `/v1` file routes. A file the agent writes shows in its `tool.result`. |
+| [`context.compacting`](#context-compacting) | The runtime is summarizing the start of the conversation to make room. |
+| [`context.compacted`](#context-compacted) | The summary is done. |
+| [`error`](#error) | Something failed. `message` is safe to show; offer to retry when `retryable` is `true`. |
+| [`turn.ended`](#turn-ended) | The turn ended. Hide the working indicator and enable input again. |
+
+## Fields of every event [#fields-of-every-event]
+
+Fields every event's `data` may carry, next to its own.
+
+<TypeTable
+  type={{
+    "seq": { description: <>{"The event's place in the conversation's journal. Send it back as "}<code>{"Last-Event-ID"}</code>{" or "}<code>{"since"}</code>{" to resume after it."}</>, type: "integer" },
+    "at": { description: <>{"When the event was written. Absent on "}<code>{"GET /v1/events"}</code>{" and on the "}<code>{"conversation"}</code>{" header."}</>, type: "string (date-time)" },
+    "conversation": { description: <>{"On "}<code>{"GET /v1/events"}</code>{" and on a sub-agent's events in a family stream, the conversation the event belongs to."}</>, type: "string" },
+    "agent": { description: <>{"On "}<code>{"GET /v1/events"}</code>{", the agent of that conversation."}</>, type: "string" },
+    "parent": { description: <>{"On "}<code>{"GET /v1/events"}</code>{", when the event belongs to a sub-agent's run, the conversation that started it."}</>, type: "string" },
+    "path": { description: <>{"In a family stream, the chain of runs from the conversation down to the sub-agent that sent the event."}</>, type: "string[]" },
+  }}
+/>
+
+## `conversation` [#conversation]
+
+The new conversation. With `message` and `wait`, it also carries the turn's outcome
+(`reply`, `replies`, `tool_calls`, `files`, `error`) like `POST .../messages`.
+
+<TypeTable
+  type={{
+    "id": { description: <>{"The conversation id. Every later call names it."}</>, type: "string", required: true },
+    "status": { description: <><code>{"idle"}</code>{": nothing runs, the user can write. "}<code>{"running"}</code>{": the agent works. "}<code>{"waiting_approval"}</code>{": a card in "}<code>{"pending_approvals"}</code>{" waits for the user. "}<code>{"failed"}</code>{": the last turn ended on an error, described in "}<code>{"last_error"}</code>{". A sub-agent run (with "}<code>{"run"}</code>{") also reads "}<code>{"completed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "\"idle\" | \"running\" | \"waiting_approval\" | \"failed\" | \"completed\" | \"cancelled\"", required: true },
+    "turn_status": { description: <><code>{"interrupted"}</code>{" when the last turn was stopped before its end."}</>, type: "\"interrupted\"" },
+    "title": { description: <>{"Title, set by you or written by the runtime after the first exchange. Empty until then."}</>, type: "string" },
+    "created_at": { description: <>{"When the conversation was opened."}</>, type: "string (date-time)" },
+    "last_seq": { description: <>{"Sequence number of the last event. Pass it as "}<code>{"Last-Event-ID"}</code>{" to follow the conversation from there."}</>, type: "integer" },
+    "mode": { description: <>{"Id of the active mode, among the agent's "}<code>{"modes"}</code>{"."}</>, type: "string" },
+    "reasoning_effort": { description: <>{"Reasoning effort chosen for the conversation."}</>, type: "string" },
+    "model": { description: <>{"Model chosen for the conversation, when one was set."}</>, type: "string" },
+    "workdir": { description: <>{"Local folder the agent works in. Only for local or admin callers."}</>, type: "string" },
+    "git": { description: <>{"The git state of "}<code>{"workdir"}</code>{"."}</>, type: "GitInfo", typeDescriptionLink: "/docs/api/reference/objects#gitinfo" },
+    "git.is_repo": { description: '', type: "boolean", required: true },
+    "git.branch": { description: '', type: "string" },
+    "git.head": { description: <>{"Commit hash."}</>, type: "string" },
+    "git.detached": { description: '', type: "boolean" },
+    "git.root": { description: '', type: "string" },
+    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
+    "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
+    "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
+    "last_error.retryable": { description: <>{"Sending the message again can succeed."}</>, type: "boolean", required: true },
+    "last_error.at": { description: '', type: "string (date-time)" },
+    "active_retry": { description: <>{"While the runtime retries a model call that failed."}</>, type: "Retry", typeDescriptionLink: "/docs/api/reference/objects#retry" },
+    "active_retry.attempt": { description: <>{"This retry's number, from 1."}</>, type: "integer", required: true },
+    "active_retry.max": { description: <>{"How many retries the runtime makes before giving up."}</>, type: "integer", required: true },
+    "active_retry.message": { description: <>{"Plain sentence safe to show."}</>, type: "string", required: true },
+    "active_retry.retry_in_ms": { description: <>{"Milliseconds before this retry."}</>, type: "integer", required: true },
+    "active_retry.code": { description: <>{"Error code of the failed call, such as "}<code>{"network_error"}</code>{" or "}<code>{"rate_limited"}</code>{"."}</>, type: "string" },
+    "context_window": { description: <>{"How full the model's context is."}</>, type: "ContextWindow", typeDescriptionLink: "/docs/api/reference/objects#contextwindow" },
+    "context_window.used_tokens": { description: <>{"Tokens the next model call will carry."}</>, type: "integer", required: true },
+    "context_window.max_tokens": { description: <>{"Size of the window. Only when "}<code>{"window_known"}</code>{"."}</>, type: "integer" },
+    "context_window.limit": { description: <>{"The share of the window the conversation may use. Only when "}<code>{"window_known"}</code>{"."}</>, type: "integer" },
+    "context_window.available": { description: <>{"Tokens left before "}<code>{"limit"}</code>{"."}</>, type: "integer" },
+    "context_window.ratio": { description: <><code>{"used_tokens"}</code>{" over "}<code>{"limit"}</code>{" (or "}<code>{"max_tokens"}</code>{"), from 0 to 1."}</>, type: "number" },
+    "context_window.compact_at": { description: <>{"Tokens at which the runtime compacts the conversation."}</>, type: "integer" },
+    "context_window.window_known": { description: <>{"The runtime knows the model's window. When "}<code>{"false"}</code>{", only "}<code>{"used_tokens"}</code>{" and "}<code>{"compactions"}</code>{" mean something."}</>, type: "boolean", required: true },
+    "context_window.compactions": { description: <>{"How many times the conversation was compacted."}</>, type: "integer", required: true },
+    "context_window.compacting": { description: <>{"A compaction runs now."}</>, type: "boolean" },
+    "context_window.breakdown": { description: <>{"What fills the context, by part (system prompt, tools, history...). For dashboards; a chat can ignore it."}</>, type: "object" },
+    "usage": { description: <>{"Tokens spent."}</>, type: "Usage", typeDescriptionLink: "/docs/api/reference/objects#usage" },
+    "usage.input_tokens": { description: '', type: "integer", required: true },
+    "usage.output_tokens": { description: '', type: "integer", required: true },
+    "usage.reasoning_tokens": { description: '', type: "integer" },
+    "usage.cache_read_tokens": { description: <>{"Input tokens read from the model's cache, billed less."}</>, type: "integer" },
+    "usage.llm_calls": { description: <>{"Model calls made."}</>, type: "integer" },
+    "queue": { description: <>{"Messages sent while a turn ran, waiting their turn. Absent when none."}</>, type: "QueueEntry[]", typeDescriptionLink: "/docs/api/reference/objects#queueentry" },
+    "goal": { description: <>{"The goal the agent set itself, when it set one."}</>, type: "string" },
+    "todos": { description: <>{"The agent's task list, in order."}</>, type: "Todo[]", typeDescriptionLink: "/docs/api/reference/objects#todo" },
+    "widgets": { description: <>{"Live widgets the agent opened, keyed by id."}</>, type: "map<string, Widget>" },
+    "previews": { description: <>{"Previews the agent opened (a web page it serves, a document), keyed by id."}</>, type: "map<string, Preview>" },
+    "run": { description: <>{"A sub-agent's run, when the conversation is one."}</>, type: "Run", typeDescriptionLink: "/docs/api/reference/objects#run" },
+    "run.id": { description: '', type: "string", required: true },
+    "run.agent": { description: <>{"The sub-agent's kind."}</>, type: "string" },
+    "run.task": { description: <>{"What it was asked to do."}</>, type: "string" },
+    "run.status": { description: <><code>{"running"}</code>{", "}<code>{"completed"}</code>{", "}<code>{"failed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "string" },
+    "message": { description: <>{"The message you just sent."}</>, type: "SentMessage", typeDescriptionLink: "/docs/api/reference/objects#sentmessage" },
+    "message.id": { description: <>{"Its id in the conversation. "}<code>{"\"0\""}</code>{" while it is queued; use "}<code>{"queue_id"}</code>{" then."}</>, type: "string", required: true },
+    "message.role": { description: '', type: "\"user\"", required: true },
+    "message.queued": { description: <>{"A turn was running, so the message waits in the queue."}</>, type: "boolean", required: true },
+    "message.client_message_id": { description: <>{"Yours, or one the runtime made when you sent none."}</>, type: "string", required: true },
+    "message.queue_id": { description: <>{"When queued, the id to cancel it with "}<code>{"DELETE .../queue/{entry}"}</code>{"."}</>, type: "string" },
+    "message.position": { description: <>{"When queued, its place in the queue, from 1."}</>, type: "integer" },
+    "reply": { description: <>{"The agent's last answer in this turn."}</>, type: "string" },
+    "replies": { description: <>{"Every answer the agent wrote in this turn, in order."}</>, type: "Message[]", typeDescriptionLink: "/docs/api/reference/objects#message" },
+    "tool_calls": { description: <>{"The tools the agent called in this turn, as "}<code>{"tool"}</code>{" parts without "}<code>{"type"}</code>{"."}</>, type: "MessagePart[]", typeDescriptionLink: "/docs/api/reference/objects#messagepart" },
+    "files": { description: <>{"Files the agent gave the user in this turn."}</>, type: "Attachment[]", typeDescriptionLink: "/docs/api/reference/objects#attachment" },
+    "error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
+    "error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
+    "error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
+    "error.retryable": { description: <>{"Sending the message again can succeed."}</>, type: "boolean", required: true },
+    "error.at": { description: '', type: "string (date-time)" },
+    "user": { description: <>{"One of your users."}</>, type: "User", typeDescriptionLink: "/docs/api/reference/objects#user" },
+    "user.id": { description: <>{"Your own id for this user, the one you name in "}<code>{"Runtime-User"}</code>{" and in "}<code>{"/v1/users/{user}"}</code>{"."}</>, type: "string", required: true },
+    "user.email": { description: '', type: "string" },
+    "user.name": { description: '', type: "string" },
+    "user.disabled": { description: <>{"Disabled users are refused on every call."}</>, type: "boolean", required: true },
+    "user.created_at": { description: '', type: "string (date-time)", required: true },
+    "user.plan": { description: <>{"Key of their plan among "}<code>{"GET /v1/plans"}</code>{"."}</>, type: "string" },
+    "user.plan_until": { description: <>{"When the plan ends."}</>, type: "string (date-time)" },
+    "user.last_seen_at": { description: '', type: "string (date-time)" },
+    "user.claims": { description: <>{"The claims you set on the user, read by the agent's prompt."}</>, type: "object" },
+    "user.created": { description: <><code>{"true"}</code>{" when this call created the user."}</>, type: "boolean" },
+    "message_error": { description: '', type: "object" },
+    "message_error.code": { description: <>{"Stable machine code, such as "}<code>{"invalid_request"}</code>{" or "}<code>{"quota_reached"}</code>{". Branch on it, never on "}<code>{"message"}</code>{"."}</>, type: "string", required: true },
+    "message_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
+    "message_error.retryable": { description: <>{"The same request can succeed later. Always "}<code>{"true"}</code>{" on "}<code>{"429"}</code>{" and "}<code>{"503"}</code>{"."}</>, type: "boolean", required: true },
+    "message_error.retry_after_seconds": { description: <>{"Seconds to wait before retrying, also sent as the "}<code>{"Retry-After"}</code>{" header."}</>, type: "integer" },
+    "message_error.trace_id": { description: <>{"Identifier of this request in the runtime's logs. Quote it when reporting a problem."}</>, type: "string", required: true },
+    "message_error.fields": { description: <>{"On "}<code>{"422"}</code>{", each field at fault and why, keyed by its path in the body ("}<code>{"answer"}</code>{", "}<code>{"answer.email"}</code>{")."}</>, type: "map<string, string>" },
+    "message_error.quota": { description: <>{"On "}<code>{"429 quota_reached"}</code>{", the limit that refused the request."}</>, type: "QuotaBlock", typeDescriptionLink: "/docs/api/reference/objects#quotablock" },
+    "message_error.quota.scope": { description: <><code>{"user"}</code>{": this user reached their plan's limit. "}<code>{"project"}</code>{": the whole project reached its own."}</>, type: "\"user\" | \"project\"", required: true },
+    "message_error.quota.counter": { description: <>{"What is counted, such as "}<code>{"messages"}</code>{"."}</>, type: "string", required: true },
+    "message_error.quota.limit": { description: <>{"The most the plan allows in the period."}</>, type: "number", required: true },
+    "message_error.quota.used": { description: <>{"What was used in the period."}</>, type: "number", required: true },
+    "message_error.quota.period": { description: '', type: "\"day\" | \"week\" | \"month\" | \"lifetime\"", required: true },
+    "message_error.quota.plan": { description: <>{"Key of the user's plan. Absent when "}<code>{"scope"}</code>{" is "}<code>{"project"}</code>{"."}</>, type: "string" },
+    "message_error.quota.resets_at": { description: <>{"When the period starts again. Absent for "}<code>{"lifetime"}</code>{"."}</>, type: "string (date-time)" },
+    "message_error.candidates": { description: <>{"On "}<code>{"409 agent_ambiguous"}</code>{", the ids of the agents that share the name."}</>, type: "string[]" },
+  }}
+/>
+
+## `turn.started` [#turn-started]
+
+The agent started a turn. Show a working indicator.
+
+## `thinking.delta` [#thinking-delta]
+
+A piece of the model's reasoning. Absent when the agent hides its work.
+
+<TypeTable
+  type={{
+    "text": { description: '', type: "string", required: true },
+  }}
+/>
+
+## `text.delta` [#text-delta]
+
+A piece of the answer being written. Append `text` to the assistant message in progress.
+
+<TypeTable
+  type={{
+    "text": { description: '', type: "string", required: true },
+  }}
+/>
+
+## `message` [#message]
+
+A whole message. For the assistant, `content` holds all the text the `text.delta` events streamed.
+
+<TypeTable
+  type={{
+    "role": { description: '', type: "\"user\" | \"assistant\"", required: true },
+    "content": { description: '', type: "string", required: true },
+    "client_message_id": { description: <>{"Always present on a user message, yours or one the runtime made."}</>, type: "string" },
+    "attachments": { description: '', type: "Attachment[]", typeDescriptionLink: "/docs/api/reference/objects#attachment" },
+    "from": { description: <>{"Another agent wrote this message into the conversation. It has "}<code>{"role"}</code>{" "}<code>{"user"}</code>{", but no person wrote it."}</>, type: "object" },
+    "from.agent": { description: '', type: "string", required: true },
+    "from.conversation": { description: '', type: "string" },
+    "from.kind": { description: <><code>{"agent_message"}</code>{" or "}<code>{"agent_reply"}</code>{"."}</>, type: "string" },
+    "reasoning": { description: <>{"The model's reasoning, when it was not streamed."}</>, type: "string" },
+  }}
+/>
+
+## `conversation.updated` [#conversation-updated]
+
+The conversation got a title.
+
+<TypeTable
+  type={{
+    "title": { description: '', type: "string", required: true },
+  }}
+/>
+
+## `usage.updated` [#usage-updated]
+
+Sent once per turn, after its last model call. A field that is zero is left out.
+
+<TypeTable
+  type={{
+    "input_tokens": { description: <>{"The turn's total over all its model calls, as for the next three."}</>, type: "integer" },
+    "output_tokens": { description: '', type: "integer" },
+    "reasoning_tokens": { description: '', type: "integer" },
+    "cache_read_tokens": { description: '', type: "integer" },
+    "cache_write_tokens": { description: '', type: "integer" },
+    "used_tokens": { description: <>{"The prompt plus the answer of the turn's last model call."}</>, type: "integer" },
+  }}
+/>
+
+## `context` [#context]
+
+The context changed. Sent several times in a turn.
+
+<TypeTable
+  type={{
+    "tokens": { description: '', type: "integer", required: true },
+    "window": { description: <>{"Absent while the model's window is unknown."}</>, type: "integer" },
+    "limit": { description: <><code>{"0"}</code>{" while the window is unknown."}</>, type: "integer", required: true },
+    "pressure": { description: <><code>{"0"}</code>{" while the window is unknown."}</>, type: "number", required: true },
+    "window_known": { description: '', type: "boolean", required: true },
+    "compact_at": { description: <>{"Absent while the window is unknown."}</>, type: "integer" },
+    "breakdown": { description: <>{"What the context is made of, in tokens per part ("}<code>{"total"}</code>{", "}<code>{"instructions"}</code>{", "}<code>{"tools"}</code>{", "}<code>{"summary"}</code>{", "}<code>{"recalls"}</code>{", "}<code>{"user"}</code>{", "}<code>{"last_user"}</code>{", "}<code>{"assistant"}</code>{", "}<code>{"tool_calls"}</code>{", "}<code>{"tool_results"}</code>{", "}<code>{"media"}</code>{", "}<code>{"framing"}</code>{"); "}<code>{"exact"}</code>{" is "}<code>{"false"}</code>{" while a part is still being counted."}</>, type: "object" },
+  }}
+/>
+
+## `tool.call` [#tool-call]
+
+The agent calls a tool with these arguments.
+
+<TypeTable
+  type={{
+    "id": { description: <>{"The call's id. "}<code>{"tool.progress"}</code>{" and "}<code>{"tool.result"}</code>{" carry the same one."}</>, type: "string", required: true },
+    "name": { description: <>{"The full tool name, "}<code>{"server.tool"}</code>{" when it comes from a server."}</>, type: "string", required: true },
+    "tool": { description: '', type: "string" },
+    "server": { description: '', type: "string" },
+    "intent": { description: <>{"What the agent said the call is for, when it said so."}</>, type: "string" },
+    "arguments": { description: <>{"The arguments, paths made relative to the conversation folder."}</>, type: "any", required: true },
+  }}
+/>
+
+## `tool.progress` [#tool-progress]
+
+A step of a tool call. With `status` `streaming`, the model is still writing the call's arguments.
+
+<TypeTable
+  type={{
+    "id": { description: <>{"The call's id. Inside "}<code>{"run_parallel"}</code>{", "}<code>{"<call id>:<index>"}</code>{" for each sub-call."}</>, type: "string", required: true },
+    "name": { description: '', type: "string", required: true },
+    "tool": { description: '', type: "string" },
+    "server": { description: '', type: "string" },
+    "status": { description: <><code>{"streaming"}</code>{" while the arguments are written; "}<code>{"completed"}</code>{" or "}<code>{"errored"}</code>{" for a finished sub-call."}</>, type: "string" },
+    "detail": { description: <>{"A short preview, such as a path or a command."}</>, type: "string" },
+    "live_tokens": { description: <>{"How many tokens of arguments the model has written so far."}</>, type: "integer" },
+  }}
+/>
+
+## `tool.result` [#tool-result]
+
+A tool call ended.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "name": { description: '', type: "string", required: true },
+    "tool": { description: '', type: "string" },
+    "server": { description: '', type: "string" },
+    "status": { description: <><code>{"completed"}</code>{" or "}<code>{"errored"}</code>{". A call the user denied ends "}<code>{"errored"}</code>{", with an "}<code>{"error"}</code>{" that says so."}</>, type: "string", required: true },
+    "duration_ms": { description: <>{"The tool's own run time, without the wait for an approval."}</>, type: "integer" },
+    "output": { description: <>{"What the tool returned, as text."}</>, type: "string" },
+    "result": { description: <><code>{"output"}</code>{" already parsed when it is JSON; otherwise the same text."}</>, type: "any" },
+    "diff": { description: <>{"The unified diff of a file edit."}</>, type: "string" },
+    "files": { description: <>{"Files the tool made for the user."}</>, type: "Attachment[]", typeDescriptionLink: "/docs/api/reference/objects#attachment" },
+    "error": { description: '', type: "string" },
+  }}
+/>
+
+## `turn.retry` [#turn-retry]
+
+A model call failed and will be tried again. Show one banner and update it in place.
+
+<TypeTable
+  type={{
+    "attempt": { description: <>{"The try about to start; "}<code>{"2"}</code>{" for the first retry."}</>, type: "integer", required: true },
+    "max": { description: <>{"Tries in all."}</>, type: "integer", required: true },
+    "message": { description: '', type: "string", required: true },
+    "retry_in_ms": { description: '', type: "integer", required: true },
+    "code": { description: <>{"A code of the "}<code>{"error"}</code>{" event."}</>, type: "string" },
+  }}
+/>
+
+## `mode.changed` [#mode-changed]
+
+The agent's mode changed.
+
+<TypeTable
+  type={{
+    "mode": { description: '', type: "string", required: true },
+    "label": { description: '', type: "string" },
+  }}
+/>
+
+## `widget.updated` [#widget-updated]
+
+Render or update a widget.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "kind": { description: '', type: "string", required: true },
+    "state": { description: '', type: "object", required: true },
+  }}
+/>
+
+## `preview.updated` [#preview-updated]
+
+Open or refresh a live preview.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "url": { description: '', type: "string" },
+    "status": { description: '', type: "string" },
+    "payload": { description: '', type: "object" },
+  }}
+/>
+
+## `plan.updated` [#plan-updated]
+
+The goal or an item of the agent's checklist changed. One of `goal` and `todo` is present.
+
+<TypeTable
+  type={{
+    "goal": { description: '', type: "string" },
+    "todo": { description: '', type: "object" },
+    "todo.id": { description: '', type: "string", required: true },
+    "todo.status": { description: <><code>{"pending"}</code>{", "}<code>{"in_progress"}</code>{", "}<code>{"completed"}</code>{", "}<code>{"done"}</code>{" or "}<code>{"blocked"}</code>{"."}</>, type: "string", required: true },
+    "todo.title": { description: <>{"Absent on an update that only changes "}<code>{"status"}</code>{"; keep the title you have."}</>, type: "string" },
+  }}
+/>
+
+## `approval.requested` [#approval-requested]
+
+Something waits for the user. The fields are those of an [Approval](/docs/api/reference/objects#approval); answer it with `POST /v1/conversations/{conversation}/approvals/{id}`.
+
+<TypeTable
+  type={{
+    "id": { description: <>{"Answer at "}<code>{"POST /v1/conversations/{conversation}/approvals/{id}"}</code>{"."}</>, type: "string", required: true },
+    "kind": { description: <>{"What waits: "}<code>{"tool_call"}</code>{", an action to approve; "}<code>{"question"}</code>{", a question for the user; "}<code>{"client_tool"}</code>{", a tool your interface runs; "}<code>{"mode_switch"}</code>{", a change of mode applied after "}<code>{"timeout_ms"}</code>{" unless denied."}</>, type: "\"tool_call\" | \"question\" | \"client_tool\" | \"mode_switch\"", required: true },
+    "action": { description: <>{"The tool the card is about, such as "}<code>{"mcp_shop.update_events"}</code>{". Empty on a question."}</>, type: "string", required: true },
+    "tool": { description: <>{"The tool's name without its server."}</>, type: "string" },
+    "server": { description: <>{"The MCP server or module the tool belongs to."}</>, type: "string" },
+    "call_id": { description: <>{"Id of the tool call, the same as on "}<code>{"tool.call"}</code>{"."}</>, type: "string" },
+    "params": { description: <>{"The arguments the agent gave the tool."}</>, type: "object" },
+    "risk": { description: <>{"How risky the app declares the tool."}</>, type: "\"low\" | \"medium\" | \"high\"" },
+    "card": { description: <>{"A sentence that says what the call will do, written for the user. Show it on the card."}</>, type: "string" },
+    "reason": { description: <>{"Why the runtime asks, when a guard rule asked."}</>, type: "string" },
+    "guard": { description: <>{"The guard rule that asked for the approval."}</>, type: "Guard", typeDescriptionLink: "/docs/api/reference/objects#guard" },
+    "guard.rule": { description: <>{"The rule's name in the app."}</>, type: "string", required: true },
+    "guard.message": { description: <>{"The rule's message to the user, keyed by language ("}<code>{"en"}</code>{", "}<code>{"fr"}</code>{"...). Show the user's own."}</>, type: "map<string, string>" },
+    "created_at": { description: <>{"When the card was made."}</>, type: "string (date-time)" },
+    "turn_ended": { description: <>{"No turn waits for this card any more. Answering it starts a new turn."}</>, type: "boolean" },
+    "question": { description: <><code>{"kind: question"}</code>{": the text to show."}</>, type: "string" },
+    "response_type": { description: <><code>{"kind: question"}</code>{": what the user does. "}<code>{"answer"}</code>{": they answer. "}<code>{"approval"}</code>{": they approve or reject what "}<code>{"content"}</code>{" shows. "}<code>{"plan"}</code>{": they review a plan. "}<code>{"connect"}</code>{": they connect the service "}<code>{"connector"}</code>{". "}<code>{"secret"}</code>{": they give a value stored under "}<code>{"secret_key"}</code>{"."}</>, type: "\"answer\" | \"approval\" | \"plan\" | \"connect\" | \"secret\"" },
+    "content": { description: <>{"Markdown. With "}<code>{"answer"}</code>{", a text to edit in place; with "}<code>{"approval"}</code>{", what is approved; with "}<code>{"plan"}</code>{", the plan."}</>, type: "string" },
+    "steps": { description: <>{"With "}<code>{"plan"}</code>{", its steps."}</>, type: "object[]" },
+    "steps[].title": { description: '', type: "string", required: true },
+    "steps[].detail": { description: '', type: "string" },
+    "approve_label": { description: <>{"Text of the approve button, for "}<code>{"approval"}</code>{" and "}<code>{"plan"}</code>{". (max length 40)"}</>, type: "string" },
+    "deny_label": { description: <>{"With "}<code>{"approve_label"}</code>{", the button texts of an "}<code>{"approval"}</code>{" or a "}<code>{"plan"}</code>{", 40 characters at most. (max length 40)"}</>, type: "string" },
+    "choices": { description: <>{"Options to tap."}</>, type: "string[]" },
+    "recommended": { description: <>{"The choice the agent suggests."}</>, type: "string" },
+    "allow_multiple": { description: <>{"Several choices may be picked. Answer with an array."}</>, type: "boolean" },
+    "min_select": { description: <>{"With "}<code>{"allow_multiple"}</code>{", the fewest picks."}</>, type: "integer" },
+    "max_select": { description: <>{"With "}<code>{"allow_multiple"}</code>{", the most picks."}</>, type: "integer" },
+    "allow_custom": { description: <>{"The user may type an answer not offered. Present on every question with "}<code>{"choices"}</code>{" or "}<code>{"form"}</code>{"."}</>, type: "boolean" },
+    "default": { description: <>{"Prefill the answer with it."}</>, type: "string" },
+    "placeholder": { description: <>{"Hint in the empty answer field."}</>, type: "string" },
+    "multiline": { description: <>{"The answer is long; offer a text area."}</>, type: "boolean" },
+    "accept_files": { description: <>{"The user may answer with files, sent as a message with "}<code>{"mid_turn_mode"}</code>{" "}<code>{"answer"}</code>{"."}</>, type: "boolean" },
+    "form": { description: <>{"Several answers at once. Answer with an object keyed by each field's "}<code>{"name"}</code>{"."}</>, type: "FormField[]", typeDescriptionLink: "/docs/api/reference/objects#formfield" },
+    "connector": { description: <>{"With "}<code>{"connect"}</code>{", the connector to connect."}</>, type: "string" },
+    "secret_key": { description: <>{"With "}<code>{"secret"}</code>{", the name the value is stored under, such as "}<code>{"STRIPE_API_KEY"}</code>{"."}</>, type: "string" },
+    "help_url": { description: <>{"With "}<code>{"secret"}</code>{", a page that says where to find the value."}</>, type: "string" },
+    "from": { description: <><code>{"kind: mode_switch"}</code>{": the mode left."}</>, type: "string" },
+    "to": { description: <>{"The mode entered."}</>, type: "string" },
+    "from_label": { description: <>{"On a "}<code>{"mode_switch"}</code>{", the name of the mode it leaves."}</>, type: "string" },
+    "to_label": { description: <>{"On a "}<code>{"mode_switch"}</code>{", the name of the mode it enters."}</>, type: "string" },
+    "timeout_ms": { description: <>{"The switch applies after this delay unless the user denies it."}</>, type: "integer" },
+  }}
+/>
+
+## `approval.resolved` [#approval-resolved]
+
+A waiting card was answered. Collapse its controls and show the outcome.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "decision": { description: '', type: "\"approved\" | \"denied\" | \"answered\"", required: true },
+    "scope": { description: <><code>{"session"}</code>{" when approved for the rest of the conversation."}</>, type: "string" },
+    "reason": { description: '', type: "string" },
+  }}
+/>
+
+## `queue.updated` [#queue-updated]
+
+The queue of messages sent during a turn changed.
+
+<TypeTable
+  type={{
+    "action": { description: '', type: "\"queued\" | \"started\" | \"cancelled\" | \"cleared\"", required: true },
+    "id": { description: <>{"The queued message's id. Cancel it with "}<code>{"DELETE /v1/conversations/{conversation}/queue/{id}"}</code>{"."}</>, type: "string" },
+    "client_message_id": { description: '', type: "string" },
+    "message": { description: '', type: "string" },
+    "position": { description: '', type: "integer" },
+    "inject": { description: <>{"The message goes into the running turn instead of waiting for the next."}</>, type: "boolean" },
+    "attachment_count": { description: '', type: "integer" },
+  }}
+/>
+
+## `agent.started` [#agent-started]
+
+A sub-agent started a run.
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The sub-agent's own conversation. On "}<code>{"GET /v1/events"}</code>{" and in a family stream it is replaced by the conversation the event belongs to."}</>, type: "string" },
+    "agent": { description: <>{"The sub-agent. On "}<code>{"GET /v1/events"}</code>{" it is replaced by the agent of the conversation."}</>, type: "string", required: true },
+    "path": { description: <>{"In a family stream, the chain of runs from the conversation down to the sub-agent that sent the event."}</>, type: "string[]" },
+    "run": { description: '', type: "string", required: true },
+    "parent_run": { description: '', type: "string" },
+    "task": { description: '', type: "string" },
+  }}
+/>
+
+## `agent.progress` [#agent-progress]
+
+A sub-agent's run moved on.
+
+<TypeTable
+  type={{
+    "conversation": { description: '', type: "string" },
+    "agent": { description: '', type: "string", required: true },
+    "path": { description: <>{"In a family stream, the chain of runs from the conversation down to the sub-agent that sent the event."}</>, type: "string[]" },
+    "run": { description: '', type: "string", required: true },
+    "parent_run": { description: '', type: "string" },
+    "status": { description: '', type: "string", required: true },
+    "tool_calls": { description: '', type: "integer", required: true },
+    "duration_ms": { description: '', type: "integer", required: true },
+    "usage": { description: '', type: "object", required: true },
+    "usage.input_tokens": { description: '', type: "integer" },
+    "usage.output_tokens": { description: '', type: "integer" },
+    "current_tool": { description: '', type: "string" },
+  }}
+/>
+
+## `agent.ended` [#agent-ended]
+
+A sub-agent's run ended.
+
+<TypeTable
+  type={{
+    "conversation": { description: '', type: "string" },
+    "agent": { description: '', type: "string", required: true },
+    "path": { description: <>{"In a family stream, the chain of runs from the conversation down to the sub-agent that sent the event."}</>, type: "string[]" },
+    "run": { description: '', type: "string", required: true },
+    "parent_run": { description: '', type: "string" },
+    "status": { description: '', type: "string", required: true },
+    "tool_calls": { description: '', type: "integer", required: true },
+    "duration_ms": { description: '', type: "integer", required: true },
+    "usage": { description: '', type: "object", required: true },
+    "usage.input_tokens": { description: '', type: "integer" },
+    "usage.output_tokens": { description: '', type: "integer" },
+    "result": { description: '', type: "string" },
+    "error": { description: '', type: "string" },
+  }}
+/>
+
+## `task.updated` [#task-updated]
+
+A command or a download running as a task changed state.
+
+<TypeTable
+  type={{
+    "task_id": { description: '', type: "string", required: true },
+    "status": { description: <><code>{"running"}</code>{", then "}<code>{"completed"}</code>{", "}<code>{"errored"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "string", required: true },
+    "tool": { description: '', type: "string" },
+    "label": { description: '', type: "string" },
+    "error": { description: '', type: "string" },
+  }}
+/>
+
+## `file.changed` [#file-changed]
+
+A file of the conversation folder changed through the `/v1` file routes. A file the agent writes shows in its `tool.result`.
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"On "}<code>{"GET /v1/events"}</code>{" and on a sub-agent's events in a family stream, the conversation the event belongs to."}</>, type: "string" },
+    "agent": { description: <>{"On "}<code>{"GET /v1/events"}</code>{", the agent of that conversation."}</>, type: "string" },
+    "path": { description: <>{"Relative to the conversation folder."}</>, type: "string", required: true },
+    "action": { description: '', type: "\"created\" | \"modified\" | \"deleted\"", required: true },
+    "size": { description: '', type: "integer" },
+  }}
+/>
+
+## `context.compacting` [#context-compacting]
+
+The runtime is summarizing the start of the conversation to make room.
+
+<TypeTable
+  type={{
+    "cutoff_seq": { description: '', type: "integer" },
+    "reason": { description: '', type: "string" },
+    "strategy": { description: '', type: "string" },
+    "used_tokens": { description: '', type: "integer" },
+  }}
+/>
+
+## `context.compacted` [#context-compacted]
+
+The summary is done.
+
+<TypeTable
+  type={{
+    "cutoff_seq": { description: <>{"Events up to this one are now summarized."}</>, type: "integer", required: true },
+    "used_tokens": { description: '', type: "integer" },
+    "tokens_freed": { description: '', type: "integer" },
+  }}
+/>
+
+## `error` [#error]
+
+Something failed. `message` is safe to show; offer to retry when `retryable` is `true`.
+In a turn, `code` is one of the codes of the `error` event (see the guide). When a stream
+opened with `stream: true` cannot start the turn, the stream holds `conversation` then this
+event, with the fields of an [Error](/docs/api/reference/objects#error) and the HTTP `status` the request would have had.
+
+<TypeTable
+  type={{
+    "code": { description: '', type: "string", required: true },
+    "message": { description: '', type: "string", required: true },
+    "retryable": { description: '', type: "boolean", required: true },
+    "status": { description: '', type: "integer" },
+    "trace_id": { description: '', type: "string" },
+    "retry_after_seconds": { description: '', type: "integer" },
+    "fields": { description: '', type: "object" },
+    "quota": { description: <>{"On "}<code>{"429 quota_reached"}</code>{", the limit that refused the request."}</>, type: "QuotaBlock", typeDescriptionLink: "/docs/api/reference/objects#quotablock" },
+    "quota.scope": { description: <><code>{"user"}</code>{": this user reached their plan's limit. "}<code>{"project"}</code>{": the whole project reached its own."}</>, type: "\"user\" | \"project\"", required: true },
+    "quota.counter": { description: <>{"What is counted, such as "}<code>{"messages"}</code>{"."}</>, type: "string", required: true },
+    "quota.limit": { description: <>{"The most the plan allows in the period."}</>, type: "number", required: true },
+    "quota.used": { description: <>{"What was used in the period."}</>, type: "number", required: true },
+    "quota.period": { description: '', type: "\"day\" | \"week\" | \"month\" | \"lifetime\"", required: true },
+    "quota.plan": { description: <>{"Key of the user's plan. Absent when "}<code>{"scope"}</code>{" is "}<code>{"project"}</code>{"."}</>, type: "string" },
+    "quota.resets_at": { description: <>{"When the period starts again. Absent for "}<code>{"lifetime"}</code>{"."}</>, type: "string (date-time)" },
+    "candidates": { description: '', type: "string[]" },
+  }}
+/>
+
+## `turn.ended` [#turn-ended]
+
+The turn ended. Hide the working indicator and enable input again.
+
+<TypeTable
+  type={{
+    "status": { description: '', type: "\"done\" | \"errored\" | \"interrupted\"" },
+  }}
+/>

@@ -1,0 +1,985 @@
+---
+title: Users and plans
+description: Your users, their client tokens, their plans and their usage.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## List your users [#listusers]
+
+<Endpoint method="GET" path="/v1/users" />
+
+Oldest first. Project secret key (`sk_`) only.
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "limit": { description: <>{"(min 1, max 100)"}</>, type: "integer", default: "50" },
+    "cursor": { description: <>{"The "}<code>{"next_cursor"}</code>{" of the previous page."}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+One page of users.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "User[]", typeDescriptionLink: "/docs/api/reference/objects#user", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "claims": {},
+      "created_at": "2026-12-25T06:46:17Z",
+      "disabled": false,
+      "email": "",
+      "id": "u1",
+      "last_seen_at": "2026-12-25T06:46:17Z",
+      "name": "",
+      "plan": ""
+    },
+    {
+      "claims": {},
+      "created_at": "2026-12-25T06:46:17Z",
+      "disabled": false,
+      "email": "",
+      "id": "u2",
+      "last_seen_at": "2026-12-25T06:46:17Z",
+      "name": "",
+      "plan": ""
+    }
+  ],
+  "next_cursor": "915d872c74cb43cca17ca9fda2e523d2"
+}
+```
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/users" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/users`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Read a user [#getuser]
+
+<Endpoint method="GET" path="/v1/users/{user}" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Your own id for the user."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+The user.
+
+A [User](/docs/api/reference/objects#user) object.
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/users/{user}" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/users/${user}`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Create or update a user [#putuser]
+
+<Endpoint method="PUT" path="/v1/users/{user}" />
+
+Creates the user on first sight (`201`, `created: true`), otherwise updates them (`200`).
+Fields you leave out are kept. `409 user_conflict` for a user who signs in by themselves.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Your own id for the user."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+A [UserProfile](/docs/api/reference/objects#userprofile) object.
+
+<TypeTable
+  type={{
+    "email": { description: '', type: "string (email)" },
+    "name": { description: <>{"(max length 200)"}</>, type: "string" },
+    "disabled": { description: <>{"A disabled user is refused on every call."}</>, type: "boolean" },
+    "claims": { description: <>{"Facts only your server states, such as a tier or a role. The agent reads them. Replaces the previous ones; at most 1000 bytes of JSON."}</>, type: "object" },
+  }}
+/>
+
+### Response `200`
+
+Updated.
+
+A [User](/docs/api/reference/objects#user) object.
+
+### Response `201`
+
+Created.
+
+A [User](/docs/api/reference/objects#user) object.
+
+```json title="Example"
+{
+  "claims": {},
+  "created": true,
+  "created_at": "2026-12-25T06:46:17Z",
+  "disabled": false,
+  "email": "",
+  "id": "claire",
+  "last_seen_at": "2026-12-25T06:46:17Z",
+  "name": "",
+  "plan": ""
+}
+```
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X PUT "https://agents.example.com/v1/users/{user}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "ada@example.com", "name": "Ada", "claims": {"tier": "pro"}}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/users/${user}`, {
+  method: "PUT",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"email": "ada@example.com", "name": "Ada", "claims": {"tier": "pro"}}),
+});
+const data = await res.json();
+```
+
+## Delete a user [#deleteuser]
+
+<Endpoint method="DELETE" path="/v1/users/{user}" />
+
+The user, their tokens and their conversations are gone for your project.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Your own id for the user."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+Deleted.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "deleted": { description: '', type: "true", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "deleted": true,
+  "id": "ada"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `503` | `delete_incomplete` | The user is disabled but part of their data is not erased yet. Send the same delete again. |
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/users/{user}" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/users/${user}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Open your published app signed in as a user [#launchuser]
+
+<Endpoint method="POST" path="/v1/users/{user}/launch" />
+
+Gives a one-time sign-in that lasts 2 minutes. Send the user to `url`, or add `fragment` to
+your app's address yourself. Creates the user on first sight.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Your own id for the user."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+Optional.
+
+<TypeTable
+  type={{
+    "email": { description: '', type: "string (email)" },
+    "name": { description: <>{"(max length 200)"}</>, type: "string" },
+    "claims": { description: <>{"Replaces the user's claims. At most 1000 bytes of JSON."}</>, type: "object" },
+    "app_url": { description: <>{"Your published app's address. Must be on one of the project's allowed sites."}</>, type: "string" },
+  }}
+/>
+
+### Response `201`
+
+The sign-in.
+
+<TypeTable
+  type={{
+    "user": { description: <>{"One of your users."}</>, type: "User", typeDescriptionLink: "/docs/api/reference/objects#user", required: true },
+    "user.id": { description: <>{"Your own id for this user, the one you name in "}<code>{"Runtime-User"}</code>{" and in "}<code>{"/v1/users/{user}"}</code>{"."}</>, type: "string", required: true },
+    "user.email": { description: '', type: "string" },
+    "user.name": { description: '', type: "string" },
+    "user.disabled": { description: <>{"Disabled users are refused on every call."}</>, type: "boolean", required: true },
+    "user.created_at": { description: '', type: "string (date-time)", required: true },
+    "user.plan": { description: <>{"Key of their plan among "}<code>{"GET /v1/plans"}</code>{"."}</>, type: "string" },
+    "user.plan_until": { description: <>{"When the plan ends."}</>, type: "string (date-time)" },
+    "user.last_seen_at": { description: '', type: "string (date-time)" },
+    "user.claims": { description: <>{"The claims you set on the user, read by the agent's prompt."}</>, type: "object" },
+    "user.created": { description: <><code>{"true"}</code>{" when this call created the user."}</>, type: "boolean" },
+    "fragment": { description: <><code>{"#signin=<ticket>"}</code>{", to put at the end of your app's address."}</>, type: "string", required: true },
+    "url": { description: <>{"The address to open, when "}<code>{"app_url"}</code>{" was given or the project has one."}</>, type: "string" },
+    "expires_at": { description: '', type: "string (date-time)", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "expires_at": "2026-12-25T06:49:36Z",
+  "fragment": "#signin=dJqDUYF6CZZa70Hxoaa3hNyOyjn7W6kp",
+  "url": "https://app.example/chat?x=1#signin=dJqDUYF6CZZa70Hxoaa3hNyOyjn7W6kp",
+  "user": {
+    "claims": {},
+    "created_at": "2026-12-25T06:47:36Z",
+    "disabled": false,
+    "email": "aicha@example.com",
+    "id": "cust-9",
+    "last_seen_at": "2026-12-25T06:47:36Z",
+    "name": "Aïcha Koné",
+    "plan": ""
+  }
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `422` | `app_url_not_allowed` | `app_url` is not on one of the project's allowed sites. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/users/{user}/launch" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"app_url": "https://app.example.com/"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/users/${user}/launch`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"app_url": "https://app.example.com/"}),
+});
+const data = await res.json();
+```
+
+## Put a user on a plan [#setuserplan]
+
+<Endpoint method="PUT" path="/v1/users/{user}/plan" />
+
+`plan` absent or empty puts the user back on the default plan. Answers the user's usage under the new plan.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Your own id for the user."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "plan": { description: <>{"A key among "}<code>{"GET /v1/plans"}</code>{". "}<code>{"null"}</code>{" or empty for the default plan."}</>, type: "string | null" },
+    "until": { description: <>{"When the plan ends, within the next 10 years. Never when absent."}</>, type: "string (date-time)" },
+  }}
+/>
+
+### Response `200`
+
+The user's usage.
+
+A [UserUsage](/docs/api/reference/objects#userusage) object.
+
+```json title="Example"
+{
+  "features": {
+    "pdf": true
+  },
+  "plan": "pro",
+  "plan_name": "Pro",
+  "plan_until": "2027-01-24T06:46:17Z",
+  "usage": [
+    {
+      "counter": "messages",
+      "period": "day",
+      "used": 0,
+      "limit": null,
+      "resets_at": "2026-12-26T00:00:00Z"
+    },
+    {
+      "counter": "messages",
+      "period": "month",
+      "used": 0,
+      "limit": null,
+      "resets_at": "2027-01-01T00:00:00Z"
+    }
+  ],
+  "user": "u1"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `plan_not_found` | The project has no plan with this key. |
+
+```bash tab="curl"
+curl -X PUT "https://agents.example.com/v1/users/{user}/plan" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"plan": "pro", "until": "2027-12-31T00:00:00Z"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/users/${user}/plan`, {
+  method: "PUT",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"plan": "pro", "until": "2027-12-31T00:00:00Z"}),
+});
+const data = await res.json();
+```
+
+## Sign a user out everywhere [#signoutuser]
+
+<Endpoint method="POST" path="/v1/users/{user}/sign-out" />
+
+Every client token of the user stops working at once. Mint a new one to let them back.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Your own id for the user."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+Signed out.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "signed_out": { description: '', type: "true", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "id": "alice",
+  "signed_out": true
+}
+```
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/users/{user}/sign-out" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/users/${user}/sign-out`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Give a user a client token [#mintusertoken]
+
+<Endpoint method="POST" path="/v1/users/{user}/token" />
+
+Your server calls it, then hands the token to the user's browser or app, which talks to `/v1`
+as that user with `Authorization: Bearer eut_...`. Creates the user on first sight.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Your own id for the user."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+Optional.
+
+<TypeTable
+  type={{
+    "email": { description: '', type: "string (email)" },
+    "name": { description: <>{"(max length 200)"}</>, type: "string" },
+    "claims": { description: <>{"Replaces the user's claims. At most 1000 bytes of JSON."}</>, type: "object" },
+    "ttl": { description: <>{"Seconds the token lasts. (min 60, max 86400)"}</>, type: "integer", default: "3600" },
+    "agents": { description: <>{"Only these agents, among those the project exposes. All of them when absent. (max items 100)"}</>, type: "string[]" },
+    "allow_workdir": { description: <>{"Let the user choose a folder on the server. Only for a self-hosted operator project."}</>, type: "boolean" },
+    "mcp_tokens": { description: <>{"The user's own tokens for the agents' connectors, by connector id."}</>, type: "map<string, ConnectorToken>" },
+  }}
+/>
+
+### Response `201`
+
+The token.
+
+<TypeTable
+  type={{
+    "token": { description: <>{"Starts with "}<code>{"eut_"}</code>{"."}</>, type: "string", required: true },
+    "token_type": { description: '', type: "\"Bearer\"", required: true },
+    "expires_in": { description: '', type: "integer", required: true },
+    "expires_at": { description: '', type: "string (date-time)", required: true },
+    "user": { description: <>{"One of your users."}</>, type: "User", typeDescriptionLink: "/docs/api/reference/objects#user", required: true },
+    "user.id": { description: <>{"Your own id for this user, the one you name in "}<code>{"Runtime-User"}</code>{" and in "}<code>{"/v1/users/{user}"}</code>{"."}</>, type: "string", required: true },
+    "user.email": { description: '', type: "string" },
+    "user.name": { description: '', type: "string" },
+    "user.disabled": { description: <>{"Disabled users are refused on every call."}</>, type: "boolean", required: true },
+    "user.created_at": { description: '', type: "string (date-time)", required: true },
+    "user.plan": { description: <>{"Key of their plan among "}<code>{"GET /v1/plans"}</code>{"."}</>, type: "string" },
+    "user.plan_until": { description: <>{"When the plan ends."}</>, type: "string (date-time)" },
+    "user.last_seen_at": { description: '', type: "string (date-time)" },
+    "user.claims": { description: <>{"The claims you set on the user, read by the agent's prompt."}</>, type: "object" },
+    "user.created": { description: <><code>{"true"}</code>{" when this call created the user."}</>, type: "boolean" },
+    "agents": { description: <>{"When "}<code>{"agents"}</code>{" was sent, the agents the token reaches."}</>, type: "string[]" },
+    "allow_workdir": { description: '', type: "boolean" },
+  }}
+/>
+
+```json title="Example"
+{
+  "agents": [
+    "support"
+  ],
+  "expires_at": "2026-12-25T07:46:17Z",
+  "expires_in": 3600,
+  "token": "eut_example_token",
+  "token_type": "Bearer",
+  "user": {
+    "claims": {
+      "tier": "pro"
+    },
+    "created": true,
+    "created_at": "2026-12-25T06:46:17Z",
+    "disabled": false,
+    "email": "alice@example.com",
+    "id": "alice",
+    "last_seen_at": "2026-12-25T06:46:17Z",
+    "name": "Alice",
+    "plan": ""
+  }
+}
+```
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/users/{user}/token" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"ttl": 3600, "agents": ["support"]}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/users/${user}/token`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"ttl": 3600, "agents": ["support"]}),
+});
+const data = await res.json();
+```
+
+## What a user used [#getuserusage]
+
+<Endpoint method="GET" path="/v1/users/{user}/usage" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Your own id for the user."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+The user's plan and counters.
+
+A [UserUsage](/docs/api/reference/objects#userusage) object.
+
+```json title="Example"
+{
+  "features": {},
+  "plan": "free",
+  "plan_name": "Free",
+  "plan_until": null,
+  "usage": [
+    {
+      "counter": "messages",
+      "period": "day",
+      "used": 0,
+      "limit": 5,
+      "resets_at": "2026-12-26T00:00:00Z"
+    },
+    {
+      "counter": "messages",
+      "period": "month",
+      "used": 0,
+      "limit": null,
+      "resets_at": "2027-01-01T00:00:00Z"
+    }
+  ],
+  "user": "u1"
+}
+```
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/users/{user}/usage" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/users/${user}/usage`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## List your plans [#listplans]
+
+<Endpoint method="GET" path="/v1/plans" />
+
+### Response `200`
+
+The plans.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "Plan[]", typeDescriptionLink: "/docs/api/reference/objects#plan", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "key": "free",
+      "name": "Free",
+      "is_default": true,
+      "position": 0,
+      "limits": [
+        {
+          "counter": "messages",
+          "amount": 5,
+          "period": "day"
+        }
+      ],
+      "features": {}
+    },
+    {
+      "key": "pro",
+      "name": "Pro",
+      "is_default": false,
+      "position": 0,
+      "limits": [],
+      "features": {
+        "voice": true
+      }
+    }
+  ]
+}
+```
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/plans" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/plans`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Create or replace a plan [#putplan]
+
+<Endpoint method="PUT" path="/v1/plans/{plan}" />
+
+A project holds 20 plans at most.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "plan": { description: <>{"The plan's key."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "name": { description: <>{"(min length 1, max length 80)"}</>, type: "string", required: true },
+    "is_default": { description: <>{"New users get the default plan. Mark another plan to change it; unmarking does nothing."}</>, type: "boolean" },
+    "position": { description: <>{"Order in lists."}</>, type: "integer" },
+    "limits": { description: <>{"(max items 30)"}</>, type: "PlanLimit[]", typeDescriptionLink: "/docs/api/reference/objects#planlimit" },
+    "features": { description: <>{"Your own values, given back in "}<code>{"/v1/me"}</code>{" and to the agent. (max keys 50)"}</>, type: "object" },
+  }}
+/>
+
+### Response `200`
+
+The plan saved.
+
+A [Plan](/docs/api/reference/objects#plan) object.
+
+```json title="Example"
+{
+  "key": "free",
+  "name": "Free",
+  "is_default": true,
+  "position": 0,
+  "limits": [
+    {
+      "counter": "messages",
+      "amount": 5,
+      "period": "day"
+    }
+  ],
+  "features": {}
+}
+```
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X PUT "https://agents.example.com/v1/plans/{plan}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Pro", "limits": [{"counter": "messages", "amount": 1000, "period": "month"}], "features": {"voice": true}}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/plans/${plan}`, {
+  method: "PUT",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"name": "Pro", "limits": [{"counter": "messages", "amount": 1000, "period": "month"}], "features": {"voice": true}}),
+});
+const data = await res.json();
+```
+
+## Delete a plan [#deleteplan]
+
+<Endpoint method="DELETE" path="/v1/plans/{plan}" />
+
+`409 default_plan` for the default plan: make another one the default first.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "plan": { description: <>{"The plan's key."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `204`
+
+Deleted.
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `plan_not_found` | The project has no plan with this key. |
+| `409` | `default_plan` | This plan is the default. Make another plan the default before deleting it. |
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/plans/{plan}" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/plans/${plan}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+```
+
+## Who is calling [#getme]
+
+<Endpoint method="GET" path="/v1/me" />
+
+The key's kind, its project and user, the user's time zone and language, and their plan and usage.
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The caller.
+
+A [Me](/docs/api/reference/objects#me) object.
+
+```json title="Example"
+{
+  "agents": [
+    "support"
+  ],
+  "client_token": true,
+  "kind": "project",
+  "plan": {
+    "features": {},
+    "key": "",
+    "name": "",
+    "until": null,
+    "usage": [
+      {
+        "counter": "messages",
+        "period": "day",
+        "used": 0,
+        "limit": null,
+        "resets_at": "2026-12-26T00:00:00Z"
+      },
+      {
+        "counter": "messages",
+        "period": "month",
+        "used": 0,
+        "limit": null,
+        "resets_at": "2027-01-01T00:00:00Z"
+      }
+    ]
+  },
+  "project": {
+    "id": "1f4f973c-4f25-4728-abed-476b69942db4",
+    "name": "P"
+  },
+  "user": {
+    "claims": {
+      "tier": "pro"
+    },
+    "created_at": "2026-12-25T06:46:17Z",
+    "disabled": false,
+    "email": "alice@example.com",
+    "id": "alice",
+    "last_seen_at": "2026-12-25T06:46:17Z",
+    "name": "Alice",
+    "plan": ""
+  }
+}
+```
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/me" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/me`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Set the user's time zone and language [#updateme]
+
+<Endpoint method="PATCH" path="/v1/me" />
+
+The agent reads them to write dates and to answer in the user's language.
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "timezone": { description: <>{"An IANA time zone, such as "}<code>{"Europe/Paris"}</code>{" or "}<code>{"UTC"}</code>{"."}</>, type: "string" },
+    "locale": { description: <>{"A BCP 47 language tag, such as "}<code>{"en"}</code>{", "}<code>{"fr"}</code>{" or "}<code>{"fr-FR"}</code>{"."}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The caller, changed.
+
+A [Me](/docs/api/reference/objects#me) object.
+
+```json title="Example"
+{
+  "agents": [
+    "support"
+  ],
+  "client_token": true,
+  "kind": "project",
+  "locale": "fr-FR",
+  "plan": {
+    "features": {},
+    "key": "",
+    "name": "",
+    "until": null,
+    "usage": [
+      {
+        "counter": "messages",
+        "period": "day",
+        "used": 0,
+        "limit": null,
+        "resets_at": "2026-12-26T00:00:00Z"
+      },
+      {
+        "counter": "messages",
+        "period": "month",
+        "used": 0,
+        "limit": null,
+        "resets_at": "2027-01-01T00:00:00Z"
+      }
+    ]
+  },
+  "project": {
+    "id": "1f4f973c-4f25-4728-abed-476b69942db4",
+    "name": "P"
+  },
+  "timezone": "Europe/Paris",
+  "user": {
+    "claims": {
+      "tier": "pro"
+    },
+    "created_at": "2026-12-25T06:46:17Z",
+    "disabled": false,
+    "email": "alice@example.com",
+    "id": "alice",
+    "last_seen_at": "2026-12-25T06:46:17Z",
+    "name": "Alice",
+    "plan": ""
+  }
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X PATCH "https://agents.example.com/v1/me" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"timezone": "Africa/Abidjan", "locale": "fr"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/me`, {
+  method: "PATCH",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"timezone": "Africa/Abidjan", "locale": "fr"}),
+});
+const data = await res.json();
+```

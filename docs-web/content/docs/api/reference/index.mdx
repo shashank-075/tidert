@@ -1,0 +1,30 @@
+---
+title: API reference
+description: Every /v1 route, what it takes and what it answers.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+Every route of `/v1`, generated from the same description the runtime serves at `GET /v1/openapi.json`. The runtime's tests check each answer against it, so what you read here is what you get.
+
+Send your key as `Authorization: Bearer <key>`. A project's secret key (`sk_`) names the user it acts for in the `Runtime-User` header; a client token (`eut_`) is already one user's. Every error has the [Error](/docs/api/reference/objects#error) shape; [Errors](/docs/api/reference/errors) lists every code.
+
+<Cards>
+  <Card title="Conversations" href="/docs/api/reference/conversations">Open a conversation, send messages, answer what the agent asks, and follow it.</Card>
+  <Card title="Conversation files" href="/docs/api/reference/conversation-files">Read, write and review the files of a conversation's workspace.</Card>
+  <Card title="Stream of every conversation" href="/docs/api/reference/all-conversations-stream">Follow all the conversations of a user, or of the project, on one stream.</Card>
+  <Card title="Agents" href="/docs/api/reference/agents">Find agents, read what their interface needs, and call them in one shot.</Card>
+  <Card title="Skills and saved prompts" href="/docs/api/reference/skills-and-snippets">What each user teaches an agent, and the prompts they keep.</Card>
+  <Card title="Connectors" href="/docs/api/reference/connectors">The services each user connects with their own account.</Card>
+  <Card title="Users and plans" href="/docs/api/reference/users-and-plans">Your users, their client tokens, their plans and their usage.</Card>
+  <Card title="Files" href="/docs/api/reference/files">Upload a file once and attach it to any message.</Card>
+  <Card title="Channels" href="/docs/api/reference/channels">Link the people who write on a messaging platform to your users, and reach them there.</Card>
+  <Card title="Knowledge" href="/docs/api/reference/knowledge">Knowledge bases, their documents and search.</Card>
+  <Card title="Workspace" href="/docs/api/reference/workspace">On a self-hosted runtime, the folders users choose.</Card>
+  <Card title="Audio" href="/docs/api/reference/audio">Turn speech into text.</Card>
+  <Card title="Replay" href="/docs/api/reference/replay">Run a recorded conversation again, with its tools answering from the recording.</Card>
+  <Card title="Machine-readable reference" href="/docs/api/reference/reference-files">This reference as OpenAPI, and short guides for coding assistants.</Card>
+  <Card title="Objects" href="/docs/api/reference/objects">Every object, field by field.</Card>
+  <Card title="Events" href="/docs/api/reference/events">Every event of the streams and its fields.</Card>
+  <Card title="Errors" href="/docs/api/reference/errors">Every error code, what it means and who sends it.</Card>
+</Cards>

@@ -8,6 +8,7 @@
     "api-your-interface",
     "api-conversations",
     "api-agents-and-files",
-    "api-users"
+    "api-users",
+    "reference"
   ]
 }

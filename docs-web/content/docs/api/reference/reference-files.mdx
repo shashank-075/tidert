@@ -1,0 +1,77 @@
+---
+title: Machine-readable reference
+description: This reference as OpenAPI, and short guides for coding assistants.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## The API in short, for a model [#getllmstxt]
+
+<Endpoint method="GET" path="/v1/llms.txt" />
+
+A plain-text guide to `/v1` for a coding assistant. No key needed.
+
+No key needed.
+
+### Response `200`
+
+The guide.
+
+`text/plain`: the raw content.
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/llms.txt" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/llms.txt`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+```
+
+## This description [#getopenapi]
+
+<Endpoint method="GET" path="/v1/openapi.json" />
+
+The OpenAPI 3.1 description of `/v1`, with `servers` set to this runtime's address. No key needed.
+
+No key needed.
+
+### Response `200`
+
+The description.
+
+<TypeTable
+  type={{
+    "openapi": { description: '', type: "string", required: true },
+    "info": { description: '', type: "object", required: true },
+    "servers": { description: '', type: "object[]" },
+    "security": { description: '', type: "object[]" },
+    "paths": { description: '', type: "object", required: true },
+    "components": { description: '', type: "object", required: true },
+    "tags": { description: '', type: "object[]" },
+  }}
+/>
+
+### Errors
+
+Only [the errors every route can send](/docs/api/reference/errors#every-route).
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/openapi.json" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/openapi.json`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```

@@ -1,0 +1,304 @@
+---
+title: Workspace
+description: On a self-hosted runtime, the folders users choose.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## Look at a folder on the server [#inspectworkspace]
+
+<Endpoint method="GET" path="/v1/workspace" />
+
+For a self-hosted runtime whose users choose a folder. A folder and the directories in it, to
+let a user pick a `workdir`. `403 workdir_forbidden` for project users, whose folders the
+server manages, and for hidden folders.
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "workdir": { description: <>{"An absolute path, or "}<code>{"~/..."}</code>{". The server user's home folder when absent."}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The folder.
+
+<TypeTable
+  type={{
+    "workdir": { description: <>{"The folder's absolute path."}</>, type: "string", required: true },
+    "name": { description: '', type: "string", required: true },
+    "parent": { description: <>{"The folder above. Empty at the root."}</>, type: "string", required: true },
+    "home": { description: <>{"The server user's home folder."}</>, type: "string", required: true },
+    "is_project": { description: <>{"The folder holds a code project."}</>, type: "boolean", required: true },
+    "directories": { description: <>{"Folders inside it, by name, at most 250. Hidden ones are left out."}</>, type: "object[]", required: true },
+    "directories[].name": { description: '', type: "string", required: true },
+    "directories[].path": { description: '', type: "string", required: true },
+    "directories[].is_git_repo": { description: '', type: "boolean", required: true },
+    "directories[].is_project": { description: '', type: "boolean", required: true },
+    "git": { description: <>{"The Git repository the folder is in."}</>, type: "WorkspaceGit", typeDescriptionLink: "/docs/api/reference/objects#workspacegit" },
+    "git.is_repo": { description: '', type: "boolean", required: true },
+    "git.branch": { description: '', type: "string" },
+    "git.head": { description: <>{"The commit checked out."}</>, type: "string" },
+    "git.detached": { description: '', type: "boolean" },
+    "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
+  }}
+/>
+
+```json title="Example"
+{
+  "directories": [
+    {
+      "name": "src",
+      "path": "/srv/projects/shop/demo-repo/src",
+      "is_git_repo": false,
+      "is_project": false
+    }
+  ],
+  "git": {
+    "is_repo": true,
+    "branch": "feat/v1-studio",
+    "head": "a1b2c3d",
+    "root": "/srv/projects/shop/demo-repo"
+  },
+  "home": "/home/paul",
+  "is_project": true,
+  "name": "demo-repo",
+  "parent": "/srv/projects/shop",
+  "workdir": "/srv/projects/shop/demo-repo"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `workdir_not_found` | No directory at this path. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/workspace" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/workspace`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Find files in a folder [#listworkspacefiles]
+
+<Endpoint method="GET" path="/v1/workspace/files" />
+
+Files whose path contains `q`, to mention one in a message. `data` and `files` hold the same list.
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "workdir": { description: <>{"An absolute path, or "}<code>{"~/..."}</code>{". The server user's home folder when absent."}</>, type: "string" },
+    "q": { description: <>{"(max length 200)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The files.
+
+<TypeTable
+  type={{
+    "workdir": { description: '', type: "string", required: true },
+    "data": { description: '', type: "WorkspaceFile[]", typeDescriptionLink: "/docs/api/reference/objects#workspacefile", required: true },
+    "files": { description: <>{"The same list as "}<code>{"data"}</code>{", kept for older clients."}</>, type: "WorkspaceFile[]", typeDescriptionLink: "/docs/api/reference/objects#workspacefile", required: true },
+    "truncated": { description: <>{"More files match than the list holds."}</>, type: "boolean", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+    "git": { description: <>{"The Git repository the folder is in."}</>, type: "WorkspaceGit", typeDescriptionLink: "/docs/api/reference/objects#workspacegit" },
+    "git.is_repo": { description: '', type: "boolean", required: true },
+    "git.branch": { description: '', type: "string" },
+    "git.head": { description: <>{"The commit checked out."}</>, type: "string" },
+    "git.detached": { description: '', type: "boolean" },
+    "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "path": "package.json",
+      "size": 21,
+      "type": "application/json",
+      "modified_at": "2026-12-25T06:47:36Z"
+    },
+    {
+      "path": "src/index.ts",
+      "size": 31,
+      "type": "text/typescript",
+      "modified_at": "2026-12-25T06:47:36Z"
+    }
+  ],
+  "files": [
+    {
+      "path": "package.json",
+      "size": 21,
+      "type": "application/json",
+      "modified_at": "2026-12-25T06:47:36Z"
+    },
+    {
+      "path": "src/index.ts",
+      "size": 31,
+      "type": "text/typescript",
+      "modified_at": "2026-12-25T06:47:36Z"
+    }
+  ],
+  "git": {
+    "is_repo": true,
+    "branch": "feat/v1-studio",
+    "head": "a1b2c3d",
+    "root": "/srv/projects/shop/demo-repo"
+  },
+  "next_cursor": null,
+  "truncated": false,
+  "workdir": "/srv/projects/shop/demo-repo"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `workdir_not_found` | No directory at this path. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/workspace/files" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/workspace/files`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Read a text file in a folder [#readworkspacefile]
+
+<Endpoint method="GET" path="/v1/workspace/files/content" />
+
+`404 file_not_found` for a path outside the folder or missing, `413 file_too_large` above
+200 KB, `415 binary_file` for a file that is not UTF-8 text.
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "workdir": { description: <>{"An absolute path, or "}<code>{"~/..."}</code>{". The server user's home folder when absent."}</>, type: "string" },
+    "path": { description: <>{"Relative to "}<code>{"workdir"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+The file.
+
+<TypeTable
+  type={{
+    "workdir": { description: '', type: "string", required: true },
+    "path": { description: '', type: "string", required: true },
+    "size": { description: '', type: "integer", required: true },
+    "type": { description: <>{"Its media type, such as "}<code>{"text/typescript"}</code>{"."}</>, type: "string", required: true },
+    "content": { description: '', type: "string", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "content": "export const version = '1.0.0'\n",
+  "path": "src/index.ts",
+  "size": 31,
+  "type": "text/typescript",
+  "workdir": "/srv/projects/shop/demo-repo"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `file_not_found` | No file with this hash or path here, or the file is no longer kept, or the link has ended. |
+| `404` | `workdir_not_found` | No directory at this path. |
+| `413` | `file_too_large` | The file is larger than 200 KB, the most this route reads or writes. Ask for a download link instead. |
+| `415` | `binary_file` | The file is not UTF-8 text. Ask for a download link with `POST .../files/link`. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/workspace/files/content" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/workspace/files/content`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Make a folder a Git repository [#initworkspacegit]
+
+<Endpoint method="POST" path="/v1/workspace/git-init" />
+
+`201` once made; `200` with `initialized: false` when it already was one.
+
+### Request body
+
+<TypeTable
+  type={{
+    "workdir": { description: <>{"An absolute path."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+It already was a repository.
+
+A [WorkspaceGitInit](/docs/api/reference/objects#workspacegitinit) object.
+
+### Response `201`
+
+Made.
+
+A [WorkspaceGitInit](/docs/api/reference/objects#workspacegitinit) object.
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `workdir_not_found` | No directory at this path. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/workspace/git-init" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"workdir": "/home/ada/projects/site"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/workspace/git-init`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"workdir": "/home/ada/projects/site"}),
+});
+const data = await res.json();
+```

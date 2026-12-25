@@ -1,0 +1,640 @@
+---
+title: Errors
+description: Every error code of /v1, what it means and which routes send it.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+Every error has the same body. Branch on `error.code`, never on `message`, which is a sentence to show a person. `retryable` says whether the same request may work later; on `429` and `503`, `retry_after_seconds` and the `Retry-After` header say when.
+
+```json title="422"
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "message: required, unless attachments are sent",
+    "retryable": false,
+    "trace_id": "tr_8f2c1a9b0d3e4f5a6b7c",
+    "fields": {
+      "message": "required, unless attachments are sent"
+    }
+  }
+}
+```
+
+The fields are those of [Error](/docs/api/reference/objects#error).
+
+## Every route [#every-route]
+
+Any route can send these, from the key check, the limits and the `Idempotency-Key`.
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `401` | `unauthorized` | The key or token is missing, invalid, expired or revoked, or is a publishable or visitor key, which cannot call the API. |
+| `403` | `forbidden` | This key may not call this route. A client token cannot call routes meant for the project's server. |
+| `403` | `insufficient_scope` | The connected application was not granted the scope this route needs. `message` names it. |
+| `403` | `not_for_connected_apps` | Connected applications cannot use this route. |
+| `403` | `origin_not_allowed` | The request's `Origin` is not one of the project's allowed sites. |
+| `403` | `project_disabled` | The project is disabled. |
+| `403` | `project_key_required` | Users belong to a project. Use the project's secret key (`sk_`). |
+| `403` | `server_only` | A secret key was sent from a browser. Secret keys stay on your server. |
+| `403` | `user_disabled` | The user is disabled. |
+| `403` | `workdir_forbidden` | This working directory is not allowed for this key. |
+| `404` | `not_found` | No route has this path. |
+| `404` | `user_not_found` | No user with this id in the project. |
+| `405` | `method_not_allowed` | The route exists but does not take this HTTP method. |
+| `409` | `idempotency_key_in_use` | A request with this `Idempotency-Key` is still running. Retry once it has ended. |
+| `409` | `user_conflict` | This id belongs to a user who signs in by themselves, or to another kind of user. The API acts only for users it names. |
+| `413` | `body_too_large` | The request body is larger than this route accepts. |
+| `422` | `idempotency_key_reused` | This `Idempotency-Key` was already used with a different request. |
+| `422` | `invalid_request` | The request is not valid. `fields` names each field at fault and why; `message` says it in a sentence. |
+| `429` | `rate_limited` | Too many requests. Wait `retry_after_seconds`, also sent as `Retry-After`. |
+| `500` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `503` | `unavailable` | This part of the runtime is not available right now, or not on this runtime. Retry later. |
+
+## Every code [#every-code]
+
+Each code, what it means, and the routes that send it besides the ones every route can send.
+
+### `account_only` [#account-only]
+
+This route takes an account key (`dk_`) or a connected application, not a project key or a client token.
+
+- `403` [DELETE /v1/knowledge/&#123;kb&#125;/documents/&#123;document&#125;](/docs/api/reference/knowledge#deleteknowledgedocument)
+- `403` [GET /v1/knowledge](/docs/api/reference/knowledge#listknowledge)
+- `403` [GET /v1/knowledge/&#123;kb&#125;/documents](/docs/api/reference/knowledge#listknowledgedocuments)
+- `403` [POST /v1/knowledge/&#123;kb&#125;/documents](/docs/api/reference/knowledge#addknowledgedocument)
+- `403` [POST /v1/knowledge/&#123;kb&#125;/search](/docs/api/reference/knowledge#searchknowledge)
+
+### `agent_ambiguous` [#agent-ambiguous]
+
+Several agents have this name. Use the agent's id; `candidates` lists the ids.
+
+- `409` [GET /v1/agents/lookup](/docs/api/reference/agents#lookupagent)
+
+### `agent_not_found` [#agent-not-found]
+
+No agent with this id or name is reachable with this key.
+
+- `404` [DELETE /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;](/docs/api/reference/connectors#disconnectconnector)
+- `404` [DELETE /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#deleteskill)
+- `404` [DELETE /v1/agents/&#123;agent&#125;/snippets/&#123;snippet&#125;](/docs/api/reference/skills-and-snippets#deletesnippet)
+- `404` [GET /v1/agents/lookup](/docs/api/reference/agents#lookupagent)
+- `404` [GET /v1/agents/&#123;agent&#125;](/docs/api/reference/agents#getagent)
+- `404` [GET /v1/agents/&#123;agent&#125;/connectors](/docs/api/reference/connectors#listconnectors)
+- `404` [GET /v1/agents/&#123;agent&#125;/docs](/docs/api/reference/agents#listagentdocs)
+- `404` [GET /v1/agents/&#123;agent&#125;/docs/&#123;page&#125;](/docs/api/reference/agents#getagentdoc)
+- `404` [GET /v1/agents/&#123;agent&#125;/icon](/docs/api/reference/agents#getagenticon)
+- `404` [GET /v1/agents/&#123;agent&#125;/llms.txt](/docs/api/reference/agents#getagentllmstxt)
+- `404` [GET /v1/agents/&#123;agent&#125;/skills](/docs/api/reference/skills-and-snippets#listskills)
+- `404` [GET /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#getskill)
+- `404` [GET /v1/agents/&#123;agent&#125;/snippets](/docs/api/reference/skills-and-snippets#listsnippets)
+- `404` [GET /v1/conversations](/docs/api/reference/conversations#listconversations)
+- `404` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
+- `404` [POST /v1/agents/&#123;agent&#125;/functions/&#123;function&#125;](/docs/api/reference/agents#callagentfunction)
+- `404` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
+- `404` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
+- `404` [POST /v1/conversations](/docs/api/reference/conversations#createconversation)
+- `404` [PUT /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#putskill)
+- `404` [PUT /v1/agents/&#123;agent&#125;/snippets/&#123;snippet&#125;](/docs/api/reference/skills-and-snippets#putsnippet)
+
+### `answer_pending` [#answer-pending]
+
+A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
+
+- `409` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `409` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
+- `409` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
+- `409` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
+- `409` [POST /v1/channels/&#123;channel&#125;/link-codes](/docs/api/reference/channels#createchannellinkcode)
+- `409` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
+- `409` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
+- `409` [POST /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#sendmessage)
+- `409` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+
+### `app_url_not_allowed` [#app-url-not-allowed]
+
+`app_url` is not on one of the project's allowed sites.
+
+- `422` [POST /v1/users/&#123;user&#125;/launch](/docs/api/reference/users-and-plans#launchuser)
+
+### `append_failed` [#append-failed]
+
+The conversation's history could not be written. Retry; the status says whether the store was busy (`429`) or stopping (`503`).
+
+- `429` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+- `503` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+
+### `approval_not_found` [#approval-not-found]
+
+No action waits with this id in this conversation.
+
+- `404` [POST /v1/conversations/&#123;conversation&#125;/approvals/&#123;approval&#125;](/docs/api/reference/conversations#decide)
+
+### `approve_in_app` [#approve-in-app]
+
+A connected application may deny an action but never approve it. The person approves it in the app.
+
+- `403` [POST /v1/conversations/&#123;conversation&#125;/approvals/&#123;approval&#125;](/docs/api/reference/conversations#decide)
+
+### `audio_too_large` [#audio-too-large]
+
+The audio is larger than 25 MB.
+
+- `413` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
+
+### `binary_file` [#binary-file]
+
+The file is not UTF-8 text. Ask for a download link with `POST .../files/link`.
+
+- `415` [GET /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#readconversationfile)
+- `415` [GET /v1/workspace/files/content](/docs/api/reference/workspace#readworkspacefile)
+
+### `body_too_large` [#body-too-large]
+
+The request body is larger than this route accepts.
+
+### `channel_not_found` [#channel-not-found]
+
+No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.
+
+- `404` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `404` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
+- `404` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
+- `404` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
+- `404` [POST /v1/channels/&#123;channel&#125;/link-codes](/docs/api/reference/channels#createchannellinkcode)
+- `404` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
+- `404` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
+- `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+
+### `connector_not_connected` [#connector-not-connected]
+
+The user has not connected this connector yet. Connect it with `POST /v1/agents/{agent}/connectors/{connector}/connect`.
+
+- `409` [POST /v1/conversations/&#123;conversation&#125;/approvals/&#123;approval&#125;](/docs/api/reference/conversations#decide)
+
+### `connector_not_found` [#connector-not-found]
+
+This agent has no user connector with this id.
+
+- `404` [DELETE /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;](/docs/api/reference/connectors#disconnectconnector)
+- `404` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
+
+### `conversation_changed` [#conversation-changed]
+
+The conversation changed while its history was written. Start again on a new conversation.
+
+- `409` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+
+### `conversation_not_found` [#conversation-not-found]
+
+No conversation with this id is reachable with this key.
+
+- `404` [DELETE /v1/conversations/&#123;conversation&#125;](/docs/api/reference/conversations#deleteconversation)
+- `404` [DELETE /v1/conversations/&#123;conversation&#125;/queue/&#123;entry&#125;](/docs/api/reference/conversations#deletequeueentry)
+- `404` [DELETE /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#endreplay)
+- `404` [GET /v1/conversations/&#123;conversation&#125;](/docs/api/reference/conversations#getconversation)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/agents](/docs/api/reference/conversations#listruns)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/context](/docs/api/reference/conversations#getcontext)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/events](/docs/api/reference/all-conversations-stream#conversationevents)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/export](/docs/api/reference/conversations#exportconversation)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/files](/docs/api/reference/conversation-files#listconversationfiles)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#readconversationfile)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/files/diff](/docs/api/reference/conversation-files#conversationfilesdiff)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/files/history](/docs/api/reference/conversation-files#conversationfilehistory)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/memory](/docs/api/reference/conversations#getmemory)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#listmessages)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/pins](/docs/api/reference/conversations#listpins)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/queue](/docs/api/reference/conversations#listqueue)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#replaystatus)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/tasks](/docs/api/reference/conversations#listtasks)
+- `404` [PATCH /v1/conversations/&#123;conversation&#125;](/docs/api/reference/conversations#updateconversation)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/approvals/&#123;approval&#125;](/docs/api/reference/conversations#decide)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/cancel](/docs/api/reference/conversations#cancelturn)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/compact](/docs/api/reference/conversations#compactconversation)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/feedback](/docs/api/reference/conversations#ratemessage)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/files/link](/docs/api/reference/conversation-files#conversationfilelink)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/files/ops](/docs/api/reference/conversation-files#conversationfileop)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/files/review](/docs/api/reference/conversation-files#reviewconversationfiles)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/fork](/docs/api/reference/conversations#forkconversation)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#sendmessage)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/pins](/docs/api/reference/conversations#pinmessage)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#loadreplay)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/tasks/&#123;task&#125;/cancel](/docs/api/reference/conversations#canceltask)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/voice](/docs/api/reference/conversations#openvoice)
+- `404` [PUT /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#writeconversationfile)
+
+### `conversation_started` [#conversation-started]
+
+A history can only be given to a conversation that has no message yet.
+
+- `409` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+
+### `default_plan` [#default-plan]
+
+This plan is the default. Make another plan the default before deleting it.
+
+- `409` [DELETE /v1/plans/&#123;plan&#125;](/docs/api/reference/users-and-plans#deleteplan)
+
+### `delete_incomplete` [#delete-incomplete]
+
+The user is disabled but part of their data is not erased yet. Send the same delete again.
+
+- `503` [DELETE /v1/users/&#123;user&#125;](/docs/api/reference/users-and-plans#deleteuser)
+
+### `empty_recording` [#empty-recording]
+
+The recording holds no finished tool call to answer from.
+
+- `422` [POST /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#loadreplay)
+
+### `file_not_found` [#file-not-found]
+
+No file with this hash or path here, or the file is no longer kept, or the link has ended.
+
+- `404` [GET /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#readconversationfile)
+- `404` [GET /v1/files/&#123;hash&#125;](/docs/api/reference/files#downloadfile)
+- `404` [GET /v1/workspace/files/content](/docs/api/reference/workspace#readworkspacefile)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/files/link](/docs/api/reference/conversation-files#conversationfilelink)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/files/ops](/docs/api/reference/conversation-files#conversationfileop)
+
+### `file_refused` [#file-refused]
+
+The file is empty or larger than 32 MB.
+
+- `413` [POST /v1/files](/docs/api/reference/files#uploadfile)
+
+### `file_too_large` [#file-too-large]
+
+The file is larger than 200 KB, the most this route reads or writes. Ask for a download link instead.
+
+- `413` [GET /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#readconversationfile)
+- `413` [GET /v1/workspace/files/content](/docs/api/reference/workspace#readworkspacefile)
+- `413` [PUT /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#writeconversationfile)
+
+### `files_unavailable` [#files-unavailable]
+
+File storage is not available on this runtime.
+
+- `503` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
+- `503` [POST /v1/conversations](/docs/api/reference/conversations#createconversation)
+- `503` [POST /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#sendmessage)
+- `503` [POST /v1/files](/docs/api/reference/files#uploadfile)
+- `503` [POST /v1/knowledge/&#123;kb&#125;/documents](/docs/api/reference/knowledge#addknowledgedocument)
+
+### `forbidden` [#forbidden]
+
+This key may not call this route. A client token cannot call routes meant for the project's server.
+
+### `function_error` [#function-error]
+
+The screen function threw an error. `message` holds its message.
+
+- `422` [POST /v1/agents/&#123;agent&#125;/functions/&#123;function&#125;](/docs/api/reference/agents#callagentfunction)
+
+### `function_not_found` [#function-not-found]
+
+This agent has no screen function with this name.
+
+- `404` [POST /v1/agents/&#123;agent&#125;/functions/&#123;function&#125;](/docs/api/reference/agents#callagentfunction)
+
+### `icon_not_found` [#icon-not-found]
+
+This agent has no icon.
+
+- `404` [GET /v1/agents/&#123;agent&#125;/icon](/docs/api/reference/agents#getagenticon)
+
+### `idempotency_key_in_use` [#idempotency-key-in-use]
+
+A request with this `Idempotency-Key` is still running. Retry once it has ended.
+
+### `idempotency_key_reused` [#idempotency-key-reused]
+
+This `Idempotency-Key` was already used with a different request.
+
+### `insufficient_scope` [#insufficient-scope]
+
+The connected application was not granted the scope this route needs. `message` names it.
+
+### `internal_error` [#internal-error]
+
+Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts.
+
+- `502` [GET /v1/knowledge](/docs/api/reference/knowledge#listknowledge)
+- `502` [GET /v1/knowledge/&#123;kb&#125;/documents](/docs/api/reference/knowledge#listknowledgedocuments)
+- `502` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
+- `502` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
+- `502` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
+- `502` [POST /v1/knowledge/&#123;kb&#125;/search](/docs/api/reference/knowledge#searchknowledge)
+- `504` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
+
+### `invalid_multipart` [#invalid-multipart]
+
+The multipart upload is invalid or larger than 25 MB.
+
+- `413` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
+
+### `invalid_request` [#invalid-request]
+
+The request is not valid. `fields` names each field at fault and why; `message` says it in a sentence.
+
+### `link_not_found` [#link-not-found]
+
+This sender is not linked to a user.
+
+- `404` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `404` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
+- `404` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
+- `404` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
+- `404` [POST /v1/channels/&#123;channel&#125;/link-codes](/docs/api/reference/channels#createchannellinkcode)
+- `404` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
+- `404` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
+- `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+
+### `live_replay_off` [#live-replay-off]
+
+This runtime does not run replayed tools for real. Set `replay.live` on a runtime whose tools reach test systems only.
+
+- `403` [POST /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#loadreplay)
+
+### `message_not_found` [#message-not-found]
+
+No message with this id was sent on this channel, or it is too old.
+
+- `404` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `404` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
+- `404` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
+- `404` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
+- `404` [POST /v1/channels/&#123;channel&#125;/link-codes](/docs/api/reference/channels#createchannellinkcode)
+- `404` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
+- `404` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
+- `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+
+### `method_not_allowed` [#method-not-allowed]
+
+The route exists but does not take this HTTP method.
+
+### `model_not_allowed` [#model-not-allowed]
+
+This agent does not offer this model.
+
+- `403` [PATCH /v1/conversations/&#123;conversation&#125;](/docs/api/reference/conversations#updateconversation)
+- `403` [POST /v1/conversations](/docs/api/reference/conversations#createconversation)
+
+### `no_workspace` [#no-workspace]
+
+This conversation has no workspace.
+
+- `422` [POST /v1/conversations/&#123;conversation&#125;/files/ops](/docs/api/reference/conversation-files#conversationfileop)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/files/review](/docs/api/reference/conversation-files#reviewconversationfiles)
+- `422` [PUT /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#writeconversationfile)
+
+### `not_a_replay` [#not-a-replay]
+
+This conversation is not a replay.
+
+- `404` [GET /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#replaystatus)
+
+### `not_for_connected_apps` [#not-for-connected-apps]
+
+Connected applications cannot use this route.
+
+### `not_found` [#not-found]
+
+No route has this path.
+
+### `not_one_shot` [#not-one-shot]
+
+This agent works in conversations. Open one with `POST /v1/conversations`.
+
+- `422` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
+
+### `oauth_unavailable` [#oauth-unavailable]
+
+Connector sign-in is not configured on this runtime.
+
+- `503` [DELETE /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;](/docs/api/reference/connectors#disconnectconnector)
+- `503` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
+
+### `origin_not_allowed` [#origin-not-allowed]
+
+The request's `Origin` is not one of the project's allowed sites.
+
+### `page_not_found` [#page-not-found]
+
+The agent has no documentation page with this id.
+
+- `404` [GET /v1/agents/&#123;agent&#125;/docs/&#123;page&#125;](/docs/api/reference/agents#getagentdoc)
+
+### `plan_not_found` [#plan-not-found]
+
+The project has no plan with this key.
+
+- `404` [DELETE /v1/plans/&#123;plan&#125;](/docs/api/reference/users-and-plans#deleteplan)
+- `404` [PUT /v1/users/&#123;user&#125;/plan](/docs/api/reference/users-and-plans#setuserplan)
+
+### `project_disabled` [#project-disabled]
+
+The project is disabled.
+
+### `project_key_required` [#project-key-required]
+
+Users belong to a project. Use the project's secret key (`sk_`).
+
+### `rate_limited` [#rate-limited]
+
+Too many requests. Wait `retry_after_seconds`, also sent as `Retry-After`.
+
+### `replay_off` [#replay-off]
+
+Replays are off on this runtime. Set `replay.enabled` to turn them on.
+
+- `404` [DELETE /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#endreplay)
+- `404` [GET /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#replaystatus)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#loadreplay)
+- `404` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+
+### `restarting` [#restarting]
+
+The runtime is restarting. Retry after `retry_after_seconds`.
+
+- `503` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
+- `503` [POST /v1/conversations](/docs/api/reference/conversations#createconversation)
+- `503` [POST /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#sendmessage)
+
+### `server_only` [#server-only]
+
+A secret key was sent from a browser. Secret keys stay on your server.
+
+### `several_senders` [#several-senders]
+
+The user has several senders on this channel. Name one with `sender`.
+
+- `409` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `409` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
+- `409` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
+- `409` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
+- `409` [POST /v1/channels/&#123;channel&#125;/link-codes](/docs/api/reference/channels#createchannellinkcode)
+- `409` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
+- `409` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
+- `409` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+
+### `skill_conflict` [#skill-conflict]
+
+Another call is writing this skill. Send it again.
+
+- `409` [DELETE /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#deleteskill)
+- `409` [GET /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#getskill)
+- `409` [PUT /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#putskill)
+
+### `skill_not_found` [#skill-not-found]
+
+The user has no skill with this name.
+
+- `404` [DELETE /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#deleteskill)
+- `404` [GET /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#getskill)
+- `404` [PUT /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#putskill)
+
+### `snippet_not_found` [#snippet-not-found]
+
+No saved prompt with this id.
+
+- `404` [DELETE /v1/agents/&#123;agent&#125;/snippets/&#123;snippet&#125;](/docs/api/reference/skills-and-snippets#deletesnippet)
+
+### `subagent_conversation` [#subagent-conversation]
+
+This conversation is a sub-agent's run. Write to its parent conversation instead.
+
+- `409` [DELETE /v1/conversations/&#123;conversation&#125;](/docs/api/reference/conversations#deleteconversation)
+- `409` [PATCH /v1/conversations/&#123;conversation&#125;](/docs/api/reference/conversations#updateconversation)
+- `409` [POST /v1/conversations/&#123;conversation&#125;/compact](/docs/api/reference/conversations#compactconversation)
+- `409` [POST /v1/conversations/&#123;conversation&#125;/files/ops](/docs/api/reference/conversation-files#conversationfileop)
+- `409` [POST /v1/conversations/&#123;conversation&#125;/files/review](/docs/api/reference/conversation-files#reviewconversationfiles)
+- `409` [POST /v1/conversations/&#123;conversation&#125;/fork](/docs/api/reference/conversations#forkconversation)
+- `409` [POST /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#sendmessage)
+- `409` [POST /v1/conversations/&#123;conversation&#125;/voice](/docs/api/reference/conversations#openvoice)
+- `409` [PUT /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#writeconversationfile)
+
+### `too_few_messages` [#too-few-messages]
+
+The recording holds fewer messages than `before` asks for.
+
+- `422` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+
+### `transcription_unavailable` [#transcription-unavailable]
+
+Speech to text is not available on this runtime.
+
+- `503` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
+
+### `unauthorized` [#unauthorized]
+
+The key or token is missing, invalid, expired or revoked, or is a publishable or visitor key, which cannot call the API.
+
+### `unavailable` [#unavailable]
+
+This part of the runtime is not available right now, or not on this runtime. Retry later.
+
+### `unsupported_media_type` [#unsupported-media-type]
+
+Send the audio as the multipart field `file`, or as raw bytes with an audio `Content-Type` such as `audio/webm`.
+
+- `415` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
+
+### `user_conflict` [#user-conflict]
+
+This id belongs to a user who signs in by themselves, or to another kind of user. The API acts only for users it names.
+
+### `user_disabled` [#user-disabled]
+
+The user is disabled.
+
+### `user_not_found` [#user-not-found]
+
+No user with this id in the project.
+
+### `user_required` [#user-required]
+
+Conversations belong to a user. Name them with the `Runtime-User` header.
+
+- `422` [DELETE /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;](/docs/api/reference/connectors#disconnectconnector)
+- `422` [DELETE /v1/agents/&#123;agent&#125;/snippets/&#123;snippet&#125;](/docs/api/reference/skills-and-snippets#deletesnippet)
+- `422` [DELETE /v1/conversations/&#123;conversation&#125;](/docs/api/reference/conversations#deleteconversation)
+- `422` [DELETE /v1/conversations/&#123;conversation&#125;/queue/&#123;entry&#125;](/docs/api/reference/conversations#deletequeueentry)
+- `422` [DELETE /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#endreplay)
+- `422` [GET /v1/agents/&#123;agent&#125;/connectors](/docs/api/reference/connectors#listconnectors)
+- `422` [GET /v1/agents/&#123;agent&#125;/snippets](/docs/api/reference/skills-and-snippets#listsnippets)
+- `422` [GET /v1/conversations](/docs/api/reference/conversations#listconversations)
+- `422` [GET /v1/conversations/&#123;conversation&#125;](/docs/api/reference/conversations#getconversation)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/agents](/docs/api/reference/conversations#listruns)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/context](/docs/api/reference/conversations#getcontext)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/events](/docs/api/reference/all-conversations-stream#conversationevents)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/export](/docs/api/reference/conversations#exportconversation)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/files](/docs/api/reference/conversation-files#listconversationfiles)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#readconversationfile)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/files/diff](/docs/api/reference/conversation-files#conversationfilesdiff)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/files/history](/docs/api/reference/conversation-files#conversationfilehistory)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/memory](/docs/api/reference/conversations#getmemory)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#listmessages)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/pins](/docs/api/reference/conversations#listpins)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/queue](/docs/api/reference/conversations#listqueue)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#replaystatus)
+- `422` [GET /v1/conversations/&#123;conversation&#125;/tasks](/docs/api/reference/conversations#listtasks)
+- `422` [GET /v1/events](/docs/api/reference/all-conversations-stream#allevents)
+- `422` [GET /v1/files/&#123;hash&#125;](/docs/api/reference/files#downloadfile)
+- `422` [PATCH /v1/conversations/&#123;conversation&#125;](/docs/api/reference/conversations#updateconversation)
+- `422` [PATCH /v1/me](/docs/api/reference/users-and-plans#updateme)
+- `422` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
+- `422` [POST /v1/agents/&#123;agent&#125;/functions/&#123;function&#125;](/docs/api/reference/agents#callagentfunction)
+- `422` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
+- `422` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
+- `422` [POST /v1/conversations](/docs/api/reference/conversations#createconversation)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/approvals/&#123;approval&#125;](/docs/api/reference/conversations#decide)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/cancel](/docs/api/reference/conversations#cancelturn)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/compact](/docs/api/reference/conversations#compactconversation)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/feedback](/docs/api/reference/conversations#ratemessage)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/files/link](/docs/api/reference/conversation-files#conversationfilelink)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/files/ops](/docs/api/reference/conversation-files#conversationfileop)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/files/review](/docs/api/reference/conversation-files#reviewconversationfiles)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/fork](/docs/api/reference/conversations#forkconversation)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#sendmessage)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/pins](/docs/api/reference/conversations#pinmessage)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/replay](/docs/api/reference/replay#loadreplay)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/replay/history](/docs/api/reference/replay#replayhistory)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/tasks/&#123;task&#125;/cancel](/docs/api/reference/conversations#canceltask)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/voice](/docs/api/reference/conversations#openvoice)
+- `422` [PUT /v1/agents/&#123;agent&#125;/snippets/&#123;snippet&#125;](/docs/api/reference/skills-and-snippets#putsnippet)
+- `422` [PUT /v1/conversations/&#123;conversation&#125;/files/content](/docs/api/reference/conversation-files#writeconversationfile)
+
+### `user_skills_disabled` [#user-skills-disabled]
+
+This agent does not let users add skills. Its app must set `dev.allow_user_skills: true`.
+
+- `403` [DELETE /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#deleteskill)
+- `403` [GET /v1/agents/&#123;agent&#125;/skills](/docs/api/reference/skills-and-snippets#listskills)
+- `403` [GET /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#getskill)
+- `403` [PUT /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#putskill)
+
+### `workdir_forbidden` [#workdir-forbidden]
+
+This working directory is not allowed for this key.
+
+### `workdir_not_found` [#workdir-not-found]
+
+No directory at this path.
+
+- `404` [GET /v1/workspace](/docs/api/reference/workspace#inspectworkspace)
+- `404` [GET /v1/workspace/files](/docs/api/reference/workspace#listworkspacefiles)
+- `404` [GET /v1/workspace/files/content](/docs/api/reference/workspace#readworkspacefile)
+- `404` [POST /v1/workspace/git-init](/docs/api/reference/workspace#initworkspacegit)
+
+### `workspace_review_failed` [#workspace-review-failed]
+
+The review could not be applied. `message` says why.
+
+- `422` [GET /v1/conversations/&#123;conversation&#125;/files/history](/docs/api/reference/conversation-files#conversationfilehistory)
+- `422` [POST /v1/conversations/&#123;conversation&#125;/files/review](/docs/api/reference/conversation-files#reviewconversationfiles)
+
+## Errors inside a turn [#in-a-turn]
+
+A turn that fails does not fail the request that started it: the stream sends an `error` event, and the conversation shows it in `last_error`. Its codes are listed in [the guide](/docs/api/api-your-interface#error-codes-on-the-error-event).

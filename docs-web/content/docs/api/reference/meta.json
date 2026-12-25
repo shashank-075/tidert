@@ -1,0 +1,24 @@
+{
+  "title": "Reference",
+  "pages": [
+    "index",
+    "conversations",
+    "conversation-files",
+    "all-conversations-stream",
+    "agents",
+    "skills-and-snippets",
+    "connectors",
+    "users-and-plans",
+    "files",
+    "channels",
+    "knowledge",
+    "workspace",
+    "audio",
+    "replay",
+    "reference-files",
+    "---Shapes---",
+    "objects",
+    "events",
+    "errors"
+  ]
+}

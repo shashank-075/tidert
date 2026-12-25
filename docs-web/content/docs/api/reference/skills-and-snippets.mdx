@@ -1,0 +1,489 @@
+---
+title: Skills and saved prompts
+description: What each user teaches an agent, and the prompts they keep.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## List the user's skills [#listskills]
+
+<Endpoint method="GET" path="/v1/agents/{agent}/skills" />
+
+Skills the user wrote for this agent. Only on agents whose `features.user_skills` is `true`.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The skills, without their instructions.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "Skill[]", typeDescriptionLink: "/docs/api/reference/objects#skill", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "name": "titles",
+      "description": "When naming a loan",
+      "updated_at": "2026-12-25T06:47:36Z"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `user_skills_disabled` | This agent does not let users add skills. Its app must set `dev.allow_user_skills: true`. |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/agents/{agent}/skills" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/skills`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Read a skill [#getskill]
+
+<Endpoint method="GET" path="/v1/agents/{agent}/skills/{skill}" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+    "skill": { description: <>{"The skill's name, 1 to 64 characters among "}<code>{"a-z"}</code>{", "}<code>{"0-9"}</code>{" and "}<code>{"-"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The skill, with its instructions.
+
+A [Skill](/docs/api/reference/objects#skill) object.
+
+```json title="Example"
+{
+  "name": "titles",
+  "description": "When naming a loan",
+  "instructions": "Write the title only.",
+  "created_at": "2026-12-25T06:47:36Z",
+  "updated_at": "2026-12-25T06:47:36Z"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `user_skills_disabled` | This agent does not let users add skills. Its app must set `dev.allow_user_skills: true`. |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `404` | `skill_not_found` | The user has no skill with this name. |
+| `409` | `skill_conflict` | Another call is writing this skill. Send it again. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/agents/{agent}/skills/{skill}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/skills/${skill}`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Write a skill [#putskill]
+
+<Endpoint method="PUT" path="/v1/agents/{agent}/skills/{skill}" />
+
+Creates the skill (`201`) or replaces it (`200`). The agent loads it when `description` matches the task.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+    "skill": { description: <>{"The skill's name, 1 to 64 characters among "}<code>{"a-z"}</code>{", "}<code>{"0-9"}</code>{" and "}<code>{"-"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "description": { description: <>{"When the agent must use the skill. It reads this to choose. (min length 1, max length 300)"}</>, type: "string", required: true },
+    "instructions": { description: <>{"What the agent does then, in Markdown. (min length 1)"}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+Replaced.
+
+A [Skill](/docs/api/reference/objects#skill) object.
+
+```json title="Example"
+{
+  "name": "titles",
+  "description": "When naming a loan",
+  "instructions": "Write the title only.",
+  "created_at": "2026-12-25T06:47:36Z",
+  "updated_at": "2026-12-25T06:47:36Z"
+}
+```
+
+### Response `201`
+
+Created.
+
+A [Skill](/docs/api/reference/objects#skill) object.
+
+```json title="Example"
+{
+  "name": "titles",
+  "description": "When naming a loan",
+  "instructions": "Never write the member's name.",
+  "created_at": "2026-12-25T06:47:36Z",
+  "updated_at": "2026-12-25T06:47:36Z"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `user_skills_disabled` | This agent does not let users add skills. Its app must set `dev.allow_user_skills: true`. |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `404` | `skill_not_found` | The user has no skill with this name. |
+| `409` | `skill_conflict` | Another call is writing this skill. Send it again. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X PUT "https://agents.example.com/v1/agents/{agent}/skills/{skill}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"description": "Use when the user asks for a press release.", "instructions": "Write a title, a one-line summary, then three short paragraphs."}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/skills/${skill}`, {
+  method: "PUT",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"description": "Use when the user asks for a press release.", "instructions": "Write a title, a one-line summary, then three short paragraphs."}),
+});
+const data = await res.json();
+```
+
+## Delete a skill [#deleteskill]
+
+<Endpoint method="DELETE" path="/v1/agents/{agent}/skills/{skill}" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+    "skill": { description: <>{"The skill's name, 1 to 64 characters among "}<code>{"a-z"}</code>{", "}<code>{"0-9"}</code>{" and "}<code>{"-"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+Deleted.
+
+<TypeTable
+  type={{
+    "name": { description: '', type: "string", required: true },
+    "deleted": { description: '', type: "true", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "deleted": true,
+  "name": "titles"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `user_skills_disabled` | This agent does not let users add skills. Its app must set `dev.allow_user_skills: true`. |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `404` | `skill_not_found` | The user has no skill with this name. |
+| `409` | `skill_conflict` | Another call is writing this skill. Send it again. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/agents/{agent}/skills/{skill}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/skills/${skill}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## List the user's saved prompts [#listsnippets]
+
+<Endpoint method="GET" path="/v1/agents/{agent}/snippets" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The snippets.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "Snippet[]", typeDescriptionLink: "/docs/api/reference/objects#snippet", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/agents/{agent}/snippets" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/snippets`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Save a prompt [#putsnippet]
+
+<Endpoint method="PUT" path="/v1/agents/{agent}/snippets/{snippet}" />
+
+Creates the snippet under this id (`201`) or replaces it (`200`).
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+    "snippet": { description: <>{"Your id for the snippet."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "title": { description: <>{"(min length 1, max length 200)"}</>, type: "string", required: true },
+    "body": { description: <>{"The text the snippet sends. (min length 1)"}</>, type: "string", required: true },
+    "emoji": { description: <>{"(max length 16)"}</>, type: "string" },
+    "tags": { description: '', type: "string[]" },
+  }}
+/>
+
+### Response `200`
+
+Replaced.
+
+A [Snippet](/docs/api/reference/objects#snippet) object.
+
+### Response `201`
+
+Created.
+
+A [Snippet](/docs/api/reference/objects#snippet) object.
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X PUT "https://agents.example.com/v1/agents/{agent}/snippets/{snippet}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Weekly report", "body": "Write this week'\''s report from the shared notes."}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/snippets/${snippet}`, {
+  method: "PUT",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"title": "Weekly report", "body": "Write this week's report from the shared notes."}),
+});
+const data = await res.json();
+```
+
+## Delete a saved prompt [#deletesnippet]
+
+<Endpoint method="DELETE" path="/v1/agents/{agent}/snippets/{snippet}" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+    "snippet": { description: <>{"Your id for the snippet."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+Deleted.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "deleted": { description: '', type: "true", required: true },
+  }}
+/>
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `404` | `snippet_not_found` | No saved prompt with this id. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/agents/{agent}/snippets/{snippet}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/snippets/${snippet}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```

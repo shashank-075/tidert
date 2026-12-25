@@ -1,0 +1,2209 @@
+---
+title: Conversations
+description: Open a conversation, send messages, answer what the agent asks, and follow it.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## List conversations [#listconversations]
+
+<Endpoint method="GET" path="/v1/conversations" />
+
+The user's conversations, most recently active first.
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"Only the conversations with this agent."}</>, type: "string" },
+    "q": { description: <>{"Only the conversations whose title or messages contain this text, case ignored."}</>, type: "string" },
+    "limit": { description: <>{"How many items per page, 1 to 100. (min 1, max 100)"}</>, type: "integer" },
+    "cursor": { description: <>{"The "}<code>{"next_cursor"}</code>{" of the previous page."}</>, type: "string" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+One page of conversations.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "ConversationSummary[]", typeDescriptionLink: "/docs/api/reference/objects#conversationsummary", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "id": "conv-list-old",
+      "agent": "shop",
+      "title": "Opening hours",
+      "status": "idle",
+      "updated_at": "2026-12-01T10:00:00Z"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Open a conversation [#createconversation]
+
+<Endpoint method="POST" path="/v1/conversations" />
+
+Opens a conversation with an agent. With `message` (or `attachments`), the agent answers it:
+add `stream: true` to receive the answer as Server-Sent Events on this response, or `wait`
+to get it in the JSON body. Without either, the call returns at once with `status: running`.
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+    "Idempotency-Key": { description: <>{"Idempotency key replaying the original response for 24 hours on retries. (min length 1, max length 255)"}</>, type: "string" },
+    "X-Trace-Id": { description: <>{"Caller trace identifier echoed on responses and errors. (min length 1, max length 64)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+A [CreateConversationRequest](/docs/api/reference/objects#createconversationrequest) object.
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"Id of an agent from "}<code>{"GET /v1/agents"}</code>{"."}</>, type: "string", required: true },
+    "message": { description: <>{"The first message. Without "}<code>{"message"}</code>{" or "}<code>{"attachments"}</code>{", the conversation opens and no turn runs. (max length 100000)"}</>, type: "string" },
+    "attachments": { description: <>{"Files from "}<code>{"POST /v1/files"}</code>{". Files alone, without "}<code>{"message"}</code>{", open the turn too. (max items 10)"}</>, type: "AttachmentRef[]", typeDescriptionLink: "/docs/api/reference/objects#attachmentref" },
+    "client_message_id": { description: <>{"Your id for the first message (1 to 128 visible ASCII characters), echoed on its "}<code>{"message"}</code>{" event."}</>, type: "string" },
+    "title": { description: <>{"(max length 200)"}</>, type: "string" },
+    "model": { description: <>{"A model for this conversation. A client token ("}<code>{"eut_"}</code>{") may only pick one the agent declares ("}<code>{"403 model_not_allowed"}</code>{" otherwise); a secret key ("}<code>{"sk_"}</code>{") may pick any model of the gateway."}</>, type: "string" },
+    "mode": { description: <>{"A mode id from the agent's "}<code>{"interface.modes"}</code>{" ("}<code>{"422"}</code>{" otherwise). (max length 64)"}</>, type: "string" },
+    "skill": { description: <>{"A skill to use on the first turn. (max length 128)"}</>, type: "string" },
+    "workdir": { description: <>{"An absolute folder for the agent to work in. Only for a local daemon, an admin key ("}<code>{"dk_"}</code>{") or a token minted with "}<code>{"allow_workdir"}</code>{" ("}<code>{"403 workdir_forbidden"}</code>{" otherwise). (max length 1024)"}</>, type: "string" },
+    "context": { description: <>{"What the user is looking at (up to 16 KB of JSON). The agent sees it on this turn."}</>, type: "object" },
+    "client": { description: <>{"Which interface is connected."}</>, type: "ClientInfo", typeDescriptionLink: "/docs/api/reference/objects#clientinfo" },
+    "client.surface": { description: '', type: "\"web\" | \"desktop\" | \"terminal\" | \"mobile\" | \"api\"" },
+    "client.tools": { description: <>{"Names of the client tools this interface can run now."}</>, type: "string[]" },
+    "focus": { description: <>{"Narrows the tools and skills of the turn."}</>, type: "Focus", typeDescriptionLink: "/docs/api/reference/objects#focus" },
+    "focus.required": { description: <>{"On an agent that chooses its tools by focus, tools the model gets on this turn whatever its budget."}</>, type: "string[]" },
+    "focus.preferred": { description: <>{"On such an agent, tools the model also gets on this turn, as long as they fit its budget."}</>, type: "string[]" },
+    "focus.skills": { description: <>{"Skills of the agent whose instructions the turn loads. A name the agent does not have is left out."}</>, type: "string[]" },
+    "wait": { description: <>{"Seconds to wait for the turn's outcome. Not with "}<code>{"stream"}</code>{". (min 0, max 100)"}</>, type: "integer" },
+    "stream": { description: <>{"Answer as Server-Sent Events. Needs "}<code>{"message"}</code>{" or "}<code>{"attachments"}</code>{"."}</>, type: "boolean" },
+    "agents": { description: <>{"With "}<code>{"stream"}</code>{", also send the events of the sub-agents."}</>, type: "\"all\"" },
+  }}
+/>
+
+### Response `201`
+
+The conversation, and the turn's outcome when `wait` was set.
+
+A [ConversationCreated](/docs/api/reference/objects#conversationcreated) object.
+
+```json title="Example"
+{
+  "agent": "coder",
+  "created_at": "2026-12-25T06:46:17Z",
+  "id": "conv-coder-local",
+  "last_seq": 2,
+  "mode": "audit",
+  "pending_approvals": [],
+  "status": "idle",
+  "title": "Local coding",
+  "workdir": "/srv/projects/shop"
+}
+```
+
+`text/event-stream`: With `stream`, the events of [the stream](/docs/api/api-your-interface#4-render-each-sse-event), `conversation` first.
+
+Each frame is `event: <name>` and `data: <JSON>`. The names and their fields are on [Events](/docs/api/reference/events).
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `model_not_allowed` | This agent does not offer this model. |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+| `503` | `files_unavailable` | File storage is not available on this runtime. |
+| `503` | `restarting` | The runtime is restarting. Retry after `retry_after_seconds`. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"agent": "my-assistant", "message": "Move the doors to 21:00", "wait": 30}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"agent": "my-assistant", "message": "Move the doors to 21:00", "wait": 30}),
+});
+const data = await res.json();
+```
+
+## Read a conversation [#getconversation]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The conversation.
+
+A [Conversation](/docs/api/reference/objects#conversation) object.
+
+```json title="Example"
+{
+  "agent": "shop",
+  "context_window": {
+    "available": 28672,
+    "compact_at": 25805,
+    "compactions": 0,
+    "limit": 28672,
+    "max_tokens": 32768,
+    "ratio": 0,
+    "used_tokens": 0,
+    "window_known": true
+  },
+  "created_at": "2026-12-25T06:46:17Z",
+  "goal": "Process refund #42",
+  "id": "conv-parts-01",
+  "last_seq": 13,
+  "pending_approvals": [
+    {
+      "id": "ap-42",
+      "kind": "tool_call",
+      "action": "mcp_shop.refund_order",
+      "tool": "refund_order",
+      "server": "shop",
+      "call_id": "call-2",
+      "params": {
+        "order_id": "42"
+      },
+      "card": "Refund order #42 (190.00 EUR)",
+      "reason": "Refunds an order.",
+      "guard": {
+        "rule": "refund_guard"
+      },
+      "created_at": "2026-12-25T06:46:17Z",
+      "turn_ended": true
+    }
+  ],
+  "status": "waiting_approval",
+  "title": "Order review",
+  "todos": [
+    {
+      "id": "td-1",
+      "status": "done",
+      "title": "Verify order"
+    }
+  ]
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Rename it, or change its model [#updateconversation]
+
+<Endpoint method="PATCH" path="/v1/conversations/{conversation}" />
+
+Only while no turn runs (`409` otherwise). Send at least one field.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "title": { description: <>{"(min length 1, max length 200)"}</>, type: "string" },
+    "model": { description: <>{"A model id the agent allows, as on creation."}</>, type: "string" },
+    "reasoning_effort": { description: '', type: "\"none\" | \"minimal\" | \"low\" | \"medium\" | \"high\" | \"xhigh\"" },
+  }}
+/>
+
+### Response `200`
+
+The conversation, changed.
+
+A [Conversation](/docs/api/reference/objects#conversation) object.
+
+```json title="Example"
+{
+  "agent": "coder",
+  "created_at": "2026-12-25T06:46:17Z",
+  "id": "conv-coder-local",
+  "last_seq": 3,
+  "mode": "audit",
+  "pending_approvals": [],
+  "reasoning_effort": "high",
+  "status": "idle",
+  "title": "Local coding",
+  "workdir": "/srv/projects/shop"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `model_not_allowed` | This agent does not offer this model. |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `409` | `subagent_conversation` | This conversation is a sub-agent's run. Write to its parent conversation instead. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X PATCH "https://agents.example.com/v1/conversations/{conversation}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Friday night schedule"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}`, {
+  method: "PATCH",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"title": "Friday night schedule"}),
+});
+const data = await res.json();
+```
+
+## Delete a conversation [#deleteconversation]
+
+<Endpoint method="DELETE" path="/v1/conversations/{conversation}" />
+
+Deletes the conversation and every sub-agent conversation it started. It cannot be undone.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+Deleted.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "deleted": { description: '', type: "true", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "deleted": true,
+  "id": "conv-list-old"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `409` | `subagent_conversation` | This conversation is a sub-agent's run. Write to its parent conversation instead. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/conversations/{conversation}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## List sub-agent runs [#listruns]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/agents" />
+
+The sub-agents the conversation started, in the order they started. Each run's own conversation reads like any other.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "limit": { description: <>{"(min 1, max 200)"}</>, type: "integer", default: "50" },
+    "cursor": { description: <>{"The "}<code>{"next_cursor"}</code>{" of the previous page."}</>, type: "string" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+One page of runs.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "RunView[]", typeDescriptionLink: "/docs/api/reference/objects#runview", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/agents" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/agents`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Answer a card [#decide]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/approvals/{approval}" />
+
+Approves or denies a card, answers a question, or returns a client tool's output.
+The turn goes on: `stream` and `wait` follow it as on a message.
+What to send for each card is in [Question](/docs/api/api-your-interface#question-kind-question).
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+    "approval": { description: <>{"The card's "}<code>{"id"}</code>{", from "}<code>{"approval.requested"}</code>{" or "}<code>{"pending_approvals"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+A [DecisionRequest](/docs/api/reference/objects#decisionrequest) object.
+
+<TypeTable
+  type={{
+    "decision": { description: <>{"Implied as "}<code>{"approve"}</code>{" by "}<code>{"answer"}</code>{", "}<code>{"output"}</code>{" and "}<code>{"secret"}</code>{"."}</>, type: "\"approve\" | \"deny\" | \"approve_always\"" },
+    "answer": { description: <>{"A question's answer: a string, an array of strings when "}<code>{"allow_multiple"}</code>{" is "}<code>{"true"}</code>{", or an object keyed by field "}<code>{"name"}</code>{" for a "}<code>{"form"}</code>{"."}</>, type: "string | string[] | object" },
+    "reason": { description: <>{"Why, shown to the agent. (max length 1000)"}</>, type: "string" },
+    "output": { description: <>{"A client tool's result, any JSON."}</>, type: "any" },
+    "error": { description: <>{"A client tool's failure. Implies "}<code>{"deny"}</code>{"."}</>, type: "string" },
+    "secret": { description: <>{"On a "}<code>{"secret"}</code>{" card, the value to store. It is never written into the conversation. (max length 16384)"}</>, type: "string" },
+    "mode": { description: <>{"On a plan card, the mode to switch to once approved."}</>, type: "string" },
+    "wait": { description: <>{"(min 0, max 100)"}</>, type: "integer" },
+    "stream": { description: '', type: "boolean" },
+    "agents": { description: '', type: "\"all\"" },
+  }}
+/>
+
+### Response `200`
+
+The conversation, and the turn's outcome when `wait` was set.
+
+A [ConversationTurn](/docs/api/reference/objects#conversationturn) object.
+
+```json title="Example"
+{
+  "agent": "shop",
+  "context_window": {
+    "available": 28672,
+    "compact_at": 25805,
+    "compactions": 0,
+    "limit": 28672,
+    "max_tokens": 32768,
+    "ratio": 0,
+    "used_tokens": 0,
+    "window_known": true
+  },
+  "created_at": "2026-12-25T06:47:35Z",
+  "id": "conv-answer-shapes",
+  "last_seq": 4,
+  "pending_approvals": [
+    {
+      "id": "ap-form",
+      "kind": "question",
+      "response_type": "answer",
+      "action": "",
+      "question": "Book",
+      "form": [
+        {
+          "name": "email",
+          "required": true,
+          "type": "email"
+        },
+        {
+          "name": "seats",
+          "type": "number"
+        }
+      ],
+      "created_at": "2026-12-25T06:47:35Z",
+      "turn_ended": true
+    },
+    {
+      "id": "ap-text",
+      "kind": "question",
+      "action": "",
+      "question": "Name?",
+      "created_at": "2026-12-25T06:47:35Z",
+      "turn_ended": true
+    },
+    {
+      "id": "ap-multi",
+      "kind": "question",
+      "action": "",
+      "question": "Where?",
+      "choices": [
+        "Paris, France",
+        "Lyon",
+        "Nice"
+      ],
+      "allow_multiple": true,
+      "allow_custom": false,
+      "max_select": 2,
+      "created_at": "2026-12-25T06:47:35Z",
+      "turn_ended": true
+    }
+  ],
+  "status": "waiting_approval",
+  "title": ""
+}
+```
+
+`text/event-stream`: a stream of server-sent events.
+
+Each frame is `event: <name>` and `data: <JSON>`. The names and their fields are on [Events](/docs/api/reference/events).
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `403` | `approve_in_app` | A connected application may deny an action but never approve it. The person approves it in the app. |
+| `404` | `approval_not_found` | No action waits with this id in this conversation. |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `409` | `connector_not_connected` | The user has not connected this connector yet. Connect it with `POST /v1/agents/{agent}/connectors/{connector}/connect`. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/approvals/{approval}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"decision": "approve", "answer": "string", "reason": "string", "error": "string", "secret": "string", "mode": "string", "wait": 0, "stream": true, "agents": "all"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/approvals/${approval}`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"decision": "approve", "answer": "string", "reason": "string", "error": "string", "secret": "string", "mode": "string", "wait": 0, "stream": true, "agents": "all"}),
+});
+const data = await res.json();
+```
+
+## Stop the running turn [#cancelturn]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/cancel" />
+
+The turn ends with `turn.ended` `status: interrupted`. Nothing happens when none runs.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The conversation.
+
+A [Conversation](/docs/api/reference/objects#conversation) object.
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/cancel" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/cancel`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Compact the conversation now [#compactconversation]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/compact" />
+
+Summarizes the oldest part of the context so the next calls carry fewer tokens. The history
+is kept whole: `GET .../messages` still returns every message. May take up to a few minutes.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The conversation, with `compacted`.
+
+<TypeTable
+  type={{
+    "id": { description: <>{"The conversation id. Every later call names it."}</>, type: "string", required: true },
+    "agent": { description: <>{"Id of the agent the conversation talks to."}</>, type: "string", required: true },
+    "status": { description: <><code>{"idle"}</code>{": nothing runs, the user can write. "}<code>{"running"}</code>{": the agent works. "}<code>{"waiting_approval"}</code>{": a card in "}<code>{"pending_approvals"}</code>{" waits for the user. "}<code>{"failed"}</code>{": the last turn ended on an error, described in "}<code>{"last_error"}</code>{". A sub-agent run (with "}<code>{"run"}</code>{") also reads "}<code>{"completed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "\"idle\" | \"running\" | \"waiting_approval\" | \"failed\" | \"completed\" | \"cancelled\"", required: true },
+    "turn_status": { description: <><code>{"interrupted"}</code>{" when the last turn was stopped before its end."}</>, type: "\"interrupted\"" },
+    "title": { description: <>{"Title, set by you or written by the runtime after the first exchange. Empty until then."}</>, type: "string" },
+    "created_at": { description: <>{"When the conversation was opened."}</>, type: "string (date-time)" },
+    "last_seq": { description: <>{"Sequence number of the last event. Pass it as "}<code>{"Last-Event-ID"}</code>{" to follow the conversation from there."}</>, type: "integer" },
+    "mode": { description: <>{"Id of the active mode, among the agent's "}<code>{"modes"}</code>{"."}</>, type: "string" },
+    "reasoning_effort": { description: <>{"Reasoning effort chosen for the conversation."}</>, type: "string" },
+    "model": { description: <>{"Model chosen for the conversation, when one was set."}</>, type: "string" },
+    "workdir": { description: <>{"Local folder the agent works in. Only for local or admin callers."}</>, type: "string" },
+    "git": { description: <>{"The git state of "}<code>{"workdir"}</code>{"."}</>, type: "GitInfo", typeDescriptionLink: "/docs/api/reference/objects#gitinfo" },
+    "git.is_repo": { description: '', type: "boolean", required: true },
+    "git.branch": { description: '', type: "string" },
+    "git.head": { description: <>{"Commit hash."}</>, type: "string" },
+    "git.detached": { description: '', type: "boolean" },
+    "git.root": { description: '', type: "string" },
+    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
+    "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
+    "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
+    "last_error.retryable": { description: <>{"Sending the message again can succeed."}</>, type: "boolean", required: true },
+    "last_error.at": { description: '', type: "string (date-time)" },
+    "active_retry": { description: <>{"While the runtime retries a model call that failed."}</>, type: "Retry", typeDescriptionLink: "/docs/api/reference/objects#retry" },
+    "active_retry.attempt": { description: <>{"This retry's number, from 1."}</>, type: "integer", required: true },
+    "active_retry.max": { description: <>{"How many retries the runtime makes before giving up."}</>, type: "integer", required: true },
+    "active_retry.message": { description: <>{"Plain sentence safe to show."}</>, type: "string", required: true },
+    "active_retry.retry_in_ms": { description: <>{"Milliseconds before this retry."}</>, type: "integer", required: true },
+    "active_retry.code": { description: <>{"Error code of the failed call, such as "}<code>{"network_error"}</code>{" or "}<code>{"rate_limited"}</code>{"."}</>, type: "string" },
+    "context_window": { description: <>{"How full the model's context is."}</>, type: "ContextWindow", typeDescriptionLink: "/docs/api/reference/objects#contextwindow" },
+    "context_window.used_tokens": { description: <>{"Tokens the next model call will carry."}</>, type: "integer", required: true },
+    "context_window.max_tokens": { description: <>{"Size of the window. Only when "}<code>{"window_known"}</code>{"."}</>, type: "integer" },
+    "context_window.limit": { description: <>{"The share of the window the conversation may use. Only when "}<code>{"window_known"}</code>{"."}</>, type: "integer" },
+    "context_window.available": { description: <>{"Tokens left before "}<code>{"limit"}</code>{"."}</>, type: "integer" },
+    "context_window.ratio": { description: <><code>{"used_tokens"}</code>{" over "}<code>{"limit"}</code>{" (or "}<code>{"max_tokens"}</code>{"), from 0 to 1."}</>, type: "number" },
+    "context_window.compact_at": { description: <>{"Tokens at which the runtime compacts the conversation."}</>, type: "integer" },
+    "context_window.window_known": { description: <>{"The runtime knows the model's window. When "}<code>{"false"}</code>{", only "}<code>{"used_tokens"}</code>{" and "}<code>{"compactions"}</code>{" mean something."}</>, type: "boolean", required: true },
+    "context_window.compactions": { description: <>{"How many times the conversation was compacted."}</>, type: "integer", required: true },
+    "context_window.compacting": { description: <>{"A compaction runs now."}</>, type: "boolean" },
+    "context_window.breakdown": { description: <>{"What fills the context, by part (system prompt, tools, history...). For dashboards; a chat can ignore it."}</>, type: "object" },
+    "usage": { description: <>{"Tokens spent."}</>, type: "Usage", typeDescriptionLink: "/docs/api/reference/objects#usage" },
+    "usage.input_tokens": { description: '', type: "integer", required: true },
+    "usage.output_tokens": { description: '', type: "integer", required: true },
+    "usage.reasoning_tokens": { description: '', type: "integer" },
+    "usage.cache_read_tokens": { description: <>{"Input tokens read from the model's cache, billed less."}</>, type: "integer" },
+    "usage.llm_calls": { description: <>{"Model calls made."}</>, type: "integer" },
+    "queue": { description: <>{"Messages sent while a turn ran, waiting their turn. Absent when none."}</>, type: "QueueEntry[]", typeDescriptionLink: "/docs/api/reference/objects#queueentry" },
+    "goal": { description: <>{"The goal the agent set itself, when it set one."}</>, type: "string" },
+    "todos": { description: <>{"The agent's task list, in order."}</>, type: "Todo[]", typeDescriptionLink: "/docs/api/reference/objects#todo" },
+    "widgets": { description: <>{"Live widgets the agent opened, keyed by id."}</>, type: "map<string, Widget>" },
+    "previews": { description: <>{"Previews the agent opened (a web page it serves, a document), keyed by id."}</>, type: "map<string, Preview>" },
+    "parent": { description: <>{"On a sub-agent run, the id of the conversation that started it."}</>, type: "string" },
+    "run": { description: <>{"A sub-agent's run, when the conversation is one."}</>, type: "Run", typeDescriptionLink: "/docs/api/reference/objects#run" },
+    "run.id": { description: '', type: "string", required: true },
+    "run.agent": { description: <>{"The sub-agent's kind."}</>, type: "string" },
+    "run.task": { description: <>{"What it was asked to do."}</>, type: "string" },
+    "run.status": { description: <><code>{"running"}</code>{", "}<code>{"completed"}</code>{", "}<code>{"failed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "string" },
+    "compacted": { description: <><code>{"false"}</code>{" when there was nothing to compact."}</>, type: "boolean" },
+  }}
+/>
+
+```json title="Example"
+{
+  "agent": "shop",
+  "compacted": false,
+  "context_window": {
+    "available": 28672,
+    "compact_at": 25805,
+    "compactions": 0,
+    "limit": 28672,
+    "max_tokens": 32768,
+    "ratio": 0,
+    "used_tokens": 0,
+    "window_known": true
+  },
+  "created_at": "2026-12-25T06:46:17Z",
+  "id": "conv-ops",
+  "last_seq": 5,
+  "pending_approvals": [],
+  "queue": [
+    {
+      "created_at": "2026-12-25T06:46:17Z",
+      "id": "q-1",
+      "message": "and the return?",
+      "position": 1,
+      "status": "queued"
+    }
+  ],
+  "status": "idle",
+  "title": ""
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `409` | `subagent_conversation` | This conversation is a sub-agent's run. Write to its parent conversation instead. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/compact" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/compact`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## How full the context is [#getcontext]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/context" />
+
+The tokens the next model call will carry, the model's window, and what fills it.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The context.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "tokens": { description: <>{"Tokens the next model call will carry."}</>, type: "integer", required: true },
+    "window": { description: <>{"The model's window. "}<code>{"0"}</code>{" when unknown."}</>, type: "integer", required: true },
+    "limit": { description: <>{"The share of the window the conversation may use."}</>, type: "integer", required: true },
+    "available": { description: <>{"Tokens left before "}<code>{"limit"}</code>{"."}</>, type: "integer", required: true },
+    "pressure": { description: <><code>{"tokens"}</code>{" over "}<code>{"limit"}</code>{", from 0 to 1."}</>, type: "number", required: true },
+    "compact_at": { description: <>{"Tokens at which the runtime compacts the conversation."}</>, type: "integer", required: true },
+    "window_known": { description: '', type: "boolean", required: true },
+    "compactions": { description: '', type: "integer", required: true },
+    "breakdown": { description: <>{"What fills the context, by part. "}<code>{"null"}</code>{" until it was measured."}</>, type: "object | null", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "available": 0,
+  "breakdown": {
+    "total": 31200,
+    "instructions": 6500,
+    "tools": 8000,
+    "summary": 0,
+    "recalls": 0,
+    "user": 1200,
+    "last_user": 300,
+    "assistant": 10500,
+    "tool_calls": 2000,
+    "tool_results": 3000,
+    "media": 0,
+    "framing": 0,
+    "framing_measured": false,
+    "exact": true,
+    "tool_list": [
+      {
+        "name": "filesystem.read",
+        "tokens": 4200
+      }
+    ]
+  },
+  "compact_at": 25805,
+  "compactions": 0,
+  "id": "conv-ctx-live",
+  "limit": 28672,
+  "pressure": 1.0881696428571428,
+  "tokens": 31200,
+  "window": 32768,
+  "window_known": true
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/context" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/context`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Export a conversation [#exportconversation]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/export" />
+
+`markdown` (default): the transcript as a Markdown document. `json`: the transcript's messages.
+`events`: every event of the conversation and its sub-agents, one JSON object per line
+(`application/x-ndjson`).
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "format": { description: '', type: "\"markdown\" | \"json\" | \"events\"", default: "\"markdown\"" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The export.
+
+A [ConversationExport](/docs/api/reference/objects#conversationexport) object.
+
+```json title="Example"
+{
+  "agent": "shop",
+  "content": "# Trip",
+  "filename": "shop_convops.md",
+  "format": "markdown",
+  "id": "conv-ops",
+  "message_count": 2,
+  "turns": 1
+}
+```
+
+`application/x-ndjson`: With `format=events`, one event per line.
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/export" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/export`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Rate an answer [#ratemessage]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/feedback" />
+
+Records the user's thumbs up or down on one of the agent's messages. `none` removes it.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "message_id": { description: <>{"(min length 1, max length 64)"}</>, type: "string", required: true },
+    "rating": { description: '', type: "\"up\" | \"down\" | \"none\"", required: true },
+  }}
+/>
+
+### Response `200`
+
+Recorded.
+
+<TypeTable
+  type={{
+    "message_id": { description: '', type: "string", required: true },
+    "rating": { description: '', type: "string", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "message_id": "7",
+  "rating": "up"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/feedback" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"message_id": "42", "rating": "up"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/feedback`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"message_id": "42", "rating": "up"}),
+});
+const data = await res.json();
+```
+
+## Copy a conversation [#forkconversation]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/fork" />
+
+A new conversation with the same history, up to `before_seq` when given. The original is untouched.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+Optional.
+
+<TypeTable
+  type={{
+    "before_seq": { description: <>{"Copy only what came before this message id."}</>, type: "integer" },
+    "title": { description: <>{"(max length 200)"}</>, type: "string" },
+  }}
+/>
+
+### Response `201`
+
+The new conversation.
+
+<TypeTable
+  type={{
+    "id": { description: <>{"The conversation id. Every later call names it."}</>, type: "string", required: true },
+    "agent": { description: <>{"Id of the agent the conversation talks to."}</>, type: "string", required: true },
+    "status": { description: <><code>{"idle"}</code>{": nothing runs, the user can write. "}<code>{"running"}</code>{": the agent works. "}<code>{"waiting_approval"}</code>{": a card in "}<code>{"pending_approvals"}</code>{" waits for the user. "}<code>{"failed"}</code>{": the last turn ended on an error, described in "}<code>{"last_error"}</code>{". A sub-agent run (with "}<code>{"run"}</code>{") also reads "}<code>{"completed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "\"idle\" | \"running\" | \"waiting_approval\" | \"failed\" | \"completed\" | \"cancelled\"", required: true },
+    "turn_status": { description: <><code>{"interrupted"}</code>{" when the last turn was stopped before its end."}</>, type: "\"interrupted\"" },
+    "title": { description: <>{"Title, set by you or written by the runtime after the first exchange. Empty until then."}</>, type: "string" },
+    "created_at": { description: <>{"When the conversation was opened."}</>, type: "string (date-time)" },
+    "last_seq": { description: <>{"Sequence number of the last event. Pass it as "}<code>{"Last-Event-ID"}</code>{" to follow the conversation from there."}</>, type: "integer" },
+    "mode": { description: <>{"Id of the active mode, among the agent's "}<code>{"modes"}</code>{"."}</>, type: "string" },
+    "reasoning_effort": { description: <>{"Reasoning effort chosen for the conversation."}</>, type: "string" },
+    "model": { description: <>{"Model chosen for the conversation, when one was set."}</>, type: "string" },
+    "workdir": { description: <>{"Local folder the agent works in. Only for local or admin callers."}</>, type: "string" },
+    "git": { description: <>{"The git state of "}<code>{"workdir"}</code>{"."}</>, type: "GitInfo", typeDescriptionLink: "/docs/api/reference/objects#gitinfo" },
+    "git.is_repo": { description: '', type: "boolean", required: true },
+    "git.branch": { description: '', type: "string" },
+    "git.head": { description: <>{"Commit hash."}</>, type: "string" },
+    "git.detached": { description: '', type: "boolean" },
+    "git.root": { description: '', type: "string" },
+    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval", required: true },
+    "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
+    "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
+    "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
+    "last_error.retryable": { description: <>{"Sending the message again can succeed."}</>, type: "boolean", required: true },
+    "last_error.at": { description: '', type: "string (date-time)" },
+    "active_retry": { description: <>{"While the runtime retries a model call that failed."}</>, type: "Retry", typeDescriptionLink: "/docs/api/reference/objects#retry" },
+    "active_retry.attempt": { description: <>{"This retry's number, from 1."}</>, type: "integer", required: true },
+    "active_retry.max": { description: <>{"How many retries the runtime makes before giving up."}</>, type: "integer", required: true },
+    "active_retry.message": { description: <>{"Plain sentence safe to show."}</>, type: "string", required: true },
+    "active_retry.retry_in_ms": { description: <>{"Milliseconds before this retry."}</>, type: "integer", required: true },
+    "active_retry.code": { description: <>{"Error code of the failed call, such as "}<code>{"network_error"}</code>{" or "}<code>{"rate_limited"}</code>{"."}</>, type: "string" },
+    "context_window": { description: <>{"How full the model's context is."}</>, type: "ContextWindow", typeDescriptionLink: "/docs/api/reference/objects#contextwindow" },
+    "context_window.used_tokens": { description: <>{"Tokens the next model call will carry."}</>, type: "integer", required: true },
+    "context_window.max_tokens": { description: <>{"Size of the window. Only when "}<code>{"window_known"}</code>{"."}</>, type: "integer" },
+    "context_window.limit": { description: <>{"The share of the window the conversation may use. Only when "}<code>{"window_known"}</code>{"."}</>, type: "integer" },
+    "context_window.available": { description: <>{"Tokens left before "}<code>{"limit"}</code>{"."}</>, type: "integer" },
+    "context_window.ratio": { description: <><code>{"used_tokens"}</code>{" over "}<code>{"limit"}</code>{" (or "}<code>{"max_tokens"}</code>{"), from 0 to 1."}</>, type: "number" },
+    "context_window.compact_at": { description: <>{"Tokens at which the runtime compacts the conversation."}</>, type: "integer" },
+    "context_window.window_known": { description: <>{"The runtime knows the model's window. When "}<code>{"false"}</code>{", only "}<code>{"used_tokens"}</code>{" and "}<code>{"compactions"}</code>{" mean something."}</>, type: "boolean", required: true },
+    "context_window.compactions": { description: <>{"How many times the conversation was compacted."}</>, type: "integer", required: true },
+    "context_window.compacting": { description: <>{"A compaction runs now."}</>, type: "boolean" },
+    "context_window.breakdown": { description: <>{"What fills the context, by part (system prompt, tools, history...). For dashboards; a chat can ignore it."}</>, type: "object" },
+    "usage": { description: <>{"Tokens spent."}</>, type: "Usage", typeDescriptionLink: "/docs/api/reference/objects#usage" },
+    "usage.input_tokens": { description: '', type: "integer", required: true },
+    "usage.output_tokens": { description: '', type: "integer", required: true },
+    "usage.reasoning_tokens": { description: '', type: "integer" },
+    "usage.cache_read_tokens": { description: <>{"Input tokens read from the model's cache, billed less."}</>, type: "integer" },
+    "usage.llm_calls": { description: <>{"Model calls made."}</>, type: "integer" },
+    "queue": { description: <>{"Messages sent while a turn ran, waiting their turn. Absent when none."}</>, type: "QueueEntry[]", typeDescriptionLink: "/docs/api/reference/objects#queueentry" },
+    "goal": { description: <>{"The goal the agent set itself, when it set one."}</>, type: "string" },
+    "todos": { description: <>{"The agent's task list, in order."}</>, type: "Todo[]", typeDescriptionLink: "/docs/api/reference/objects#todo" },
+    "widgets": { description: <>{"Live widgets the agent opened, keyed by id."}</>, type: "map<string, Widget>" },
+    "previews": { description: <>{"Previews the agent opened (a web page it serves, a document), keyed by id."}</>, type: "map<string, Preview>" },
+    "parent": { description: <>{"On a sub-agent run, the id of the conversation that started it."}</>, type: "string" },
+    "run": { description: <>{"A sub-agent's run, when the conversation is one."}</>, type: "Run", typeDescriptionLink: "/docs/api/reference/objects#run" },
+    "run.id": { description: '', type: "string", required: true },
+    "run.agent": { description: <>{"The sub-agent's kind."}</>, type: "string" },
+    "run.task": { description: <>{"What it was asked to do."}</>, type: "string" },
+    "run.status": { description: <><code>{"running"}</code>{", "}<code>{"completed"}</code>{", "}<code>{"failed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "string" },
+    "forked_from": { description: <>{"The id of the conversation it was copied from."}</>, type: "string", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "agent": "shop",
+  "context_window": {
+    "available": 28672,
+    "compact_at": 25805,
+    "compactions": 0,
+    "limit": 28672,
+    "max_tokens": 32768,
+    "ratio": 0,
+    "used_tokens": 0,
+    "window_known": true
+  },
+  "created_at": "2026-12-25T06:46:17Z",
+  "forked_from": "conv-ops",
+  "id": "conv-ops-copy",
+  "last_seq": 1,
+  "pending_approvals": [],
+  "status": "idle",
+  "title": ""
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `409` | `subagent_conversation` | This conversation is a sub-agent's run. Write to its parent conversation instead. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/fork" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"before_seq": 42, "title": "Friday night, plan B"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/fork`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"before_seq": 42, "title": "Friday night, plan B"}),
+});
+const data = await res.json();
+```
+
+## What the agent remembers [#getmemory]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/memory" />
+
+The notes the agent wrote itself in this conversation. Empty when the agent hides its work.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The memory.
+
+<TypeTable
+  type={{
+    "entries": { description: <>{"Notes by key."}</>, type: "map<string, string>", required: true },
+    "facts": { description: '', type: "string[]", required: true },
+    "goal": { description: '', type: "string", required: true },
+    "todos": { description: '', type: "Todo[]", typeDescriptionLink: "/docs/api/reference/objects#todo", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "entries": {
+    "city": "Lyon"
+  },
+  "facts": [
+    "Prefers trains"
+  ],
+  "goal": "",
+  "todos": []
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/memory" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/memory`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Read the history [#listmessages]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/messages" />
+
+The messages, oldest first. With `include=parts`, each message also carries its `parts`
+(text, reasoning, tool calls, cards, files) ready to render, and the body carries the
+conversation's fields: one call redraws a whole screen.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "include": { description: '', type: "\"parts\"" },
+    "after": { description: <>{"Only the messages after this message id. Pass "}<code>{"next_cursor"}</code>{" to read the next page."}</>, type: "string" },
+    "limit": { description: <>{"How many items per page, 1 to 100. (min 1, max 100)"}</>, type: "integer" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+One page of messages. With `include=parts`, also the conversation's fields.
+
+<TypeTable
+  type={{
+    "id": { description: <>{"The conversation id. Every later call names it."}</>, type: "string" },
+    "agent": { description: <>{"Id of the agent the conversation talks to."}</>, type: "string" },
+    "status": { description: <><code>{"idle"}</code>{": nothing runs, the user can write. "}<code>{"running"}</code>{": the agent works. "}<code>{"waiting_approval"}</code>{": a card in "}<code>{"pending_approvals"}</code>{" waits for the user. "}<code>{"failed"}</code>{": the last turn ended on an error, described in "}<code>{"last_error"}</code>{". A sub-agent run (with "}<code>{"run"}</code>{") also reads "}<code>{"completed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "\"idle\" | \"running\" | \"waiting_approval\" | \"failed\" | \"completed\" | \"cancelled\"" },
+    "turn_status": { description: <><code>{"interrupted"}</code>{" when the last turn was stopped before its end."}</>, type: "\"interrupted\"" },
+    "title": { description: <>{"Title, set by you or written by the runtime after the first exchange. Empty until then."}</>, type: "string" },
+    "created_at": { description: <>{"When the conversation was opened."}</>, type: "string (date-time)" },
+    "last_seq": { description: <>{"Sequence number of the last event. Pass it as "}<code>{"Last-Event-ID"}</code>{" to follow the conversation from there."}</>, type: "integer" },
+    "mode": { description: <>{"Id of the active mode, among the agent's "}<code>{"modes"}</code>{"."}</>, type: "string" },
+    "reasoning_effort": { description: <>{"Reasoning effort chosen for the conversation."}</>, type: "string" },
+    "model": { description: <>{"Model chosen for the conversation, when one was set."}</>, type: "string" },
+    "workdir": { description: <>{"Local folder the agent works in. Only for local or admin callers."}</>, type: "string" },
+    "git": { description: <>{"The git state of "}<code>{"workdir"}</code>{"."}</>, type: "GitInfo", typeDescriptionLink: "/docs/api/reference/objects#gitinfo" },
+    "git.is_repo": { description: '', type: "boolean", required: true },
+    "git.branch": { description: '', type: "string" },
+    "git.head": { description: <>{"Commit hash."}</>, type: "string" },
+    "git.detached": { description: '', type: "boolean" },
+    "git.root": { description: '', type: "string" },
+    "pending_approvals": { description: <>{"Cards that wait for the user, oldest first. Empty when none."}</>, type: "Approval[]", typeDescriptionLink: "/docs/api/reference/objects#approval" },
+    "last_error": { description: <>{"Why a turn failed."}</>, type: "TurnError", typeDescriptionLink: "/docs/api/reference/objects#turnerror" },
+    "last_error.code": { description: <>{"Stable code, from the "}<a href={"/docs/api/api-your-interface#error-codes-on-the-error-event"}><>{"list of turn errors"}</></a>{"."}</>, type: "string", required: true },
+    "last_error.message": { description: <>{"Plain sentence safe to show to a person."}</>, type: "string", required: true },
+    "last_error.retryable": { description: <>{"Sending the message again can succeed."}</>, type: "boolean", required: true },
+    "last_error.at": { description: '', type: "string (date-time)" },
+    "active_retry": { description: <>{"While the runtime retries a model call that failed."}</>, type: "Retry", typeDescriptionLink: "/docs/api/reference/objects#retry" },
+    "active_retry.attempt": { description: <>{"This retry's number, from 1."}</>, type: "integer", required: true },
+    "active_retry.max": { description: <>{"How many retries the runtime makes before giving up."}</>, type: "integer", required: true },
+    "active_retry.message": { description: <>{"Plain sentence safe to show."}</>, type: "string", required: true },
+    "active_retry.retry_in_ms": { description: <>{"Milliseconds before this retry."}</>, type: "integer", required: true },
+    "active_retry.code": { description: <>{"Error code of the failed call, such as "}<code>{"network_error"}</code>{" or "}<code>{"rate_limited"}</code>{"."}</>, type: "string" },
+    "context_window": { description: <>{"How full the model's context is."}</>, type: "ContextWindow", typeDescriptionLink: "/docs/api/reference/objects#contextwindow" },
+    "context_window.used_tokens": { description: <>{"Tokens the next model call will carry."}</>, type: "integer", required: true },
+    "context_window.max_tokens": { description: <>{"Size of the window. Only when "}<code>{"window_known"}</code>{"."}</>, type: "integer" },
+    "context_window.limit": { description: <>{"The share of the window the conversation may use. Only when "}<code>{"window_known"}</code>{"."}</>, type: "integer" },
+    "context_window.available": { description: <>{"Tokens left before "}<code>{"limit"}</code>{"."}</>, type: "integer" },
+    "context_window.ratio": { description: <><code>{"used_tokens"}</code>{" over "}<code>{"limit"}</code>{" (or "}<code>{"max_tokens"}</code>{"), from 0 to 1."}</>, type: "number" },
+    "context_window.compact_at": { description: <>{"Tokens at which the runtime compacts the conversation."}</>, type: "integer" },
+    "context_window.window_known": { description: <>{"The runtime knows the model's window. When "}<code>{"false"}</code>{", only "}<code>{"used_tokens"}</code>{" and "}<code>{"compactions"}</code>{" mean something."}</>, type: "boolean", required: true },
+    "context_window.compactions": { description: <>{"How many times the conversation was compacted."}</>, type: "integer", required: true },
+    "context_window.compacting": { description: <>{"A compaction runs now."}</>, type: "boolean" },
+    "context_window.breakdown": { description: <>{"What fills the context, by part (system prompt, tools, history...). For dashboards; a chat can ignore it."}</>, type: "object" },
+    "usage": { description: <>{"Tokens spent."}</>, type: "Usage", typeDescriptionLink: "/docs/api/reference/objects#usage" },
+    "usage.input_tokens": { description: '', type: "integer", required: true },
+    "usage.output_tokens": { description: '', type: "integer", required: true },
+    "usage.reasoning_tokens": { description: '', type: "integer" },
+    "usage.cache_read_tokens": { description: <>{"Input tokens read from the model's cache, billed less."}</>, type: "integer" },
+    "usage.llm_calls": { description: <>{"Model calls made."}</>, type: "integer" },
+    "queue": { description: <>{"Messages sent while a turn ran, waiting their turn. Absent when none."}</>, type: "QueueEntry[]", typeDescriptionLink: "/docs/api/reference/objects#queueentry" },
+    "goal": { description: <>{"The goal the agent set itself, when it set one."}</>, type: "string" },
+    "todos": { description: <>{"The agent's task list, in order."}</>, type: "Todo[]", typeDescriptionLink: "/docs/api/reference/objects#todo" },
+    "widgets": { description: <>{"Live widgets the agent opened, keyed by id."}</>, type: "map<string, Widget>" },
+    "previews": { description: <>{"Previews the agent opened (a web page it serves, a document), keyed by id."}</>, type: "map<string, Preview>" },
+    "parent": { description: <>{"On a sub-agent run, the id of the conversation that started it."}</>, type: "string" },
+    "run": { description: <>{"A sub-agent's run, when the conversation is one."}</>, type: "Run", typeDescriptionLink: "/docs/api/reference/objects#run" },
+    "run.id": { description: '', type: "string", required: true },
+    "run.agent": { description: <>{"The sub-agent's kind."}</>, type: "string" },
+    "run.task": { description: <>{"What it was asked to do."}</>, type: "string" },
+    "run.status": { description: <><code>{"running"}</code>{", "}<code>{"completed"}</code>{", "}<code>{"failed"}</code>{" or "}<code>{"cancelled"}</code>{"."}</>, type: "string" },
+    "data": { description: '', type: "Message[]", typeDescriptionLink: "/docs/api/reference/objects#message", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "agent": "shop",
+  "context_window": {
+    "available": 28672,
+    "compact_at": 25805,
+    "compactions": 0,
+    "limit": 28672,
+    "max_tokens": 32768,
+    "ratio": 0,
+    "used_tokens": 0,
+    "window_known": true
+  },
+  "created_at": "2026-12-25T06:46:17Z",
+  "data": [
+    {
+      "attachments": [
+        {
+          "hash": "5b747149b6a8cdc245ce59e9eecf6d869ea8925b7e3abd5906b8abd00e7c5a55",
+          "mime": "application/octet-stream",
+          "size": 21,
+          "name": "invoice.txt"
+        }
+      ],
+      "client_message_id": "cmsg-1",
+      "content": "Please refund this invoice",
+      "created_at": "2026-12-25T06:46:17Z",
+      "id": "4",
+      "parts": [
+        {
+          "text": "Please refund this invoice",
+          "type": "text"
+        },
+        {
+          "hash": "5b747149b6a8cdc245ce59e9eecf6d869ea8925b7e3abd5906b8abd00e7c5a55",
+          "mime": "application/octet-stream",
+          "name": "invoice.txt",
+          "size": 21,
+          "type": "attachment"
+        }
+      ],
+      "role": "user",
+      "seq": 4
+    },
+    {
+      "content": "I found order #42 for 190 EUR. Confirm the refund?",
+      "created_at": "2026-12-25T06:46:17Z",
+      "id": "11",
+      "parts": [
+        {
+          "text": "Invoice matches order #42.",
+          "type": "thinking"
+        },
+        {
+          "ended_at": "2026-12-25T06:46:17Z",
+          "id": "call-1",
+          "input": {
+            "intent": "Looking up invoice #42",
+            "order_id": "42"
+          },
+          "intent": "Looking up invoice #42",
+          "name": "mcp_shop__lookup_order",
+          "output": "{\"output\":\"{\\\"id\\\":\\\"42\\\",\\\"cents\\\":19000}\"}",
+          "result": {
+            "cents": 19000,
+            "id": "42"
+          },
+          "server": "shop",
+          "started_at": "2026-12-25T06:46:17Z",
+          "status": "completed",
+          "tool": "lookup_order",
+          "type": "tool"
+        },
+        {
+          "text": "I found order #42 for 190 EUR. Confirm the refund?",
+          "type": "text"
+        },
+        {
+          "id": "call-2",
+          "input": {
+            "order_id": "42"
+          },
+          "name": "mcp_shop.refund_order",
+          "server": "shop",
+          "started_at": "2026-12-25T06:46:17Z",
+          "status": "cancelled",
+          "tool": "refund_order",
+          "type": "tool"
+        },
+        {
+          "action": "mcp_shop.refund_order",
+          "call_id": "call-2",
+          "card": "Refund order #42 (190.00 EUR)",
+          "created_at": "2026-12-25T06:46:17Z",
+          "guard": {
+            "rule": "refund_guard"
+          },
+          "id": "ap-42",
+          "kind": "tool_call",
+          "params": {
+            "order_id": "42"
+          },
+          "reason": "Refunds an order.",
+          "server": "shop",
+          "status": "pending",
+          "tool": "refund_order",
+          "type": "approval"
+        }
+      ],
+      "role": "assistant",
+      "seq": 11
+    }
+  ],
+  "goal": "Process refund #42",
+  "id": "conv-parts-01",
+  "last_seq": 13,
+  "next_cursor": null,
+  "pending_approvals": [
+    {
+      "id": "ap-42",
+      "kind": "tool_call",
+      "action": "mcp_shop.refund_order",
+      "tool": "refund_order",
+      "server": "shop",
+      "call_id": "call-2",
+      "params": {
+        "order_id": "42"
+      },
+      "card": "Refund order #42 (190.00 EUR)",
+      "reason": "Refunds an order.",
+      "guard": {
+        "rule": "refund_guard"
+      },
+      "created_at": "2026-12-25T06:46:17Z",
+      "turn_ended": true
+    }
+  ],
+  "status": "waiting_approval",
+  "title": "Order review",
+  "todos": [
+    {
+      "id": "td-1",
+      "status": "done",
+      "title": "Verify order"
+    }
+  ]
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/messages" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/messages`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Send a message [#sendmessage]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/messages" />
+
+The agent answers it. While a turn runs, the message waits in the queue (`message.queued`),
+unless `mid_turn_mode` says otherwise. `stream` and `wait` work as on creation.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+    "Idempotency-Key": { description: <>{"Idempotency key replaying the original response for 24 hours on retries. (min length 1, max length 255)"}</>, type: "string" },
+    "X-Trace-Id": { description: <>{"Caller trace identifier echoed on responses and errors. (min length 1, max length 64)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+A [SendMessageRequest](/docs/api/reference/objects#sendmessagerequest) object.
+
+<TypeTable
+  type={{
+    "message": { description: <>{"The text. Required unless "}<code>{"attachments"}</code>{" is given. (max length 100000)"}</>, type: "string" },
+    "content": { description: <>{"Former name of "}<code>{"message"}</code>{", still read."}</>, type: "string" },
+    "attachments": { description: <>{"Files uploaded with "}<code>{"POST /v1/files"}</code>{", at most 10. (max items 10)"}</>, type: "AttachmentRef[]", typeDescriptionLink: "/docs/api/reference/objects#attachmentref" },
+    "client_message_id": { description: <>{"Your id for the message. The same id sent again is not a second message."}</>, type: "string" },
+    "mid_turn_mode": { description: <>{"While a turn runs. "}<code>{"queue"}</code>{" (default): the message waits for the turn to end. "}<code>{"inject"}</code>{": the running turn reads it at its next step. "}<code>{"answer"}</code>{": it answers the card that waits, files included."}</>, type: "\"queue\" | \"inject\" | \"answer\"" },
+    "supersede_approvals": { description: <>{"Decline the cards that wait, then start the new turn."}</>, type: "boolean" },
+    "keep_approvals": { description: <>{"The message answers no card and closes none ("}<code>{"409 answer_pending"}</code>{" while a turn waits on one). Not with "}<code>{"supersede_approvals"}</code>{"."}</>, type: "boolean" },
+    "mode": { description: <>{"Switch to this mode from "}<code>{"interface.modes"}</code>{" for this turn. (max length 64)"}</>, type: "string" },
+    "skill": { description: <>{"A skill of the agent to use on this turn, by its name. (max length 128)"}</>, type: "string" },
+    "context": { description: <>{"A JSON object of at most 16 KB the agent sees on this turn, also passed to the MCP tools that set "}<code>{"forward_context"}</code>{". It informs the agent and grants nothing."}</>, type: "object" },
+    "client": { description: <>{"Which interface is connected."}</>, type: "ClientInfo", typeDescriptionLink: "/docs/api/reference/objects#clientinfo" },
+    "client.surface": { description: '', type: "\"web\" | \"desktop\" | \"terminal\" | \"mobile\" | \"api\"" },
+    "client.tools": { description: <>{"Names of the client tools this interface can run now."}</>, type: "string[]" },
+    "focus": { description: <>{"Narrows the tools and skills of the turn."}</>, type: "Focus", typeDescriptionLink: "/docs/api/reference/objects#focus" },
+    "focus.required": { description: <>{"On an agent that chooses its tools by focus, tools the model gets on this turn whatever its budget."}</>, type: "string[]" },
+    "focus.preferred": { description: <>{"On such an agent, tools the model also gets on this turn, as long as they fit its budget."}</>, type: "string[]" },
+    "focus.skills": { description: <>{"Skills of the agent whose instructions the turn loads. A name the agent does not have is left out."}</>, type: "string[]" },
+    "wait": { description: <>{"0 to 100 seconds to wait for the turn to end before answering. "}<code>{"0"}</code>{", the default, answers at once with "}<code>{"status"}</code>{" "}<code>{"running"}</code>{". Not with "}<code>{"stream"}</code>{". (min 0, max 100)"}</>, type: "integer" },
+    "stream": { description: <>{"Answer with the turn's events as "}<code>{"text/event-stream"}</code>{", "}<code>{"conversation"}</code>{" first, until "}<code>{"turn.ended"}</code>{" or a card that waits for the user. Not with "}<code>{"wait"}</code>{"."}</>, type: "boolean" },
+    "agents": { description: <><code>{"all"}</code>{", with "}<code>{"stream"}</code>{", also sends the events of the sub-agents the turn starts."}</>, type: "\"all\"" },
+  }}
+/>
+
+### Response `200`
+
+The message, and the turn's outcome when `wait` was set.
+
+A [Turn](/docs/api/reference/objects#turn) object.
+
+```json title="Example"
+{
+  "conversation": "conv-coder-local",
+  "message": {
+    "client_message_id": "f5d3954b-5959-441a-8557-931b9546bb2a",
+    "id": "2",
+    "queued": false,
+    "role": "user"
+  },
+  "status": "running"
+}
+```
+
+`text/event-stream`: With `stream`, the events of the turn, `conversation` first.
+
+Each frame is `event: <name>` and `data: <JSON>`. The names and their fields are on [Events](/docs/api/reference/events).
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `subagent_conversation` | This conversation is a sub-agent's run. Write to its parent conversation instead. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+| `503` | `files_unavailable` | File storage is not available on this runtime. |
+| `503` | `restarting` | The runtime is restarting. Retry after `retry_after_seconds`. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/messages" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"message": "And open the bar at 20:30", "client_message_id": "msg_01JFQ8", "wait": 30}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/messages`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"message": "And open the bar at 20:30", "client_message_id": "msg_01JFQ8", "wait": 30}),
+});
+const data = await res.json();
+```
+
+## List pinned messages [#listpins]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/pins" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The pins.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "object[]", required: true },
+    "data[].message_id": { description: '', type: "string", required: true },
+    "data[].text": { description: '', type: "string", required: true },
+    "data[].author": { description: '', type: "string", required: true },
+    "data[].message_ts": { description: '', type: "string", required: true },
+    "data[].pinned_at": { description: '', type: "string (date-time)", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "message_id": "7",
+      "text": "Order #42",
+      "author": "",
+      "message_ts": "",
+      "pinned_at": "2026-12-25T06:46:17Z"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/pins" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/pins`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Pin or unpin a message [#pinmessage]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/pins" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "message_id": { description: <>{"(min length 1, max length 64)"}</>, type: "string", required: true },
+    "pinned": { description: <><code>{"false"}</code>{" unpins it."}</>, type: "boolean" },
+    "text": { description: <>{"Text to show for the pin, cut at 2000 characters."}</>, type: "string" },
+    "author": { description: '', type: "string" },
+    "message_ts": { description: <>{"When the message was written, as you show it."}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+Done.
+
+<TypeTable
+  type={{
+    "message_id": { description: '', type: "string", required: true },
+    "pinned": { description: '', type: "boolean", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "message_id": "7",
+  "pinned": true
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/pins" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"message_id": "42", "pinned": true, "text": "Doors open at 21:00."}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/pins`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"message_id": "42", "pinned": true, "text": "Doors open at 21:00."}),
+});
+const data = await res.json();
+```
+
+## List queued messages [#listqueue]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/queue" />
+
+Messages sent while a turn ran, in the order they will run.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The queue.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "QueueEntry[]", typeDescriptionLink: "/docs/api/reference/objects#queueentry", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "created_at": "2026-12-25T06:46:17Z",
+      "id": "q-1",
+      "message": "and the return?",
+      "position": 1,
+      "status": "queued"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/queue" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/queue`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Cancel a queued message [#deletequeueentry]
+
+<Endpoint method="DELETE" path="/v1/conversations/{conversation}/queue/{entry}" />
+
+The message never runs.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+    "entry": { description: <>{"The entry's "}<code>{"id"}</code>{", or "}<code>{"queue_id"}</code>{" from the send answer."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+Cancelled.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "deleted": { description: '', type: "true", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "deleted": true,
+  "id": "q-1"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/conversations/{conversation}/queue/{entry}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/queue/${entry}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## List background tasks [#listtasks]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/tasks" />
+
+Commands the agent started in the background. Empty when the agent hides its work.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The tasks.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "object[]", required: true },
+    "data[].id": { description: '', type: "string", required: true },
+    "data[].status": { description: <><code>{"running"}</code>{" while it runs; "}<code>{"interrupted"}</code>{" when the daemon restarted during it; otherwise the state the tool reported."}</>, type: "string", required: true },
+    "data[].tool": { description: '', type: "string" },
+    "data[].label": { description: '', type: "string" },
+    "data[].error": { description: '', type: "string" },
+    "data[].duration_ms": { description: '', type: "integer" },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "id": "task-1",
+      "label": "npm test",
+      "status": "running",
+      "tool": "bash"
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/tasks" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/tasks`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Stop a background task [#canceltask]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/tasks/{task}/cancel" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+    "task": { description: '', type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+Stopped.
+
+<TypeTable
+  type={{
+    "id": { description: '', type: "string", required: true },
+    "cancelled": { description: '', type: "true", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "cancelled": true,
+  "id": "task-1"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/tasks/{task}/cancel" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/tasks/${task}/cancel`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Talk to the agent [#openvoice]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/voice" />
+
+Opens a voice room for this conversation and gives what a LiveKit client needs to join it.
+`503 voice_rooms_unavailable` when the server was built without voice rooms.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The room.
+
+<TypeTable
+  type={{
+    "url": { description: <>{"The LiveKit server to connect to."}</>, type: "string", required: true },
+    "token": { description: <>{"The user's token for the room."}</>, type: "string", required: true },
+    "room": { description: '', type: "string", required: true },
+    "agent": { description: <>{"The agent's identity in the room."}</>, type: "string", required: true },
+    "topic": { description: <>{"The data topic the agent's events travel on."}</>, type: "string", required: true },
+    "expires_in": { description: <>{"Seconds the token stays valid."}</>, type: "integer", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "agent": "agent",
+  "expires_in": 600,
+  "room": "conv-ops",
+  "token": "room-token",
+  "topic": "events",
+  "url": "wss://voice.example.com"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `409` | `subagent_conversation` | This conversation is a sub-agent's run. Write to its parent conversation instead. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/voice" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/voice`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```

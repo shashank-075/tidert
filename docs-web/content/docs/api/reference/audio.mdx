@@ -1,0 +1,86 @@
+---
+title: Audio
+description: Turn speech into text.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## Turn speech into text [#transcribeaudio]
+
+<Endpoint method="POST" path="/v1/audio/transcriptions" />
+
+Send the audio as the multipart field `file` (or `audio`), or as the raw bytes with an audio
+`Content-Type` such as `audio/webm`. 25 MB at most. `503 transcription_unavailable` when the
+server has no transcription.
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "name": { description: <>{"With raw bytes, a file name."}</>, type: "string" },
+    "language": { description: <>{"With raw bytes, the language spoken, such as "}<code>{"fr"}</code>{"."}</>, type: "string" },
+    "agent": { description: <>{"With raw bytes, the agent the speech is for; its settings choose the model."}</>, type: "string" },
+  }}
+/>
+
+### Request body (multipart/form-data)
+
+<TypeTable
+  type={{
+    "file": { description: '', type: "binary" },
+    "audio": { description: <>{"The same as "}<code>{"file"}</code>{"."}</>, type: "binary" },
+    "language": { description: '', type: "string" },
+    "agent": { description: '', type: "string" },
+  }}
+/>
+
+### Request body (audio/*)
+
+The raw bytes.
+
+### Response `200`
+
+The text.
+
+<TypeTable
+  type={{
+    "text": { description: '', type: "string", required: true },
+    "language": { description: <>{"The language that was given."}</>, type: "string" },
+  }}
+/>
+
+```json title="Example"
+{
+  "language": "fr",
+  "text": "bonjour"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `413` | `audio_too_large` | The audio is larger than 25 MB. |
+| `413` | `invalid_multipart` | The multipart upload is invalid or larger than 25 MB. |
+| `415` | `unsupported_media_type` | Send the audio as the multipart field `file`, or as raw bytes with an audio `Content-Type` such as `audio/webm`. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `503` | `transcription_unavailable` | Speech to text is not available on this runtime. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/audio/transcriptions" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: multipart/form-data" \
+  --data-binary @file
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/audio/transcriptions`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```

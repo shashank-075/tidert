@@ -37,6 +37,13 @@ func v1RecordSample(t *testing.T, method, path string, status int, contentType s
 	v1SamplesMu.Lock()
 	defer v1SamplesMu.Unlock()
 	v1Samples = append(v1Samples, v1Sample{method: method, path: path, test: t.Name(), status: status, request: request, response: response, contentType: contentType})
+	if out := os.Getenv("TIDERT_V1_SAMPLES"); out != "" {
+		line, _ := json.Marshal(map[string]any{"method": method, "path": path, "status": status, "content_type": contentType, "request": string(request), "response": string(response)})
+		if f, err := os.OpenFile(out, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+			_, _ = f.Write(append(line, '\n'))
+			_ = f.Close()
+		}
+	}
 }
 
 func TestMain(m *testing.M) {
@@ -171,6 +178,7 @@ func v1CheckSamples() []string {
 		}
 		return s.Validate(v)
 	}
+	declared, common, relays := v1SpecErrorCodes(), v1SpecCommonErrors(), v1SpecRelays()
 	seen := map[string]bool{}
 	var problems []string
 	report := func(key, msg string) {
@@ -180,6 +188,29 @@ func v1CheckSamples() []string {
 		}
 	}
 	for _, s := range samples {
+		if strings.HasPrefix(s.path, "/v1/") && strings.Contains(s.contentType, "text/event-stream") {
+			for _, frame := range strings.Split(string(s.response), "\n\n") {
+				kind, data := "", ""
+				for _, line := range strings.Split(frame, "\n") {
+					if v, ok := strings.CutPrefix(line, "event: "); ok {
+						kind = v
+					} else if v, ok := strings.CutPrefix(line, "data: "); ok {
+						data = v
+					}
+				}
+				if kind == "" {
+					continue
+				}
+				if _, ok := v1Dig(doc, "components", "x-events", kind); !ok {
+					report("event "+kind, fmt.Sprintf("%s %s sent the event %s in %s, which components.x-events does not describe", s.method, s.path, kind, s.test))
+					continue
+				}
+				if err := validate(v1Pointer("components", "x-events", kind), []byte(data)); err != nil {
+					report("event "+kind+" "+oneLine(err), fmt.Sprintf("the event %s sent by %s %s in %s does not fit its schema: %s\n    data: %s", kind, s.method, s.path, s.test, oneLine(err), clip([]byte(data))))
+				}
+			}
+			continue
+		}
 		if !strings.HasPrefix(s.path, "/v1/") || !strings.Contains(s.contentType, "application/json") {
 			continue
 		}
@@ -200,6 +231,17 @@ func v1CheckSamples() []string {
 		}
 		if err := validate(v1Pointer("paths", op.template, op.method, "responses", status, "content", "application/json", "schema"), s.response); err != nil {
 			report(name+" "+status, fmt.Sprintf("%s answered %d in %s, and the body does not fit its schema: %s\n    body: %s", name, s.status, s.test, oneLine(err), clip(s.response)))
+		}
+		if s.status >= 400 {
+			var e struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			key := v1RouteKey(name)
+			if json.Unmarshal(s.response, &e) == nil && e.Error.Code != "" && !relays[key] && !declared[key][strconv.Itoa(s.status)][e.Error.Code] && !common[strconv.Itoa(s.status)][e.Error.Code] {
+				report(name+" "+strconv.Itoa(s.status)+" "+e.Error.Code, fmt.Sprintf("%s answered %d %s in %s, a code its description does not name for this status", name, s.status, e.Error.Code, s.test))
+			}
 		}
 		if s.status >= 300 || len(bytes.TrimSpace(s.request)) == 0 {
 			continue

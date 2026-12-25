@@ -1,0 +1,133 @@
+---
+title: Files
+description: Upload a file once and attach it to any message.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## Upload a file [#uploadfile]
+
+<Endpoint method="POST" path="/v1/files" />
+
+Stores a file of up to 32 MB, to attach to a message by its `hash`. Send it as
+`multipart/form-data` in the field `file`, or as the raw body with its own `Content-Type`
+and its name in `?name=`.
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "name": { description: <>{"The file's name, when the body is the raw file."}</>, type: "string" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body (multipart/form-data)
+
+<TypeTable
+  type={{
+    "file": { description: '', type: "binary", required: true },
+  }}
+/>
+
+### Request body (application/octet-stream)
+
+The raw bytes.
+
+### Response `201`
+
+The stored file. Send it in `attachments`.
+
+A [Attachment](/docs/api/reference/objects#attachment) object.
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `413` | `file_refused` | The file is empty or larger than 32 MB. |
+| `503` | `files_unavailable` | File storage is not available on this runtime. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/files" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: multipart/form-data" \
+  --data-binary @file
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/files`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Download a file [#downloadfile]
+
+<Endpoint method="GET" path="/v1/files/{hash}" />
+
+A file of a conversation: one the user sent or one the agent gave. Name the conversation
+that holds it, or pass a `grant` from a link the agent shared.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "hash": { description: '', type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation that holds the file. Required without "}<code>{"grant"}</code>{"."}</>, type: "string" },
+    "grant": { description: <>{"A grant from a shared link, which opens this file alone until it ends."}</>, type: "string" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The file, with its own `Content-Type`.
+
+`application/octet-stream`: the raw content.
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `file_not_found` | No file with this hash or path here, or the file is no longer kept, or the link has ended. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/files/{hash}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/files/${hash}`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+```

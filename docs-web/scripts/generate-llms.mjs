@@ -105,7 +105,10 @@ writeFileSync(join(OUT, "llms.txt"), idx, "utf-8");
 
 let full = `# ${SITE_TITLE} documentation\n\n${SITE_BLURB}\n\n> Full text of every documentation page, for LLM context.\n\n`;
 for (const p of pages) {
-  full += `\n\n${"=".repeat(72)}\n# ${p.title}\nSource: ${p.url}\n${"=".repeat(72)}\n\n${p.body.trim()}\n`;
+  const body = p.body.includes("{/* Generated from runtime/internal/transport/server/openapi/v1.yaml")
+    ? `This page is generated from the API's OpenAPI description. Read that description instead: ${SITE}/docs/api/api-index#machine-readable-endpoints-for-coding-agents, or GET /v1/openapi.json on any runtime.`
+    : p.body.trim();
+  full += `\n\n${"=".repeat(72)}\n# ${p.title}\nSource: ${p.url}\n${"=".repeat(72)}\n\n${body}\n`;
 }
 writeFileSync(join(OUT, "llms-full.txt"), full, "utf-8");
 

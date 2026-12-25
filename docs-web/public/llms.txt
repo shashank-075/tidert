@@ -15,6 +15,24 @@
 - [Developer API](https://tidert.dev/docs/api/api-index): Connect Web, Desktop, or Terminal interfaces and backend services to TideRT over HTTP, JSON, and Server-Sent Events without an SDK.
 - [Users and plans](https://tidert.dev/docs/api/api-users): Manage end users, mint scoped client tokens for Web, Desktop, and Terminal apps, attach verified claims, and enforce plans and quotas.
 - [Plug in your interface](https://tidert.dev/docs/api/api-your-interface): Wire a Web, Desktop, or Terminal interface to TideRT in under 5 minutes using standard fetch and Server-Sent Events with no SDK and no mirror database.
+- [API reference](https://tidert.dev/docs/api/reference): Every /v1 route, what it takes and what it answers.
+- [Agents](https://tidert.dev/docs/api/reference/agents): Find agents, read what their interface needs, and call them in one shot.
+- [Stream of every conversation](https://tidert.dev/docs/api/reference/all-conversations-stream): Follow all the conversations of a user, or of the project, on one stream.
+- [Audio](https://tidert.dev/docs/api/reference/audio): Turn speech into text.
+- [Channels](https://tidert.dev/docs/api/reference/channels): Link the people who write on a messaging platform to your users, and reach them there.
+- [Connectors](https://tidert.dev/docs/api/reference/connectors): The services each user connects with their own account.
+- [Conversation files](https://tidert.dev/docs/api/reference/conversation-files): Read, write and review the files of a conversation's workspace.
+- [Conversations](https://tidert.dev/docs/api/reference/conversations): Open a conversation, send messages, answer what the agent asks, and follow it.
+- [Errors](https://tidert.dev/docs/api/reference/errors): Every error code of /v1, what it means and which routes send it.
+- [Events](https://tidert.dev/docs/api/reference/events): Every event of the /v1 streams and its fields.
+- [Files](https://tidert.dev/docs/api/reference/files): Upload a file once and attach it to any message.
+- [Knowledge](https://tidert.dev/docs/api/reference/knowledge): Knowledge bases, their documents and search.
+- [Objects](https://tidert.dev/docs/api/reference/objects): Every object the API sends or takes, field by field.
+- [Machine-readable reference](https://tidert.dev/docs/api/reference/reference-files): This reference as OpenAPI, and short guides for coding assistants.
+- [Replay](https://tidert.dev/docs/api/reference/replay): Run a recorded conversation again, with its tools answering from the recording.
+- [Skills and saved prompts](https://tidert.dev/docs/api/reference/skills-and-snippets): What each user teaches an agent, and the prompts they keep.
+- [Users and plans](https://tidert.dev/docs/api/reference/users-and-plans): Your users, their client tokens, their plans and their usage.
+- [Workspace](https://tidert.dev/docs/api/reference/workspace): On a self-hosted runtime, the folders users choose.
 
 ## Model gateway
 

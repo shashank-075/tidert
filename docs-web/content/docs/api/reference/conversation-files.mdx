@@ -1,0 +1,722 @@
+---
+title: Conversation files
+description: Read, write and review the files of a conversation's workspace.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## List the files of a conversation [#listconversationfiles]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/files" />
+
+The files in the conversation's workspace, whose path contains `q`. `data` and `files` hold the same list.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "q": { description: <>{"(max length 200)"}</>, type: "string" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The files.
+
+<TypeTable
+  type={{
+    "conversation": { description: '', type: "string", required: true },
+    "data": { description: '', type: "WorkspaceFile[]", typeDescriptionLink: "/docs/api/reference/objects#workspacefile", required: true },
+    "files": { description: <>{"The same list as "}<code>{"data"}</code>{", kept for older clients."}</>, type: "WorkspaceFile[]", typeDescriptionLink: "/docs/api/reference/objects#workspacefile", required: true },
+    "truncated": { description: <>{"More files match than the list holds."}</>, type: "boolean", required: true },
+    "next_cursor": { description: <>{"Pass it back to read the next page. "}<code>{"null"}</code>{" on the last page."}</>, type: "NextCursor", typeDescriptionLink: "/docs/api/reference/objects#nextcursor", required: true },
+    "git": { description: <>{"The Git repository the folder is in."}</>, type: "WorkspaceGit", typeDescriptionLink: "/docs/api/reference/objects#workspacegit" },
+    "git.is_repo": { description: '', type: "boolean", required: true },
+    "git.branch": { description: '', type: "string" },
+    "git.head": { description: <>{"The commit checked out."}</>, type: "string" },
+    "git.detached": { description: '', type: "boolean" },
+    "git.root": { description: <>{"The repository's top folder."}</>, type: "string" },
+  }}
+/>
+
+```json title="Example"
+{
+  "conversation": "conv-parts-01",
+  "data": [
+    {
+      "path": "notes/summary.md",
+      "size": 23,
+      "type": "text/markdown",
+      "modified_at": "2026-12-25T06:46:17Z"
+    }
+  ],
+  "files": [
+    {
+      "path": "notes/summary.md",
+      "size": 23,
+      "type": "text/markdown",
+      "modified_at": "2026-12-25T06:46:17Z"
+    }
+  ],
+  "next_cursor": null,
+  "truncated": false
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/files" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/files`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Read a text file [#readconversationfile]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/files/content" />
+
+`404 file_not_found`, `413 file_too_large` above 200 KB and `415 binary_file` for a file that
+is not UTF-8 text: for those, ask for a download link with `POST .../files/link`.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "path": { description: <>{"The file, relative to the conversation's workspace."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The file.
+
+<TypeTable
+  type={{
+    "path": { description: '', type: "string", required: true },
+    "size": { description: '', type: "integer", required: true },
+    "type": { description: '', type: "string", required: true },
+    "content": { description: '', type: "string", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "content": "# Refund Summary\nReady.",
+  "path": "notes/final.md",
+  "size": 23,
+  "type": "text/markdown"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `404` | `file_not_found` | No file with this hash or path here, or the file is no longer kept, or the link has ended. |
+| `413` | `file_too_large` | The file is larger than 200 KB, the most this route reads or writes. Ask for a download link instead. |
+| `415` | `binary_file` | The file is not UTF-8 text. Ask for a download link with `POST .../files/link`. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/files/content" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/files/content`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Write a file [#writeconversationfile]
+
+<Endpoint method="PUT" path="/v1/conversations/{conversation}/files/content" />
+
+Creates the file (`201`) or replaces it (`200`), with its folders. Send `{"content": "..."}`
+as JSON, or the bytes themselves with any other `Content-Type`. 200 KB at most. The change
+shows in `GET .../files/diff` like the agent's own. `422 no_workspace` for a conversation
+without a workspace.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "path": { description: <>{"The file, relative to the conversation's workspace."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body (application/json)
+
+<TypeTable
+  type={{
+    "content": { description: <>{"(max length 204800)"}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body (application/octet-stream)
+
+The raw bytes.
+
+### Response `200`
+
+Replaced.
+
+A [WorkspaceFile](/docs/api/reference/objects#workspacefile) object.
+
+### Response `201`
+
+Created.
+
+A [WorkspaceFile](/docs/api/reference/objects#workspacefile) object.
+
+```json title="Example"
+{
+  "modified_at": "2026-12-25T06:46:17Z",
+  "path": "notes/summary.md",
+  "size": 23,
+  "type": "text/markdown"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `409` | `subagent_conversation` | This conversation is a sub-agent's run. Write to its parent conversation instead. |
+| `413` | `file_too_large` | The file is larger than 200 KB, the most this route reads or writes. Ask for a download link instead. |
+| `422` | `no_workspace` | This conversation has no workspace. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X PUT "https://agents.example.com/v1/conversations/{conversation}/files/content" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"content": "# Notes"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/files/content`, {
+  method: "PUT",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"content": "# Notes"}),
+});
+const data = await res.json();
+```
+
+## What changed in the files [#conversationfilesdiff]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/files/diff" />
+
+Without `path`: every changed file, with the change still waiting for review in `diff`, and
+all those diffs together in the top `diff`. With `path`: that file's change.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "path": { description: <>{"One file, relative to the workspace."}</>, type: "string" },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The changes.
+
+One of: [FileChanges](/docs/api/reference/objects#filechanges)
+
+One of: [FileDiff](/docs/api/reference/objects#filediff)
+
+```json title="Example"
+{
+  "count": 1,
+  "data": [
+    {
+      "additions": 1,
+      "deletions": 1,
+      "diff": "diff --git a/src/token.mjs b/src/token.mjs\n@@ -1 +1 @@\n-export const active = 1\n+export const active = 2\n",
+      "path": "src/token.mjs",
+      "status": "modified",
+      "validation": "pending"
+    }
+  ],
+  "diff": "diff --git a/src/token.mjs b/src/token.mjs\n@@ -1 +1 @@\n-export const active = 1\n+export const active = 2",
+  "files": [
+    {
+      "additions": 1,
+      "deletions": 1,
+      "diff": "diff --git a/src/token.mjs b/src/token.mjs\n@@ -1 +1 @@\n-export const active = 1\n+export const active = 2\n",
+      "path": "src/token.mjs",
+      "status": "modified",
+      "validation": "pending"
+    }
+  ],
+  "next_cursor": null,
+  "total_deletions_pending": 1,
+  "total_insertions_pending": 1
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/files/diff" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/files/diff`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## A file's approved versions [#conversationfilehistory]
+
+<Endpoint method="GET" path="/v1/conversations/{conversation}/files/history" />
+
+Each approval made a revision. `revert` in `POST .../files/review` brings one back.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "path": { description: <>{"The file, relative to the conversation's workspace."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+The revisions, oldest first.
+
+<TypeTable
+  type={{
+    "path": { description: '', type: "string", required: true },
+    "data": { description: '', type: "object[]", required: true },
+    "data[].revision": { description: <>{"Counted from 1."}</>, type: "integer", required: true },
+    "data[].message": { description: '', type: "string", required: true },
+    "data[].additions": { description: '', type: "integer", required: true },
+    "data[].deletions": { description: '', type: "integer", required: true },
+    "data[].approved_at": { description: '', type: "string (date-time)" },
+    "data[].size": { description: '', type: "integer" },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "additions": 1,
+      "approved_at": "2026-12-25T06:47:35Z",
+      "deletions": 0,
+      "message": "baseline: workspace start",
+      "revision": 1,
+      "size": 10
+    },
+    {
+      "additions": 1,
+      "approved_at": "2026-12-25T06:47:35Z",
+      "deletions": 1,
+      "message": "Approve all changes",
+      "revision": 2,
+      "size": 10
+    },
+    {
+      "additions": 1,
+      "approved_at": "2026-12-25T06:47:35Z",
+      "deletions": 1,
+      "message": "Approve all changes",
+      "revision": 3,
+      "size": 10
+    }
+  ],
+  "path": "src/app.ts"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+| `422` | `workspace_review_failed` | The review could not be applied. `message` says why. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/conversations/{conversation}/files/history" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/files/history`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Get a download link [#conversationfilelink]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/files/link" />
+
+A link anyone can open, for a while, to download the file. Works for any file, binary or large.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "path": { description: '', type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+The link.
+
+<TypeTable
+  type={{
+    "path": { description: '', type: "string", required: true },
+    "size": { description: '', type: "integer", required: true },
+    "type": { description: '', type: "string", required: true },
+    "url": { description: <>{"A path on this runtime, signed, that downloads the file without a key. Put the runtime's address before it."}</>, type: "string", required: true },
+    "expires_in": { description: <>{"Seconds the link works."}</>, type: "integer", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "expires_in": 300,
+  "path": "report.pdf",
+  "size": 8,
+  "type": "application/pdf",
+  "url": "/api/apps/shop/sessions/conv-file-link/workspace/download/report.pdf?exp=1798181477&sig=409264368e91b131a196c7328c0baa2c37c54614fc9caff89b46f22389fcea63"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `404` | `file_not_found` | No file with this hash or path here, or the file is no longer kept, or the link has ended. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/files/link" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"path": "report.pdf"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/files/link`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"path": "report.pdf"}),
+});
+const data = await res.json();
+```
+
+## Delete or move a file [#conversationfileop]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/files/ops" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "op": { description: '', type: "\"delete\" | \"move\"", required: true },
+    "path": { description: <>{"Relative to the workspace."}</>, type: "string", required: true },
+    "to": { description: <>{"With "}<code>{"move"}</code>{", where to, relative to the workspace."}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+Done.
+
+<TypeTable
+  type={{
+    "op": { description: '', type: "\"delete\" | \"move\"", required: true },
+    "path": { description: '', type: "string", required: true },
+    "to": { description: <>{"With "}<code>{"move"}</code>{"."}</>, type: "string" },
+    "deleted": { description: <>{"With "}<code>{"delete"}</code>{"."}</>, type: "true" },
+  }}
+/>
+
+```json title="Example"
+{
+  "op": "move",
+  "path": "notes/summary.md",
+  "to": "notes/final.md"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `404` | `file_not_found` | No file with this hash or path here, or the file is no longer kept, or the link has ended. |
+| `409` | `subagent_conversation` | This conversation is a sub-agent's run. Write to its parent conversation instead. |
+| `422` | `no_workspace` | This conversation has no workspace. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/files/ops" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"op": "move", "path": "draft.md", "to": "docs/final.md"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/files/ops`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"op": "move", "path": "draft.md", "to": "docs/final.md"}),
+});
+const data = await res.json();
+```
+
+## Approve, reject, commit or revert changes [#reviewconversationfiles]
+
+<Endpoint method="POST" path="/v1/conversations/{conversation}/files/review" />
+
+- `approve` (or `accept`): keeps the changes of `paths`, every pending change when empty. Answers `approved` (a count, or `all`) and the `sha` of the commit, absent when there was nothing to approve.
+- `reject`: undoes the changes of `paths`, or of every file with `all: true`. Answers `rejected`, a count.
+- `commit`: records `paths` (all when empty) with `message`. Answers the `sha`.
+- `revert`: brings `path` back to its `revision`. Answers `reverted`, the revision.
+
+`422 workspace_review_failed` with the reason when the workspace refuses.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "conversation": { description: <>{"The conversation id."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "action": { description: '', type: "\"approve\" | \"accept\" | \"reject\" | \"commit\" | \"revert\"", required: true },
+    "path": { description: <>{"One file; added to "}<code>{"paths"}</code>{". The one file of "}<code>{"revert"}</code>{"."}</>, type: "string" },
+    "paths": { description: '', type: "string[]" },
+    "message": { description: <>{"The commit message for "}<code>{"approve"}</code>{" and "}<code>{"commit"}</code>{"."}</>, type: "string" },
+    "revision": { description: <>{"With "}<code>{"revert"}</code>{". (min 1)"}</>, type: "integer" },
+    "all": { description: <>{"With "}<code>{"reject"}</code>{" and no "}<code>{"paths"}</code>{", undo every pending change."}</>, type: "boolean" },
+  }}
+/>
+
+### Response `200`
+
+Done.
+
+<TypeTable
+  type={{
+    "approved": { description: '', type: "integer | \"all\"" },
+    "rejected": { description: '', type: "integer" },
+    "reverted": { description: '', type: "integer" },
+    "sha": { description: '', type: "string" },
+  }}
+/>
+
+```json title="Example"
+{
+  "approved": "all",
+  "sha": "6e719a1f886595f457db4f59beeacf48524dc805"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `conversation_not_found` | No conversation with this id is reachable with this key. |
+| `409` | `subagent_conversation` | This conversation is a sub-agent's run. Write to its parent conversation instead. |
+| `422` | `no_workspace` | This conversation has no workspace. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+| `422` | `workspace_review_failed` | The review could not be applied. `message` says why. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/conversations/{conversation}/files/review" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"action": "approve", "paths": ["src/app.ts"]}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/conversations/${conversation}/files/review`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"action": "approve", "paths": ["src/app.ts"]}),
+});
+const data = await res.json();
+```

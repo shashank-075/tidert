@@ -1,0 +1,542 @@
+---
+title: Channels
+description: Link the people who write on a messaging platform to your users, and reach them there.
+---
+
+{/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
+
+## Create a code that links whoever sends it [#createchannellinkcode]
+
+<Endpoint method="POST" path="/v1/channels/{channel}/link-codes" />
+
+Use it when you do not know the sender's id. The first person to send the code on the channel is linked to `user`; it works once.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "user": { description: '', type: "string", required: true },
+    "ttl": { description: <>{"Seconds the code lasts. 900 when absent or "}<code>{"0"}</code>{". (min 0, max 86400)"}</>, type: "integer" },
+    "context": { description: <>{"The link's context, up to 16 KB of JSON."}</>, type: "object" },
+  }}
+/>
+
+### Response `200`
+
+The code.
+
+<TypeTable
+  type={{
+    "code": { description: '', type: "string", required: true },
+    "expires_in": { description: <>{"Seconds."}</>, type: "integer", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "code": "LINK-4821",
+  "expires_in": 900
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `404` | `link_not_found` | This sender is not linked to a user. |
+| `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/channels/{channel}/link-codes" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"user": "u_123", "ttl": 3600}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/link-codes`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"user": "u_123", "ttl": 3600}),
+});
+const data = await res.json();
+```
+
+## List the senders linked to your users [#listchannellinks]
+
+<Endpoint method="GET" path="/v1/channels/{channel}/links" />
+
+In the order of the senders. Experimental, behind the `channel_plugins` feature gate.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Only this user's senders."}</>, type: "string" },
+    "limit": { description: <>{"(min 1, max 100)"}</>, type: "integer", default: "50" },
+    "cursor": { description: <>{"The "}<code>{"next_cursor"}</code>{" of the previous page."}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+One page of links.
+
+<TypeTable
+  type={{
+    "data": { description: '', type: "ChannelLink[]", typeDescriptionLink: "/docs/api/reference/objects#channellink", required: true },
+    "next_cursor": { description: <>{"Send it as "}<code>{"cursor"}</code>{" for the next page. Empty on the last page."}</>, type: "string", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "context": {
+        "city": "Lyon"
+      },
+      "conversation": "conv-chat-1",
+      "sender": "33612345678",
+      "user": "u_123"
+    }
+  ],
+  "next_cursor": ""
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `404` | `link_not_found` | This sender is not linked to a user. |
+| `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/channels/{channel}/links" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/links`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Read a sender's link [#getchannellink]
+
+<Endpoint method="GET" path="/v1/channels/{channel}/links/{sender}" />
+
+`404 link_not_found` when the sender is not linked.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+    "sender": { description: <>{"The id the platform gives the person. On a phone-number channel, any writing with the country code works."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+The link.
+
+A [ChannelLink](/docs/api/reference/objects#channellink) object.
+
+```json title="Example"
+{
+  "context": {
+    "city": "Lyon"
+  },
+  "conversation": "conv-chat-1",
+  "sender": "33612345678",
+  "user": "u_123"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `404` | `link_not_found` | This sender is not linked to a user. |
+| `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/channels/{channel}/links/{sender}" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/links/${sender}`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Link a sender to one of your users [#putchannellink]
+
+<Endpoint method="PUT" path="/v1/channels/{channel}/links/{sender}" />
+
+Their messages then run as that user. For the same user the conversation goes on and `context`
+replaces the previous one (`{}` clears it); for another user the sender starts a new conversation.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+    "sender": { description: <>{"The id the platform gives the person. On a phone-number channel, any writing with the country code works."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Your id for the user, 1 to 128 characters among letters, digits and "}<code>{". _ : @ + -"}</code>{"."}</>, type: "string", required: true },
+    "context": { description: <>{"Up to 16 KB of JSON the agent gets with each message of this sender. It informs, it grants nothing."}</>, type: "object" },
+  }}
+/>
+
+### Response `200`
+
+The link.
+
+A [ChannelLink](/docs/api/reference/objects#channellink) object.
+
+```json title="Example"
+{
+  "context": {
+    "city": "Lyon"
+  },
+  "conversation": "conv-chat-1",
+  "sender": "33612345678",
+  "user": "u_123"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `404` | `link_not_found` | This sender is not linked to a user. |
+| `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
+
+```bash tab="curl"
+curl -X PUT "https://agents.example.com/v1/channels/{channel}/links/{sender}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"user": "u_123", "context": {"city": "Lyon", "language": "fr"}}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/links/${sender}`, {
+  method: "PUT",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"user": "u_123", "context": {"city": "Lyon", "language": "fr"}}),
+});
+const data = await res.json();
+```
+
+## Remove a sender's link [#deletechannellink]
+
+<Endpoint method="DELETE" path="/v1/channels/{channel}/links/{sender}" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+    "sender": { description: <>{"The id the platform gives the person. On a phone-number channel, any writing with the country code works."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+Removed.
+
+<TypeTable
+  type={{
+    "deleted": { description: '', type: "true", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "deleted": true
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `404` | `link_not_found` | This sender is not linked to a user. |
+| `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/channels/{channel}/links/{sender}" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/links/${sender}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Send a message to someone who is not writing [#sendchannelmessage]
+
+<Endpoint method="POST" path="/v1/channels/{channel}/messages" />
+
+A reminder, a result. Name a linked `user` or a `sender`, not both. When the platform takes no
+free message (outside its window), give a `template`: it goes out first and the message is
+`waiting` until the person writes. `409 several_senders` when the user has more than one sender
+on the channel: name one with `sender`.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "user": { description: '', type: "string" },
+    "sender": { description: <>{"(max length 191)"}</>, type: "string" },
+    "text": { description: <>{"A text, "}<code>{"attachments"}</code>{" or a "}<code>{"template"}</code>{" is needed. (max length 100000)"}</>, type: "string" },
+    "attachments": { description: <>{"Files uploaded with "}<code>{"POST /v1/files"}</code>{". Each needs a "}<code>{"name"}</code>{", which the person sees."}</>, type: "AttachmentRef[]", typeDescriptionLink: "/docs/api/reference/objects#attachmentref" },
+    "template": { description: <>{"A message the platform accepts outside its window, approved on the platform beforehand."}</>, type: "ChannelTemplate", typeDescriptionLink: "/docs/api/reference/objects#channeltemplate" },
+    "template.name": { description: <>{"(max length 512)"}</>, type: "string", required: true },
+    "template.language": { description: '', type: "string" },
+    "template.params": { description: '', type: "string[]" },
+    "client_message_id": { description: <>{"Your id for the message, 1 to 128 visible ASCII characters. A retry with the same id sends nothing more."}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+Where the message is.
+
+A [ChannelMessage](/docs/api/reference/objects#channelmessage) object.
+
+```json title="Example"
+{
+  "id": "msg_34fda805-c188-454f-af99-9363f3ebdd69",
+  "sender": "33612345678",
+  "status": "sent"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `404` | `link_not_found` | This sender is not linked to a user. |
+| `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
+| `503` | `files_unavailable` | File storage is not available on this runtime. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/channels/{channel}/messages" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"user": "u_123", "text": "Your order has shipped.", "client_message_id": "order-981-shipped"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/messages`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"user": "u_123", "text": "Your order has shipped.", "client_message_id": "order-981-shipped"}),
+});
+const data = await res.json();
+```
+
+## Where a message is [#getchannelmessage]
+
+<Endpoint method="GET" path="/v1/channels/{channel}/messages/{message}" />
+
+`404 message_not_found` for an id never sent on this channel, or too old.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+    "message": { description: <>{"The "}<code>{"id"}</code>{" the send answered."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+The message.
+
+A [ChannelMessage](/docs/api/reference/objects#channelmessage) object.
+
+```json title="Example"
+{
+  "id": "order-981",
+  "sender": "33612345678",
+  "status": "sent"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `404` | `link_not_found` | This sender is not linked to a user. |
+| `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/channels/{channel}/messages/{message}" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/messages/${message}`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Have the agent work for someone and send them its answer [#askonchannel]
+
+<Endpoint method="POST" path="/v1/channels/{channel}/turns" />
+
+`text` says what the agent must do; the person sees only its answer. The turn runs in the
+background: the call answers once it is accepted. The same `client_message_id` runs once.
+`409 answer_pending` while the agent waits for this person's answer.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "user": { description: '', type: "string" },
+    "sender": { description: <>{"(max length 191)"}</>, type: "string" },
+    "text": { description: <>{"(min length 1, max length 100000)"}</>, type: "string", required: true },
+    "context": { description: <>{"Added to the link's context for this turn; together at most 16 KB of JSON."}</>, type: "object" },
+    "conversation": { description: <><code>{"new"}</code>{" runs the turn in a conversation of its own. The sender's conversation when absent."}</>, type: "\"new\"" },
+    "template": { description: <>{"A message the platform accepts outside its window, approved on the platform beforehand."}</>, type: "ChannelTemplate", typeDescriptionLink: "/docs/api/reference/objects#channeltemplate" },
+    "template.name": { description: <>{"(max length 512)"}</>, type: "string", required: true },
+    "template.language": { description: '', type: "string" },
+    "template.params": { description: '', type: "string[]" },
+    "client_message_id": { description: <>{"1 to 128 visible ASCII characters. "}<code>{"turn_<uuid>"}</code>{" when absent."}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+Accepted.
+
+<TypeTable
+  type={{
+    "id": { description: <>{"The "}<code>{"client_message_id"}</code>{", or the one made for the turn."}</>, type: "string", required: true },
+    "sender": { description: <>{"The sender the answer goes to."}</>, type: "string", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "id": "turn_01fb4d79-446d-4e1c-a26b-448262359060",
+  "sender": "33612345678"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `404` | `link_not_found` | This sender is not linked to a user. |
+| `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/channels/{channel}/turns" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"user": "u_123", "text": "Tell them their appointment tomorrow at 10:00 is confirmed and ask if they need parking."}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/turns`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"user": "u_123", "text": "Tell them their appointment tomorrow at 10:00 is confirmed and ask if they need parking."}),
+});
+const data = await res.json();
+```
