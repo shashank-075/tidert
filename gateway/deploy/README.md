@@ -145,8 +145,8 @@ quota, not the gateway.
 | HTTP/2 max concurrent streams | `TIDE_GATEWAY_H2_MAX_CONCURRENT_STREAMS` | 4096 | High-fanout runtime proxies multiplexing over one h2/h2c connection |
 | Usage recorder workers | `TIDE_GATEWAY_USAGE_WORKERS` | max(8, NumCPU) | >15K req/s sustained DB usage drain |
 | Usage recorder queue size | `TIDE_GATEWAY_USAGE_QUEUE_SIZE` | 65536 | Longer DB maintenance or burst absorption window |
-| Upstream provider max conns/host | `TIDE_GATEWAY_PROVIDER_MAX_CONNS_PER_HOST` | 32768 | >32K simultaneous open streams to one provider host |
-| Upstream provider workers / buffer | `TIDE_GATEWAY_PROVIDER_CONCURRENCY` / `_BUFFER_SIZE` | 1000 / 5000 | >5K stream-opens/s against a single provider |
+| Upstream provider max conns/host | `TIDE_GATEWAY_PROVIDER_MAX_CONNS_PER_HOST` | 10000 (also the maximum) | Never: add an instance |
+| Upstream provider workers / buffer | `TIDE_GATEWAY_PROVIDER_CONCURRENCY` / `_BUFFER_SIZE` | 10000 / 5000 | Lower the first to cap memory: a provider starts at 500 and grows under load |
 | Per-user RPS / burst | `TIDE_GATEWAY_USER_RPS` / `_BURST` | 5000 / 10000 | Shared dashboards behind one user |
 | Per-IP RPS / burst (pre-auth) | `TIDE_GATEWAY_PREAUTH_IP_RPS` / `_BURST` | 200 / 400 | Large NAT (mobile carrier) → 1000 / 2000 |
 | DB pool max conns | `TIDE_GATEWAY_DB_MAX_CONNS` | 2/5 of the server's `max_connections`, 200 at most | >10K req/s: 800 + PgBouncer |

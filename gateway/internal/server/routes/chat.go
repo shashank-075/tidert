@@ -16,7 +16,6 @@ import (
 
 	"github.com/bytedance/sonic"
 	"github.com/google/uuid"
-	bifrost "github.com/maximhq/bifrost/core"
 	"github.com/maximhq/bifrost/core/schemas"
 	"github.com/rs/zerolog/log"
 
@@ -108,7 +107,7 @@ const (
 
 type ChatHandler struct {
 	Content       ContentSink
-	Client        *bifrost.Bifrost
+	Client        *account.Client
 	Recorder      *usage.Recorder
 	Credentials   *credentials.Repo
 	Models        *models.Repo

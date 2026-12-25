@@ -6,12 +6,12 @@ import (
 	"net/http/pprof"
 	"strings"
 
+	"github.com/tidert/tidert/gateway/internal/account"
 	"github.com/tidert/tidert/gateway/internal/alerts"
 	"github.com/tidert/tidert/gateway/internal/datasets"
 	"github.com/tidert/tidert/gateway/internal/extension"
 
 	"github.com/go-chi/chi/v5"
-	bifrost "github.com/maximhq/bifrost/core"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
@@ -38,7 +38,7 @@ import (
 )
 
 type Deps struct {
-	Client        *bifrost.Bifrost
+	Client        *account.Client
 	Verifier      *auth.Verifier
 	Limiter       *ratelimit.Limiter
 	IPLimiter     *ratelimit.Limiter

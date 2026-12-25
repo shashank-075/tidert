@@ -18,19 +18,31 @@ func envPositiveInt(key string, fallback int) int {
 	return fallback
 }
 
+// maxCallsPerProvider is the most calls the provider library keeps open to one
+// provider host. It lowers any higher value to this one.
+const maxCallsPerProvider = 10000
+
 func newProviderConfig() *schemas.ProviderConfig {
 	cfg := &schemas.ProviderConfig{
 		NetworkConfig: schemas.NetworkConfig{
-			MaxConnsPerHost: envPositiveInt("TIDE_GATEWAY_PROVIDER_MAX_CONNS_PER_HOST", 32768),
+			MaxConnsPerHost: envPositiveInt("TIDE_GATEWAY_PROVIDER_MAX_CONNS_PER_HOST", maxCallsPerProvider),
 		},
 	}
-	if c := envPositiveInt("TIDE_GATEWAY_PROVIDER_CONCURRENCY", 0); c > 0 {
-		cfg.ConcurrencyAndBufferSize.Concurrency = c
-	}
-	if b := envPositiveInt("TIDE_GATEWAY_PROVIDER_BUFFER_SIZE", 0); b > 0 {
-		cfg.ConcurrencyAndBufferSize.BufferSize = b
-	}
 	return cfg
+}
+
+// maxCalls is the most calls one provider can be given room for.
+func maxCalls() int {
+	return envPositiveInt("TIDE_GATEWAY_PROVIDER_CONCURRENCY", maxCallsPerProvider)
+}
+
+// withRoom returns the configuration with workers for the given calls at once.
+// The queue also holds the calls that waited in a smaller one.
+func withRoom(cfg *schemas.ProviderConfig, calls int) *schemas.ProviderConfig {
+	sized := *cfg
+	sized.ConcurrencyAndBufferSize.Concurrency = calls
+	sized.ConcurrencyAndBufferSize.BufferSize = envPositiveInt("TIDE_GATEWAY_PROVIDER_BUFFER_SIZE", 5000) + calls
+	return &sized
 }
 
 type StaticAccount struct {

@@ -437,7 +437,7 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 	}
 
 	a.Server = server.New(cfg, server.Deps{
-		Client:        client,
+		Client:        account.NewClient(client, acc),
 		Verifier:      verifier,
 		Limiter:       limiter,
 		IPLimiter:     ipLimiter,
@@ -470,7 +470,8 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 // right base_url / compat.
 func loadProviderInfos(ctx context.Context, pool *db.Pool) ([]account.ProviderInfo, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT slug, COALESCE(compat, ''), COALESCE(base_url, ''), CAST(COALESCE(metadata, '{}'::jsonb) AS TEXT)
+		SELECT slug, COALESCE(compat, ''), COALESCE(base_url, ''), CAST(COALESCE(metadata, '{}'::jsonb) AS TEXT),
+		       EXISTS (SELECT 1 FROM gateway_credentials c WHERE c.provider_slug = gateway_providers.slug)
 		FROM gateway_providers
 		WHERE archived_at IS NULL
 	`)
@@ -481,7 +482,8 @@ func loadProviderInfos(ctx context.Context, pool *db.Pool) ([]account.ProviderIn
 	var out []account.ProviderInfo
 	for rows.Next() {
 		var slug, compat, baseURL, metadata string
-		if err := rows.Scan(&slug, &compat, &baseURL, &metadata); err != nil {
+		var hasCredential bool
+		if err := rows.Scan(&slug, &compat, &baseURL, &metadata, &hasCredential); err != nil {
 			continue
 		}
 		var meta struct {
@@ -491,6 +493,7 @@ func loadProviderInfos(ctx context.Context, pool *db.Pool) ([]account.ProviderIn
 		_ = json.Unmarshal([]byte(metadata), &meta)
 		out = append(out, account.ProviderInfo{
 			Slug:             slug,
+			HasCredential:    hasCredential,
 			Compat:           compat,
 			BaseURL:          baseURL,
 			InlineCost:       meta.InlineCost || account.ReportsCostInline(baseURL),

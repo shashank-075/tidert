@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 
-	bifrost "github.com/maximhq/bifrost/core"
 	"github.com/maximhq/bifrost/core/schemas"
 
 	"github.com/tidert/tidert/gateway/internal/account"
@@ -25,7 +24,7 @@ type DiagHandler struct {
 	*AdminHandler
 	Credentials *credentials.Repo
 	Models      *models.Repo
-	Client      *bifrost.Bifrost
+	Client      *account.Client
 	HTTPClient  *http.Client
 }
 
