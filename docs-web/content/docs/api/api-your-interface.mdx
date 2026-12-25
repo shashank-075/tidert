@@ -589,7 +589,8 @@ the field at fault, before the agent sees it:
 | --- | --- |
 | An array to a question without `allow_multiple: true` choices, or an object to a question without `form` | `answer` |
 | Fewer picks than `min_select`, more than `max_select`, or a pick outside `choices` when `allow_custom` is `false` | `answer` |
-| An object without a `required` field of the form | `answer.<field name>` |
+| An object without a `required` field of the form, or with it empty (`""`, `null`, `[]`) | `answer.<field name>` |
+| A form value that does not fit its field (see [Forms](#forms)) | `answer.<field name>` |
 | A number, a boolean, or an array holding something other than strings | `answer` |
 
 Clients written before arrays and objects were accepted keep working: the
@@ -618,13 +619,35 @@ into the ones below before the question reaches you.
 | `min_length`, `max_length`, `pattern` | Text fields: length bounds and a regular expression. |
 | `country`, `countries` | `phone`: the default country (ISO code such as `CI`) and the only countries offered. |
 
-Sent as an object, the answer must hold every `required` field; the other
-rules (`min`, `pattern`, the options...) are your form's to enforce. In the
-answer object, `number`, `range` and `rating` values are read as numbers,
-`integer` as whole numbers and `boolean` as true or false (`true`, `yes`, `1`,
-`on` and `y` are true), so `"2019"` reaches the agent as `2019`. Every other
-value reaches it as you send it: a `photo` field's value is the chosen URL, or
-`"none"`.
+Sent as an object, the answer must hold every `required` field. A field left
+empty (`""`, `null` or `[]`) is not checked further. The runtime refuses a
+filled value that does not fit its field, with `422` and
+`fields["answer.<name>"]` saying what it expects:
+
+| Field | Value accepted |
+| --- | --- |
+| `number`, `range`, `rating` | A number, or a string that reads as one (`"4.5"`), within `min` and `max` |
+| `integer` | The same, with no fractional part |
+| `boolean` | `true`, `false`, or one of the strings `true`, `yes`, `1`, `on`, `y`, `false`, `no`, `0`, `off`, `n` |
+| `select` | A string; one of `options` when `allow_custom` is `false` |
+| `multiselect` | An array of strings; each one of `options` when `allow_custom` is `false` |
+| `email` | A bare address, such as `awa@example.com` (not `Awa <awa@example.com>`) |
+| `url` | An absolute URL, such as `https://example.com` or `mailto:awa@example.com` |
+| `date` | `YYYY-MM-DD` |
+| `time` | `HH:MM` or `HH:MM:SS` |
+| `text`, `textarea`, `password` | A string |
+
+Any text value is also held to `min_length` and `max_length`, counted in
+characters, and to `pattern`, which must match the whole value. A `pattern`
+the runtime cannot read as RE2 (Go) syntax, such as one with a lookahead, is
+not checked: check it in your form. `phone`, `location`, `hours` and `photo`
+values are checked only against those three keys. A key that is not a field of
+the form reaches the agent as sent.
+
+In the answer object, `number`, `range` and `rating` values are read as
+numbers, `integer` as whole numbers and `boolean` as true or false, so
+`"2019"` reaches the agent as `2019`. Every other value reaches it as you send
+it: a `photo` field's value is the chosen URL, or `"none"`.
 
 #### Answer with files
 

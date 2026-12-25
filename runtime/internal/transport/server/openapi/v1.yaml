@@ -406,7 +406,7 @@ components:
             type: string
         required:
           type: boolean
-          description: The answer must hold it (`422` with `fields["answer.<name>"]` otherwise).
+          description: The answer must hold it, not empty (`422` with `fields["answer.<name>"]` otherwise).
         description:
           description: Help text to show under the field.
           type: string
@@ -416,26 +416,26 @@ components:
         default:
           description: The value to fill the field with before the user answers.
         allow_custom:
-          description: 'For `select` and `multiselect`: whether the user may type a value that is not in `options`. The runtime does not check it.'
+          description: 'For `select` and `multiselect`: whether the user may type a value that is not in `options`. When `false`, the runtime refuses a value outside `options` with `422`.'
           type: boolean
         min:
-          description: 'For `number`, `range` and `rating`: the lowest value. The runtime does not check it; your interface should.'
+          description: 'For `number`, `integer`, `range` and `rating`: the lowest value. The runtime refuses a lower one with `422`.'
           type: number
         max:
-          description: 'For `number`, `range` and `rating`: the highest value. The runtime does not check it; your interface should.'
+          description: 'For `number`, `integer`, `range` and `rating`: the highest value. The runtime refuses a higher one with `422`.'
           type: number
         step:
           description: 'For `range`: the step between two values.'
           type: number
         min_length:
-          description: The shortest text to accept. The runtime does not check it; your interface should.
+          description: The shortest text to accept, in characters. The runtime refuses a shorter one with `422`.
           type: integer
         max_length:
-          description: The longest text to accept. The runtime does not check it; your interface should.
+          description: The longest text to accept, in characters. The runtime refuses a longer one with `422`.
           type: integer
         pattern:
           type: string
-          description: A regular expression the value must match. The runtime does not check it; your interface should.
+          description: A regular expression the whole value must match. The runtime refuses a value that does not with `422`, when the expression is valid RE2 (Go) syntax; it does not check an expression it cannot read, such as one with a lookahead.
         country:
           type: string
           description: For `phone`, the default country (ISO code such as `CI`).

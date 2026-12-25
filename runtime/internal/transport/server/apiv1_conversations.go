@@ -1870,10 +1870,18 @@ func (a *v1Answer) fits(q *v1Approval) (field, why string) {
 		}
 		for _, m := range fields {
 			name, _ := m["name"].(string)
-			if required, _ := m["required"].(bool); required && name != "" {
-				if v, ok := a.form[name]; !ok || v == nil || v == "" {
+			if name == "" {
+				continue
+			}
+			v := a.form[name]
+			if v1FormValueEmpty(v) {
+				if required, _ := m["required"].(bool); required {
 					return "answer." + name, "required"
 				}
+				continue
+			}
+			if why := v1FormFieldFits(m, v); why != "" {
+				return "answer." + name, why
 			}
 		}
 	}
