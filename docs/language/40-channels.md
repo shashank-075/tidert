@@ -30,6 +30,14 @@ of this page. To let people talk to one from a messaging platform, see
 > conversation), and it is not how an autonomous app runs on a schedule. Rule
 > of thumb: an app on a timer → `mode: background` + a `cron` channel.
 
+:::info Two ways to reach Telegram and WhatsApp
+- **`channel: telegram@1` or `channel: whatsapp@1`**, for people who talk with your agent. The app is a `conversation`:
+  the runtime knows who writes, keeps one conversation for each person, and handles files, voice notes, buttons and
+  approvals. Start with [Your agent on Telegram, from zero](../howtos/telegram-agent.md).
+- **`adapter: telegram` or `adapter: whatsapp`**, described on this page, for a `background` app in which a message is
+  an event that starts a run.
+:::
+
 ## Built-in adapters
 
 | Adapter | Typical use |

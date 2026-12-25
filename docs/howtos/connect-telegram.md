@@ -7,7 +7,8 @@ title: How to connect Telegram
 
 The runtime ships with a Telegram channel for the Bot API. In this guide you connect a Telegram bot to an app. Read
 [How to connect a messaging channel](connect-a-channel.md) first: links, context, files and events work as described
-there.
+there. For a first agent, with every command from the installation to the first answer, follow
+[Your agent on Telegram, from zero](telegram-agent.md).
 
 Experimental: channels as plugins need the `channel_plugins` [feature gate](../versioning.md), and may change.
 

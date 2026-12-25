@@ -8,6 +8,9 @@ title: How to connect a messaging channel
 People can write to your agent from a messaging platform. In this guide you connect a channel to an app, say who
 each person is, and give the agent what your product knows about them. It takes about 15 minutes.
 
+Starting from nothing? [Your agent on Telegram, from zero](telegram-agent.md) goes from the installation to the first
+answer.
+
 Experimental: channels as plugins need the `channel_plugins` [feature gate](../versioning.md), and may change.
 
 ## How it works
@@ -117,8 +120,10 @@ curl -X POST "https://agents.example.com/v1/channels/support.chat/link-codes" \
 
 The code works when it is the whole message, or after `/start`.
 
-Write the sender exactly as the channel receives it: `33612345678` and `+33612345678` are two senders. To see the
-right form, link one person with a code and read `GET /v1/channels/support.chat/links`.
+Write the sender as the channel receives it. A channel that knows people by phone number, such as WhatsApp, takes any
+writing of the number with its country code: `+33 6 12 34 56 78` and `33612345678` are the same sender. On the others,
+two texts that differ are two senders. To see the right form, link one person with a code and read
+`GET /v1/channels/support.chat/links`.
 
 Every endpoint is in [Channel links](../api/api-users.md#channel-links).
 

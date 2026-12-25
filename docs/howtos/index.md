@@ -19,6 +19,7 @@ to the full module reference instead of repeating it.
 | Attach files to a chat session (paperclip menu)  | [Attach files to chat](attach-files-to-chat.md)     |
 | Replay a conversation on a new runtime or model | [Replay a conversation](replay-a-conversation.md) |
 | Install an MCP server (app or per user)          | [Install an MCP server](install-an-mcp-server.md)   |
+| Talk to an agent on Telegram, from the installation to the first answer | [Your agent on Telegram](telegram-agent.md) |
 | Let people write to your agent from a messaging platform | [Connect a messaging channel](connect-a-channel.md) |
 | Write a channel for a new platform, in any language | [Write a channel](write-a-channel.md) |
 | Sign your users in with Supabase, Auth0, Clerk…  | [Use your existing users](use-your-existing-users.md) |

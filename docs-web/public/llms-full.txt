@@ -4251,7 +4251,7 @@ ignore `voice.livekit`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `features` | | Optional features, by name: `{name: true}`. No feature is optional in this version: any name stops the start. |
+| `features` | | Optional features, by name: `{name: true}`. The names are in [Feature gates](/docs/versioning#feature-gates); any other stops the start. |
 
 ## `logging`
 
@@ -5476,6 +5476,7 @@ to the full module reference instead of repeating it.
 | Attach files to a chat session (paperclip menu)  | [Attach files to chat](/docs/howtos/attach-files-to-chat)     |
 | Replay a conversation on a new runtime or model | [Replay a conversation](/docs/howtos/replay-a-conversation) |
 | Install an MCP server (app or per user)          | [Install an MCP server](/docs/howtos/install-an-mcp-server)   |
+| Talk to an agent on Telegram, from the installation to the first answer | [Your agent on Telegram](/docs/howtos/telegram-agent) |
 | Let people write to your agent from a messaging platform | [Connect a messaging channel](/docs/howtos/connect-a-channel) |
 | Write a channel for a new platform, in any language | [Write a channel](/docs/howtos/write-a-channel) |
 | Sign your users in with Supabase, Auth0, Clerk…  | [Use your existing users](/docs/howtos/use-your-existing-users) |
@@ -6026,6 +6027,9 @@ the diff review and file panels.
 Source: https://tidert.dev/docs/howtos/connect-a-channel
 ========================================================================
 
+Starting from nothing? [Your agent on Telegram, from zero](/docs/howtos/telegram-agent) goes from the installation to the first
+answer.
+
 Experimental: channels as plugins need the `channel_plugins` [feature gate](/docs/versioning), and may change.
 
 ## How it works
@@ -6135,8 +6139,10 @@ curl -X POST "https://agents.example.com/v1/channels/support.chat/link-codes" \
 
 The code works when it is the whole message, or after `/start`.
 
-Write the sender exactly as the channel receives it: `33612345678` and `+33612345678` are two senders. To see the
-right form, link one person with a code and read `GET /v1/channels/support.chat/links`.
+Write the sender as the channel receives it. A channel that knows people by phone number, such as WhatsApp, takes any
+writing of the number with its country code: `+33 6 12 34 56 78` and `33612345678` are the same sender. On the others,
+two texts that differ are two senders. To see the right form, link one person with a code and read
+`GET /v1/channels/support.chat/links`.
 
 Every endpoint is in [Channel links](/docs/api/api-users#channel-links).
 
@@ -6428,7 +6434,8 @@ Source: https://tidert.dev/docs/howtos/connect-telegram
 
 The runtime ships with a Telegram channel for the Bot API. In this guide you connect a Telegram bot to an app. Read
 [How to connect a messaging channel](/docs/howtos/connect-a-channel) first: links, context, files and events work as described
-there.
+there. For a first agent, with every command from the installation to the first answer, follow
+[Your agent on Telegram, from zero](/docs/howtos/telegram-agent).
 
 Experimental: channels as plugins need the `channel_plugins` [feature gate](/docs/versioning), and may change.
 
@@ -7660,6 +7667,171 @@ and errors of the two.
 
 The recording is held in memory, in the runtime that serves the conversation.
 `replay.max_bytes` caps its size (0 = no cap).
+
+
+========================================================================
+# Your agent on Telegram, from zero
+Source: https://tidert.dev/docs/howtos/telegram-agent
+========================================================================
+
+You need:
+
+- TideRT 0.6.0 or later: [install it](/docs/install). `tided -version` gives yours.
+- A Telegram account.
+- A key for a model. The example uses OpenAI; [any OpenAI-compatible model](/docs/language/getting-started#using-different-providers) works.
+
+The commands are for Linux and macOS.
+
+## 1. Create the bot
+
+In Telegram, open [@BotFather](https://t.me/BotFather) and send `/newbot`. Choose a name, then a username that ends
+with `bot`. BotFather answers with a token such as `123456:ABC-DEF`. Keep it secret: whoever has it controls the bot.
+
+## 2. Turn channels on
+
+Add these lines at the end of `~/.tide/config.yaml`. If one of these sections is already there, add to it instead of
+writing it twice.
+
+```yaml title="~/.tide/config.yaml"
+public_api:
+  enabled: true
+features:
+  channel_plugins: true
+background:
+  manage: true
+```
+
+`background.manage` makes the runtime start `tide-background`, the program that talks to Telegram.
+
+Start the runtime in a terminal, and leave it open. If it already runs, stop it first.
+
+```bash
+cd ~/.tide && tided -config ~/.tide/config.yaml run
+```
+
+## 3. Write the agent
+
+In another terminal, create a folder:
+
+```bash
+mkdir telegram-agent
+```
+
+Put this file in it:
+
+```yaml title="telegram-agent/app.yaml"
+schema_version: 1
+
+app:
+  app_id: telegram-agent
+  name: Telegram agent
+  version: "0.1.0"
+
+runtime:
+  mode: conversation
+
+agents:
+  - id: main
+    role: worker
+    brain:
+      provider: openai
+      backend: openai_compat
+      model: gpt-4.1-mini
+      config:
+        api_key: "{{secret.OPENAI_API_KEY}}"
+        base_url: https://api.openai.com/v1
+    system_prompt: |
+      You are a helpful assistant. People write to you on Telegram.
+      Answer in their language, in a few short sentences.
+
+tools:
+  modules:
+    channels:
+      config:
+        providers:
+          bot:
+            channel: telegram@1
+            config:
+              token: "{{secret.TELEGRAM_TOKEN}}"
+            conversation:
+              key: "{{secret.PROJECT_KEY}}"
+              users: { mode: open }
+```
+
+`mode: open` answers anyone who finds the bot, and each answer is paid with your model key. It is there for your first
+message: step 6 closes it.
+
+## 4. Install it and give it its secrets
+
+```bash
+tide install ./telegram-agent
+```
+
+The channel acts with a project key. Create one, from the folder where the runtime keeps its database:
+
+```bash
+cd ~/.tide && tided -config ~/.tide/config.yaml key create --agent telegram-agent
+```
+
+The key starts with `sk_` and is shown once. Now set the three secrets. Each command asks for its value, so that it does
+not stay in the history of your terminal:
+
+```bash
+tide secret set telegram-agent OPENAI_API_KEY
+tide secret set telegram-agent TELEGRAM_TOKEN
+tide secret set telegram-agent PROJECT_KEY
+```
+
+The bot connects within a minute. The log of the runtime then says `channel: instance open`, with
+`instance=telegram-agent.bot`.
+
+## 5. Talk to it
+
+Open your bot in Telegram, press **Start**, and write to it. It answers "Your account is linked. You can write to me
+here." to **Start**, then the agent answers your messages.
+
+It remembers the conversation, and reads the photos and documents you send if your model can. Voice notes need
+[a transcription service](/docs/deployment/runtime-config#voice).
+
+## 6. Choose who may write
+
+**Only you, or a few people.** Read the id of those who have already written, with the project key:
+
+```bash
+curl http://127.0.0.1:8000/v1/channels/telegram-agent.bot/links -H "Authorization: Bearer sk_..."
+```
+
+Give the `sender` you find to `app.yaml`, then run `tide install ./telegram-agent` again:
+
+```yaml
+              users: { mode: allowlist, allow: ["123456789"] }
+```
+
+Anyone else is told that the bot does not know them, and no model is called.
+
+**The users of your product.** Use `mode: linked`: each person links their Telegram account with a code that your
+product gives them, and the agent knows which of your users is writing. See
+[Say who is writing](/docs/howtos/connect-a-channel#4-say-who-is-writing). Those who wrote while the bot was open stay
+known as guests until you [remove their link](/docs/api/api-users#channel-links).
+
+## If it does not answer
+
+The log of the runtime says why.
+
+| What you see | What to do |
+| --- | --- |
+| No `channel: instance open` after a minute | Check the three secrets with `tide secret list telegram-agent`, and the lines of step 2 |
+| `conversation.key is not set` | Set `PROJECT_KEY` |
+| `token is refused` | Copy the token from @BotFather again |
+| `this bot already sends its messages to a webhook` | The bot is used by another server. Create another bot |
+| "I don't know this account yet" | You are not in `allow`, or not linked |
+
+## Next
+
+- [Give the agent tools](/docs/tutorial/tutorial-03-tool)
+- [Send a message first, run a routine, hear what happens](/docs/howtos/connect-a-channel#6-write-first)
+- [What Telegram can send and receive, and its limits](/docs/howtos/connect-telegram)
+- [Put it in production](/docs/howtos/deploy-to-production)
 
 
 ========================================================================
@@ -10480,6 +10652,16 @@ of this page. To let people talk to one from a messaging platform, see
 > of an existing **chat session** (a "remind me every morning" inside a
 > conversation), and it is not how an autonomous app runs on a schedule. Rule
 > of thumb: an app on a timer → `mode: background` + a `cron` channel.
+
+<Callout type="info" title="Two ways to reach Telegram and WhatsApp">
+
+- **`channel: telegram@1` or `channel: whatsapp@1`**, for people who talk with your agent. The app is a `conversation`:
+  the runtime knows who writes, keeps one conversation for each person, and handles files, voice notes, buttons and
+  approvals. Start with [Your agent on Telegram, from zero](/docs/howtos/telegram-agent).
+- **`adapter: telegram` or `adapter: whatsapp`**, described on this page, for a `background` app in which a message is
+  an event that starts a run.
+
+</Callout>
 
 ## Built-in adapters
 
