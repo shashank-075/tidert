@@ -52,19 +52,20 @@ const (
 // JWT session by design — a programmatic key minting other programmatic
 // keys is a surface most prod systems forbid.
 var validScopes = map[string]bool{
-	"chat:write":       true,
-	"chat:read":        true,
-	"embeddings:write": true,
-	"models:read":      true,
-	"usage:read":       true,
-	"audio:write":      true,
-	"images:write":     true,
-	"videos:write":     true,
-	"realtime:write":   true,
-	"decisions:write":  true,
-	"evals:run":        true,
-	"keys:read":        true,
-	"keys:manage":      true,
+	"chat:write":         true,
+	"chat:read":          true,
+	"count_tokens:write": true,
+	"embeddings:write":   true,
+	"models:read":        true,
+	"usage:read":         true,
+	"audio:write":        true,
+	"images:write":       true,
+	"videos:write":       true,
+	"realtime:write":     true,
+	"decisions:write":    true,
+	"evals:run":          true,
+	"keys:read":          true,
+	"keys:manage":        true,
 }
 
 type createKeyRequest struct {

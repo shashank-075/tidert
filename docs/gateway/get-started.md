@@ -31,7 +31,7 @@ that the installer puts in `~/.local/bin` serves the dashboard itself, at
 them in a file only you can read, then start it on this machine alone:
 
 ```bash
-umask 077
+mkdir -p ~/.tide && umask 077
 printf 'TIDE_GATEWAY_ADMIN_KEY=%s\nTIDE_GATEWAY_MASTER_KEY=%s\n' \
   "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > ~/.tide/gateway.env
 set -a; . ~/.tide/gateway.env; set +a
@@ -45,7 +45,7 @@ this machine serves the dashboard only with `TIDE_GATEWAY_DASHBOARD=on`
 ([configuration](./configuration.md#server)).
 
 Two features are off by default. Turn them on before you go further, or
-the Traces page stays empty and the API Keys page answers `404 page not found`.
+the Traces page stays empty and the API Keys page says that keys are off.
 Create `deploy/quickstart/compose.override.yaml`:
 
 ```yaml
@@ -123,7 +123,9 @@ Go to **API Keys → New key**, give it a name and keep the default scopes
 
 ![The New API key dialog with its scopes](/img/gateway/dialog-apikey.webp)
 
-The token (`sk-tide-…`) is shown once. Keep it somewhere safe.
+The token (`sk-tide-…`) is shown once. Keep it somewhere safe, and put it in
+`TIDE_KEY` for the next step: `read -rs TIDE_KEY` then paste it, so it stays
+out of your shell history.
 
 ## 6. Make a call
 

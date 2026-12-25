@@ -99,6 +99,20 @@ export default function ApiKeys() {
         )}</Paged>
   );
 
+  if (error instanceof GatewayApiError && error.status === 404) {
+    return (
+      <PageContainer>
+        <SectionHeader title="API Keys" description="The keys that call the gateway. A key you create belongs to you." />
+        <div className="surface rounded-lg p-6 text-sm">
+          <div className="font-medium">API keys are off on this gateway</div>
+          <p className="mt-2 text-muted-foreground">
+            Start the gateway with <code className="font-mono">TIDE_GATEWAY_API_KEYS_ENABLED=1</code> to create keys that call it.
+          </p>
+        </div>
+      </PageContainer>
+    );
+  }
+
   return (
     <PageContainer>
       <SectionHeader

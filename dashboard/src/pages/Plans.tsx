@@ -480,7 +480,6 @@ const DEFAULT_QUOTA = JSON.stringify(
     // map to roughly 60 short-form voice messages per day on a free tier.
     audio_seconds: { per_day: 3600, per_month: 36000 },
     transcriptions: { per_day: 200 },
-    concurrent_sessions: 5,
   },
   null,
   2,
@@ -498,7 +497,6 @@ function summarizeQuota(def: QuotaDefinition): string {
     parts.push(`${Math.round(def.audio_seconds.per_day.limit / 60)} audio min/day`);
   if (def.transcriptions?.per_day?.limit)
     parts.push(`${def.transcriptions.per_day.limit} transcriptions/day`);
-  if (def.concurrent_sessions) parts.push(`${def.concurrent_sessions} concurrent`);
   return parts.join(" · ") || "no limits";
 }
 

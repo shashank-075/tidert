@@ -134,10 +134,11 @@ export function useRotateApiKey() {
 
 /** Available scopes, kept in sync with the gateway's validScopes map. */
 export const AVAILABLE_SCOPES: { value: string; label: string; help: string }[] = [
-  { value: "chat:write", label: "Chat write", help: "POST /v1/chat/completions" },
-  { value: "chat:read", label: "Chat read", help: "Future read-only chat APIs" },
+  { value: "chat:write", label: "Chat write", help: "Chat, completions, responses, messages and embeddings; send traces and feedback" },
+  { value: "embeddings:write", label: "Embeddings write", help: "POST /v1/embeddings only" },
+  { value: "count_tokens:write", label: "Count tokens", help: "POST /v1/count_tokens and /v1/messages/count_tokens" },
   { value: "models:read", label: "Models read", help: "GET /v1/models" },
-  { value: "usage:read", label: "Usage read", help: "GET /v1/usage/* — see your own usage" },
+  { value: "usage:read", label: "Usage read", help: "Your own usage, quota, traces and feedback" },
   { value: "audio:write", label: "Audio write", help: "POST /v1/audio/{transcriptions,speech,translations}" },
   { value: "images:write", label: "Images write", help: "POST /v1/images/{generations,edits}" },
   { value: "videos:write", label: "Videos write", help: "POST /v1/videos/generations" },

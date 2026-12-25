@@ -13,7 +13,7 @@ sidebar_label: "Access"
 ## API keys
 
 API keys are off until `TIDE_GATEWAY_API_KEYS_ENABLED=1`. Without it the
-API Keys page answers `404 page not found`.
+API Keys page says that keys are off.
 
 ![API keys: every key, its owner, prefix, scopes and status](/img/gateway/api-keys.webp)
 
@@ -28,9 +28,11 @@ code `forbidden_scope`:
 
 | Scope | Allows |
 | --- | --- |
-| `chat:write` | `POST /v1/chat/completions` |
+| `chat:write` | `POST /v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/messages` and `/v1/embeddings`; sending traces and feedback (`POST /v1/traces`, `POST /v1/feedback`) |
+| `embeddings:write` | `POST /v1/embeddings` only |
+| `count_tokens:write` | `POST /v1/count_tokens` and `POST /v1/messages/count_tokens` |
 | `models:read` | `GET /v1/models` |
-| `usage:read` | `GET /v1/usage/*`: the key owner's own usage |
+| `usage:read` | The key owner's own usage, quota, traces and feedback: `GET /v1/usage/me*`, `/v1/quota/me`, `/v1/generation`, `/v1/traces*`, `/v1/feedback*` |
 | `audio:write` | Transcription, speech and translation |
 | `images:write` | Image generation and edits |
 | `videos:write` | Video generation |

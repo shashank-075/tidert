@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import ApiKeys from "./ApiKeys";
+import { GatewayApiError } from "@/lib/api/client";
 import { AppSidebar } from "@/components/admin/AppSidebar";
 import { SidebarProvider } from "@/components/ui/sidebar";
 
@@ -12,6 +13,7 @@ const everyone = [
 ];
 
 const alerts = vi.hoisted(() => ({ rules: [] as { enabled: boolean; state: string }[] }));
+const yours = vi.hoisted(() => ({ state: null as null | { data: unknown; isLoading: boolean; error: unknown } }));
 vi.mock("@/lib/api/alerts", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/alerts")>()),
   useAlerts: () => ({ data: { rules: alerts.rules } }),
@@ -19,7 +21,7 @@ vi.mock("@/lib/api/alerts", async (orig) => ({
 
 vi.mock("@/lib/api/apiKeys", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/apiKeys")>()),
-  useApiKeys: () => ({ data: mine, isLoading: false, error: null }),
+  useApiKeys: () => yours.state ?? { data: mine, isLoading: false, error: null },
   useAdminApiKeys: () => ({ data: everyone, isLoading: false, error: null, refetch: vi.fn() }),
   useAdminRevokeApiKey: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useRevokeApiKey: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -73,5 +75,16 @@ describe("Sidebar", () => {
     alerts.rules = [{ enabled: true, state: "firing" }, { enabled: true, state: "ok" }, { enabled: false, state: "firing" }];
     render(<MemoryRouter><SidebarProvider><AppSidebar /></SidebarProvider></MemoryRouter>);
     expect(screen.getByRole("link", { name: /Alerts/ })).toHaveTextContent("1 firing");
+  });
+});
+
+describe("ApiKeys when the gateway has them off", () => {
+  it("says how to turn them on instead of showing a 404", () => {
+    yours.state = { data: undefined, isLoading: false, error: new GatewayApiError(404, "404 page not found") };
+    render(<MemoryRouter><ApiKeys /></MemoryRouter>);
+    expect(screen.getByText("API keys are off on this gateway")).toBeInTheDocument();
+    expect(screen.getByText("TIDE_GATEWAY_API_KEYS_ENABLED=1")).toBeInTheDocument();
+    expect(screen.queryByText(/404/)).not.toBeInTheDocument();
+    yours.state = null;
   });
 });

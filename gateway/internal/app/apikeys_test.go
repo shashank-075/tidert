@@ -72,3 +72,16 @@ func TestAPIKeys_ARevokedKeyStopsWorkingOnEveryInstance(t *testing.T) {
 		return code == 401
 	})
 }
+
+func TestAPIKeys_AKeyCanBeGivenTheScopeThatCountsTokens(t *testing.T) {
+	id := newIssuer(t)
+	g := newGateway(t, func(c *config.Config) { id.trust(c); c.APIKeysEnabled = true })
+	user := bearer(id.token(t, "nora"))
+	code, k := g.createKey(user, "count_tokens:write")
+	if code != 201 {
+		t.Fatalf("a key with count_tokens:write: %d", code)
+	}
+	if code, out := g.do("POST", "/v1/count_tokens", map[string]any{"model": "m1", "messages": []map[string]any{{"role": "user", "content": "hi"}}}, bearer(k.Token)...); code == 403 {
+		t.Fatalf("the key is refused on the route its scope opens: %s", out)
+	}
+}
