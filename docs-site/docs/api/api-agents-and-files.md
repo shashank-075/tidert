@@ -146,23 +146,56 @@ and connect accounts per user:
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /v1/agents/{agent}/connectors` | List per-user connectors required by this agent (`id`, `kind`, `provider`, `mode`: `oauth2` or `token_deposit`, `required`, `status`: `connected` or `disconnected`). |
-| `POST /v1/agents/{agent}/connectors/{connector}/connect` | Start an OAuth 2.0 flow (returns `{"id", "status": "pending", "authorize_url", "state", "expires_in": 600}`) or deposit a direct token (`{"access_token": "...", "refresh_token": "...", "expires_in": 3600}`). |
+| `POST /v1/agents/{agent}/connectors/{connector}/connect` | Start an OAuth 2.0 flow (returns `{"id", "status": "pending", "authorize_url", "state", "expires_in": 600}`), with an optional `return_url`, or deposit a direct token (`{"access_token": "...", "refresh_token": "...", "expires_in": 3600}`). |
+| `POST /v1/agents/{agent}/connectors/{connector}/complete` | Finish, at your `return_url`, a flow started with one: `{"state", "code"}` answers `{"id", "status": "connected"}`. |
 | `DELETE /v1/agents/{agent}/connectors/{connector}` | Revoke and remove the user's stored credentials for this connector. |
 
 `DELETE` answers `{"id", "status": "disconnected", "deleted": true}`. An
 unknown connector answers `404 connector_not_found`; a runtime without
 connector authentication `503 oauth_unavailable`.
 
-The OAuth 2.0 flow, step by step:
+The provider always sends the user back to the runtime, at
+`{server.public_base_url}/api/oauth/mcp/callback`: register that address as
+the redirect URI of your OAuth app at the provider. The runtime keeps the
+user's tokens only when it knows that the person coming back is the one who
+started the sign-in. Otherwise, anyone could send their own sign-in link to
+someone else and get that person's account connected to theirs. Pick the
+flow that matches who calls `connect`.
 
-1. `POST .../connect` with no body answers `authorize_url`. Open it in a
-   popup, a redirect, or the system browser on a desktop or terminal.
-2. The user signs in at the provider, which sends them back to the runtime
-   at `{server.public_base_url}/api/oauth/mcp/callback`; register that
-   address as the redirect URI of your OAuth app at the provider. The page
-   says "Authorization complete. You can close this window."
-3. Your interface calls `GET .../connectors` until the connector's
-   `status` is `connected`. The link expires after `expires_in` seconds.
+**The user's browser calls `connect`** (a web interface with an `eut_` token):
+
+1. `POST .../connect` answers `authorize_url` and sets a cookie on the
+   runtime's domain. From another site, call it with
+   `credentials: "include"` so the browser keeps the cookie.
+2. Open `authorize_url` in a popup or a redirect, in that same browser.
+3. The user signs in at the provider and comes back to the runtime with the
+   cookie. The page says "Authorization complete. You can close this window."
+4. Your interface calls `GET .../connectors` until the connector's `status`
+   is `connected`. The link expires after `expires_in` seconds.
+
+**Your server calls `connect`, or a desktop app opens the system browser:**
+
+1. `POST .../connect` with `{"return_url": "https://app.example.com/connected"}`.
+   The URL must be on one of the project's origins, on one of the runtime's
+   `server.cors_origins`, or on this machine (`http://localhost:...`,
+   `http://127.0.0.1:...`, `http://[::1]:...`, for a desktop app that listens
+   there). Any other URL answers `422`.
+2. Open `authorize_url` for the user.
+3. The runtime sends the user to your `return_url`, which keeps its own query
+   and gains `connect_state` and `connect_code`.
+4. Your page or server, signed in as that same user, calls
+   `POST .../complete` with `{"state": "<connect_state>", "code": "<connect_code>"}`.
+   It answers `{"id", "status": "connected"}`. Another user, another
+   connector, an expired sign-in or one already finished gets
+   `404 connect_not_found`.
+
+If the same browser that called `connect` comes back with the cookie, the
+runtime finishes the sign-in itself and sends the user to `return_url` with
+`connect_state` and `connect_status=connected`, without `connect_code`.
+
+A sign-in that comes back with neither the cookie nor a `return_url` is
+refused, and nothing is stored: start it again from the app, in the browser
+that opens the link.
 
 A connector in `token_deposit` mode never opens a browser: `connect` without
 an `access_token` answers `422 invalid_request` on `access_token`. A deposit

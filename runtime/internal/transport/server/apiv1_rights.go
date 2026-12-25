@@ -64,6 +64,7 @@ var v1Rights = []v1ScopedRoute{
 	{http.MethodDelete, "/v1/agents/{agent}/snippets/{snippet}", v1AnyCaller, "agents:run"},
 	{http.MethodGet, "/v1/agents/{agent}/connectors", v1AnyCaller, "agents:read"},
 	{http.MethodPost, "/v1/agents/{agent}/connectors/{connector}/connect", v1AnyCaller, "agents:run"},
+	{http.MethodPost, "/v1/agents/{agent}/connectors/{connector}/complete", v1AnyCaller, "agents:run"},
 	{http.MethodDelete, "/v1/agents/{agent}/connectors/{connector}", v1AnyCaller, "agents:run"},
 
 	{http.MethodPost, "/v1/conversations", v1AnyCaller, "agents:run"},

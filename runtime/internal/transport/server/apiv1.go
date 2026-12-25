@@ -245,6 +245,7 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Delete("/agents/{agent}/snippets/{snippet}", d.v1DeleteSnippet)
 		r.Get("/agents/{agent}/connectors", d.v1ListConnectors)
 		r.Post("/agents/{agent}/connectors/{connector}/connect", d.v1ConnectConnector)
+		r.Post("/agents/{agent}/connectors/{connector}/complete", d.v1CompleteConnector)
 		r.Delete("/agents/{agent}/connectors/{connector}", d.v1DisconnectConnector)
 		r.Post("/conversations", d.v1CreateConversation)
 		r.Get("/conversations", d.v1ListConversations)

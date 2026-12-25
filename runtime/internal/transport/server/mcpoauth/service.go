@@ -42,6 +42,10 @@ func NewService(db *gorm.DB, sealer *Sealer) *Service {
 }
 
 func (s *Service) Authorize(ctx context.Context, cfg *schema.MCPAuthConfig, userID, appID, serverID string) (authURL, state string, err error) {
+	return s.AuthorizeReturning(ctx, cfg, userID, appID, serverID, "")
+}
+
+func (s *Service) AuthorizeReturning(ctx context.Context, cfg *schema.MCPAuthConfig, userID, appID, serverID, returnTo string) (authURL, state string, err error) {
 	enriched, err := s.enrich(ctx, cfg, appID, serverID)
 	if err != nil {
 		return "", "", err
@@ -73,10 +77,15 @@ func (s *Service) Authorize(ctx context.Context, cfg *schema.MCPAuthConfig, user
 		Verifier:    verifier,
 		Nonce:       nonce,
 		RedirectURI: ra.RedirectURI,
+		ReturnTo:    returnTo,
 	}); err != nil {
 		return "", "", err
 	}
 	return buildAuthorizeURL(ra, state, challenge), state, nil
+}
+
+func (s *Service) StateReturnTo(ctx context.Context, state string) (string, bool, error) {
+	return s.states.ReturnTo(ctx, state)
 }
 
 func (s *Service) AuthorizeForPiece(ctx context.Context, cfg *schema.MCPAuthConfig, userID, appID, serverID, clientID, clientSecret string) (authURL, state string, err error) {

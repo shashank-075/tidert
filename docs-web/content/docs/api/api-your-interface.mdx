@@ -1271,4 +1271,4 @@ for await (const ev of streamTurn(`${BASE}/v1/conversations/${conversationId}/me
 | **Auth** | `eut_...` with project `origins` allowlist, or BFF proxy with `sk_...` | `eut_...` (no `Origin` header required) | `eut_...` or `sk_...` (internal tools) |
 | **`client.surface`** | `"web"` | `"desktop"` | `"terminal"` |
 | **File upload (`POST /v1/files`)** | `multipart/form-data` (`FormData`) or raw `Blob` | `multipart/form-data` or raw bytes | Raw file stream with `--data-binary @file` and `?name=` |
-| **OAuth connectors** | Popup or redirect to `authorize_url` | System browser + localhost or deep-link callback | Print `authorize_url` in terminal or deposit `access_token` via `POST .../connect` |
+| **OAuth connectors** | Popup or redirect to `authorize_url`, `connect` called with `credentials: "include"` | System browser, with a `return_url` on `http://localhost:<port>` and `POST .../complete` | Print `authorize_url` with a `return_url` on localhost, or deposit `access_token` via `POST .../connect` |

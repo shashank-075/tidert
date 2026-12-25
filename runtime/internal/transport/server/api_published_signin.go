@@ -456,7 +456,7 @@ func (d *Daemon) signInGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_state", "this sign-in expired or was not started here; try again")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: googleStateCookie, Value: "", Path: "/api/public/projects/auth/google", MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: googleStateCookie, Value: "", Path: "/api/public/projects/auth/google", MaxAge: -1, HttpOnly: true, Secure: r.TLS != nil || strings.HasPrefix(d.publicAPIBase(), "https://"), SameSite: http.SameSiteLaxMode})
 	back := func(key, val string) {
 		http.Redirect(w, r, s.Redirect+"#"+key+"="+url.QueryEscape(val), http.StatusFound)
 	}

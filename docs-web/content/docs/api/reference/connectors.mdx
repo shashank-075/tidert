@@ -149,14 +149,111 @@ const res = await fetch(`https://agents.example.com/v1/agents/${agent}/connector
 const data = await res.json();
 ```
 
+## Finish a sign-in at your return URL [#completeconnector]
+
+<Endpoint method="POST" path="/v1/agents/{agent}/connectors/{connector}/complete" />
+
+Finishes a sign-in started with `connect` and a `return_url`. Send the `connect_state` and
+`connect_code` your `return_url` received, as the user who started it: the runtime exchanges
+the code with the service and the connector reads `connected`. A sign-in finishes once; another
+user, another connector or a sign-in older than 10 minutes gets `404 connect_not_found`.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "agent": { description: <>{"The agent's id."}</>, type: "string", required: true },
+    "connector": { description: <>{"The connector's id, from "}<code>{"GET /v1/agents/{agent}/connectors"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Headers
+
+<TypeTable
+  type={{
+    "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "state": { description: <>{"The "}<code>{"connect_state"}</code>{" your "}<code>{"return_url"}</code>{" received."}</>, type: "string", required: true },
+    "code": { description: <>{"The "}<code>{"connect_code"}</code>{" your "}<code>{"return_url"}</code>{" received."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+The connector is connected for this user.
+
+<TypeTable
+  type={{
+    "id": { description: <>{"The connector's id."}</>, type: "string", required: true },
+    "status": { description: <>{"Always "}<code>{"connected"}</code>{"."}</>, type: "\"connected\"", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "id": "crm",
+  "status": "connected"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `agent_not_found` | No agent with this id or name is reachable with this key. |
+| `404` | `connect_not_found` | No sign-in that this user started on this connector waits under this `state`: it expired after 10 minutes, was already finished, or another user started it. Start again with `connect`. |
+| `404` | `connector_not_found` | This agent has no user connector with this id. |
+| `422` | `user_required` | Conversations belong to a user. Name them with the `Runtime-User` header. |
+| `502` | `internal_error` | Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts. |
+| `503` | `oauth_unavailable` | Connector sign-in is not configured on this runtime. |
+
+This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`). They have the same shape.
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/agents/{agent}/connectors/{connector}/complete" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Runtime-User: ada" \
+  -H "Content-Type: application/json" \
+  -d '{"state": "az31EJ55XLbNoG3Why0HOPKviyX9fJ8QGYf1deUtftA", "code": "4/0AeaYSHB"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/agents/${agent}/connectors/${connector}/complete`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"state": "az31EJ55XLbNoG3Why0HOPKviyX9fJ8QGYf1deUtftA", "code": "4/0AeaYSHB"}),
+});
+const data = await res.json();
+```
+
 ## Connect a service [#connectconnector]
 
 <Endpoint method="POST" path="/v1/agents/{agent}/connectors/{connector}/connect" />
 
 With `access_token`, your server deposits the user's token: the connector is `connected` at once.
 Without it, on an `oauth2` connector, the answer gives `authorize_url`: open it for the user,
-who signs in to the service; the connector reads `connected` once they are back.
-A `token_deposit` connector needs `access_token` (`422` otherwise).
+who signs in to the service. A `token_deposit` connector needs `access_token` (`422` otherwise).
+
+The runtime only keeps the tokens when it knows that the user who comes back from the service
+is the one who started the sign-in:
+- When this call comes from the user's own browser, the answer sets a cookie, and the browser
+  that brings it back to the runtime finishes the sign-in: the connector reads `connected`.
+- Otherwise (your server called this route, or a desktop app opens `authorize_url` in the
+  system browser), send `return_url`. The service sends the user back to it with
+  `connect_state` and `connect_code` in the query; finish with
+  `POST /v1/agents/{agent}/connectors/{connector}/complete`, as the same user.
+
+A sign-in that comes back with neither the cookie nor a `return_url` is refused, and nothing
+is stored: that is what keeps a link sent to someone else from connecting their account to
+yours.
 
 ### Path parameters
 
@@ -187,6 +284,7 @@ Optional.
     "expires_at": { description: <>{"Unix time in seconds."}</>, type: "integer" },
     "expires_in": { description: <>{"Seconds from now, when "}<code>{"expires_at"}</code>{" is absent."}</>, type: "integer" },
     "scope": { description: <>{"The permissions the token grants, as the service names them."}</>, type: "string" },
+    "return_url": { description: <>{"Where the service sends the user back, for a sign-in finished by your server or app rather than by the browser that called this route. An absolute "}<code>{"http"}</code>{" or "}<code>{"https"}</code>{" URL on this machine ("}<code>{"localhost"}</code>{", "}<code>{"127.0.0.1"}</code>{", "}<code>{"[::1]"}</code>{"), on one of the project's origins, or on one of the runtime's "}<code>{"server.cors_origins"}</code>{"; "}<code>{"422"}</code>{" otherwise. Its query keeps its own parameters and gains "}<code>{"connect_state"}</code>{" and "}<code>{"connect_code"}</code>{", or "}<code>{"connect_state"}</code>{" and "}<code>{"connect_status=connected"}</code>{" when the browser that called this route finished the sign-in itself."}</>, type: "string" },
   }}
 />
 
@@ -199,7 +297,7 @@ Optional.
     "id": { description: <>{"The connector's id."}</>, type: "string", required: true },
     "status": { description: <><code>{"connected"}</code>{": the token was deposited. "}<code>{"pending"}</code>{": open "}<code>{"authorize_url"}</code>{" so the user signs in."}</>, type: "\"connected\" | \"pending\"", required: true },
     "authorize_url": { description: <>{"With "}<code>{"pending"}</code>{", the service's sign-in page to open for the user."}</>, type: "string" },
-    "state": { description: <>{"With "}<code>{"pending"}</code>{": the sign-in's state, also set in a cookie, that the service sends back."}</>, type: "string" },
+    "state": { description: <>{"With "}<code>{"pending"}</code>{": the sign-in's state, also set in a cookie, that the service sends back. It is the "}<code>{"connect_state"}</code>{" your "}<code>{"return_url"}</code>{" receives."}</>, type: "string" },
     "expires_in": { description: <>{"Seconds "}<code>{"authorize_url"}</code>{" stays valid."}</>, type: "integer" },
   }}
 />
@@ -230,14 +328,14 @@ curl -X POST "https://agents.example.com/v1/agents/{agent}/connectors/{connector
   -H "Authorization: Bearer $TIDERT_KEY" \
   -H "Runtime-User: ada" \
   -H "Content-Type: application/json" \
-  -d '{"access_token": "string", "refresh_token": "string", "token_type": "string", "expires_at": 0, "expires_in": 0, "scope": "string"}'
+  -d '{"access_token": "string", "refresh_token": "string", "token_type": "string", "expires_at": 0, "expires_in": 0, "scope": "string", "return_url": "string"}'
 ```
 
 ```ts tab="TypeScript"
 const res = await fetch(`https://agents.example.com/v1/agents/${agent}/connectors/${connector}/connect`, {
   method: "POST",
   headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-  body: JSON.stringify({"access_token": "string", "refresh_token": "string", "token_type": "string", "expires_at": 0, "expires_in": 0, "scope": "string"}),
+  body: JSON.stringify({"access_token": "string", "refresh_token": "string", "token_type": "string", "expires_at": 0, "expires_in": 0, "scope": "string", "return_url": "string"}),
 });
 const data = await res.json();
 ```

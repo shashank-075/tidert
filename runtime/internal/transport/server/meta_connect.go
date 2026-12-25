@@ -187,12 +187,14 @@ func metaGraphGet(ctx context.Context, path string, q url.Values, out any) error
 func (d *Daemon) metaCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	rawState := q.Get("state")
+	sameBrowser := false
 	if c, cerr := r.Cookie("tide_meta_oauth"); cerr == nil {
-		http.SetCookie(w, &http.Cookie{Name: "tide_meta_oauth", Value: "", Path: "/api/public/meta/callback", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		http.SetCookie(w, &http.Cookie{Name: "tide_meta_oauth", Value: "", Path: "/api/public/meta/callback", MaxAge: -1, HttpOnly: true, Secure: d.mcpOAuthCookieSecure(r), SameSite: http.SameSiteLaxMode})
 		if !hmac.Equal([]byte(c.Value), []byte(d.oauthStateTag(rawState))) {
 			http.Redirect(w, r, d.webBase(), http.StatusFound)
 			return
 		}
+		sameBrowser = true
 	}
 	userID, appID, returnTo, ok := metaReadState(rawState, time.Now())
 	if !ok {
@@ -262,7 +264,7 @@ func (d *Daemon) metaCallback(w http.ResponseWriter, r *http.Request) {
 		fail("no_page")
 		return
 	}
-	if len(pages) == 1 {
+	if len(pages) == 1 && sameBrowser {
 		if _, err := d.metaConnectPage(ctx, userID, appID, pages[0]); err != nil {
 			d.metaLog("meta: page not connected", "err", err.Error())
 			fail("failed")

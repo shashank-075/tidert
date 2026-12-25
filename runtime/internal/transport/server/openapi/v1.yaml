@@ -164,6 +164,7 @@ components:
         body_too_large: 'The request body is larger than this route accepts.'
         channel_not_found: 'No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.'
         connector_not_connected: 'The user has not connected this connector yet. Connect it with `POST /v1/agents/{agent}/connectors/{connector}/connect`.'
+        connect_not_found: 'No sign-in that this user started on this connector waits under this `state`: it expired after 10 minutes, was already finished, or another user started it. Start again with `connect`.'
         connector_not_found: 'This agent has no user connector with this id.'
         conversation_changed: 'The conversation changed while its history was written. Start again on a new conversation.'
         conversation_not_found: 'No conversation with this id is reachable with this key.'
@@ -3325,8 +3326,20 @@ paths:
       description: |
         With `access_token`, your server deposits the user's token: the connector is `connected` at once.
         Without it, on an `oauth2` connector, the answer gives `authorize_url`: open it for the user,
-        who signs in to the service; the connector reads `connected` once they are back.
-        A `token_deposit` connector needs `access_token` (`422` otherwise).
+        who signs in to the service. A `token_deposit` connector needs `access_token` (`422` otherwise).
+
+        The runtime only keeps the tokens when it knows that the user who comes back from the service
+        is the one who started the sign-in:
+        - When this call comes from the user's own browser, the answer sets a cookie, and the browser
+          that brings it back to the runtime finishes the sign-in: the connector reads `connected`.
+        - Otherwise (your server called this route, or a desktop app opens `authorize_url` in the
+          system browser), send `return_url`. The service sends the user back to it with
+          `connect_state` and `connect_code` in the query; finish with
+          `POST /v1/agents/{agent}/connectors/{connector}/complete`, as the same user.
+
+        A sign-in that comes back with neither the cookie nor a `return_url` is refused, and nothing
+        is stored: that is what keeps a link sent to someone else from connecting their account to
+        yours.
       parameters:
         - $ref: '#/components/parameters/Agent'
         - $ref: '#/components/parameters/ConnectorId'
@@ -3356,6 +3369,10 @@ paths:
                 scope:
                   description: The permissions the token grants, as the service names them.
                   type: string
+                return_url:
+                  description: 'Where the service sends the user back, for a sign-in finished by your server or app rather than by the browser that called this route. An absolute `http` or `https` URL on this machine (`localhost`, `127.0.0.1`, `[::1]`), on one of the project''s origins, or on one of the runtime''s `server.cors_origins`; `422` otherwise. Its query keeps its own parameters and gains `connect_state` and `connect_code`, or `connect_state` and `connect_status=connected` when the browser that called this route finished the sign-in itself.'
+                  type: string
+                  format: uri
       responses:
         '200':
           description: '`connected`, or `pending` with the page to open.'
@@ -3379,7 +3396,7 @@ paths:
                     type: string
                     description: With `pending`, the service's sign-in page to open for the user.
                   state:
-                    description: 'With `pending`: the sign-in''s state, also set in a cookie, that the service sends back.'
+                    description: 'With `pending`: the sign-in''s state, also set in a cookie, that the service sends back. It is the `connect_state` your `return_url` receives.'
                     type: string
                   expires_in:
                     type: integer
@@ -3404,6 +3421,97 @@ paths:
         '502':
           description: |-
             `internal_error`: Something went wrong on the runtime's side. Retry later, and quote `trace_id` if it lasts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [internal_error]
+        '503':
+          description: |-
+            `oauth_unavailable`: Connector sign-in is not configured on this runtime.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [oauth_unavailable]
+        default:
+          description: Any other error, in the same shape. This route also passes on the errors of the engine that runs the conversation, such as a quota that is reached (`429` with `quota`).
+          x-relays-errors: true
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/agents/{agent}/connectors/{connector}/complete:
+    post:
+      operationId: completeConnector
+      tags: [Connectors]
+      summary: Finish a sign-in at your return URL
+      description: |
+        Finishes a sign-in started with `connect` and a `return_url`. Send the `connect_state` and
+        `connect_code` your `return_url` received, as the user who started it: the runtime exchanges
+        the code with the service and the connector reads `connected`. A sign-in finishes once; another
+        user, another connector or a sign-in older than 10 minutes gets `404 connect_not_found`.
+      parameters:
+        - $ref: '#/components/parameters/Agent'
+        - $ref: '#/components/parameters/ConnectorId'
+        - $ref: '#/components/parameters/RuntimeUser'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state, code]
+              properties:
+                state:
+                  description: The `connect_state` your `return_url` received.
+                  type: string
+                code:
+                  description: The `connect_code` your `return_url` received.
+                  type: string
+            example:
+              state: az31EJ55XLbNoG3Why0HOPKviyX9fJ8QGYf1deUtftA
+              code: 4/0AeaYSHB
+      responses:
+        '200':
+          description: The connector is connected for this user.
+          content:
+            application/json:
+              example:
+                id: crm
+                status: connected
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id:
+                    description: The connector's id.
+                    type: string
+                  status:
+                    description: Always `connected`.
+                    type: string
+                    enum: [connected]
+        '404':
+          description: |-
+            `agent_not_found`: No agent with this id or name is reachable with this key.
+            `connect_not_found`: No sign-in that this user started on this connector waits under this `state`.
+            `connector_not_found`: This agent has no user connector with this id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [agent_not_found, connect_not_found, connector_not_found]
+        '422':
+          description: |-
+            `user_required`: Conversations belong to a user. Name them with the `Runtime-User` header.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [user_required]
+        '502':
+          description: |-
+            `internal_error`: The service refused the code, or something went wrong on the runtime's side. Start the sign-in again; quote `trace_id` if it lasts.
           content:
             application/json:
               schema:

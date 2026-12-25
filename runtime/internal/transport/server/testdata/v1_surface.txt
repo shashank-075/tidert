@@ -1065,6 +1065,7 @@ route GET /v1/workspace/files
 route GET /v1/workspace/files/content
 route PATCH /v1/conversations/{conversation}
 route PATCH /v1/me
+route POST /v1/agents/{agent}/connectors/{connector}/complete
 route POST /v1/agents/{agent}/connectors/{connector}/connect
 route POST /v1/agents/{agent}/functions/{function}
 route POST /v1/agents/{agent}/invoke

@@ -222,6 +222,7 @@ type OAuthState struct {
 	RedirectURI  string    `gorm:"size:512"`
 	ClientID     string    `gorm:"size:256"`
 	ClientSecret []byte    `gorm:"type:text"`
+	ReturnTo     string    `gorm:"size:2048"`
 	ExpiresAt    time.Time `gorm:"index"`
 	CreatedAt    time.Time
 }

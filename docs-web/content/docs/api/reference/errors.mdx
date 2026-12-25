@@ -89,6 +89,7 @@ No agent with this id or name is reachable with this key.
 - `404` [GET /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#getskill)
 - `404` [GET /v1/agents/&#123;agent&#125;/snippets](/docs/api/reference/skills-and-snippets#listsnippets)
 - `404` [GET /v1/conversations](/docs/api/reference/conversations#listconversations)
+- `404` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/complete](/docs/api/reference/connectors#completeconnector)
 - `404` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
 - `404` [POST /v1/agents/&#123;agent&#125;/functions/&#123;function&#125;](/docs/api/reference/agents#callagentfunction)
 - `404` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
@@ -166,6 +167,12 @@ No channel with this id acts for this project, or channel plugins are off on thi
 - `404` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
 - `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
 
+### `connect_not_found` [#connect-not-found]
+
+No sign-in that this user started on this connector waits under this `state`: it expired after 10 minutes, was already finished, or another user started it. Start again with `connect`.
+
+- `404` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/complete](/docs/api/reference/connectors#completeconnector)
+
 ### `connector_not_connected` [#connector-not-connected]
 
 The user has not connected this connector yet. Connect it with `POST /v1/agents/{agent}/connectors/{connector}/connect`.
@@ -177,6 +184,7 @@ The user has not connected this connector yet. Connect it with `POST /v1/agents/
 This agent has no user connector with this id.
 
 - `404` [DELETE /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;](/docs/api/reference/connectors#disconnectconnector)
+- `404` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/complete](/docs/api/reference/connectors#completeconnector)
 - `404` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
 
 ### `conversation_changed` [#conversation-changed]
@@ -322,6 +330,7 @@ Something went wrong on the runtime's side. Retry later, and quote `trace_id` if
 
 - `502` [GET /v1/knowledge](/docs/api/reference/knowledge#listknowledge)
 - `502` [GET /v1/knowledge/&#123;kb&#125;/documents](/docs/api/reference/knowledge#listknowledgedocuments)
+- `502` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/complete](/docs/api/reference/connectors#completeconnector)
 - `502` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
 - `502` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)
 - `502` [POST /v1/audio/transcriptions](/docs/api/reference/audio#transcribeaudio)
@@ -414,6 +423,7 @@ This agent works in conversations. Open one with `POST /v1/conversations`.
 Connector sign-in is not configured on this runtime.
 
 - `503` [DELETE /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;](/docs/api/reference/connectors#disconnectconnector)
+- `503` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/complete](/docs/api/reference/connectors#completeconnector)
 - `503` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
 
 ### `origin_not_allowed` [#origin-not-allowed]
@@ -590,6 +600,7 @@ Conversations belong to a user. Name them with the `Runtime-User` header.
 - `422` [GET /v1/files/&#123;hash&#125;](/docs/api/reference/files#downloadfile)
 - `422` [PATCH /v1/conversations/&#123;conversation&#125;](/docs/api/reference/conversations#updateconversation)
 - `422` [PATCH /v1/me](/docs/api/reference/users-and-plans#updateme)
+- `422` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/complete](/docs/api/reference/connectors#completeconnector)
 - `422` [POST /v1/agents/&#123;agent&#125;/connectors/&#123;connector&#125;/connect](/docs/api/reference/connectors#connectconnector)
 - `422` [POST /v1/agents/&#123;agent&#125;/functions/&#123;function&#125;](/docs/api/reference/agents#callagentfunction)
 - `422` [POST /v1/agents/&#123;agent&#125;/invoke](/docs/api/reference/agents#invokeagent)

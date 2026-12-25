@@ -685,11 +685,17 @@ func (d *Daemon) v1ConnectConnector(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt    int64  `json:"expires_at"`
 		ExpiresIn    int64  `json:"expires_in"`
 		Scope        string `json:"scope"`
+		ReturnURL    string `json:"return_url"`
 	}
 	if requestHasBody(r) && !v1Decode(w, r, &req) {
 		return
 	}
-	caller := v1Caller(v1PrincipalOf(r.Context()))
+	principal := v1PrincipalOf(r.Context())
+	caller := v1Caller(principal)
+	if req.ReturnURL != "" && !d.v1ReturnURLAllowed(principal, req.ReturnURL) {
+		v1Invalid(w, r, "return_url", "an absolute http or https URL on this machine (localhost, 127.0.0.1, [::1]) or on one of the project's origins")
+		return
+	}
 	if strings.TrimSpace(req.AccessToken) != "" {
 		tok := &mcpoauth.Token{
 			AccessToken:  req.AccessToken,
@@ -716,7 +722,7 @@ func (d *Daemon) v1ConnectConnector(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "access_token", "this connector requires an access_token deposited by your server")
 		return
 	}
-	authURL, state, err := d.mcpOAuth.Authorize(r.Context(), cfg, caller, appID, connectorID)
+	authURL, state, err := d.mcpOAuth.AuthorizeReturning(r.Context(), cfg, caller, appID, connectorID, req.ReturnURL)
 	if err != nil {
 		v1Fail(w, r, v1Problem{Status: http.StatusBadGateway, Code: "authorize_failed", Message: "could not start OAuth authorization"})
 		return

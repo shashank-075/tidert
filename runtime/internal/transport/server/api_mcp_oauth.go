@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"html"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -24,26 +25,62 @@ func (d *Daemon) oauthStateTag(state string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+func mcpOAuthCookieName(state string) string {
+	sum := sha256.Sum256([]byte(state))
+	return mcpOAuthStateCookie + "_" + hex.EncodeToString(sum[:8])
+}
+
 func (d *Daemon) setMCPOAuthCookie(w http.ResponseWriter, r *http.Request, state string) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     mcpOAuthStateCookie,
+		Name:     mcpOAuthCookieName(state),
 		Value:    d.oauthStateTag(state),
 		Path:     "/",
 		MaxAge:   600,
 		HttpOnly: true,
-		Secure:   r.TLS != nil || strings.HasPrefix(d.publicAPIBase(), "https://"),
+		Secure:   d.mcpOAuthCookieSecure(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
-func (d *Daemon) verifyMCPOAuthCookie(w http.ResponseWriter, r *http.Request, state string) bool {
-	c, err := r.Cookie(mcpOAuthStateCookie)
-	if err != nil {
-		return true
+func (d *Daemon) mcpOAuthCookieSecure(r *http.Request) bool {
+	return r.TLS != nil || strings.HasPrefix(d.publicAPIBase(), "https://")
+}
+
+type oauthBrowser int
+
+const (
+	oauthBrowserMissing oauthBrowser = iota
+	oauthBrowserSame
+	oauthBrowserOther
+)
+
+func (d *Daemon) mcpOAuthBrowser(w http.ResponseWriter, r *http.Request, state string) oauthBrowser {
+	want := []byte(d.oauthStateTag(state))
+	if c, err := r.Cookie(mcpOAuthCookieName(state)); err == nil {
+		http.SetCookie(w, &http.Cookie{Name: c.Name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: d.mcpOAuthCookieSecure(r), SameSite: http.SameSiteLaxMode})
+		if hmac.Equal([]byte(c.Value), want) {
+			return oauthBrowserSame
+		}
+		return oauthBrowserOther
 	}
-	http.SetCookie(w, &http.Cookie{Name: mcpOAuthStateCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	want := d.oauthStateTag(state)
-	return hmac.Equal([]byte(c.Value), []byte(want))
+	if c, err := r.Cookie(mcpOAuthStateCookie); err == nil && hmac.Equal([]byte(c.Value), want) {
+		http.SetCookie(w, &http.Cookie{Name: c.Name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: d.mcpOAuthCookieSecure(r), SameSite: http.SameSiteLaxMode})
+		return oauthBrowserSame
+	}
+	return oauthBrowserMissing
+}
+
+func oauthReturnURL(returnTo string, values map[string]string) string {
+	u, err := url.Parse(returnTo)
+	if err != nil {
+		return returnTo
+	}
+	q := u.Query()
+	for k, v := range values {
+		q.Set(k, v)
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func (d *Daemon) mcpServers(appID string) map[string]schema.MCPServerConfig {
@@ -132,8 +169,24 @@ func (d *Daemon) mcpOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		writeOAuthHTML(w, http.StatusBadRequest, "Missing code or state.")
 		return
 	}
-	if !d.verifyMCPOAuthCookie(w, r, state) {
+	switch d.mcpOAuthBrowser(w, r, state) {
+	case oauthBrowserOther:
 		writeOAuthHTML(w, http.StatusBadRequest, "This authorization was not started in this browser session.")
+		return
+	case oauthBrowserMissing:
+		returnTo, found, err := d.mcpOAuth.StateReturnTo(r.Context(), state)
+		switch {
+		case err != nil:
+			writeOAuthHTML(w, http.StatusInternalServerError, "Could not validate the request.")
+		case !found && recentOAuthCompletions.done(state):
+			writeOAuthHTML(w, http.StatusOK, "Authorization complete. You can close this window.")
+		case !found:
+			writeOAuthHTML(w, http.StatusBadRequest, "This authorization link is invalid or has expired. Please try again.")
+		case returnTo == "":
+			writeOAuthHTML(w, http.StatusBadRequest, "This authorization was not started in this browser session. Start it again from the app, in this browser.")
+		default:
+			http.Redirect(w, r, oauthReturnURL(returnTo, map[string]string{"connect_state": state, "connect_code": code}), http.StatusSeeOther)
+		}
 		return
 	}
 	p, err := d.mcpOAuth.TakeState(r.Context(), state)
@@ -199,6 +252,10 @@ func (d *Daemon) mcpOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mcpCatalog.invalidate(p.AppID)
 	recentOAuthCompletions.mark(state)
+	if p.ReturnTo != "" {
+		http.Redirect(w, r, oauthReturnURL(p.ReturnTo, map[string]string{"connect_state": state, "connect_status": "connected"}), http.StatusSeeOther)
+		return
+	}
 	writeOAuthHTML(w, http.StatusOK, "Authorization complete. You can close this window.")
 }
 
@@ -315,7 +372,8 @@ func (d *Daemon) mcpPendingOAuth(w http.ResponseWriter, r *http.Request) {
 			"provider":       provider,
 			"requires_oauth": true,
 		}
-		if authURL, _, err := d.mcpOAuth.Authorize(r.Context(), sc.Auth, userID, appID, serverID); err == nil {
+		if authURL, state, err := d.mcpOAuth.Authorize(r.Context(), sc.Auth, userID, appID, serverID); err == nil {
+			d.setMCPOAuthCookie(w, r, state)
 			entry["auth_url"] = authURL
 		}
 		pending = append(pending, entry)
