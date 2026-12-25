@@ -687,6 +687,14 @@ func (b *Bus) State(sid string) (*SessionState, error) {
 	if !loaded {
 		b.statesCount.Add(1)
 	}
+	// Read from disk while the session was being erased: kept in memory, it would answer after its files are gone.
+	// Looked at after the store, because Erase marks the session before Drop empties the memory.
+	if _, gone := b.erased.Load(sid); gone {
+		if b.states.CompareAndDelete(sid, state) {
+			b.statesCount.Add(-1)
+		}
+		return NewSessionState(sid), nil
+	}
 	b.touchSession(sid)
 
 	alloc, _ := b.cfg.Seqs.For(sid)
