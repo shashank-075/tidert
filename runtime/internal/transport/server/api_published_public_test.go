@@ -67,6 +67,7 @@ func (x *deskHarness) call(t *testing.T, method, path string, headers map[string
 	}
 	rec := httptest.NewRecorder()
 	x.h.ServeHTTP(rec, req)
+	v1RecordSample(t, method, path, rec.Code, rec.Header().Get("Content-Type"), []byte(body), rec.Body.Bytes())
 	return rec.Code, rec.Body.String()
 }
 

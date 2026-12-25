@@ -60,6 +60,7 @@ func (x *v1Harness) do(t *testing.T, method, path string, headers map[string]str
 	}
 	rec := httptest.NewRecorder()
 	x.api.ServeHTTP(rec, req)
+	v1RecordSample(t, method, path, rec.Code, rec.Header().Get("Content-Type"), []byte(body), rec.Body.Bytes())
 	var out map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	return rec, out

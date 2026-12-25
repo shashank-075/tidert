@@ -59,6 +59,7 @@ func skillDo(t *testing.T, mux *chi.Mux, method, path, user, body string) (int, 
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
+	v1RecordSample(t, method, path, rec.Code, rec.Header().Get("Content-Type"), []byte(body), rec.Body.Bytes())
 	var out map[string]any
 	if b := rec.Body.Bytes(); len(b) > 0 {
 		_ = json.Unmarshal(b, &out)

@@ -29,7 +29,7 @@ func TestV1Approval_ChoicesAndFormsAreAnsweredWithTheirOwnJSONShape(t *testing.T
 	owner := embedUserPrefix + u.ID
 	sid := "conv-answer-shapes"
 	multi := map[string]any{"choices": []any{"Paris, France", "Lyon", "Nice"}, "allow_multiple": true, "allow_custom": false, "max_select": 2}
-	form := map[string]any{"response_type": "form", "form": []any{
+	form := map[string]any{"response_type": "answer", "form": []any{
 		map[string]any{"name": "email", "type": "email", "required": true},
 		map[string]any{"name": "seats", "type": "number"},
 	}}

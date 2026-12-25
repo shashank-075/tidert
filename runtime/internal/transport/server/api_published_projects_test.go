@@ -46,6 +46,7 @@ func pubDo(t *testing.T, h http.Handler, method, path, user, body string) (int, 
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
+	v1RecordSample(t, method, path, rec.Code, rec.Header().Get("Content-Type"), []byte(body), rec.Body.Bytes())
 	return rec.Code, rec.Body.String()
 }
 
