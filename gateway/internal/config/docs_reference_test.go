@@ -14,7 +14,7 @@ var envName = regexp.MustCompile(`"(TIDE_(?:GATEWAY|MODAL)_[A-Z0-9_]+)"`)
 
 func TestEveryVariableIsInTheReference(t *testing.T) {
 	root := filepath.Join("..", "..")
-	page := filepath.Join(root, "..", "docs-site", "docs", "gateway", "configuration.md")
+	page := filepath.Join(root, "..", "docs", "gateway", "configuration.md")
 	raw, err := os.ReadFile(page)
 	if err != nil {
 		t.Skipf("reference page not found: %v", err)

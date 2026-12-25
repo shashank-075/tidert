@@ -28,7 +28,7 @@ func TestConfigureFeatures_NoSettingsIsFine(t *testing.T) {
 }
 
 func TestFeatures_EveryGateIsDocumented(t *testing.T) {
-	doc, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "docs-site", "docs", "versioning.md"))
+	doc, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "docs", "versioning.md"))
 	if errors.Is(err, fs.ErrNotExist) {
 		t.Skip("no documentation site in this tree")
 	}

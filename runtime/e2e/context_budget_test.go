@@ -17,11 +17,11 @@ import (
 	"time"
 )
 
-// realTexts are files of this repository, read in a fixed order: code, documentation, configuration and French text.
+// realTexts are files of this repository, read in a fixed order: code, documentation and configuration.
 func realTexts(t *testing.T, n int) []string {
 	t.Helper()
 	var files []string
-	for _, pat := range []string{"../internal/application/*/*.go", "../../docs-site/docs/*/*.md", "../../docs-site/i18n/fr/*/*/*.md", "../internal/application/compiler/schema/*.go"} {
+	for _, pat := range []string{"../internal/application/*/*.go", "../../docs/*/*.md", "../internal/application/compiler/schema/*.go"} {
 		m, _ := filepath.Glob(pat)
 		files = append(files, m...)
 	}

@@ -79,6 +79,6 @@ Sign in as Bob: he sees his own orders, and the agent cannot touch Alice's.
 - `shop/main.go`, `refund_order`: the card the customer approves
   (`_meta.phase = "approval_card"`), then the refund.
 - `shop/index.html`, `show`: each event of the runtime and how the page shows it.
-  The guide: [Plug in your interface](../../../docs-site/docs/api/api-your-interface.md).
+  The guide: [Plug in your interface](../../../docs/api/api-your-interface.md).
 - `runtime.yaml`: an identity provider on this machine may serve its keys over
   plain http; anywhere else they must be served over https.

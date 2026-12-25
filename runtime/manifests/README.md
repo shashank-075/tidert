@@ -15,7 +15,7 @@ legacy tooling. It is **not** the source of truth for what
 |----------|----------------|
 | `tided` | blank-imports + `RegistrySource` |
 | `tided lint` | same as daemon |
-| Docs | [YAML building blocks](../../docs-site/docs/concepts/yaml-surface.md) |
+| Docs | [YAML building blocks](../../docs/concepts/yaml-surface.md) |
 
 The Go modules live in `internal/infrastructure/modules/`; that folder is the list.
 

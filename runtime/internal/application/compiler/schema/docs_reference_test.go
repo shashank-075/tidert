@@ -110,7 +110,7 @@ func walkApp(root reflect.Type) map[reflect.Type]*fieldUse {
 var placeholder = regexp.MustCompile(`<[^>` + "`" + `]+>`)
 
 func TestEveryAppFieldIsInTheReference(t *testing.T) {
-	page := filepath.Join("..", "..", "..", "..", "..", "docs-site", "docs", "language", "app-yaml-reference.md")
+	page := filepath.Join("..", "..", "..", "..", "..", "docs", "language", "app-yaml-reference.md")
 	raw, err := os.ReadFile(page)
 	if err != nil {
 		t.Skipf("reference page not found: %v", err)

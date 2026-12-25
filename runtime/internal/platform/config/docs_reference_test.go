@@ -37,7 +37,7 @@ func settingPaths(tp reflect.Type, prefix string, out *[]string) {
 }
 
 func TestEverySettingIsInTheReference(t *testing.T) {
-	page := filepath.Join("..", "..", "..", "..", "docs-site", "docs", "deployment", "runtime-config.md")
+	page := filepath.Join("..", "..", "..", "..", "docs", "deployment", "runtime-config.md")
 	raw, err := os.ReadFile(page)
 	if err != nil {
 		t.Skipf("reference page not found: %v", err)

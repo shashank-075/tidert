@@ -104,7 +104,7 @@ later.
 
 ## 7. Documentation
 
-`docs-site/docs/versioning.md` has a section on feature gates that lists every gate with its level. A test fails if a
+`docs/versioning.md` has a section on feature gates that lists every gate with its level. A test fails if a
 registered gate is missing from that list.
 
 ## 8. Delivery

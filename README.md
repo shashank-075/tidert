@@ -115,7 +115,7 @@ Then open the dashboard at http://127.0.0.1:8080, add a model provider, and talk
 
 **A finished backend, not a framework.** A framework gives you a loop. TideRT gives you the server, end-user auth, conversation storage, recovery after a crash, approvals, quotas, streaming and channels, together.
 
-**Your users, as they are.** Already signing people in with Supabase, Auth0, Clerk or Keycloak? Point the runtime at your provider in a few lines of config: each user talks to your agents under their own identity, sees only their own conversations, and your tools run with their token, so rules such as Supabase row-level security still apply. No account to create, no password stored. See [Use your existing users](docs-site/docs/howtos/use-your-existing-users.md).
+**Your users, as they are.** Already signing people in with Supabase, Auth0, Clerk or Keycloak? Point the runtime at your provider in a few lines of config: each user talks to your agents under their own identity, sees only their own conversations, and your tools run with their token, so rules such as Supabase row-level security still apply. No account to create, no password stored. See [Use your existing users](docs/howtos/use-your-existing-users.md).
 
 **Agents in a manifest.** Model, roles, sub-agents, tools and the actions that need a person's approval are declared in one file, kept in Git, reviewed and deployed like the rest of your code.
 
@@ -131,7 +131,7 @@ Then open the dashboard at http://127.0.0.1:8080, add a model provider, and talk
   <a href="https://tidert.dev/video/tidert-gateway.mp4"><img alt="Watch the gateway dashboard in 30 seconds: spend, traces, every model and tool call, cost per user, model and provider" src="docs/assets/gateway-demo.gif" width="800"></a>
 </p>
 
-**Prove each change on your real conversations.** Freeze past conversations into a dataset, then replay them on a new runtime version, model or prompt. Tools answer from the recording, or run for real on a test environment, where each call is marked fixed, broken or still failing. Replaying one conversation is open source; replaying a whole dataset and comparing it in the dashboard, message by message, is an [enterprise feature](LICENSING.md#what-is-in-the-enterprise-features). See [Replay a conversation](docs-site/docs/howtos/replay-a-conversation.md).
+**Prove each change on your real conversations.** Freeze past conversations into a dataset, then replay them on a new runtime version, model or prompt. Tools answer from the recording, or run for real on a test environment, where each call is marked fixed, broken or still failing. Replaying one conversation is open source; replaying a whole dataset and comparing it in the dashboard, message by message, is an [enterprise feature](LICENSING.md#what-is-in-the-enterprise-features). See [Replay a conversation](docs/howtos/replay-a-conversation.md).
 
 **Model-neutral.** Anthropic, OpenAI, Ollama or any OpenAI-compatible provider. Standard protocols: MCP for tools.
 
@@ -141,7 +141,7 @@ Then open the dashboard at http://127.0.0.1:8080, add a model provider, and talk
 |---|---|---|
 | 1. Describe the agent | Model, instructions, skills, allowed tools, tools that need the user's approval | App manifest |
 | 2. Hand over its tools | Exposes its own tools over MCP; the runtime calls them with the user's token, under the user's rights | MCP module |
-| 3. Recognise its users | Exchanges the token from its identity provider (Supabase, Auth0, Clerk…) for a runtime token scoped to its agents: [Use your existing users](docs-site/docs/howtos/use-your-existing-users.md) | OAuth token exchange |
+| 3. Recognise its users | Exchanges the token from its identity provider (Supabase, Auth0, Clerk…) for a runtime token scoped to its agents: [Use your existing users](docs/howtos/use-your-existing-users.md) | OAuth token exchange |
 | 4. Talk to the agent | Opens a conversation, sends messages, follows the answer as it streams | `/v1/conversations`, `/v1/events` (SSE, resumable by event id) |
 | 5. Ask for approval | A sensitive action waits for the user's decision in the product's UI | `/v1/conversations/{id}/approvals` |
 | 6. Go further | WhatsApp, Telegram or voice, knowledge base | Channels, knowledge |
@@ -231,7 +231,7 @@ Four parts, each with its own build and tests:
 | [`gateway/`](gateway) | The model gateway: providers, keys, quotas, usage and costs | `github.com/tidert/tidert/gateway` |
 | [`dashboard/`](dashboard) | The gateway's web dashboard | (TypeScript) |
 
-Around them: [`clients/`](clients) (the CLI), [`deploy/`](deploy) (the quickstart that starts all three), [`docs-site/`](docs-site) (the documentation). The runtime and the gateway import nothing from each other: they talk over HTTP.
+Around them: [`clients/`](clients) (the CLI), [`deploy/`](deploy) (the quickstart that starts all three), [`docs/`](docs) (the documentation pages) and [`docs-web/`](docs-web) (the site at tidert.dev). The runtime and the gateway import nothing from each other: they talk over HTTP.
 
 ## What ships in the runtime
 

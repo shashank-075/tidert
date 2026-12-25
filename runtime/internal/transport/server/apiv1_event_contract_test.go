@@ -12,7 +12,7 @@ import (
 
 func v1DocumentedEventFields(t *testing.T) map[string]map[string]bool {
 	t.Helper()
-	raw, err := os.ReadFile("../../../../docs-site/docs/api/api-your-interface.md")
+	raw, err := os.ReadFile("../../../../docs/api/api-your-interface.md")
 	if err != nil {
 		t.Fatalf("the event reference is the contract and must be readable: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestV1EventContract_EveryEventAndFieldASenderCanSeeIsDocumented(t *testing.
 	}
 	sort.Strings(missing)
 	if len(missing) > 0 {
-		t.Fatalf("/v1 sends these without the reference in docs-site/docs/api/api-your-interface.md naming them; a client would have to guess. Document them, or do not send them:\n  %s", strings.Join(missing, "\n  "))
+		t.Fatalf("/v1 sends these without the reference in docs/api/api-your-interface.md naming them; a client would have to guess. Document them, or do not send them:\n  %s", strings.Join(missing, "\n  "))
 	}
 	for kind := range documented {
 		if kind != "conversation" && !seen[kind] {

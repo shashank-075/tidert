@@ -5,7 +5,7 @@
     "build": "next build",
     "types:check": "next typegen && tsc --noEmit",
     "llms": "node scripts/generate-llms.mjs",
-    "content": "python3 scripts/import_docusaurus.py ../docs-site/docs content/docs && python3 scripts/gen_api_reference.py ../runtime/internal/transport/server/openapi/v1.yaml content/docs/api/reference"
+    "content": "python3 scripts/import_pages.py ../docs content/docs && python3 scripts/gen_api_reference.py ../runtime/internal/transport/server/openapi/v1.yaml content/docs/api/reference"
   },
   "dependencies": {
     "fumadocs-core": "17.0.3",

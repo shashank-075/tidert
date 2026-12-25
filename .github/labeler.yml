@@ -12,7 +12,7 @@ area/cli:
       - any-glob-to-any-file: "clients/**"
 area/docs:
   - changed-files:
-      - any-glob-to-any-file: ["docs-site/**", "docs-web/**", "*.md", "runtime/docs/**"]
+      - any-glob-to-any-file: ["docs/**", "docs-web/**", "*.md", "runtime/docs/**"]
 area/release:
   - changed-files:
       - any-glob-to-any-file: [".github/**", "deploy/**", ".goreleaser.yaml", "runtime/Makefile", "runtime/Dockerfile", "runtime/Dockerfile.dockerignore"]

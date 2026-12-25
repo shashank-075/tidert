@@ -64,7 +64,7 @@ func TestV1SurfaceContract_NothingPublishedIsRemovedOrRenamed(t *testing.T) {
 	}
 	sort.Strings(removed)
 	if len(removed) > 0 {
-		t.Errorf("/v1 promises applications that nothing is removed or renamed (docs-site/docs/versioning.md#the-v1-api), and these are gone:\n  %s\nPut them back: applications in production use them. A breaking change goes to /v2 (CONTRIBUTING.md#never-break-v1).", strings.Join(removed, "\n  "))
+		t.Errorf("/v1 promises applications that nothing is removed or renamed (docs/versioning.md#the-v1-api), and these are gone:\n  %s\nPut them back: applications in production use them. A breaking change goes to /v2 (CONTRIBUTING.md#never-break-v1).", strings.Join(removed, "\n  "))
 	}
 	if len(added) > 0 {
 		t.Errorf("new /v1 surface, which stays for the life of /v1 once released:\n  %s\nDocument it, then add these lines to %s.", strings.Join(added, "\n  "), v1SurfaceFile)

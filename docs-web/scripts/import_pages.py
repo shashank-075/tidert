@@ -100,7 +100,11 @@ def yaml(v):
 
 
 files = {}
-for root, _, names in os.walk(SRC):
+NOT_PAGES = {"assets", "design"}
+for root, dirs, names in os.walk(SRC):
+    if root == SRC:
+        dirs[:] = [d for d in dirs if d not in NOT_PAGES]
+        names = [n for n in names if n != "README.md"]
     for n in names:
         if n.endswith((".md", ".mdx")):
             rel = os.path.relpath(os.path.join(root, n), SRC)

@@ -25,7 +25,7 @@ breaking what users rely on.
 | Tools and integrations | Modules, MCP, connectors, channels | `runtime/internal/modules/`, `runtime/internal/transport/server/channel_*`, `runtime/internal/transport/server/whatsapp*`, `telegram*`, `meta*`, `voice*` |
 | Interface | The gateway's dashboard | `dashboard/` |
 | CLI and SDK | The command-line client and the module SDK | `clients/`, `runtime/pkg/` |
-| Documentation | Guides, reference, tutorials | `docs-site/`, `*.md` at the root |
+| Documentation | Guides, reference, tutorials | `docs/`, `docs-web/`, `*.md` at the root |
 
 [.github/CODEOWNERS](.github/CODEOWNERS) maps paths to areas, and [MAINTAINERS.md](MAINTAINERS.md) lists the people.
 

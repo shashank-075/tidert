@@ -24,7 +24,7 @@ func TestNoCodeTalksToTideRTsServersByDefault(t *testing.T) {
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case ".git", "node_modules", "testdata", "docs-site":
+			case ".git", "node_modules", "testdata":
 				return filepath.SkipDir
 			}
 			return nil

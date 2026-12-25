@@ -18,7 +18,7 @@
 /dashboard/                                     @tidert/interface
 /clients/                                       @tidert/cli-sdk
 /runtime/pkg/                                   @tidert/cli-sdk
-/docs-site/                                     @tidert/docs
+/docs/                                          @tidert/docs
 /docs-web/                                      @tidert/docs
 /*.md                                           @tidert/docs
 

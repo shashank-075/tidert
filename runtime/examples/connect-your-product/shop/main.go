@@ -5,7 +5,7 @@
 //   - its tools: list_orders and refund_order, over MCP, called by the runtime
 //     with the customer's own token, so the agent only does what they may do;
 //   - its screen: a chat page that talks to the shop's server, which talks to
-//     the runtime's public API (docs-site/docs/api/api-your-interface.md).
+//     the runtime's public API (docs/api/api-your-interface.md).
 //
 // Run it with `go run ./examples/connect-your-product/shop` (see README.md).
 package main

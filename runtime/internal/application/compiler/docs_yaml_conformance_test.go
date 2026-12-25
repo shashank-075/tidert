@@ -86,15 +86,15 @@ func TestBundleBotFixtureCompiles(t *testing.T) {
 	}
 }
 
-// Docusaurus fences carry attributes - ```yaml title="app.yaml" - and every
+// Fences carry attributes - ```yaml title="app.yaml" - and every
 // complete example in the docs is titled, so anchoring on \n right after the
 // language matched nothing at all and the test silently checked no example.
 var yamlFenceRe = regexp.MustCompile("(?s)```ya?ml[^\\n]*\\n(.*?)```")
 
 func TestDocsSiteAppYAMLFencesCompile(t *testing.T) {
-	docsRoot := filepath.Join("..", "..", "..", "..", "docs-site", "docs")
+	docsRoot := filepath.Join("..", "..", "..", "..", "docs")
 	if _, err := os.Stat(docsRoot); err != nil {
-		t.Skip("docs-site/docs not present")
+		t.Skip("docs not present")
 	}
 	c := newDocConformanceCompiler()
 	var blocks int
@@ -152,9 +152,9 @@ func TestDocsSiteAppYAMLFencesCompile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if blocks == 0 {
-		t.Fatal("no app YAML fences found in docs-site/docs")
+		t.Fatal("no app YAML fences found in docs")
 	}
-	t.Logf("compiled %d app YAML fences from docs-site/docs", blocks)
+	t.Logf("compiled %d app YAML fences from docs", blocks)
 }
 
 func looksLikeFullAppYAML(body string) bool {
