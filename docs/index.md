@@ -61,8 +61,8 @@ Any OpenAI-compatible endpoint works the same way: change `base_url`,
 1. [Install](/docs/install) TideRT and run the runtime.
 2. Follow the [Tutorial](/docs/tutorial/) from a first agent to a
    production-shaped app.
-3. Connect your product: [the API](api/api-index.md), then
-   [Plug in your interface](api/api-your-interface.md). A complete
+3. [Connect your SaaS, end to end](howtos/connect-your-saas.md): your
+   users, your tools over MCP, your page. A complete
    example runs in
    [Connect your product](https://github.com/tidert/tidert/tree/main/runtime/examples/connect-your-product).
 4. Keep [Language](/docs/language/) open while you write the manifest,

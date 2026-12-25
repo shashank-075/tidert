@@ -18,6 +18,7 @@ to the full module reference instead of repeating it.
 | Give an agent a knowledge base of your documents | [Give an agent a knowledge base](build-a-rag-bot.md) |
 | Attach files to a chat session (paperclip menu)  | [Attach files to chat](attach-files-to-chat.md)     |
 | Replay a conversation on a new runtime or model | [Replay a conversation](replay-a-conversation.md) |
+| Give your product an agent: your users, your tools, your page | [Connect your SaaS, end to end](connect-your-saas.md) |
 | Install an MCP server (app or per user)          | [Install an MCP server](install-an-mcp-server.md)   |
 | Talk to an agent on Telegram, from the installation to the first answer | [Your agent on Telegram](telegram-agent.md) |
 | Let people write to your agent from a messaging platform | [Connect a messaging channel](connect-a-channel.md) |

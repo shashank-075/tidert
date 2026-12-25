@@ -81,6 +81,34 @@ tool that is only for `app` is never offered to the agent, whether
 `screens` is on or not. A tool that is only for `model` cannot be called
 by a page.
 
+## What a tool may return
+
+| Content | What the agent gets |
+|---|---|
+| Text | The text. Two texts are kept apart. |
+| Image: PNG, JPEG, GIF, WebP | The image itself, up to 10 MB each, on a model that sees images |
+| `structuredContent` | The data, once: when the text holds the same data, it is not repeated |
+| A file of the server | The file is given to the user, and the agent is told |
+| A document embedded in the answer | Its text, once, with its address |
+| A failure (`isError`) | The text, marked as an error: the agent never takes it for a success |
+| Audio and other content | Its type and size. The content itself up to 8 KB. |
+
+Whole numbers keep all their digits in both directions, so an id of 19 digits
+is safe.
+
+## When a server does not answer
+
+Each server has its own connection for each user, so a slow server delays only
+the calls made to it. When one is down:
+
+- the agent goes on without its tools, and the runtime tries again in the
+  background, less and less often, up to every 30 seconds;
+- its tools are back in the conversation once it answers, with nothing to
+  restart;
+- a call whose answer is lost is told to the agent at once. It is sent again
+  only when the tool reads, is marked `idempotentHint`, or was never received
+  by the server.
+
 ## Configure servers
 
 ```yaml
@@ -101,6 +129,27 @@ tools:
 A user can also install a server once for themselves and apps then
 reference it by its id; see
 [Install an MCP server](../howtos/install-an-mcp-server.md).
+
+To give your own product an agent, follow
+[Connect your SaaS, end to end](../howtos/connect-your-saas.md).
+
+### Every setting of a server
+
+| Setting | Default | What it does |
+|---|---|---|
+| `transport` | `stdio` | `stdio`, `streamable_http` (or `http`), `sse` |
+| `command`, `args`, `env` | | The process to start, with `stdio` |
+| `url`, `headers` | | Where the server is, and what each request carries, with the other two |
+| `timeout` | `30` | Seconds a connection or a call may take, from 1 to 300 |
+| `rate_limit_rpm` | | Most calls a minute that agents make to this server, for all the users of the app together, on each instance of the runtime |
+| `auth` | | How the user is known to the server: `type: host_token` or `type: oauth2` |
+| `forward_context` | `false` | Sends the page's context, the conversation and the call's id in `_meta` |
+| `approval_card` | `false` | The server writes [what the user approves](../howtos/connect-your-saas.md#5-ask-before-acting) |
+| `screens` | `false` | Tools may [show a page](#tools-that-show-a-screen) |
+
+A server's id is lower case letters, digits and `_`, and starts with a letter.
+`__` separates a server from its tool in a tool's name, so an id has no double
+underscore and does not end with one: `tide install` warns with `TRT-W0017`.
 
 ## Remote servers (SSE / streamable HTTP)
 
