@@ -273,6 +273,7 @@ func Build(cfg *config.Config, factory harness.Factory) (*Daemon, error) {
 
 	db.WatchTables(publicapi.CachedTables()...)
 	mcpoauth.WatchTables()
+	mcpservers.WatchTables()
 	gdb, err := db.Open(db.Options{
 		Driver:          cfg.Database.Driver,
 		DSN:             cfg.Database.DSN,

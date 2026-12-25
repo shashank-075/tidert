@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,7 +14,9 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/db"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
+	"github.com/tidert/tidert/runtime/internal/platform/versioned"
 	"github.com/tidert/tidert/runtime/internal/transport/server/mcpoauth"
 )
 
@@ -65,22 +69,25 @@ type ManagedServer struct {
 	UpdatedAt   time.Time         `json:"updated_at"`
 }
 
+const tableServers = "managed_mcp_servers"
+
+// WatchTables makes the servers kept in memory follow their changes on every instance. It comes before the database is
+// opened.
+func WatchTables() { db.WatchKeys(tableServers, "user_id") }
+
 type Store struct {
 	db     *gorm.DB
 	sealer *mcpoauth.Sealer
+	known  versioned.Table[[]installation]
 }
 
-func NewStore(db *gorm.DB, sealer *mcpoauth.Sealer) *Store {
-	return &Store{db: db, sealer: sealer}
+func NewStore(conn *gorm.DB, sealer *mcpoauth.Sealer) *Store {
+	return &Store{db: conn, sealer: sealer}
 }
 
-func (s *Store) secretKeys(sealed []byte) []string {
-	m, err := s.openSecrets(sealed)
-	if err != nil || len(m) == 0 {
-		return []string{}
-	}
-	out := make([]string, 0, len(m))
-	for k := range m {
+func secretKeys(secrets map[string]string) []string {
+	out := make([]string, 0, len(secrets))
+	for k := range secrets {
 		out = append(out, k)
 	}
 	sort.Strings(out)
@@ -88,10 +95,15 @@ func (s *Store) secretKeys(sealed []byte) []string {
 }
 
 func (s *Store) toView(r models.ManagedMCPServer) ManagedServer {
+	secrets, _ := s.openSecrets(r.Secrets)
+	return view(r, secrets)
+}
+
+func view(r models.ManagedMCPServer, secrets map[string]string) ManagedServer {
 	return ManagedServer{
 		ID: r.ID, UserID: r.UserID, ServerID: r.ServerID, DisplayName: r.DisplayName,
 		Source: r.Source, Transport: r.Transport, Command: r.Command, Args: r.Args,
-		URL: r.URL, Env: r.Env, SecretKeys: s.secretKeys(r.Secrets), AuthType: r.AuthType,
+		URL: r.URL, Env: r.Env, SecretKeys: secretKeys(secrets), AuthType: r.AuthType,
 		Package: r.Package, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 }
@@ -160,6 +172,10 @@ func (s *Store) Install(ctx context.Context, userID string, spec Spec) (ManagedS
 	if err != nil {
 		return ManagedServer{}, err
 	}
+	if strings.Contains(id, "__") || strings.HasSuffix(id, "_") {
+		// The tools are named mcp_<server>__<tool>: none of this server's could be called.
+		return ManagedServer{}, ErrInvalidID
+	}
 	taken, err := s.exists(ctx, userID, id)
 	if err != nil {
 		return ManagedServer{}, err
@@ -179,13 +195,54 @@ func (s *Store) Install(ctx context.Context, userID string, spec Spec) (ManagedS
 		URL: strings.TrimSpace(spec.URL), Env: spec.Env, Secrets: sealed,
 		AuthType: spec.AuthType, Package: spec.Package, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
+	if err := s.write(ctx, userID, func(tx *gorm.DB) error { return tx.Create(&row).Error }); err != nil {
 		return ManagedServer{}, err
 	}
 	return s.toView(row), nil
 }
 
 func (s *Store) List(ctx context.Context, userID string) ([]ManagedServer, error) {
+	all, err := s.installed(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ManagedServer, len(all))
+	for i := range all {
+		out[i] = all[i].view()
+	}
+	return out, nil
+}
+
+func (s *Store) Get(ctx context.Context, userID, serverID string) (ManagedServer, bool, error) {
+	srv, found, err := s.find(ctx, userID, serverID)
+	if err != nil || !found {
+		return ManagedServer{}, found, err
+	}
+	return srv.view(), true, nil
+}
+
+// installation is a server of a user as memory keeps it. It is shared by its readers, who get copies.
+type installation struct {
+	server     ManagedServer
+	secrets    map[string]string
+	secretsErr error
+}
+
+func (i installation) view() ManagedServer {
+	v := i.server
+	v.Args, v.Env, v.SecretKeys = slices.Clone(v.Args), maps.Clone(v.Env), slices.Clone(v.SecretKeys)
+	return v
+}
+
+// installed reads all the servers of a user, the last changed first, and answers from memory while none has changed:
+// it is asked at each call to a tool. A user who has none is remembered too.
+func (s *Store) installed(ctx context.Context, userID string) ([]installation, error) {
+	remember, version := db.VersionsTrusted(s.db), db.KeyVersion(tableServers, userID)
+	if remember {
+		if all, ok := s.known.Get(userID, version); ok {
+			return all, nil
+		}
+	}
 	var rows []models.ManagedMCPServer
 	if err := s.db.WithContext(ctx).
 		Where("user_id = ?", userID).
@@ -193,19 +250,36 @@ func (s *Store) List(ctx context.Context, userID string) ([]ManagedServer, error
 		Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make([]ManagedServer, len(rows))
-	for i := range rows {
-		out[i] = s.toView(rows[i])
+	all := make([]installation, len(rows))
+	for i, r := range rows {
+		secrets, err := s.openSecrets(r.Secrets)
+		all[i] = installation{server: view(r, secrets), secrets: secrets, secretsErr: err}
 	}
-	return out, nil
+	if remember {
+		s.known.Put(userID, version, all)
+	}
+	return all, nil
 }
 
-func (s *Store) Get(ctx context.Context, userID, serverID string) (ManagedServer, bool, error) {
-	row, found, err := s.row(ctx, userID, serverID)
-	if err != nil || !found {
-		return ManagedServer{}, found, err
+func (s *Store) find(ctx context.Context, userID, serverID string) (installation, bool, error) {
+	id, err := NormalizeID(serverID)
+	if err != nil {
+		return installation{}, false, nil
 	}
-	return s.toView(row), true, nil
+	all, err := s.installed(ctx, userID)
+	if err != nil {
+		return installation{}, false, err
+	}
+	for i := range all {
+		if all[i].server.ServerID == id {
+			return all[i], true, nil
+		}
+	}
+	return installation{}, false, nil
+}
+
+func (s *Store) write(ctx context.Context, userID string, write func(*gorm.DB) error) error {
+	return db.WriteKey(s.db.WithContext(ctx), tableServers, userID, write)
 }
 
 type Patch struct {
@@ -261,7 +335,7 @@ func (s *Store) Update(ctx context.Context, userID, serverID string, p Patch) (M
 	}
 	row.Transport = check.Transport
 	row.UpdatedAt = time.Now().UTC()
-	if err := s.db.WithContext(ctx).Save(&row).Error; err != nil {
+	if err := s.write(ctx, userID, func(tx *gorm.DB) error { return tx.Save(&row).Error }); err != nil {
 		return ManagedServer{}, err
 	}
 	return s.toView(row), nil
@@ -272,28 +346,24 @@ func (s *Store) Delete(ctx context.Context, userID, serverID string) error {
 	if err != nil {
 		return ErrNotFound
 	}
-	res := s.db.WithContext(ctx).
-		Where("user_id = ? AND server_id = ?", userID, id).
-		Delete(&models.ManagedMCPServer{})
-	if res.Error != nil {
+	return s.write(ctx, userID, func(tx *gorm.DB) error {
+		res := tx.Where("user_id = ? AND server_id = ?", userID, id).Delete(&models.ManagedMCPServer{})
+		if res.Error == nil && res.RowsAffected == 0 {
+			return ErrNotFound
+		}
 		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	})
 }
 
 func (s *Store) Reveal(ctx context.Context, userID, serverID string) (ManagedServer, map[string]string, bool, error) {
-	row, found, err := s.row(ctx, userID, serverID)
+	srv, found, err := s.find(ctx, userID, serverID)
 	if err != nil || !found {
 		return ManagedServer{}, nil, found, err
 	}
-	secrets, err := s.openSecrets(row.Secrets)
-	if err != nil {
-		return ManagedServer{}, nil, true, err
+	if srv.secretsErr != nil {
+		return ManagedServer{}, nil, true, srv.secretsErr
 	}
-	return s.toView(row), secrets, true, nil
+	return srv.view(), maps.Clone(srv.secrets), true, nil
 }
 
 func (s *Store) row(ctx context.Context, userID, serverID string) (models.ManagedMCPServer, bool, error) {
