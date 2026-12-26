@@ -172,6 +172,9 @@ func (h *ChatHandler) streamWithFailover(r *http.Request, ctx *schemas.BifrostCo
 			}
 		}
 	}
+	if race := h.policyForCategory(primaryCategory); race.AutoRace && len(candidates) > 1 {
+		return h.streamHedged(primaryCredID, primaryCategory, primaryProvider, candidates, race, open)
+	}
 	attempts := 0
 	var lastErr *schemas.BifrostError
 	for i, alt := range candidates {
@@ -223,4 +226,124 @@ func (h *ChatHandler) streamWithFailover(r *http.Request, ctx *schemas.BifrostCo
 		lastErr = saturatedError()
 	}
 	return nil, lastErr
+}
+
+type hedgedStream struct {
+	opened *openedStream
+	err    *schemas.BifrostError
+	credID string
+	policy categories.Policy
+	bf     *schemas.BifrostContext
+}
+
+func (h *ChatHandler) streamHedged(primaryCredID, primaryCategory, primaryProvider string, candidates []*credentials.Resolved, race categories.Policy, open streamOpener) (*openedStream, *schemas.BifrostError) {
+	results := make(chan hedgedStream, len(candidates))
+	var started []*schemas.BifrostContext
+	next, running := 0, 0
+	start := func() {
+		for next < len(candidates) {
+			i, alt := next, candidates[next]
+			next++
+			credID, category := primaryCredID, primaryCategory
+			if alt != nil {
+				credID, category = alt.CredentialID, alt.Category
+			}
+			policy := h.policyForCategory(category)
+			later := i < len(candidates)-1
+			if later && h.saturated(credID, policy) {
+				continue
+			}
+			bf, provider, call := open(alt)
+			if provider == "" {
+				provider = primaryProvider
+			}
+			var limit time.Duration
+			if later {
+				limit = policy.FirstToken
+			}
+			done := func() {}
+			if h.Health != nil && credID != "" {
+				h.Health.IncInflight(credID)
+				id := credID
+				done = func() { h.Health.DecInflight(id) }
+			}
+			started = append(started, bf)
+			running++
+			safego.Go("stream.hedge", func() {
+				res := hedgedStream{credID: credID, policy: policy, bf: bf}
+				defer func() {
+					if rec := recover(); rec != nil {
+						code := http.StatusInternalServerError
+						res.opened, res.err = nil, &schemas.BifrostError{IsBifrostError: true, StatusCode: &code, Error: &schemas.ErrorField{Message: fmt.Sprintf("hedged stream panicked: %v", rec)}}
+					}
+					if res.opened == nil {
+						done()
+					}
+					results <- res
+				}()
+				stream, first, err := openBounded(bf, limit, call)
+				if err != nil {
+					res.err = err
+					return
+				}
+				res.opened = &openedStream{stream: stream, first: first, credID: credID, provider: provider, done: done}
+			})
+			return
+		}
+	}
+	start()
+	var timer <-chan time.Time
+	if race.RaceAfter > 0 {
+		t := time.NewTimer(race.RaceAfter)
+		defer t.Stop()
+		timer = t.C
+	} else {
+		start()
+	}
+	var lastErr *schemas.BifrostError
+	for running > 0 {
+		select {
+		case <-timer:
+			timer = nil
+			start()
+		case res := <-results:
+			running--
+			if res.err == nil {
+				for _, bf := range started {
+					if bf != res.bf {
+						bf.Cancel()
+					}
+				}
+				if running > 0 {
+					safego.Go("stream.hedge.losers", func() { releaseLosers(results, running) })
+				}
+				res.opened.attempts = len(started)
+				return res.opened, nil
+			}
+			status := 0
+			if res.err.StatusCode != nil {
+				status = *res.err.StatusCode
+			}
+			if h.Health != nil && res.credID != "" && status != 499 {
+				h.markUpstreamFailure(res.credID, classifyBfErr(res.err), errMessageBfChat(res.err), status, res.policy, true)
+			}
+			lastErr = res.err
+			if isRetriable(res.err) {
+				start()
+			}
+		}
+	}
+	if lastErr == nil {
+		lastErr = saturatedError()
+	}
+	return nil, lastErr
+}
+
+func releaseLosers(results <-chan hedgedStream, n int) {
+	for range n {
+		if res := <-results; res.opened != nil {
+			drain(res.opened.stream)
+			res.opened.release()
+		}
+	}
 }

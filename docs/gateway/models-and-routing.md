@@ -196,17 +196,19 @@ A category also sets how long its keys may keep a caller waiting:
 | --- | --- | --- |
 | `first_token_timeout_ms` | 30000 | A streamed call with no first token by then goes to the next route. 0 means no limit. |
 | `response_timeout_ms` | 300000 | The longest a call that is not streamed may take. It cannot exceed `TIDE_GATEWAY_PROVIDER_TIMEOUT_S`. |
-| `auto_race` | off, on for `free` | Races the routes of a call that is not streamed, see below. |
+| `auto_race` | off, on for `free` | Races the routes of a call, streamed or not, see below. |
 | `race_after_ms` | 0 | With `auto_race`, how long the first route runs alone before the next one starts. |
 | `max_inflight` | 0 | The most calls a key serves at once; above it, calls go to the next route. 0 means no limit. |
 
 With `auto_race`, the first route starts alone; if it has not answered after
 `race_after_ms`, the next route starts beside it, the first answer is returned
-and the other call is cancelled. A route that fails hands over at once. With
-`race_after_ms` at 0, both start together. A cancelled call may still be
-charged by its provider for what it had already generated, so a race costs
-more than a plain call; it is on by default only for `free` keys. A call can
-also ask for a race of up to 4 routes with the `X-Runtime-Race-Count` header.
+and the other call is cancelled. For a streamed call, the answer is the first
+token: the route that sends it first is streamed to the client. A route that
+fails hands over at once. With `race_after_ms` at 0, both start together. A
+cancelled call may still be charged by its provider for what it had already
+generated, so a race costs more than a plain call; it is on by default only for
+`free` keys. A call that is not streamed can also ask for a race of up to 4
+routes with the `X-Runtime-Race-Count` header.
 
 Plans use categories to decide which keys their users may consume: see
 [Plans and quotas](./plans-and-quotas.md).
