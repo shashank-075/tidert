@@ -3,6 +3,7 @@ package routes
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/rs/zerolog/log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -2841,6 +2842,7 @@ func (h *AdminHandler) UsageRequestsList(w http.ResponseWriter, r *http.Request)
 		LIMIT $`+strconv.Itoa(limitArg)+`
 	`, args...)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not load usage events"))
 		return
 	}

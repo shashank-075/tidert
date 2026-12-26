@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"github.com/rs/zerolog/log"
 	"github.com/tidert/tidert/gateway/internal/server/apiutil"
 
 	"bytes"
@@ -802,6 +803,7 @@ func (h *AdminWritesHandler) CreateCredential(w http.ResponseWriter, r *http.Req
 	plaintext, _ := json.Marshal(secret)
 	encrypted, err := h.Cipher.Encrypt(string(plaintext))
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("request failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("encrypt", err.Error()))
 		return
 	}
@@ -925,6 +927,7 @@ func (h *AdminWritesHandler) PatchCredential(w http.ResponseWriter, r *http.Requ
 		plaintext, _ := json.Marshal(*body.Secret)
 		encrypted, encErr := h.Cipher.Encrypt(string(plaintext))
 		if encErr != nil {
+			log.Error().Err(encErr).Str("path", r.URL.Path).Msg("request failed")
 			writeJSON(w, http.StatusInternalServerError, errPayload("encrypt", encErr.Error()))
 			return
 		}

@@ -2,6 +2,7 @@ package routes
 
 import (
 	"encoding/json"
+	"github.com/rs/zerolog/log"
 	"github.com/tidert/tidert/gateway/internal/account"
 	"net/http"
 	"regexp"
@@ -154,6 +155,7 @@ func (h *AdminCategoriesHandler) Create(w http.ResponseWriter, r *http.Request) 
 	}
 	c := h.Store.Get(body.Slug)
 	if c == nil {
+		log.Error().Str("slug", body.Slug).Msg("category created but not visible in the cache")
 		writeJSON(w, http.StatusInternalServerError, errPayload("inconsistent", "created but not visible in cache"))
 		return
 	}

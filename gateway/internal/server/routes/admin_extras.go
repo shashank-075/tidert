@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/rs/zerolog/log"
 	"io"
 	"net/http"
 	"os"
@@ -702,6 +703,7 @@ func (h *AdminWritesHandler) RotateCredential(w http.ResponseWriter, r *http.Req
 	plaintext, _ := json.Marshal(secret)
 	encrypted, err := h.Cipher.Encrypt(string(plaintext))
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("request failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("encrypt", err.Error()))
 		return
 	}

@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"github.com/rs/zerolog/log"
 	"github.com/tidert/tidert/gateway/internal/server/apiutil"
 
 	"errors"
@@ -38,6 +39,7 @@ func alertError(w http.ResponseWriter, err error, what string) {
 	case errors.Is(err, alerts.ErrBadRule), errors.Is(err, alerts.ErrBadTarget):
 		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", err.Error()))
 	default:
+		log.Error().Err(err).Msg("could not " + what)
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not "+what))
 	}
 }

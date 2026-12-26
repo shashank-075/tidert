@@ -2,6 +2,7 @@ package routes
 
 import (
 	"errors"
+	"github.com/rs/zerolog/log"
 	"io"
 	"net/http"
 	"strconv"
@@ -40,6 +41,7 @@ func datasetError(w http.ResponseWriter, err error, what string) {
 	case errors.Is(err, datasets.ErrBadInput):
 		writeJSON(w, http.StatusBadRequest, errPayload("bad_request", "give a name (120 characters at most), and for a case a session_id or trace_id and a reason among manual, failure, report, bad_feedback, sample"))
 	default:
+		log.Error().Err(err).Msg("could not " + what)
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not "+what))
 	}
 }

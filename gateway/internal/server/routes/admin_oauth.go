@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/rs/zerolog/log"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -153,6 +154,7 @@ func (h *OAuthHandler) Status(w http.ResponseWriter, r *http.Request) {
 			return h.persist(ctx, fl, secret, assignedBy)
 		})
 		if perr != nil {
+			log.Error().Err(perr).Str("path", r.URL.Path).Msg("poll_error")
 			writeJSON(w, http.StatusInternalServerError, errPayload("poll_error", perr.Error()))
 			return
 		}

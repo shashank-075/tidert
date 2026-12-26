@@ -3,6 +3,7 @@ package routes
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/rs/zerolog/log"
 	"net/http"
 	"sort"
 
@@ -450,6 +451,7 @@ func (h *AdminModelsByCategoryHandler) WireModelToCategory(w http.ResponseWriter
 			body.CostPerKCacheReadTokens, body.CostPerKCacheWriteTokens,
 			body.TokenMultiplier, body.MaxContextTokens)
 		if err != nil {
+			log.Error().Err(err).Str("path", r.URL.Path).Msg("request failed")
 			writeJSON(w, http.StatusInternalServerError, errPayload("db_model_insert", err.Error()))
 			return
 		}
@@ -474,6 +476,7 @@ func (h *AdminModelsByCategoryHandler) WireModelToCategory(w http.ResponseWriter
 			ON CONFLICT DO NOTHING
 		`, id, body.Alias, credUUID, e.Priority, body.ProviderSlug, body.RealModelID)
 		if err != nil {
+			log.Error().Err(err).Str("path", r.URL.Path).Msg("request failed")
 			writeJSON(w, http.StatusInternalServerError, errPayload("db_route_insert", err.Error()))
 			return
 		}
@@ -481,6 +484,7 @@ func (h *AdminModelsByCategoryHandler) WireModelToCategory(w http.ResponseWriter
 	}
 
 	if err := tx.Commit(ctx); err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("request failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("db_commit", err.Error()))
 		return
 	}

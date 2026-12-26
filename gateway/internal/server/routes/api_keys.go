@@ -3,6 +3,7 @@ package routes
 import (
 	"encoding/json"
 	"errors"
+	"github.com/rs/zerolog/log"
 	"net/http"
 	"strings"
 	"time"
@@ -143,6 +144,7 @@ func (h *APIKeysHandler) Create(w http.ResponseWriter, r *http.Request) {
 		p.UserID,
 	).Scan(&activeCount)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "quota check failed"))
 		return
 	}
@@ -170,6 +172,7 @@ func (h *APIKeysHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	token, prefix, hash, err := auth.GenerateAPIKey()
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "rng failed"))
 		return
 	}
@@ -182,6 +185,7 @@ func (h *APIKeysHandler) Create(w http.ResponseWriter, r *http.Request) {
 		RETURNING id::text, created_at
 	`, p.UserID, prefix, hash, req.Name, scopes, expiresAt).Scan(&id, &createdAt)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "insert failed: "+err.Error()))
 		return
 	}
@@ -213,6 +217,7 @@ func (h *APIKeysHandler) List(w http.ResponseWriter, r *http.Request) {
 		ORDER BY created_at DESC
 	`, p.UserID)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "query failed"))
 		return
 	}
@@ -223,6 +228,7 @@ func (h *APIKeysHandler) List(w http.ResponseWriter, r *http.Request) {
 		var k listedKey
 		var name *string
 		if err := rows.Scan(&k.ID, &k.Prefix, &name, &k.Scopes, &k.LastUsedAt, &k.ExpiresAt, &k.CreatedAt); err != nil {
+			log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 			writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "scan failed"))
 			return
 		}
@@ -259,6 +265,7 @@ func (h *APIKeysHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 		  AND revoked_at IS NULL
 	`, id, p.UserID)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "update failed"))
 		return
 	}
@@ -309,6 +316,7 @@ func (h *APIKeysHandler) Rotate(w http.ResponseWriter, r *http.Request) {
 	// Revoke can't race us into a partial state.
 	tx, err := h.DB.Begin(r.Context())
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "tx begin failed"))
 		return
 	}
@@ -340,6 +348,7 @@ func (h *APIKeysHandler) Rotate(w http.ResponseWriter, r *http.Request) {
 	// Generate the new key.
 	token, prefix, hash, err := auth.GenerateAPIKey()
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "rng failed"))
 		return
 	}
@@ -350,6 +359,7 @@ func (h *APIKeysHandler) Rotate(w http.ResponseWriter, r *http.Request) {
 		`UPDATE gateway_api_keys SET revoked_at = NOW() WHERE id::text = $1`,
 		oldID,
 	); err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "revoke failed: "+err.Error()))
 		return
 	}
@@ -368,11 +378,13 @@ func (h *APIKeysHandler) Rotate(w http.ResponseWriter, r *http.Request) {
 		RETURNING id::text, created_at
 	`, p.UserID, prefix, hash, nameVal, scopes, expiresAt).Scan(&newID, &createdAt)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "insert failed: "+err.Error()))
 		return
 	}
 
 	if err := tx.Commit(r.Context()); err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "commit failed"))
 		return
 	}
@@ -577,7 +589,8 @@ func (h *APIKeysHandler) AdminList(w http.ResponseWriter, r *http.Request) {
 	`
 	rows, err := h.DB.Query(r.Context(), q, args...)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "query failed: "+err.Error()))
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
+		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "could not list the keys"))
 		return
 	}
 	defer rows.Close()
@@ -590,6 +603,7 @@ func (h *APIKeysHandler) AdminList(w http.ResponseWriter, r *http.Request) {
 			&k.ID, &k.UserID, &k.Prefix, &name, &k.Scopes,
 			&k.LastUsedAt, &k.ExpiresAt, &k.CreatedAt, &k.RevokedAt,
 		); err != nil {
+			log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 			writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "scan failed: "+err.Error()))
 			return
 		}
@@ -668,6 +682,7 @@ func (h *APIKeysHandler) AdminRevoke(w http.ResponseWriter, r *http.Request) {
 		  AND revoked_at IS NULL
 	`, id)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "update failed"))
 		return
 	}

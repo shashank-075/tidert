@@ -3,6 +3,7 @@ package routes
 import (
 	"encoding/json"
 	"errors"
+	"github.com/rs/zerolog/log"
 	"io"
 	"net"
 	"net/http"
@@ -34,6 +35,7 @@ func (h *LocalSignInHandler) CreateCode(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("request failed")
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"detail": "code_not_created"})
 		return
 	}

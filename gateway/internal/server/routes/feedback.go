@@ -3,6 +3,7 @@ package routes
 import (
 	"encoding/json"
 	"errors"
+	"github.com/rs/zerolog/log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -93,6 +94,7 @@ func (h *TracesHandler) SendFeedback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
+			log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 			writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not find the conversation's trace"))
 			return
 		}
@@ -104,11 +106,13 @@ func (h *TracesHandler) SendFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not read the trace"))
 		return
 	}
 	f, err := h.Store.AddFeedback(r.Context(), traces.Feedback{TraceID: b.TraceID, SpanID: b.SpanID, Kind: traces.FeedbackFromUser, Score: b.Score, Label: labelOf(b), Comment: b.Comment, Author: caller})
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not store the feedback"))
 		return
 	}
@@ -143,6 +147,7 @@ func (h *TracesHandler) AddNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not store the note"))
 		return
 	}
@@ -181,6 +186,7 @@ func (h *TracesHandler) ListFeedback(w http.ResponseWriter, r *http.Request) {
 	}
 	items, next, err := h.Store.ListFeedback(r.Context(), fq)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not list the feedback"))
 		return
 	}
@@ -202,6 +208,7 @@ func (h *TracesHandler) FeedbackSummary(w http.ResponseWriter, r *http.Request) 
 	}
 	sum, err := h.Store.SummarizeFeedback(r.Context(), win.From.UnixNano(), win.To.UnixNano())
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not count the feedback"))
 		return
 	}
@@ -236,6 +243,7 @@ func (h *TracesHandler) ReviewFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not update the feedback"))
 		return
 	}
@@ -257,6 +265,7 @@ func (h *TracesHandler) DeleteFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not delete the feedback"))
 		return
 	}

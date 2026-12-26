@@ -7,7 +7,6 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"github.com/tidert/tidert/gateway/internal/server/middleware"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +20,7 @@ import (
 	"github.com/bytedance/sonic"
 	"github.com/google/uuid"
 	"github.com/maximhq/bifrost/core/schemas"
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
 	"github.com/tidert/tidert/gateway/internal/account"
@@ -37,6 +37,7 @@ import (
 	"github.com/tidert/tidert/gateway/internal/responsecache"
 	"github.com/tidert/tidert/gateway/internal/routehealth"
 	"github.com/tidert/tidert/gateway/internal/routing"
+	"github.com/tidert/tidert/gateway/internal/server/middleware"
 	"github.com/tidert/tidert/gateway/internal/traces"
 	"github.com/tidert/tidert/gateway/internal/usage"
 )
@@ -101,6 +102,8 @@ type planBlockInfo struct {
 	Provider string
 	Alias    string
 }
+
+var planFilterLog = log.Sample(&zerolog.BurstSampler{Burst: 1, Period: time.Minute})
 
 type ctxKey int
 
@@ -212,6 +215,7 @@ func (h *ChatHandler) Completions(w http.ResponseWriter, r *http.Request) {
 	}
 	newBody, err := json.Marshal(raw)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeError(w, http.StatusInternalServerError, "internal_error", "remarshal: "+err.Error())
 		return
 	}
@@ -748,29 +752,12 @@ func (h *ChatHandler) resolveModelRoute(r *http.Request, requestedModel string) 
 									}
 									return schemas.ModelProvider(m.ProviderSlug), realModel, &resolved, ctx
 								}
-								// Filter wiped every candidate: signal to the
-								// handler so it returns a clean 403 instead of
-								// letting Bifrost fail with a confusing 500
-								// "no keys found for provider X". The handler
-								// at the call site checks for this sentinel.
-								// DIAG: dump exactly why each candidate was filtered
-								// out (its category + the plan-allow verdict) so we
-								// can see the live cache state instead of guessing.
-								for _, cnd := range candidates {
-									log.Warn().
-										Str("alias", requestedModel).
-										Str("plan_id", planID).
-										Str("cred_id", cnd.CredentialID).
-										Str("cred_category", cnd.Category).
-										Bool("is_plan_allowed", h.Categories.IsPlanAllowed(planID, cnd.CredentialID)).
-										Msg("DIAG candidate filtered")
-								}
-								log.Warn().
+								planFilterLog.Warn().
 									Str("alias", requestedModel).
 									Str("plan_id", planID).
 									Str("provider", m.ProviderSlug).
-									Int("candidates_before_filter", len(candidates)).
-									Msg("no credential matches plan's allowed_categories for this provider")
+									Int("credentials", len(candidates)).
+									Msg("no credential of this provider is in a category the plan allows")
 								ctx = context.WithValue(ctx, routeBlockedByPlanKey, planBlockInfo{
 									PlanID:   planID,
 									Provider: m.ProviderSlug,

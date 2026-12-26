@@ -2,6 +2,7 @@ package routes
 
 import (
 	"errors"
+	"github.com/rs/zerolog/log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -93,6 +94,7 @@ func (h *TracesHandler) ListMine(w http.ResponseWriter, r *http.Request) {
 	}
 	items, more, err := h.Store.List(r.Context(), f)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not load traces"))
 		return
 	}
@@ -120,6 +122,7 @@ func (h *TracesHandler) GetMine(w http.ResponseWriter, r *http.Request) {
 	}
 	spans, truncated, err := h.Store.GetForOwner(r.Context(), id, owner)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not load the trace"))
 		return
 	}
@@ -154,6 +157,7 @@ func (h *TracesHandler) ContentMine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not load the call's content"))
 		return
 	}
@@ -176,6 +180,7 @@ func (h *TracesHandler) StatsMine(w http.ResponseWriter, r *http.Request) {
 	}
 	tools, models, sampled, err := h.Store.StatsFiltered(r.Context(), win.From.UnixNano(), win.To.UnixNano(), owner, limit)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not sum up the traces"))
 		return
 	}
@@ -198,6 +203,7 @@ func (h *TracesHandler) ToolsMine(w http.ResponseWriter, r *http.Request) {
 	}
 	report, err := h.Store.ToolInsightsFiltered(r.Context(), win.From.UnixNano(), win.To.UnixNano(), strings.TrimSpace(r.URL.Query().Get("app_id")), owner, limit, traces.DefaultToolFindings())
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not sum up the tool calls"))
 		return
 	}
@@ -222,6 +228,7 @@ func (h *TracesHandler) FailuresMine(w http.ResponseWriter, r *http.Request) {
 	}
 	causes, sampled, err := h.Store.FailuresFiltered(r.Context(), win.From.UnixNano(), win.To.UnixNano(), owner, limit)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not group the failures"))
 		return
 	}
@@ -268,6 +275,7 @@ func (h *TracesHandler) FailureOccurrencesMine(w http.ResponseWriter, r *http.Re
 		Limit:    limit,
 	})
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not list the failures of this cause"))
 		return
 	}
@@ -321,6 +329,7 @@ func (h *TracesHandler) ListFeedbackMine(w http.ResponseWriter, r *http.Request)
 	}
 	items, next, err := h.Store.ListFeedback(r.Context(), fq)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not list feedback"))
 		return
 	}
@@ -343,6 +352,7 @@ func (h *TracesHandler) FeedbackSummaryMine(w http.ResponseWriter, r *http.Reque
 	}
 	sum, err := h.Store.SummarizeFeedbackFiltered(r.Context(), win.From.UnixNano(), win.To.UnixNano(), owner)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("query_failed")
 		writeJSON(w, http.StatusInternalServerError, errPayload("query_failed", "could not count feedback"))
 		return
 	}

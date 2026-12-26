@@ -3,6 +3,7 @@ package routes
 import (
 	"context"
 	"errors"
+	"github.com/rs/zerolog/log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -77,6 +78,7 @@ func (h *ProjectsHandler) owned(w http.ResponseWriter, r *http.Request) (*auth.P
 		return nil, nil, false
 	}
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "lookup failed"))
 		return nil, nil, false
 	}
@@ -121,6 +123,7 @@ func (h *ProjectsHandler) SetMode(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err := h.DB.SetProjectMode(r.Context(), a.ID, body.Mode)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "update failed"))
 		return
 	}
@@ -152,6 +155,7 @@ func (h *ProjectsHandler) EnsureAccount(w http.ResponseWriter, r *http.Request) 
 	}
 	a, err := h.DB.EnsureProjectAccount(r.Context(), id, p.UserID, name)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "create failed"))
 		return
 	}
@@ -183,6 +187,7 @@ func (h *ProjectsHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
 	var active int
 	if err := h.DB.QueryRow(r.Context(),
 		`SELECT count(*) FROM gateway_api_keys WHERE user_id = $1 AND revoked_at IS NULL`, a.ID).Scan(&active); err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "quota check failed"))
 		return
 	}
@@ -192,6 +197,7 @@ func (h *ProjectsHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
 	}
 	token, prefix, hash, err := auth.GenerateAPIKey()
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "rng failed"))
 		return
 	}
@@ -202,6 +208,7 @@ func (h *ProjectsHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
 		VALUES ($1, $2, $3, 'project', $4::text[], NULL)
 		RETURNING id::text, created_at
 	`, a.ID, prefix, hash, projectKeyScopes).Scan(&keyID, &createdAt); err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "insert failed"))
 		return
 	}
@@ -222,6 +229,7 @@ func (h *ProjectsHandler) RevokeKey(w http.ResponseWriter, r *http.Request) {
 		WHERE id::text = $1 AND user_id = $2 AND revoked_at IS NULL
 	`, keyID, a.ID)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "update failed"))
 		return
 	}
@@ -257,6 +265,7 @@ func (h *ProjectsHandler) Usage(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := projectSpend(r.Context(), h.DB, a.ID, days)
 	if err != nil {
+		log.Error().Err(err).Str("path", r.URL.Path).Msg("internal_error")
 		writeJSON(w, http.StatusInternalServerError, errPayload("internal_error", "query failed"))
 		return
 	}
