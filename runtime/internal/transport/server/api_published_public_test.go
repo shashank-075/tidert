@@ -239,6 +239,17 @@ func TestOperatorKey_ActsForItsUsersAsTheAgentsPublisher(t *testing.T) {
 	if owner, _ := id.Claims.Raw["owner"].(string); owner != "paul" {
 		t.Fatalf("owner = %q, want the agent's publisher, whose secrets the agent reads", owner)
 	}
+	claims, err := publicapi.VerifyEndUserToken(x.d.endUserTokenKey(), out.Token, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	email, name := "alice@agency.test", "Alice Martin"
+	if err := publicapi.New(x.d.gdb).SetEndUserProfile(context.Background(), claims.ProjectID, claims.EndUserID, &email, &name); err != nil {
+		t.Fatal(err)
+	}
+	if id, err = x.d.exchangeEndUserToken(context.Background(), out.Token); err != nil || id.Claims.Email != email || id.Claims.Name != name {
+		t.Fatalf("the gateway cannot show who the user is: %+v, %v", id, err)
+	}
 
 	x.d.appMgr = &fakeAppMgr{apps: map[string]*appmgr.RuntimeApp{
 		"support": {Meta: &appmgr.App{AppID: "support"}},

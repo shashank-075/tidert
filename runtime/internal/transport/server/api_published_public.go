@@ -83,6 +83,7 @@ func (d *Daemon) exchangeEndUserToken(ctx context.Context, raw string) (*apiKeyI
 	return &apiKeyIdentity{Claims: &VerifierClaims{
 		UserID:    publicapi.EndUserPrincipal(u),
 		Email:     u.Email,
+		Name:      u.Name,
 		ExpiresAt: time.Unix(c.Exp, 0),
 		Raw: map[string]any{
 			"token_use": "embed_user", "owner": owner, "project": p.ID,
