@@ -113,6 +113,8 @@ func (d *Daemon) v1ChannelOp(w http.ResponseWriter, r *http.Request, p *v1Princi
 		v1Invalid(w, r, "attachments", "this channel sends no file, or not one of this size")
 	case status == http.StatusConflict && strings.Contains(refusal, "answer first"):
 		v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "answer_pending", Message: "the agent waits for this person's answer: ask again once they have given it"})
+	case status == http.StatusConflict && strings.Contains(refusal, "paused"):
+		v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "agent_paused", Message: "a human answers this person: resume the agent first"})
 	case status == http.StatusConflict:
 		v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "several_senders", Message: "this user has several senders on this channel: name one with sender"})
 	case status == http.StatusNotFound:
@@ -185,6 +187,38 @@ func (d *Daemon) v1ChannelLink(w http.ResponseWriter, r *http.Request) {
 	if sender, ok := v1Sender(w, r); ok {
 		d.v1ChannelOp(w, r, p, r.Method, "link", url.Values{"sender": {sender}}, nil)
 	}
+}
+
+// v1MaxPause keeps a pause within what a time can hold. A longer one is a pause without an end.
+const v1MaxPause = 366 * 24 * 60 * 60
+
+// v1PauseOnChannel leaves a person to a human, or gives them back to the agent.
+func (d *Daemon) v1PauseOnChannel(w http.ResponseWriter, r *http.Request) {
+	p := v1ProjectOnly(w, r)
+	if p == nil {
+		return
+	}
+	sender, ok := v1Sender(w, r)
+	if !ok {
+		return
+	}
+	q := url.Values{"sender": {sender}}
+	if r.Method == http.MethodPut {
+		var in struct {
+			Seconds *int `json:"seconds"`
+		}
+		if !v1Decode(w, r, &in) {
+			return
+		}
+		if in.Seconds != nil {
+			if *in.Seconds < 1 || *in.Seconds > v1MaxPause {
+				v1Invalid(w, r, "seconds", "1 to 31622400, or absent for a pause without an end")
+				return
+			}
+			q.Set("seconds", strconv.Itoa(*in.Seconds))
+		}
+	}
+	d.v1ChannelOp(w, r, p, r.Method, "pause", q, nil)
 }
 
 func (d *Daemon) v1ChannelLinks(w http.ResponseWriter, r *http.Request) {

@@ -61,7 +61,7 @@ func (h *Host) heard(ctx context.Context, it cq.Item) {
 		return
 	}
 	var ev channel.Event
-	if json.Unmarshal(it.Payload, &ev) != nil || ev.Type == channel.EventStatus || ev.Chat.Kind == channel.ChatGroup {
+	if json.Unmarshal(it.Payload, &ev) != nil || ev.Type == channel.EventStatus || ev.Type == channel.EventHuman || ev.Chat.Kind == channel.ChatGroup {
 		return
 	}
 	at := ev.At

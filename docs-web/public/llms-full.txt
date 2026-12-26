@@ -1392,7 +1392,7 @@ Every error uses one JSON envelope and states whether the client may retry:
 | 401 | Missing, malformed, expired, or revoked credential (`unauthorized`). |
 | 403 | Credential lacks permission (`server_only`, `origin_not_allowed`, `user_disabled`, `project_key_required`, `insufficient_scope`). |
 | 404 | Unknown agent, conversation, file, user, or plan, or a resource owned by another user. |
-| 409 | State conflict (`subagent_conversation`, `run_not_running`, `agent_ambiguous`, `idempotency_key_in_use`, `user_conflict`, `answer_pending`). |
+| 409 | State conflict (`subagent_conversation`, `run_not_running`, `agent_ambiguous`, `idempotency_key_in_use`, `user_conflict`, `answer_pending`, `agent_paused`). |
 | 413 | Request body exceeds the endpoint limit (`body_too_large`). |
 | 422 | Validation failure (`invalid_request`, `user_required`, `idempotency_key_reused`). `error.fields` names each faulty field or header with the reason: `{"emial": "unknown field"}`, `{"name": "must be a string"}`, `{"Runtime-User": "required"}`. Unknown JSON fields are always rejected, so a typo never silently does nothing. |
 | 429 | Rate limit or plan quota reached (`error.quota` details the counter and reset time; `Retry-After` header is set). |
@@ -1576,10 +1576,12 @@ writing with the country code works: `+33 6 12 34 56 78` or `33612345678`.
 | `GET /v1/channels/{channel}/links/{sender}` | Read the `user`, the `context` and the `conversation` of a sender. `404 link_not_found` when there is none. |
 | `GET /v1/channels/{channel}/links` | List links in the order of their senders (`user`, `limit` 1 to 100, `cursor` = `next_cursor`). |
 | `DELETE /v1/channels/{channel}/links/{sender}` | Remove a link. |
+| `PUT /v1/channels/{channel}/links/{sender}/pause` | Leave the person to a human for some `seconds`, or until you end it (`{}`). The agent stops and stays silent. |
+| `DELETE /v1/channels/{channel}/links/{sender}/pause` | Give the person back to the agent. |
 | `POST /v1/channels/{channel}/link-codes` | Create a `code` for a `user`, with an optional `context` (`ttl` in seconds, 900 by default, 86400 at most). Whoever sends it on the channel, once, is linked to that user. Use it when you do not know the sender's id. |
 | `POST /v1/channels/{channel}/connect-links` | Create a link on which a `user` connects their own `account` to the channel (`return_url`, `ttl` in seconds, 900 by default, 86400 at most). |
 | `POST /v1/channels/{channel}/messages` | Send a `text`, `attachments` or both to a linked `user` or `sender` who is not writing, with an optional `template` (`name`, `language`, `params`) for when the platform takes no free message. `client_message_id` makes a retry safe. |
-| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` (with the link's context, at most 16 KB of JSON, else `422` on `context`), `template` and `conversation` are optional. `"conversation": "new"` runs the turn in a conversation of its own. The same `client_message_id` runs once. `409 answer_pending` while a turn waits for this person's answer; a question whose turn has ended stays open and refuses nothing. |
+| `POST /v1/channels/{channel}/turns` | Have the agent work for a linked `user` or `sender` who is not writing, and send them its answer. `text` says what to do; `context` (with the link's context, at most 16 KB of JSON, else `422` on `context`), `template` and `conversation` are optional. `"conversation": "new"` runs the turn in a conversation of its own. The same `client_message_id` runs once. `409 answer_pending` while a turn waits for this person's answer; a question whose turn has ended stays open and refuses nothing. `409 agent_paused` while a human answers this person. |
 | `GET /v1/channels/{channel}/messages/{id}` | Read its `status`: `queued`, `waiting` (for the person to write), `sent` or `failed`, with the `error`. |
 
 Only the project whose key the channel acts with can read or change its links, or send on it: any other gets
@@ -6627,6 +6629,7 @@ conversation:
 | `type` | When |
 | --- | --- |
 | `message.received` | A person wrote. `message` has the `text` and the `attachments`. |
+| `message.human` | A human of the business wrote to the person on the platform itself. `message` is as in `message.received`, and `sender` is the person. |
 | `message.sent` | The platform took a message: an answer of the agent, a text of the runtime, or yours. |
 | `message.failed` | A message could not be sent. `error` says why. It can follow `message.sent`, if the platform took the message and could not deliver it. |
 | `link.created` | A person linked their account with a code. |
@@ -6818,6 +6821,40 @@ curl -X PUT https://agents.example.com/v1/channels/support.phone/accounts/ana \
   under your customer in the gateway.
 - To write first, or to link a sender, name the account in the channel's id: `support.phone/ana`, written
   `support.phone%2Fana` in the address.
+
+## Let a human take over
+
+The owner of an account can answer someone themselves. Say how long the agent then leaves the chat to them:
+
+```yaml
+conversation:
+  key: "{{secret.PROJECT_KEY}}"
+  human_pause: 4h
+```
+
+When they write to a person on the platform, in the WhatsApp Business app for example, the agent stops the answer it was
+writing and stays silent in that chat for 4 hours after their last message. The other chats go on. Without `human_pause`,
+the agent goes on answering.
+
+To take over from your own app, or to end a pause:
+
+```bash
+curl -X PUT https://agents.example.com/v1/channels/support.phone/links/33612345678/pause \
+  -H "Authorization: Bearer $PROJECT_KEY" -H "Content-Type: application/json" -d '{"seconds": 3600}'
+
+curl -X DELETE https://agents.example.com/v1/channels/support.phone/links/33612345678/pause \
+  -H "Authorization: Bearer $PROJECT_KEY"
+```
+
+- Send `{}` for a pause that lasts until you end it.
+- Send your team's answers with [a message](#6-write-first): it is sent during a pause too.
+- The agent does not answer what the person wrote during the pause. It reads it, and what the human wrote, with their next
+  message. It gets the text, and the names of the files and voice messages, but not what is in them.
+- A turn that you [ask the agent for](#have-the-agent-work-first) is refused with `409 agent_paused`.
+- `GET` on the link says whether it is `paused`, and until when.
+
+WhatsApp reports what the owner writes only for a number that is also used in the WhatsApp Business app. In your Meta app,
+subscribe to the `smb_message_echoes` field, beside `messages`. A Telegram bot has no owner's app: use the two requests.
 
 ## In the conversation
 
@@ -9356,7 +9393,7 @@ Keep nothing on disk. Your program can be stopped at any time and started on ano
 | Field | Meaning |
 | --- | --- |
 | `id` | The platform's id of the event |
-| `type` | `message`, `choice` (a button was pressed), `command` or `status` |
+| `type` | `message`, `choice` (a button was pressed), `command`, `status`, or `human` (since protocol 1.2): the owner of the account wrote to the person on the platform itself. `sender` is still the person, never the owner. Do not report the messages of `send` this way. |
 | `at` | When it was written, as `2026-12-22T21:04:53Z` |
 | `sender` | `id`, and `name` if you know it |
 | `chat` | `id`, and `kind`: `private` or `group`. Groups are not answered. |

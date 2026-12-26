@@ -113,11 +113,27 @@ No agent with this id or name is reachable with this key.
 - `404` [PUT /v1/agents/&#123;agent&#125;/skills/&#123;skill&#125;](/docs/api/reference/skills-and-snippets#putskill)
 - `404` [PUT /v1/agents/&#123;agent&#125;/snippets/&#123;snippet&#125;](/docs/api/reference/skills-and-snippets#putsnippet)
 
+### `agent_paused` [#agent-paused]
+
+A human answers this person. End the pause first.
+
+- `409` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `409` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#resumechannellink)
+- `409` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
+- `409` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
+- `409` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
+- `409` [POST /v1/channels/&#123;channel&#125;/link-codes](/docs/api/reference/channels#createchannellinkcode)
+- `409` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
+- `409` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
+- `409` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+- `409` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#pausechannellink)
+
 ### `answer_pending` [#answer-pending]
 
 A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
 
 - `409` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `409` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#resumechannellink)
 - `409` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
 - `409` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
 - `409` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
@@ -126,6 +142,7 @@ A turn waits for a person's decision or answer. Send again once it is given, or 
 - `409` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
 - `409` [POST /v1/conversations/&#123;conversation&#125;/messages](/docs/api/reference/conversations#sendmessage)
 - `409` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+- `409` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#pausechannellink)
 
 ### `app_url_not_allowed` [#app-url-not-allowed]
 
@@ -182,6 +199,7 @@ No channel with this id acts for this project, or channel plugins are off on thi
 
 - `404` [DELETE /v1/channels/&#123;channel&#125;/accounts/&#123;account&#125;](/docs/api/reference/channels#deletechannelaccount)
 - `404` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `404` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#resumechannellink)
 - `404` [GET /v1/channels/&#123;channel&#125;/accounts](/docs/api/reference/channels#listchannelaccounts)
 - `404` [GET /v1/channels/&#123;channel&#125;/accounts/&#123;account&#125;](/docs/api/reference/channels#getchannelaccount)
 - `404` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
@@ -193,6 +211,7 @@ No channel with this id acts for this project, or channel plugins are off on thi
 - `404` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
 - `404` [PUT /v1/channels/&#123;channel&#125;/accounts/&#123;account&#125;](/docs/api/reference/channels#putchannelaccount)
 - `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+- `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#pausechannellink)
 
 ### `connect_not_found` [#connect-not-found]
 
@@ -385,6 +404,7 @@ The knowledge bases could not be read or searched. Retry later.
 This sender is not linked to a user.
 
 - `404` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `404` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#resumechannellink)
 - `404` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
 - `404` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
 - `404` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
@@ -392,6 +412,7 @@ This sender is not linked to a user.
 - `404` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
 - `404` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
 - `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+- `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#pausechannellink)
 
 ### `live_replay_off` [#live-replay-off]
 
@@ -404,6 +425,7 @@ This runtime does not run replayed tools for real. Set `replay.live` on a runtim
 No message with this id was sent on this channel, or it is too old.
 
 - `404` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `404` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#resumechannellink)
 - `404` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
 - `404` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
 - `404` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
@@ -411,6 +433,7 @@ No message with this id was sent on this channel, or it is too old.
 - `404` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
 - `404` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
 - `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+- `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#pausechannellink)
 
 ### `method_not_allowed` [#method-not-allowed]
 
@@ -526,6 +549,7 @@ A secret key was sent from a browser. Secret keys stay on your server.
 The user has several senders on this channel. Name one with `sender`.
 
 - `409` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `409` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#resumechannellink)
 - `409` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
 - `409` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
 - `409` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
@@ -533,6 +557,7 @@ The user has several senders on this channel. Name one with `sender`.
 - `409` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
 - `409` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
 - `409` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
+- `409` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;/pause](/docs/api/reference/channels#pausechannellink)
 
 ### `skill_conflict` [#skill-conflict]
 

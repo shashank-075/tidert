@@ -83,6 +83,8 @@ func (e *echo) Webhook(_ context.Context, req channel.WebhookRequest) (channel.W
 		Media *channel.Part `json:"media"`
 		// Choice is the id of a pressed button.
 		Choice string `json:"choice"`
+		// Human is true for what the owner of the account wrote to this person.
+		Human bool `json:"human"`
 	}
 	if json.Unmarshal(req.Body, &in) != nil || in.ID == "" || in.From == "" {
 		return channel.WebhookResponse{Status: http.StatusBadRequest}, nil
@@ -101,6 +103,9 @@ func (e *echo) Webhook(_ context.Context, req channel.WebhookRequest) (channel.W
 	kind := channel.EventMessage
 	if in.Choice != "" {
 		kind = channel.EventChoice
+	}
+	if in.Human {
+		kind = channel.EventHuman
 	}
 	return channel.WebhookResponse{Status: http.StatusOK, Events: []channel.Event{{
 		ID:     in.ID,

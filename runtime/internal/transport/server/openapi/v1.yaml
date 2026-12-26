@@ -173,6 +173,7 @@ components:
         account_taken: 'This number or bot is already connected under another id.'
         agent_ambiguous: 'Several agents have this name. Use the agent''s id; `candidates` lists the ids.'
         agent_not_found: 'No agent with this id or name is reachable with this key.'
+        agent_paused: 'A human answers this person. End the pause first.'
         answer_pending: 'A turn waits for a person''s decision or answer. Send again once it is given, or once the turn has ended.'
         app_url_not_allowed: '`app_url` is not on one of the project''s allowed sites.'
         append_failed: 'The conversation''s history could not be written. Retry; the status says whether the store was busy (`429`) or stopping (`503`).'
@@ -2134,7 +2135,7 @@ components:
           description: Why the account could not be opened.
     ChannelLink:
       type: object
-      required: [sender, user]
+      required: [sender, user, paused]
       properties:
         sender:
           type: string
@@ -2148,6 +2149,13 @@ components:
         context:
           description: The context set with the link. Absent when none.
           type: object
+        paused:
+          description: '`true` while a human answers this person and the agent is silent.'
+          type: boolean
+        paused_until:
+          description: When the agent answers again. Absent for a pause without an end.
+          type: string
+          format: date-time
     ChannelTemplate:
       type: object
       description: A message the platform accepts outside its window, approved on the platform beforehand.
@@ -4801,13 +4809,14 @@ paths:
           x-error-codes: [channel_not_found, link_not_found, message_not_found]
         '409':
           description: |-
+            `agent_paused`: A human answers this person. End the pause first.
             `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
             `several_senders`: The user has several senders on this channel. Name one with `sender`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [answer_pending, several_senders]
+          x-error-codes: [agent_paused, answer_pending, several_senders]
         default:
           $ref: '#/components/responses/Error'
   /v1/channels/{channel}/links:
@@ -4842,6 +4851,7 @@ paths:
                 - context:
                     city: Lyon
                   conversation: conv-chat-1
+                  paused: false
                   sender: '33612345678'
                   user: u_123
                 next_cursor: ''
@@ -4869,13 +4879,14 @@ paths:
           x-error-codes: [channel_not_found, link_not_found, message_not_found]
         '409':
           description: |-
+            `agent_paused`: A human answers this person. End the pause first.
             `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
             `several_senders`: The user has several senders on this channel. Name one with `sender`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [answer_pending, several_senders]
+          x-error-codes: [agent_paused, answer_pending, several_senders]
         default:
           $ref: '#/components/responses/Error'
   /v1/channels/{channel}/links/{sender}:
@@ -4917,6 +4928,7 @@ paths:
                 context:
                   city: Lyon
                 conversation: conv-chat-1
+                paused: false
                 sender: '33612345678'
                 user: u_123
               schema:
@@ -4933,13 +4945,14 @@ paths:
           x-error-codes: [channel_not_found, link_not_found, message_not_found]
         '409':
           description: |-
+            `agent_paused`: A human answers this person. End the pause first.
             `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
             `several_senders`: The user has several senders on this channel. Name one with `sender`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [answer_pending, several_senders]
+          x-error-codes: [agent_paused, answer_pending, several_senders]
         default:
           $ref: '#/components/responses/Error'
     get:
@@ -4959,6 +4972,7 @@ paths:
                 context:
                   city: Lyon
                 conversation: conv-chat-1
+                paused: false
                 sender: '33612345678'
                 user: u_123
               schema:
@@ -4975,13 +4989,14 @@ paths:
           x-error-codes: [channel_not_found, link_not_found, message_not_found]
         '409':
           description: |-
+            `agent_paused`: A human answers this person. End the pause first.
             `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
             `several_senders`: The user has several senders on this channel. Name one with `sender`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [answer_pending, several_senders]
+          x-error-codes: [agent_paused, answer_pending, several_senders]
         default:
           $ref: '#/components/responses/Error'
     delete:
@@ -5018,13 +5033,116 @@ paths:
           x-error-codes: [channel_not_found, link_not_found, message_not_found]
         '409':
           description: |-
+            `agent_paused`: A human answers this person. End the pause first.
             `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
             `several_senders`: The user has several senders on this channel. Name one with `sender`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [answer_pending, several_senders]
+          x-error-codes: [agent_paused, answer_pending, several_senders]
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/channels/{channel}/links/{sender}/pause:
+    put:
+      operationId: pauseChannelLink
+      tags: [Channels]
+      summary: Leave a person to a human
+      description: |
+        The agent stops what it is doing for them and stays silent. What is said meanwhile is kept, and the agent reads
+        it with their next message once the pause has ended. A shorter pause does not cut a longer one.
+      parameters:
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/Sender'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                seconds:
+                  type: integer
+                  minimum: 1
+                  maximum: 31622400
+                  description: How long the pause lasts. Without it, until you end it.
+            example:
+              seconds: 3600
+      responses:
+        '200':
+          description: The link, paused.
+          content:
+            application/json:
+              example:
+                conversation: conv-chat-1
+                paused: true
+                paused_until: '2026-12-26T12:00:00Z'
+                sender: '33612345678'
+                user: u_123
+              schema:
+                $ref: '#/components/schemas/ChannelLink'
+        '404':
+          description: |-
+            `channel_not_found`: No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.
+            `link_not_found`: This sender is not linked to a user.
+            `message_not_found`: No message with this id was sent on this channel, or it is too old.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [channel_not_found, link_not_found, message_not_found]
+        '409':
+          description: |-
+            `agent_paused`: A human answers this person. End the pause first.
+            `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
+            `several_senders`: The user has several senders on this channel. Name one with `sender`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [agent_paused, answer_pending, several_senders]
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: resumeChannelLink
+      tags: [Channels]
+      summary: Give a person back to the agent
+      description: The agent answers their next message.
+      parameters:
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/Sender'
+      responses:
+        '200':
+          description: The link.
+          content:
+            application/json:
+              example:
+                conversation: conv-chat-1
+                paused: false
+                sender: '33612345678'
+                user: u_123
+              schema:
+                $ref: '#/components/schemas/ChannelLink'
+        '404':
+          description: |-
+            `channel_not_found`: No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.
+            `link_not_found`: This sender is not linked to a user.
+            `message_not_found`: No message with this id was sent on this channel, or it is too old.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [channel_not_found, link_not_found, message_not_found]
+        '409':
+          description: |-
+            `agent_paused`: A human answers this person. End the pause first.
+            `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
+            `several_senders`: The user has several senders on this channel. Name one with `sender`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [agent_paused, answer_pending, several_senders]
         default:
           $ref: '#/components/responses/Error'
   /v1/channels/{channel}/messages:
@@ -5094,13 +5212,14 @@ paths:
           x-error-codes: [channel_not_found, link_not_found, message_not_found]
         '409':
           description: |-
+            `agent_paused`: A human answers this person. End the pause first.
             `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
             `several_senders`: The user has several senders on this channel. Name one with `sender`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [answer_pending, several_senders]
+          x-error-codes: [agent_paused, answer_pending, several_senders]
         '503':
           description: |-
             `files_unavailable`: File storage is not available on this runtime.
@@ -5148,13 +5267,14 @@ paths:
           x-error-codes: [channel_not_found, link_not_found, message_not_found]
         '409':
           description: |-
+            `agent_paused`: A human answers this person. End the pause first.
             `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
             `several_senders`: The user has several senders on this channel. Name one with `sender`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [answer_pending, several_senders]
+          x-error-codes: [agent_paused, answer_pending, several_senders]
         default:
           $ref: '#/components/responses/Error'
   /v1/channels/{channel}/turns:
@@ -5233,13 +5353,14 @@ paths:
           x-error-codes: [channel_not_found, link_not_found, message_not_found]
         '409':
           description: |-
+            `agent_paused`: A human answers this person. End the pause first.
             `answer_pending`: A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended.
             `several_senders`: The user has several senders on this channel. Name one with `sender`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          x-error-codes: [answer_pending, several_senders]
+          x-error-codes: [agent_paused, answer_pending, several_senders]
         default:
           $ref: '#/components/responses/Error'
   /v1/conversations:

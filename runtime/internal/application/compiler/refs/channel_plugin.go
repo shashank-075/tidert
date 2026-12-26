@@ -49,7 +49,8 @@ func (c *checker) checkChannelPlugin(base, name string, p map[string]any) {
 	for _, w := range words {
 		stopWords = append(stopWords, fmt.Sprint(w))
 	}
-	checked := bgchannels.ConversationConfig{Answers: answers, StopWords: stopWords, Events: bgchannels.EventsConfig{Types: types}}
+	pause, _ := conversation["human_pause"].(string)
+	checked := bgchannels.ConversationConfig{Answers: answers, StopWords: stopWords, HumanPause: pause, Events: bgchannels.EventsConfig{Types: types}}
 	if err := checked.Validate(); err != nil {
 		c.emit(diagnostic.CodeBadEnum, base+".conversation", fmt.Sprintf("provider %q: %v", name, err), "")
 	}

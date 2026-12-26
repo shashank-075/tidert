@@ -1,8 +1,10 @@
 package channelstore
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -22,6 +24,7 @@ type linkRow struct {
 	Told         []byte
 	Ask          []byte
 	HeardAt      *time.Time
+	PausedUntil  *time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -29,7 +32,7 @@ type linkRow struct {
 func (linkRow) TableName() string { return "channel_links" }
 
 func (l linkRow) link() *cq.Link {
-	return &cq.Link{Instance: l.Instance, Sender: l.Sender, UserID: l.UserID, Conversation: l.Conversation, App: l.App, Context: l.Context, Chat: l.Chat, Told: l.Told, Ask: l.Ask, Heard: timeOf(l.HeardAt)}
+	return &cq.Link{Instance: l.Instance, Sender: l.Sender, UserID: l.UserID, Conversation: l.Conversation, App: l.App, Context: l.Context, Chat: l.Chat, Told: l.Told, Ask: l.Ask, Heard: timeOf(l.HeardAt), PausedUntil: timeOf(l.PausedUntil)}
 }
 
 type codeRow struct {
@@ -120,32 +123,112 @@ func (s *Store) Tell(ctx context.Context, link cq.Link, text string, limit int, 
 		}
 		fresh = true
 		of := tx.Model(&linkRow{}).Where("instance = ? AND sender = ? AND user_id = ?", link.Instance, link.Sender, link.UserID)
-		read := of.Session(&gorm.Session{})
-		if tx.Name() == "postgres" {
-			read = read.Clauses(clause.Locking{Strength: "UPDATE"})
-		}
-		var rows []linkRow
-		if err := read.Find(&rows).Error; err != nil || len(rows) == 0 {
+		link, err := locked(tx, of)
+		if err != nil || link == nil {
 			return err
 		}
-		var told []string
-		if len(rows[0].Told) > 0 {
-			if err := json.Unmarshal(rows[0].Told, &told); err != nil {
-				return err
-			}
-		}
-		told = append(told, text)
-		raw, err := json.Marshal(told)
-		for err == nil && len(raw) > limit && len(told) > 1 {
-			told = told[1:]
-			raw, err = json.Marshal(told)
-		}
+		raw, err := withTold(link.Told, limit, text)
 		if err != nil {
 			return err
 		}
 		return of.Session(&gorm.Session{}).Update("told", raw).Error
 	})
 	return fresh, err
+}
+
+// locked reads one link for a change. nil: there is none.
+func locked(tx, of *gorm.DB) (*linkRow, error) {
+	read := of.Session(&gorm.Session{})
+	if tx.Name() == "postgres" {
+		read = read.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	var rows []linkRow
+	if err := read.Find(&rows).Error; err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return &rows[0], nil
+}
+
+// withTold adds to what a link was told. The oldest go first beyond limit bytes, and an entry is kept once.
+func withTold[T string | cq.ToldEntry](before []byte, limit int, more ...T) ([]byte, error) {
+	var told []json.RawMessage
+	if len(before) > 0 {
+		if err := json.Unmarshal(before, &told); err != nil {
+			return nil, err
+		}
+	}
+	for _, m := range more {
+		one, err := json.Marshal(m)
+		if err != nil {
+			return nil, err
+		}
+		_, plain := any(m).(string)
+		if plain || !slices.ContainsFunc(told, func(t json.RawMessage) bool { return bytes.Equal(t, one) }) {
+			told = append(told, one)
+		}
+	}
+	raw, err := json.Marshal(told)
+	for err == nil && len(raw) > limit && len(told) > 1 {
+		told = told[1:]
+		raw, err = json.Marshal(told)
+	}
+	return raw, err
+}
+
+func (s *Store) Note(ctx context.Context, instance, sender string, limit int, said ...cq.ToldEntry) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		of := tx.Model(&linkRow{}).Where("instance = ? AND sender = ?", instance, sender)
+		link, err := locked(tx, of)
+		if err != nil || link == nil {
+			return err
+		}
+		raw, err := withTold(link.Told, limit, said...)
+		if err != nil {
+			return err
+		}
+		return of.Session(&gorm.Session{}).Update("told", raw).Error
+	})
+}
+
+func (s *Store) TakeOver(ctx context.Context, t cq.Takeover) (*cq.Link, []cq.Item, error) {
+	var link *cq.Link
+	var dropped []cq.Item
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		link, dropped = nil, nil
+		if t.Guest != "" {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&linkRow{Instance: t.Instance, Sender: t.Sender, UserID: t.Guest, Chat: t.Chat}).Error; err != nil {
+				return err
+			}
+		}
+		of := tx.Model(&linkRow{}).Where("instance = ? AND sender = ?", t.Instance, t.Sender)
+		row, err := locked(tx, of)
+		if err != nil || row == nil {
+			return err
+		}
+		if dropped, err = drop(tx, t.Instance, t.Chat, t.Before, "a human answers"); err != nil {
+			return err
+		}
+		if row.Told, err = withTold(row.Told, t.Limit, t.Told(dropped)...); err != nil {
+			return err
+		}
+		if row.PausedUntil == nil || row.PausedUntil.Before(t.Until) {
+			until := t.Until.UTC()
+			row.PausedUntil = &until
+		}
+		link = row.link()
+		return of.Session(&gorm.Session{}).Updates(map[string]any{"told": row.Told, "paused_until": row.PausedUntil}).Error
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return link, dropped, nil
+}
+
+func (s *Store) Resume(ctx context.Context, instance, sender string) (*cq.Link, error) {
+	if err := s.db.WithContext(ctx).Model(&linkRow{}).Where("instance = ? AND sender = ?", instance, sender).Update("paused_until", nil).Error; err != nil {
+		return nil, err
+	}
+	return s.Link(ctx, instance, sender)
 }
 
 func (s *Store) ClearTold(ctx context.Context, instance, sender string, read []byte) error {

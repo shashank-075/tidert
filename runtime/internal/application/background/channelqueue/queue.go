@@ -89,6 +89,11 @@ type Store interface {
 	Absorb(ctx context.Context, it Item, followers []Item, payload []byte) error
 	// Drop ends the unfinished inbound items of a chat stored before an item, and returns them. Their workers lose them.
 	Drop(ctx context.Context, chat string, before Item) ([]Item, error)
+	// Note adds what was said to what a sender's link was told, within the same limit.
+	Note(ctx context.Context, instance, sender string, limit int, said ...ToldEntry) error
+	// TakeOver silences the agent for a sender and gives up their unfinished messages, all together or not at all. Their
+	// workers lose them. It returns a nil link when the sender has none and Guest is empty.
+	TakeOver(ctx context.Context, t Takeover) (link *Link, dropped []Item, err error)
 	// Finish ends an item and stores what it produced in the same transaction: an answer is never recorded twice,
 	// and a message is never marked handled without its answer.
 	Finish(ctx context.Context, it Item, produced ...NewItem) error

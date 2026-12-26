@@ -34,8 +34,10 @@ type eventKind string
 const (
 	eventReceived eventKind = "message.received"
 	eventSent     eventKind = "message.sent"
-	eventFailed   eventKind = "message.failed"
-	eventLinked   eventKind = "link.created"
+	// eventHuman is a message that a human of the business wrote on the platform itself.
+	eventHuman  eventKind = "message.human"
+	eventFailed eventKind = "message.failed"
+	eventLinked eventKind = "link.created"
 	// The turn events carry the whole exchange, with the calls of the agent.
 	eventTurnDone   eventKind = "turn.completed"
 	eventTurnFailed eventKind = "turn.failed"
@@ -83,7 +85,11 @@ func (h *Host) received(spec InstanceSpec, ev channel.Event) []cq.NewItem {
 	if ev.Type == channel.EventStatus {
 		return nil
 	}
-	return h.event(spec, ev.Chat.ID, ev.Sender.ID, ev.ID, appEvent{Type: eventReceived, At: ev.At, Message: h.resolvedEvent(spec, ev)})
+	kind := eventReceived
+	if ev.Type == channel.EventHuman {
+		kind = eventHuman
+	}
+	return h.event(spec, ev.Chat.ID, ev.Sender.ID, ev.ID, appEvent{Type: kind, At: ev.At, Message: h.resolvedEvent(spec, ev)})
 }
 
 // turnTold is an exchange: what the person wrote as the agent read it, and what it answered.
@@ -164,8 +170,8 @@ func (h *Host) tellApp(ctx context.Context, it cq.Item) error {
 		return err
 	}
 	e.ID = fmt.Sprintf("channel-event-%d", it.ID)
-	if it.Link != nil && e.User == "" {
-		e.User = it.Link.UserID
+	if link := spec.known(it.Link); link != nil && e.User == "" {
+		e.User = link.UserID
 	}
 	body, err := json.Marshal(e)
 	if err != nil {

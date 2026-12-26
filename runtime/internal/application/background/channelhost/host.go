@@ -109,6 +109,8 @@ type InstanceSpec struct {
 	LastOnly bool
 	// StopWords are the messages that stop the agent, besides /stop.
 	StopWords []string
+	// HumanPause is how long the agent leaves a chat to the human who wrote in it. 0: it goes on answering.
+	HumanPause time.Duration
 	// Owner is the user of the app whose account the instance is. Empty when the instance is the app's.
 	Owner    string
 	Instance channel.Instance
@@ -670,7 +672,7 @@ func (h *Host) handle(ctx context.Context, it cq.Item) {
 		if it.Direction == cq.Inbound {
 			spec, _, _ := h.instance(it.Instance)
 			// The person did not ask for an asked turn: only the app hears that it failed.
-			if asked == nil {
+			if asked == nil && !strings.HasSuffix(it.Chat, humanLane) {
 				apology = h.replies(it, 0, spec.Texts.withDefaults().Failed)
 			}
 			apology = append(apology, h.turnFailed(spec, it, err)...)
@@ -730,10 +732,16 @@ func (h *Host) answer(ctx context.Context, it cq.Item) ([]cq.NewItem, error) {
 	if ev.Type == channel.EventStatus {
 		return h.undelivered(ctx, it, ev.Status)
 	}
+	if ev.Type == channel.EventHuman {
+		return h.humanWrote(ctx, spec, it, ev)
+	}
 	texts := spec.Texts.withDefaults()
 	// Groups need their own rules on whose rights a tool runs with (RFC 0004, open questions).
 	if ev.Chat.Kind == channel.ChatGroup {
 		return h.replies(it, 0, texts.Group), nil
+	}
+	if it.Link != nil && it.Link.PausedUntil.After(time.Now()) {
+		return nil, h.keepForLater(ctx, it, ev)
 	}
 	caps, err := plugin.Capabilities(ctx)
 	if err != nil {

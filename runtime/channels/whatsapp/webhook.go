@@ -40,6 +40,8 @@ type value struct {
 	} `json:"contacts"`
 	Messages []message `json:"messages"`
 	Statuses []status  `json:"statuses"`
+	// Echoes are what the owner of the number wrote in the WhatsApp Business app.
+	Echoes []message `json:"message_echoes"`
 }
 
 type message struct {
@@ -48,9 +50,12 @@ type message struct {
 	From string `json:"from"`
 	// FromUserID is the id WhatsApp gives the person for this business.
 	FromUserID string `json:"from_user_id"`
-	GroupID    string `json:"group_id"`
-	Timestamp  string `json:"timestamp"`
-	Type       string `json:"type"`
+	// To and ToUserID are the person an echo was written to.
+	To        string `json:"to"`
+	ToUserID  string `json:"to_user_id"`
+	GroupID   string `json:"group_id"`
+	Timestamp string `json:"timestamp"`
+	Type      string `json:"type"`
 
 	Text struct {
 		Body string `json:"body"`
@@ -130,7 +135,7 @@ func (p *plugin) Webhook(ctx context.Context, req channel.WebhookRequest) (chann
 	for _, entry := range in.Entry {
 		for _, change := range entry.Changes {
 			v := change.Value
-			if len(v.Messages) == 0 && len(v.Statuses) == 0 {
+			if len(v.Messages) == 0 && len(v.Statuses) == 0 && len(v.Echoes) == 0 {
 				continue
 			}
 			// Meta posts all the numbers of an app to one address.
@@ -196,6 +201,29 @@ func (a *account) events(ctx context.Context, v value) ([]channel.Event, error) 
 		if m.GroupID != "" {
 			ev.Chat = channel.Chat{ID: m.GroupID, Kind: channel.ChatGroup}
 		}
+		out = append(out, ev)
+	}
+	for _, m := range v.Echoes {
+		if m.ID == "" || m.Type == "edit" || m.Type == "revoke" {
+			continue
+		}
+		ev, ok := read(m)
+		if !ok {
+			continue
+		}
+		for i := range ev.Parts {
+			ev.Parts[i].Text = strings.Replace(ev.Parts[i].Text, "[The person sent ", "[The human sent ", 1)
+		}
+		person, err := a.people.id(ctx, a, m.To, m.ToUserID)
+		if err != nil {
+			return nil, err
+		}
+		if person == "" {
+			continue
+		}
+		ev.ID, ev.At, ev.Type = m.ID, when(m.Timestamp), channel.EventHuman
+		ev.Sender = channel.Party{ID: person}
+		ev.Chat = channel.Chat{ID: person, Kind: channel.ChatPrivate}
 		out = append(out, ev)
 	}
 	for _, s := range v.Statuses {

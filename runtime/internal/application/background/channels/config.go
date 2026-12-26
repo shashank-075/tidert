@@ -51,6 +51,21 @@ type ConversationConfig struct {
 	Answers string `yaml:"answers"`
 	// StopWords stop the agent when a message is only one of them, as /stop does.
 	StopWords []string `yaml:"stop_words"`
+	// HumanPause is how long the agent stays silent in a chat after a human of the business wrote in it, such as 4h.
+	// Empty: it goes on answering.
+	HumanPause string `yaml:"human_pause"`
+}
+
+// HumanPauseFor reads the pause. 0 when it is not set.
+func (c ConversationConfig) HumanPauseFor() (time.Duration, error) {
+	if c.HumanPause == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(c.HumanPause)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("conversation.human_pause: %q is not a duration such as 4h", c.HumanPause)
+	}
+	return d, nil
 }
 
 const (
@@ -59,12 +74,15 @@ const (
 )
 
 // EventTypes are what an app's server can hear of.
-var EventTypes = []string{"message.received", "message.sent", "message.failed", "link.created", "turn.completed", "turn.failed"}
+var EventTypes = []string{"message.received", "message.human", "message.sent", "message.failed", "link.created", "turn.completed", "turn.failed"}
 
 // Validate checks the values that must be one of a list.
 func (c ConversationConfig) Validate() error {
 	if c.Answers != "" && c.Answers != AnswersAll && c.Answers != AnswersLast {
 		return fmt.Errorf("conversation.answers: %q is not one of %s, %s", c.Answers, AnswersAll, AnswersLast)
+	}
+	if _, err := c.HumanPauseFor(); err != nil {
+		return err
 	}
 	for _, word := range c.StopWords {
 		if strings.TrimRight(strings.TrimSpace(word), " .!") != word || word == "" {

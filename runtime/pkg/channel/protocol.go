@@ -7,7 +7,7 @@ import (
 )
 
 // Protocol is the version this code speaks. A minor version only adds methods, fields and capabilities.
-var Protocol = Version{Major: 1, Minor: 1}
+var Protocol = Version{Major: 1, Minor: 2}
 
 // Methods the host calls on a plugin.
 const (
@@ -150,6 +150,9 @@ const (
 	EventChoice  EventType = "choice"
 	EventCommand EventType = "command"
 	EventStatus  EventType = "status"
+	// EventHuman is a message that a human of the account wrote on the platform itself, not through send. Sender is the
+	// person they wrote to, and Chat is the chat with them. Since 1.2.
+	EventHuman EventType = "human"
 )
 
 type Event struct {

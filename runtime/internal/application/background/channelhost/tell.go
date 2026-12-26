@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	cq "github.com/tidert/tidert/runtime/internal/application/background/channelqueue"
@@ -137,13 +138,40 @@ func (h *Host) told(ctx context.Context, instance, id string) (*Told, error) {
 	return t, nil
 }
 
-// withTold puts what the app sent before the message, so the agent understands an answer to it.
+// withTold puts what was said since the agent last read the chat before the message, so it understands an answer to it.
 func withTold(told []byte, text string) string {
-	var texts []string
-	if json.Unmarshal(told, &texts) != nil || len(texts) == 0 {
+	var entries []json.RawMessage
+	if json.Unmarshal(told, &entries) != nil || len(entries) == 0 {
 		return text
 	}
-	return "[Sent to the person by the app since their last message]\n" + strings.Join(texts, "\n") + "\n[Their message]\n" + text
+	var lines []string
+	talked := false
+	for _, raw := range entries {
+		var e cq.ToldEntry
+		if err := json.Unmarshal(raw, &e.Text); err != nil && json.Unmarshal(raw, &e) != nil {
+			continue
+		}
+		talked = talked || e.By != ""
+		lines = append(lines, saidBy(e))
+	}
+	if !talked {
+		var texts []string
+		_ = json.Unmarshal(told, &texts)
+		return "[Sent to the person by the app since their last message]\n" + strings.Join(texts, "\n") + "\n[Their message]\n" + text
+	}
+	return "[Said since you last read this chat, while a human answered]\n" + strings.Join(lines, "\n") + "\n[Their message]\n" + text
+}
+
+// saidBy quotes the words: on one line, a person cannot pass theirs off as those of the business.
+func saidBy(e cq.ToldEntry) string {
+	who := "The app"
+	switch e.By {
+	case cq.ToldByPerson:
+		who = "The person"
+	case cq.ToldByHuman:
+		who = "The human who answered"
+	}
+	return who + ": " + strconv.Quote(e.Text)
 }
 
 // linkOf finds a sender, or the only sender of a user, on an instance of the project.

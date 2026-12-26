@@ -37,6 +37,8 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 		"POST " + instance + "/turns":                   s.askTurn,
 		"GET " + instance + "/messages":                 s.told,
 		"DELETE " + instance + "/link":                  s.deleteLink,
+		"PUT " + instance + "/pause":                    s.pause,
+		"DELETE " + instance + "/pause":                 s.resume,
 		"GET " + instance + "/accounts":                 s.listAccounts,
 		"POST " + instance + "/connect-links":           s.connectLink,
 		"PUT " + instance + "/accounts/{account}":       s.setAccount,
@@ -61,7 +63,7 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 			case errors.Is(err, channelhost.ErrFileRefused), errors.Is(err, channelhost.ErrTemplateRefused), errors.Is(err, channelhost.ErrContextTooLarge):
 				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			case errors.Is(err, channelhost.ErrSeveralSenders), errors.Is(err, channelhost.ErrAskOpen):
+			case errors.Is(err, channelhost.ErrSeveralSenders), errors.Is(err, channelhost.ErrAskOpen), errors.Is(err, channelhost.ErrPaused):
 				http.Error(w, err.Error(), http.StatusConflict)
 			case err != nil:
 				s.log.Warn("background: channels", "err", err.Error())
@@ -78,10 +80,29 @@ type link struct {
 	User         string          `json:"user"`
 	Conversation string          `json:"conversation,omitempty"`
 	Context      json.RawMessage `json:"context,omitempty"`
+	Paused       bool            `json:"paused"`
+	PausedUntil  *time.Time      `json:"paused_until,omitempty"`
 }
 
 func linkOf(l cq.Link) link {
-	return link{Sender: l.Sender, User: l.UserID, Conversation: l.Conversation, Context: l.Context}
+	out := link{Sender: l.Sender, User: l.UserID, Conversation: l.Conversation, Context: l.Context, Paused: l.PausedUntil.After(time.Now())}
+	if out.Paused && l.PausedUntil.Before(channelhost.Forever) {
+		out.PausedUntil = &l.PausedUntil
+	}
+	return out
+}
+
+// pause lasts the seconds given, or until the agent is resumed.
+func (s *Service) pause(r *http.Request) (any, error) {
+	until := channelhost.Forever
+	if n, _ := strconv.ParseInt(r.URL.Query().Get("seconds"), 10, 64); n > 0 {
+		until = time.Now().UTC().Add(time.Duration(n) * time.Second)
+	}
+	return found(s.plugins.Pause(r.Context(), r.PathValue("project"), r.PathValue("instance"), r.URL.Query().Get("sender"), until))
+}
+
+func (s *Service) resume(r *http.Request) (any, error) {
+	return found(s.plugins.Resume(r.Context(), r.PathValue("project"), r.PathValue("instance"), r.URL.Query().Get("sender")))
 }
 
 // aboutSender reads the context of a link from the body. nil when the caller gave none.

@@ -361,6 +361,8 @@ A waiting card was answered. Collapse its controls and show the outcome.
     "user": { description: <>{"Your id for the user the sender is linked to."}</>, type: "string", required: true },
     "conversation": { description: <>{"The sender's conversation, once they wrote."}</>, type: "string" },
     "context": { description: <>{"The context set with the link. Absent when none."}</>, type: "object" },
+    "paused": { description: <><code>{"true"}</code>{" while a human answers this person and the agent is silent."}</>, type: "boolean", required: true },
+    "paused_until": { description: <>{"When the agent answers again. Absent for a pause without an end."}</>, type: "string (date-time)" },
   }}
 />
 

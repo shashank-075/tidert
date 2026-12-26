@@ -201,7 +201,7 @@ Keep nothing on disk. Your program can be stopped at any time and started on ano
 | Field | Meaning |
 | --- | --- |
 | `id` | The platform's id of the event |
-| `type` | `message`, `choice` (a button was pressed), `command` or `status` |
+| `type` | `message`, `choice` (a button was pressed), `command`, `status`, or `human` (since protocol 1.2): the owner of the account wrote to the person on the platform itself. `sender` is still the person, never the owner. Do not report the messages of `send` this way. |
 | `at` | When it was written, as `2026-12-22T21:04:53Z` |
 | `sender` | `id`, and `name` if you know it |
 | `chat` | `id`, and `kind`: `private` or `group`. Groups are not answered. |

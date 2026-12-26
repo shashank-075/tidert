@@ -106,6 +106,7 @@ func codeIn(ev channel.Event) (code string, asked bool) {
 }
 
 func (d *Directory) Identify(ctx context.Context, spec InstanceSpec, ev channel.Event, link *cq.Link) (Verdict, error) {
+	link = spec.known(link)
 	users := spec.Users.withDefaults()
 	code, asked := codeIn(ev)
 	if code != "" && (asked || link == nil) {

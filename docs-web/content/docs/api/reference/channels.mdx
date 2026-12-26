@@ -369,6 +369,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
 | `404` | `link_not_found` | This sender is not linked to a user. |
 | `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `agent_paused` | A human answers this person. End the pause first. |
 | `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
 | `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
 
@@ -431,6 +432,7 @@ One page of links.
         "city": "Lyon"
       },
       "conversation": "conv-chat-1",
+      "paused": false,
       "sender": "33612345678",
       "user": "u_123"
     }
@@ -448,6 +450,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
 | `404` | `link_not_found` | This sender is not linked to a user. |
 | `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `agent_paused` | A human answers this person. End the pause first. |
 | `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
 | `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
 
@@ -491,6 +494,7 @@ A [ChannelLink](/docs/api/reference/objects#channellink) object.
     "city": "Lyon"
   },
   "conversation": "conv-chat-1",
+  "paused": false,
   "sender": "33612345678",
   "user": "u_123"
 }
@@ -505,6 +509,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
 | `404` | `link_not_found` | This sender is not linked to a user. |
 | `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `agent_paused` | A human answers this person. End the pause first. |
 | `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
 | `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
 
@@ -558,6 +563,7 @@ A [ChannelLink](/docs/api/reference/objects#channellink) object.
     "city": "Lyon"
   },
   "conversation": "conv-chat-1",
+  "paused": false,
   "sender": "33612345678",
   "user": "u_123"
 }
@@ -572,6 +578,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
 | `404` | `link_not_found` | This sender is not linked to a user. |
 | `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `agent_paused` | A human answers this person. End the pause first. |
 | `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
 | `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
 
@@ -629,6 +636,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
 | `404` | `link_not_found` | This sender is not linked to a user. |
 | `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `agent_paused` | A human answers this person. End the pause first. |
 | `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
 | `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
 
@@ -639,6 +647,131 @@ curl -X DELETE "https://agents.example.com/v1/channels/{channel}/links/{sender}"
 
 ```ts tab="TypeScript"
 const res = await fetch(`https://agents.example.com/v1/channels/${channel}/links/${sender}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Leave a person to a human [#pausechannellink]
+
+<Endpoint method="PUT" path="/v1/channels/{channel}/links/{sender}/pause" />
+
+The agent stops what it is doing for them and stays silent. What is said meanwhile is kept, and the agent reads
+it with their next message once the pause has ended. A shorter pause does not cut a longer one.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+    "sender": { description: <>{"The id the platform gives the person. On a phone-number channel, any writing with the country code works."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "seconds": { description: <>{"How long the pause lasts. Without it, until you end it. (min 1, max 31622400)"}</>, type: "integer" },
+  }}
+/>
+
+### Response `200`
+
+The link, paused.
+
+A [ChannelLink](/docs/api/reference/objects#channellink) object.
+
+```json title="Example"
+{
+  "conversation": "conv-chat-1",
+  "paused": true,
+  "paused_until": "2026-12-26T12:00:00Z",
+  "sender": "33612345678",
+  "user": "u_123"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `404` | `link_not_found` | This sender is not linked to a user. |
+| `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `agent_paused` | A human answers this person. End the pause first. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
+
+```bash tab="curl"
+curl -X PUT "https://agents.example.com/v1/channels/{channel}/links/{sender}/pause" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"seconds": 3600}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/links/${sender}/pause`, {
+  method: "PUT",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"seconds": 3600}),
+});
+const data = await res.json();
+```
+
+## Give a person back to the agent [#resumechannellink]
+
+<Endpoint method="DELETE" path="/v1/channels/{channel}/links/{sender}/pause" />
+
+The agent answers their next message.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+    "sender": { description: <>{"The id the platform gives the person. On a phone-number channel, any writing with the country code works."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+The link.
+
+A [ChannelLink](/docs/api/reference/objects#channellink) object.
+
+```json title="Example"
+{
+  "conversation": "conv-chat-1",
+  "paused": false,
+  "sender": "33612345678",
+  "user": "u_123"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `404` | `link_not_found` | This sender is not linked to a user. |
+| `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `agent_paused` | A human answers this person. End the pause first. |
+| `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
+| `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/channels/{channel}/links/{sender}/pause" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/links/${sender}/pause`, {
   method: "DELETE",
   headers: { Authorization: `Bearer ${key}` },
 });
@@ -701,6 +834,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
 | `404` | `link_not_found` | This sender is not linked to a user. |
 | `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `agent_paused` | A human answers this person. End the pause first. |
 | `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
 | `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
 | `503` | `files_unavailable` | File storage is not available on this runtime. |
@@ -759,6 +893,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
 | `404` | `link_not_found` | This sender is not linked to a user. |
 | `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `agent_paused` | A human answers this person. End the pause first. |
 | `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
 | `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
 
@@ -835,6 +970,7 @@ What this route can send, besides [the errors every route can send](/docs/api/re
 | `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
 | `404` | `link_not_found` | This sender is not linked to a user. |
 | `404` | `message_not_found` | No message with this id was sent on this channel, or it is too old. |
+| `409` | `agent_paused` | A human answers this person. End the pause first. |
 | `409` | `answer_pending` | A turn waits for a person's decision or answer. Send again once it is given, or once the turn has ended. |
 | `409` | `several_senders` | The user has several senders on this channel. Name one with `sender`. |
 

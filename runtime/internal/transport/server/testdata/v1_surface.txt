@@ -183,6 +183,8 @@ field ChannelAccount.status
 field ChannelAccount.user
 field ChannelLink.context
 field ChannelLink.conversation
+field ChannelLink.paused
+field ChannelLink.paused_until
 field ChannelLink.sender
 field ChannelLink.user
 field ChannelMessage.error
@@ -1028,6 +1030,7 @@ route DELETE /v1/agents/{agent}/skills/{skill}
 route DELETE /v1/agents/{agent}/snippets/{snippet}
 route DELETE /v1/channels/{channel}/accounts/{account}
 route DELETE /v1/channels/{channel}/links/{sender}
+route DELETE /v1/channels/{channel}/links/{sender}/pause
 route DELETE /v1/conversations/{conversation}
 route DELETE /v1/conversations/{conversation}/queue/{entry}
 route DELETE /v1/conversations/{conversation}/replay
@@ -1118,6 +1121,7 @@ route PUT /v1/agents/{agent}/skills/{skill}
 route PUT /v1/agents/{agent}/snippets/{snippet}
 route PUT /v1/channels/{channel}/accounts/{account}
 route PUT /v1/channels/{channel}/links/{sender}
+route PUT /v1/channels/{channel}/links/{sender}/pause
 route PUT /v1/conversations/{conversation}/files/content
 route PUT /v1/plans/{plan}
 route PUT /v1/users/{user}

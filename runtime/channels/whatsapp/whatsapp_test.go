@@ -154,6 +154,28 @@ func TestEveryKindOfMessageIsRead(t *testing.T) {
 	}
 }
 
+func TestWhatTheOwnerWritesInTheirPhone(t *testing.T) {
+	t.Parallel()
+	p := open(t, "http://unused", &state{values: map[string]json.RawMessage{}})
+	ev := one(t, p, `"message_echoes":[{"id":"w1","from":"44700","to":"336","to_user_id":"FR.1","timestamp":"1798000000","type":"text","text":{"body":"I will call you"}}]`)
+	if ev.Type != channel.EventHuman || ev.ID != "w1" || ev.Sender.ID != "336" || ev.Chat.ID != "336" || ev.Parts[0].Text != "I will call you" || ev.At.Unix() != 1798000000 {
+		t.Errorf("an echo gave %+v", ev)
+	}
+	// The number is hidden from now on: it is the same chat.
+	if ev := one(t, p, `"message_echoes":[{"id":"w2","from":"44700","to_user_id":"FR.1","type":"text","text":{"body":"Done"}}]`); ev.Chat.ID != "336" {
+		t.Errorf("an echo without the number is in the chat %q", ev.Chat.ID)
+	}
+	for _, silent := range []string{
+		`"message_echoes":[{"id":"w3","to":"336","type":"reaction","reaction":{"emoji":"👍"}}]`,
+		`"message_echoes":[{"id":"w4","to":"336","type":"edit","edit":{}}]`,
+		`"message_echoes":[{"id":"w5","to":"336","type":"revoke","revoke":{}}]`,
+	} {
+		if got, err := post(t, p, silent); err != nil || got.Status != http.StatusOK || len(got.Events) != 0 {
+			t.Errorf("%s gave %+v, %v", silent, got, err)
+		}
+	}
+}
+
 func TestAMessageOfAnotherNumberIsLeftOut(t *testing.T) {
 	t.Parallel()
 	p := open(t, "http://unused", &state{values: map[string]json.RawMessage{}})

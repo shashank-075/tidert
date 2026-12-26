@@ -107,7 +107,7 @@ var appClient = &http.Client{
 
 func (h *Host) resolve(ctx context.Context, spec InstanceSpec, it cq.Item, ev channel.Event) (Verdict, error) {
 	id := fmt.Sprintf("channel-%d", it.ID)
-	link := it.Link
+	link := spec.known(it.Link)
 	ask := resolveRequest{Type: resolveMessage, ID: id, Instance: spec.ID, App: spec.App, Sender: ev.Sender, Message: h.resolvedEvent(spec, ev)}
 	if link != nil {
 		ask.User, ask.Conversation = link.UserID, link.Conversation
@@ -142,10 +142,16 @@ func (h *Host) resolve(ctx context.Context, spec InstanceSpec, it cq.Item, ev ch
 		return Verdict{Person: &person}, nil
 	}
 	// Another user, app or conversation: what the former one was asked is not theirs to answer.
-	if err := h.people.KeepLink(ctx, cq.Link{Instance: spec.ID, Sender: ev.Sender.ID, UserID: person.UserID, App: app, Conversation: person.Conversation, Chat: ev.Chat.ID}); err != nil {
+	kept := cq.Link{Instance: spec.ID, Sender: ev.Sender.ID, UserID: person.UserID, App: app, Conversation: person.Conversation, Chat: ev.Chat.ID}
+	first := link == nil && it.Link != nil
+	if first {
+		// Nobody had them before: what a human wrote to them is for this user's agent.
+		kept.Told = it.Link.Told
+	}
+	if err := h.people.KeepLink(ctx, kept); err != nil {
 		return Verdict{}, channel.Temporary(0, "the link could not be stored")
 	}
-	return Verdict{Person: &person, Moved: true}, nil
+	return Verdict{Person: &person, Moved: !first}, nil
 }
 
 // Renew returns a fresh token for a person whose own has expired, or who never had one here.

@@ -267,7 +267,7 @@ Every error uses one JSON envelope and states whether the client may retry:
 | 401 | Missing, malformed, expired, or revoked credential (`unauthorized`). |
 | 403 | Credential lacks permission (`server_only`, `origin_not_allowed`, `user_disabled`, `project_key_required`, `insufficient_scope`). |
 | 404 | Unknown agent, conversation, file, user, or plan, or a resource owned by another user. |
-| 409 | State conflict (`subagent_conversation`, `run_not_running`, `agent_ambiguous`, `idempotency_key_in_use`, `user_conflict`, `answer_pending`). |
+| 409 | State conflict (`subagent_conversation`, `run_not_running`, `agent_ambiguous`, `idempotency_key_in_use`, `user_conflict`, `answer_pending`, `agent_paused`). |
 | 413 | Request body exceeds the endpoint limit (`body_too_large`). |
 | 422 | Validation failure (`invalid_request`, `user_required`, `idempotency_key_reused`). `error.fields` names each faulty field or header with the reason: `{"emial": "unknown field"}`, `{"name": "must be a string"}`, `{"Runtime-User": "required"}`. Unknown JSON fields are always rejected, so a typo never silently does nothing. |
 | 429 | Rate limit or plan quota reached (`error.quota` details the counter and reset time; `Retry-After` header is set). |

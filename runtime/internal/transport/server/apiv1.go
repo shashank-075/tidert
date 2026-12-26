@@ -297,6 +297,8 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Put("/channels/{channel}/links/{sender}", d.v1PutChannelLink)
 		r.Get("/channels/{channel}/links/{sender}", d.v1ChannelLink)
 		r.Delete("/channels/{channel}/links/{sender}", d.v1ChannelLink)
+		r.Put("/channels/{channel}/links/{sender}/pause", d.v1PauseOnChannel)
+		r.Delete("/channels/{channel}/links/{sender}/pause", d.v1PauseOnChannel)
 		r.Get("/channels/{channel}/accounts", d.v1ChannelAccounts)
 		r.Post("/channels/{channel}/connect-links", d.v1ChannelConnectLink)
 		r.Put("/channels/{channel}/accounts/{account}", d.v1PutChannelAccount)

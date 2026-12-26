@@ -45,6 +45,8 @@ type Channels interface {
 	Link(ctx context.Context, project, instance, sender string) (*cq.Link, error)
 	Links(ctx context.Context, project, instance, userID, after string, limit int) ([]cq.Link, error)
 	DeleteLink(ctx context.Context, project, instance, sender string) error
+	Pause(ctx context.Context, project, instance, sender string, until time.Time) (*cq.Link, error)
+	Resume(ctx context.Context, project, instance, sender string) (*cq.Link, error)
 	Tell(ctx context.Context, project, instance, sender, userID string, t channelhost.Tell) (*channelhost.Told, error)
 	Ask(ctx context.Context, project, instance, sender, userID string, t channelhost.AskedTurn) (string, error)
 	Told(ctx context.Context, project, instance, id string) (*channelhost.Told, error)

@@ -117,6 +117,7 @@ type claimed struct {
 	Told         []byte
 	Ask          []byte
 	HeardAt      *time.Time
+	PausedUntil  *time.Time
 }
 
 func (s *Store) Claim(ctx context.Context, direction cq.Direction, providers []string, limit int, lease time.Duration) ([]cq.Item, error) {
@@ -134,7 +135,7 @@ func (s *Store) Claim(ctx context.Context, direction cq.Direction, providers []s
 			sel = sel.Clauses(clause.Locking{Strength: "UPDATE", Table: clause.Table{Name: "channel_items"}, Options: "SKIP LOCKED"})
 		}
 		var found []claimed
-		err := sel.Select("channel_items.id, link.user_id, link.conversation, link.app, link.context, link.told, link.ask, link.heard_at").Scan(&found).Error
+		err := sel.Select("channel_items.id, link.user_id, link.conversation, link.app, link.context, link.told, link.ask, link.heard_at, link.paused_until").Scan(&found).Error
 		if err != nil || len(found) == 0 {
 			return err
 		}
@@ -154,7 +155,7 @@ func (s *Store) Claim(ctx context.Context, direction cq.Direction, providers []s
 	for i, r := range rows {
 		out[i] = r.item()
 		if l := links[r.ID]; l.UserID != nil {
-			out[i].Link = &cq.Link{Instance: r.Instance, Sender: r.Sender, UserID: *l.UserID, Conversation: *l.Conversation, App: *l.App, Context: l.Context, Told: l.Told, Ask: l.Ask, Heard: timeOf(l.HeardAt)}
+			out[i].Link = &cq.Link{Instance: r.Instance, Sender: r.Sender, UserID: *l.UserID, Conversation: *l.Conversation, App: *l.App, Context: l.Context, Told: l.Told, Ask: l.Ask, Heard: timeOf(l.HeardAt), PausedUntil: timeOf(l.PausedUntil)}
 		}
 	}
 	return out, nil
@@ -252,10 +253,18 @@ func laneOf(d cq.Direction, instance, chat string) string {
 }
 
 func (s *Store) Drop(ctx context.Context, chat string, before cq.Item) ([]cq.Item, error) {
+	return drop(s.db.WithContext(ctx), before.Instance, chat, before.ID, "stopped by the person")
+}
+
+// drop ends the unfinished inbound items of a chat, oldest first: those before an id, or all of them when it is 0.
+func drop(tx *gorm.DB, instance, chat string, before uint64, why string) ([]cq.Item, error) {
 	var rows []row
-	err := s.db.WithContext(ctx).Model(&rows).Clauses(clause.Returning{}).
-		Where("lane = ? AND id < ? AND state IN ('pending', 'leased')", laneOf(cq.Inbound, before.Instance, chat), before.ID).
-		Updates(map[string]any{"state": itemDone, "ended_at": time.Now().UTC(), "locked_until": nil, "claim_token": "", "last_error": "stopped by the person"}).Error
+	q := tx.Model(&rows).Clauses(clause.Returning{}).Where("lane = ? AND state IN ('pending', 'leased')", laneOf(cq.Inbound, instance, chat))
+	if before > 0 {
+		q = q.Where("id < ?", before)
+	}
+	err := q.Updates(map[string]any{"state": itemDone, "ended_at": time.Now().UTC(), "locked_until": nil, "claim_token": "", "last_error": why}).Error
+	slices.SortFunc(rows, func(a, b row) int { return cmp.Compare(a.ID, b.ID) })
 	out := make([]cq.Item, len(rows))
 	for i, r := range rows {
 		out[i] = r.item()

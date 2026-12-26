@@ -47,6 +47,9 @@ func (h *Host) Ask(ctx context.Context, link cq.Link, t AskedTurn) error {
 	if !ok {
 		return channel.Temporary(0, "instance %s is not open here", link.Instance)
 	}
+	if link.PausedUntil.After(time.Now()) {
+		return ErrPaused
+	}
 	caps, err := plugin.Capabilities(ctx)
 	if err != nil {
 		return err
