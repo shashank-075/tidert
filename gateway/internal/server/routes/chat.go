@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"github.com/tidert/tidert/gateway/internal/server/middleware"
 	"io"
 	"net"
 	"net/http"
@@ -106,6 +107,7 @@ type ctxKey int
 const (
 	routeBlockedByPlanKey ctxKey = 1
 	lookupOutageKey       ctxKey = 2
+	modelQuotaKey         ctxKey = 3
 )
 
 type ChatHandler struct {
@@ -431,6 +433,11 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// a 403 with structured detail instead of dispatching toward Bifrost
 	// without a credential (which would yield a misleading 500 "no keys
 	// found for provider X").
+	releaseModel, admitted := h.admitModel(w, r, ctxOut, req.Model, resolvedModel)
+	if !admitted {
+		return
+	}
+	defer releaseModel()
 	if blocked, ok := ctxOut.Value(routeBlockedByPlanKey).(planBlockInfo); ok {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
@@ -645,6 +652,42 @@ func applyOAuthHeaders(bfCtx *schemas.BifrostContext, parent context.Context) {
 }
 
 func (h *ChatHandler) resolveModel(r *http.Request, requestedModel string) (schemas.ModelProvider, string, *models.Model, context.Context) {
+	provider, real, resolved, ctx := h.resolveModelRoute(r, requestedModel)
+	if h.Quota != nil {
+		if uid := userIDFromCtx(r); uid != "" {
+			alias := requestedModel
+			if resolved != nil && resolved.Alias != "" {
+				alias = resolved.Alias
+			}
+			if block := h.Quota.CheckModel(ctx, h.Quota.BillingIdentity(uid), alias); block != nil {
+				ctx = context.WithValue(ctx, modelQuotaKey, block)
+			}
+		}
+	}
+	return provider, real, resolved, ctx
+}
+
+func (h *ChatHandler) admitModel(w http.ResponseWriter, r *http.Request, ctx context.Context, alias string, resolved *models.Model) (func(), bool) {
+	if block, ok := ctx.Value(modelQuotaKey).(*quota.BlockInfo); ok {
+		middleware.WriteQuotaBlock(w, block)
+		return nil, false
+	}
+	uid := userIDFromCtx(r)
+	if h.Quota == nil || uid == "" {
+		return func() {}, true
+	}
+	if resolved != nil && resolved.Alias != "" {
+		alias = resolved.Alias
+	}
+	block, release := h.Quota.AdmitModel(ctx, h.Quota.BillingIdentity(uid), alias)
+	if block != nil {
+		middleware.WriteQuotaBlock(w, block)
+		return nil, false
+	}
+	return release, true
+}
+
+func (h *ChatHandler) resolveModelRoute(r *http.Request, requestedModel string) (schemas.ModelProvider, string, *models.Model, context.Context) {
 	ctx := r.Context()
 	var modelErr error
 	if h.Models != nil {
@@ -1944,6 +1987,11 @@ func (h *ChatHandler) incrementQuota(r *http.Request, e db.UsageEvent, m *models
 	// The counters were already at their limit when overage began, so the block
 	// reasserts the moment the wallet empties. Real usage is still recorded in
 	// gateway_usage_events for billing/analytics — that path is separate.
+	alias := e.Model
+	if m != nil && m.Alias != "" {
+		alias = m.Alias
+	}
+	h.Quota.RecordModel(r.Context(), billTo, alias, incs)
 	if overage {
 		return
 	}

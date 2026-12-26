@@ -102,6 +102,11 @@ func (h *ChatHandler) Responses(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("model %q is unknown (no DB alias, no provider prefix)", env.Model))
 		return
 	}
+	releaseModel, admitted := h.admitModel(w, r, ctxOut, requestedModel, resolvedModel)
+	if !admitted {
+		return
+	}
+	defer releaseModel()
 	if blocked, ok := ctxOut.Value(routeBlockedByPlanKey).(planBlockInfo); ok {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)

@@ -85,63 +85,7 @@ func RequireQuota(engine *quota.Engine, gate extension.AccessGate) func(http.Han
 				next.ServeHTTP(w, r)
 				return
 			}
-			metrics.QuotaBlocks.WithLabelValues(block.Metric, block.Window).Inc()
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Quota-Metric", block.Metric)
-			w.Header().Set("X-Quota-Window", block.Window)
-			w.Header().Set("X-Quota-Limit", strconv.FormatFloat(block.Limit, 'f', -1, 64))
-			w.Header().Set("X-Quota-Current", strconv.FormatFloat(block.Actual, 'f', -1, 64))
-			retryAfter := block.BlockedUntil.UTC().Format("2006-01-02T15:04:05Z")
-			w.Header().Set("X-Quota-Reset", retryAfter)
-			status := http.StatusTooManyRequests
-			if block.Reason == "wallet_empty" {
-				status = http.StatusPaymentRequired
-			}
-			if wait := time.Until(block.BlockedUntil); status != http.StatusPaymentRequired && wait > 0 && (wait < time.Minute || block.Reason == "concurrent_sessions_exceeded") {
-				w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			}
-			w.WriteHeader(status)
-			// "error" is the OpenAI-shape block standard clients parse;
-			// "detail" keeps the machine-readable legacy structure. The
-			// structured fields ALSO ride in error.param (JSON string —
-			// bifrost preserves param but drops "detail") so a future client
-			// CAN surface a usage gauge. Nothing consumes param yet, and the
-			// message stays number-free so users only see "upgrade".
-			quotaParam, _ := json.Marshal(map[string]any{
-				"metric": block.Metric, "window": block.Window,
-				"limit": block.Limit, "actual": block.Actual, "retry_after": retryAfter,
-			})
-			message, errType := "Plan quota reached. Upgrade your plan to continue.", "quota_exceeded"
-			if block.Metric == "prepaid_usd" { // a project's end user: never an upgrade pitch
-				message, errType = "This service is temporarily unavailable.", "project_balance_exhausted"
-			}
-			if block.Reason == "wallet_in_use" {
-				message, errType = "Too many requests at once for the remaining credit. Retry in a moment.", "wallet_in_use"
-			}
-			if block.Reason == "wallet_empty" {
-				message, errType = "Insufficient wallet balance. Top up your account to continue.", "insufficient_balance"
-			}
-			if block.Reason == "concurrent_sessions_exceeded" {
-				message, errType = "Too many conversations open at once for this plan. Finish one or retry later.", "concurrent_sessions_exceeded"
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"type": "error",
-				"error": map[string]any{
-					"message": message,
-					"type":    errType,
-					"code":    "quota_exceeded",
-					"param":   string(quotaParam),
-				},
-				"detail": map[string]any{
-					"code":        "quota_exceeded",
-					"reason":      block.Reason,
-					"metric":      block.Metric,
-					"window":      block.Window,
-					"limit":       block.Limit,
-					"actual":      block.Actual,
-					"retry_after": retryAfter,
-				},
-			})
+			WriteQuotaBlock(w, block)
 		})
 	}
 }
@@ -158,4 +102,69 @@ func principalBoundApp(p *auth.Principal) string {
 		}
 	}
 	return ""
+}
+
+func WriteQuotaBlock(w http.ResponseWriter, block *quota.BlockInfo) {
+	metrics.QuotaBlocks.WithLabelValues(block.Metric, block.Window).Inc()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Quota-Metric", block.Metric)
+	w.Header().Set("X-Quota-Window", block.Window)
+	w.Header().Set("X-Quota-Limit", strconv.FormatFloat(block.Limit, 'f', -1, 64))
+	w.Header().Set("X-Quota-Current", strconv.FormatFloat(block.Actual, 'f', -1, 64))
+	retryAfter := block.BlockedUntil.UTC().Format("2006-01-02T15:04:05Z")
+	w.Header().Set("X-Quota-Reset", retryAfter)
+	status := http.StatusTooManyRequests
+	if block.Reason == "wallet_empty" {
+		status = http.StatusPaymentRequired
+	}
+	if wait := time.Until(block.BlockedUntil); status != http.StatusPaymentRequired && wait > 0 && (wait < time.Minute || block.Reason == "concurrent_sessions_exceeded") {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+	}
+	w.WriteHeader(status)
+	// "error" is the OpenAI-shape block standard clients parse;
+	// "detail" keeps the machine-readable legacy structure. The
+	// structured fields ALSO ride in error.param (JSON string —
+	// bifrost preserves param but drops "detail") so a future client
+	// CAN surface a usage gauge. Nothing consumes param yet, and the
+	// message stays number-free so users only see "upgrade".
+	quotaParam, _ := json.Marshal(map[string]any{
+		"metric": block.Metric, "window": block.Window,
+		"limit": block.Limit, "actual": block.Actual, "retry_after": retryAfter,
+	})
+	message, errType := "Plan quota reached. Upgrade your plan to continue.", "quota_exceeded"
+	if block.Metric == "prepaid_usd" { // a project's end user: never an upgrade pitch
+		message, errType = "This service is temporarily unavailable.", "project_balance_exhausted"
+	}
+	if block.Reason == "wallet_in_use" {
+		message, errType = "Too many requests at once for the remaining credit. Retry in a moment.", "wallet_in_use"
+	}
+	if block.Reason == "wallet_empty" {
+		message, errType = "Insufficient wallet balance. Top up your account to continue.", "insufficient_balance"
+	}
+	if block.Reason == "concurrent_sessions_exceeded" {
+		message, errType = "Too many conversations open at once for this plan. Finish one or retry later.", "concurrent_sessions_exceeded"
+	}
+	detail := map[string]any{
+		"code":        "quota_exceeded",
+		"reason":      block.Reason,
+		"metric":      block.Metric,
+		"window":      block.Window,
+		"limit":       block.Limit,
+		"actual":      block.Actual,
+		"retry_after": retryAfter,
+	}
+	if block.Model != "" {
+		message = "Plan quota reached for model " + block.Model + ". Use another model or upgrade your plan."
+		detail["model"] = block.Model
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"type": "error",
+		"error": map[string]any{
+			"message": message,
+			"type":    errType,
+			"code":    "quota_exceeded",
+			"param":   string(quotaParam),
+		},
+		"detail": detail,
+	})
 }

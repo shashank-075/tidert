@@ -468,6 +468,37 @@ func mergeDefs(base, override *Definition) *Definition {
 	if override.PrepaidOnly != nil {
 		out.PrepaidOnly = override.PrepaidOnly
 	}
+	if override.ConcurrentSessions != nil {
+		out.ConcurrentSessions = override.ConcurrentSessions
+	}
+	if override.SessionIdleSecs != nil {
+		out.SessionIdleSecs = override.SessionIdleSecs
+	}
+	if len(override.Models) > 0 {
+		models := make(map[string]*ModelOverride, len(base.Models)+len(override.Models))
+		for alias, m := range base.Models {
+			models[alias] = m
+		}
+		for alias, ov := range override.Models {
+			if ov == nil {
+				continue
+			}
+			merged := &ModelOverride{}
+			if b := models[alias]; b != nil {
+				*merged = *b
+			}
+			merged.Requests = mergeMetric(merged.Requests, ov.Requests)
+			merged.TokensTotal = mergeMetric(merged.TokensTotal, ov.TokensTotal)
+			merged.TokensInput = mergeMetric(merged.TokensInput, ov.TokensInput)
+			merged.TokensOutput = mergeMetric(merged.TokensOutput, ov.TokensOutput)
+			merged.CostUSD = mergeMetric(merged.CostUSD, ov.CostUSD)
+			merged.Messages = mergeMetric(merged.Messages, ov.Messages)
+			merged.AudioSeconds = mergeMetric(merged.AudioSeconds, ov.AudioSeconds)
+			merged.Transcriptions = mergeMetric(merged.Transcriptions, ov.Transcriptions)
+			models[alias] = merged
+		}
+		out.Models = models
+	}
 	return &out
 }
 

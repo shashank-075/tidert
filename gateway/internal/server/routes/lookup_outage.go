@@ -36,7 +36,7 @@ func lookupOutage(ctx context.Context) error {
 // unroutable reports whether a resolved model cannot be called: unknown,
 // refused by the caller's plan, or unreadable for now.
 func unroutable(provider schemas.ModelProvider, ctx context.Context) bool {
-	return provider == "" || ctx.Value(routeBlockedByPlanKey) != nil || lookupOutage(ctx) != nil
+	return provider == "" || ctx.Value(routeBlockedByPlanKey) != nil || ctx.Value(modelQuotaKey) != nil || lookupOutage(ctx) != nil
 }
 
 // refuseOnLookupOutage answers 503 with write, and keeps the call among the
