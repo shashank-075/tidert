@@ -1,8 +1,10 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,8 +33,12 @@ func tokenServer(t *testing.T, toolName string) (url string, seen func() []strin
 		auth := r.Header.Get("Authorization")
 		// Closing a connection ends its session with the token it was opened with.
 		if r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			var msg struct{ Method string }
+			_ = json.Unmarshal(body, &msg)
 			mu.Lock()
-			tokens = append(tokens, auth)
+			tokens = append(tokens, auth+" "+msg.Method)
 			mu.Unlock()
 		}
 		if auth == "" {
@@ -47,6 +53,14 @@ func tokenServer(t *testing.T, toolName string) (url string, seen func() []strin
 		defer mu.Unlock()
 		return append([]string(nil), tokens...)
 	}
+}
+
+func settled(seen func() []string) int {
+	before := 0
+	for n := -1; n != before; time.Sleep(50 * time.Millisecond) {
+		n, before = before, len(seen())
+	}
+	return before
 }
 
 func userServer(url string) map[string]any {
@@ -85,7 +99,7 @@ func TestIsolation_AUserIsNeverServedWithAnothersToken(t *testing.T) {
 		t.Fatalf("anna's call: %+v", res)
 	}
 
-	before := len(seen())
+	before := settled(seen)
 	if got := listAs(m, "bob", "", servers); len(got) != 0 {
 		t.Errorf("bob has no token and sees no tool: %v", got)
 	}
@@ -97,7 +111,7 @@ func TestIsolation_AUserIsNeverServedWithAnothersToken(t *testing.T) {
 	}
 	for _, tok := range seen()[before:] {
 		if strings.Contains(tok, "anna") {
-			t.Fatal("bob's requests carried anna's token")
+			t.Fatalf("bob's requests carried anna's token: %s", tok)
 		}
 	}
 }
@@ -109,11 +123,7 @@ func TestIsolation_ARevokedTokenIsNotUsedAgain(t *testing.T) {
 	servers := userServer(url)
 	listAs(m, "anna", "tok-anna", servers)
 
-	// What the connection sent while the token was the user's has arrived.
-	before := 0
-	for n := -1; n != before; time.Sleep(50 * time.Millisecond) {
-		n, before = before, len(seen())
-	}
+	before := settled(seen)
 	if res := callAs(m, "anna", "", servers, "mcp_host__read"); res.Success {
 		t.Error("a call without a token used the one the connection was opened with")
 	}

@@ -141,7 +141,13 @@ func TestWhatsAppGuide(t *testing.T) {
 	if !strings.Contains(guide, linked) {
 		t.Fatal("the guide does not say how to open the agent to a product's users")
 	}
+	opened := func() int {
+		b, _ := os.ReadFile(filepath.Join(rt.home, "tided.log"))
+		return strings.Count(string(b), `msg="channel: instance open" instance=whatsapp-agent.phone`)
+	}
+	before := opened()
 	install(replaceOnce(t, app, allow, linked))
+	waitFor(t, "the channel to open again with linked users", func() bool { return opened() > before })
 	links := "/v1/channels/whatsapp-agent.phone/links/%2B447700900123"
 	waitFor(t, "a link made by the product", func() bool {
 		code, _ := rt.do(call{key: key}, "PUT", links, map[string]any{"user": "u_123"})
