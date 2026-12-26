@@ -68,6 +68,9 @@ type Builder struct {
 	// functions/ folder). Nil = none.
 	AppFunctions func(appID, bundleDir string) []llm.ToolSpec
 
+	// Visitor reports whether a user is someone who writes on the channel account of one of the app's users.
+	Visitor func(userID string) bool
+
 	cache sync.Map
 	// latest finds an entry by app, agent and toolset alone: search and every tool call read the index that way.
 	latest sync.Map // indexKey -> *cacheEntry
@@ -240,6 +243,8 @@ func (b *Builder) BuildFor(ctx context.Context, in runtime.ContextRequest) (runt
 		tools = withKnowledgeSearch(tools, granted)
 	}
 
+	tools = b.forVisitor(in, tools)
+
 	return runtime.ContextResult{
 		Tools:        tools,
 		SystemPrompt: b.assemblePrompt(in, entry, sections, tools, turnSkills),
@@ -247,6 +252,26 @@ func (b *Builder) BuildFor(ctx context.Context, in runtime.ContextRequest) (runt
 		Reachable:    reachable,
 		UnknownFocus: unknown,
 	}, nil
+}
+
+// forVisitor leaves out the app's functions that it does not list for its visitors. The list of a turn is shared by all
+// the users of the same tools, so it is copied, never changed.
+func (b *Builder) forVisitor(in runtime.ContextRequest, tools []llm.ToolSpec) []llm.ToolSpec {
+	if b.Visitor == nil || in.App == nil || in.App.Definition == nil || in.App.Definition.Tools == nil {
+		return tools
+	}
+	caps := in.App.Definition.Tools.Capabilities
+	if caps == nil || caps.Visitors == nil || !b.Visitor(in.UserID) {
+		return tools
+	}
+	kept := make([]llm.ToolSpec, 0, len(tools))
+	for _, t := range tools {
+		if fn, ok := toolname.FunctionToolName(toolname.Canonicalize(t.Name)); ok && !caps.Visitors.RunsFunction(fn) {
+			continue
+		}
+		kept = append(kept, t)
+	}
+	return kept
 }
 
 // entryFor is the built toolset of a key, built now when no turn has needed it yet.

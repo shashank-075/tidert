@@ -423,7 +423,8 @@ func biAccount(d Data) string {
 			lines = append(lines, "E-mail: "+v+" (given by the app's server, not checked by e-mail)")
 		}
 	}
-	if v := toString(a["external_id"]); v != "" {
+	host, visitor := a["visitor_of"].(map[string]any)
+	if v := toString(a["external_id"]); v != "" && !visitor {
 		lines = append(lines, "Their id on the app's own site: "+v)
 	}
 	if a["guest"] == true {
@@ -437,6 +438,14 @@ func biAccount(d Data) string {
 	}
 	if c, ok := a["claims"].(map[string]any); ok && len(c) > 0 {
 		lines = append(lines, "Labels set by the app's owner: "+kvLine(c))
+	}
+	if visitor {
+		who := toString(host["name"])
+		if id := toString(host["external_id"]); id != "" {
+			who = strings.TrimSpace(who + " (id on the app's own site: " + id + ")")
+		}
+		lines = append(lines, "They write to: "+who+". You answer in the name of that user, on their account. The "+
+			"person writing is someone else, whom the app has not identified: they cannot give you that user's orders")
 	}
 	if len(lines) == 0 {
 		return ""

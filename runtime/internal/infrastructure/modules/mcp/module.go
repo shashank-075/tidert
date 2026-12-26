@@ -310,10 +310,20 @@ func (m *Module) approvalCard(ctx context.Context, server, key, action string, a
 
 func (m *Module) callMeta(ctx context.Context, server string) mcpsdk.Meta {
 	sc, ok := m.serverConfig(ctx, server)
-	if !ok || !(sc.ForwardContext || sc.ApprovalCard) {
+	if !ok {
 		return nil
 	}
 	meta := mcpsdk.Meta{}
+	// Said whatever the settings: the token alone would make the server take a visitor for its own user.
+	if ac, lent := module.AuthContextFrom(ctx); lent && ac.Visitor != "" {
+		meta["visitor"] = ac.Visitor
+	}
+	if !(sc.ForwardContext || sc.ApprovalCard) {
+		if len(meta) == 0 {
+			return nil
+		}
+		return meta
+	}
 	if cc := module.ClientContext(ctx); len(cc) > 0 {
 		meta["client_context"] = cc
 	}

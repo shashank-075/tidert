@@ -54,6 +54,8 @@ compile error.
 | `approval_on_message` | `wait` \| `answer` | `wait` | What a message the user writes does to a card that waits. `wait`: the message is held until they decide. `answer`: the card closes, the action is not run, and the agent reads the message at once. |
 | `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from hooks. |
 | `hidden_actions` | list[CapabilityGrant] | `[]` | Specific actions hidden but executable internally. |
+| `visitors.allow` | list[CapabilityGrant] | none | The only tools run for [a person who writes to one of your users](/docs/howtos/connect-a-channel#choose-what-the-people-who-write-may-use). |
+| `visitors.functions` | list[string] | none | The app's own functions run for them, by name. |
 
 `CapabilityGrant` is `{module: str, actions: list[str], reason:
 str}` (`tools:` also works as an alias for `actions:` - both are
@@ -78,6 +80,7 @@ Real order - note **1c runs between 1a and 1b**, not after:
 | Gate | Code label | Triggers when... |
 |------|------------|-------------------|
 | 0 | `gate0_inactive` | The app is installed but disabled (`tide disable <app>`). |
+| 1d | `gate1d_visitor` | The turn is for a visitor, and the tool is not in `visitors`. Checked first, the app's own functions included. |
 | 1a | `gate1a_module` | The agent's per-agent `modules` restriction leaves the module out. |
 | 1c | `gate1c_mcp_server` | Module is `mcp_<server>` and the app has an `allowed_servers` list that doesn't include `<server>`. No-op if the app declares no MCP server allowlist. |
 | 1b | `gate1b_hidden` | The action is in `hidden_actions`, or its module in `hidden_modules`. |

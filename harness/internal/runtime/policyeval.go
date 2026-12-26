@@ -47,6 +47,9 @@ type DefaultPolicyEvaluator struct {
 
 	SessionModules func(sessionID string) []string
 
+	// Visitor reports whether a user is someone who writes on the channel account of one of the app's users.
+	Visitor func(userID string) bool
+
 	limiters sync.Map
 }
 
@@ -230,6 +233,7 @@ func (e *DefaultPolicyEvaluator) Evaluate(ctx context.Context, in EvaluateInput)
 		ToolSpec:          spec,
 		RateLimiter:       e.limiterFor(in.AppID, caps, in.App),
 		MCPAllowedServers: mcpAllowedServers(in.App),
+		Visitor:           caps != nil && caps.Visitors != nil && e.Visitor != nil && e.Visitor(in.UserID),
 	}
 	return policy.RunGates(inv, pc)
 }

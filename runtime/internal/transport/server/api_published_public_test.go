@@ -16,6 +16,8 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/tidert/tidert/runtime/internal/application/appmgr"
+	"github.com/tidert/tidert/runtime/internal/application/compiler/schema"
+	"github.com/tidert/tidert/runtime/internal/application/policy"
 	"github.com/tidert/tidert/runtime/internal/application/publicapi"
 	persistdb "github.com/tidert/tidert/runtime/internal/infrastructure/persistence/db"
 	"github.com/tidert/tidert/runtime/internal/infrastructure/persistence/models"
@@ -267,6 +269,32 @@ func TestOperatorKey_ActsForItsUsersAsTheAgentsPublisher(t *testing.T) {
 	got, err := x.d.exchangeEndUserToken(context.Background(), raw)
 	if err != nil || got.Claims.UserID != publicapi.EndUserPrincipal(stranger) || got.Claims.Billed == nil || got.Claims.Billed.ID != publicapi.EndUserPrincipal(owner) || got.Claims.Billed.Name != name {
 		t.Fatalf("a stranger acts as themselves and counts as the owner's usage: %+v, %v", got, err)
+	}
+	who, principal := publicapi.EndUserPrincipal(stranger), publicapi.EndUserPrincipal(owner)
+	if of, _ := x.d.endUserProfile(context.Background(), who)["visitor_of"].(map[string]any); of["external_id"] != "alice" || of["name"] != name || of["email"] != nil {
+		t.Fatalf("the agent does not know who the stranger writes to: %v", of)
+	}
+	if !x.d.isVisitor(who) || x.d.isVisitor(principal) || !x.d.isVisitor("eu_nobody") || x.d.isVisitor("paul") {
+		t.Fatal("who is a visitor")
+	}
+	x.d.appMgr = &fakeAppMgr{apps: map[string]*appmgr.RuntimeApp{"support": {Meta: &appmgr.App{AppID: "support", PublisherUserID: "paul"}, Definition: &schema.AppDefinition{Tools: &schema.ToolsBlock{Capabilities: &schema.CapabilitiesConfig{
+		Visitors: &schema.VisitorTools{Allow: []schema.CapabilityGrant{{Module: "mcp", Tools: []string{"free_slots"}}}},
+	}}}}}}
+	if l := x.d.lentToVisitor(context.Background(), who, "support", "shop", "free_slots"); l == nil || l.User != principal || l.Visitor != "channel-1" {
+		t.Fatalf("a listed tool runs for the user written to: %+v", l)
+	}
+	for _, c := range [][2]string{{who, "refund"}, {principal, "free_slots"}} {
+		if l := x.d.lentToVisitor(context.Background(), c[0], "support", "shop", c[1]); l != nil {
+			t.Fatalf("%v was lent %+v", c, l)
+		}
+	}
+	all := []policy.AvailableAction{{Module: "mcp_shop", Action: "free_slots"}, {Module: "mcp_shop", Action: "refund"}, {Module: "context_builder", Action: "ask_user"}}
+	acts := registryActions{Apps: x.d.appMgr, Visitor: x.d.isVisitor}
+	if got := acts.forVisitor("support", who, all); len(got) != 2 || got[1].Action != "ask_user" {
+		t.Fatalf("a visitor's agent sees %+v", got)
+	}
+	if got := acts.forVisitor("support", principal, all); len(got) != 3 {
+		t.Fatalf("the user's own agent sees %+v", got)
 	}
 	if err := st.BillEndUserTo(context.Background(), owner, &models.PublicEndUser{ID: "other", ProjectID: "another"}); !errors.Is(err, publicapi.ErrBadInput) {
 		t.Fatalf("a user of another project pays: %v", err)

@@ -75,6 +75,10 @@ func IsRuntimeTool(module, action string) bool {
 }
 
 func RunGates(inv Invocation, pc PolicyContext) Decision {
+	// Before the bypasses: an app's own functions are under a system module.
+	if d := Gate1dVisitor(inv, pc); d.IsBlocking() {
+		return d
+	}
 	if IsSystemModule(inv.Module) {
 		return Decision{Kind: DecisionAllow, Gate: "system_module_bypass",
 			Reason: "module " + inv.Module + " is a trusted system module"}

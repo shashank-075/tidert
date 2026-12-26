@@ -18,6 +18,7 @@ type Service struct {
 	states           *StateStore
 	flow             *Flow
 	serverAuth       ServerAuthLookup
+	loans            func(ctx context.Context, userID, appID, serverID, tool string) *Loan
 	serverURL        ServerURLLookup
 	discoverer       *discoverer
 	clients          *clientStore
@@ -227,21 +228,25 @@ func (s *Service) Revoke(ctx context.Context, cfg *schema.MCPAuthConfig, userID,
 	return s.tokens.Delete(ctx, userID, ra.Provider)
 }
 
-// ListingAuthContext is the caller's own credential for a server, to connect
-// and list its tools: never another user's.
+// ListingAuthContext is the credential to connect to a server and list its tools: the caller's own, or the one lent to a
+// visitor for the tools the app lists for them.
 func (s *Service) ListingAuthContext(ctx context.Context, cfg *schema.MCPAuthConfig, userID, appID, serverID string) *service.AuthContext {
 	if cfg == nil || userID == "" {
 		return nil
 	}
+	if !cfg.PerUser() {
+		return nil
+	}
+	userID, visitor := s.loan(ctx, userID, appID, serverID, "")
 	if cfg.Type == schema.MCPAuthHostToken {
 		ac, _ := s.hostToken(ctx, userID, appID, serverID)
-		return ac
+		return ac.For(visitor)
 	}
 	if cfg.Type != schema.MCPAuthOAuth2 {
 		return nil
 	}
 	ac, _, _ := s.userAuth(ctx, cfg, userID, appID, serverID)
-	return ac
+	return ac.For(visitor)
 }
 
 func (s *Service) HasValidToken(ctx context.Context, userID, provider string) bool {

@@ -131,6 +131,7 @@ schema internal/application/compiler/schema
 	ToolInjectionDiscovery
 	ToolInjectionFocused
 	ToolsBlock
+	VisitorTools
 
 contextcompact internal/application/contextcompact
 	ApplyView

@@ -453,6 +453,35 @@ curl -X PUT https://agents.example.com/v1/channels/support.phone/accounts/ana \
 - To write first, or to link a sender, name the account in the channel's id: `support.phone/ana`, written
   `support.phone%2Fana` in the address.
 
+### Choose what the people who write may use
+
+The agent is told whose account it answers on: "They write to: Ana Silva (id on the app's own site: u_123)". This comes from
+the runtime, never from the message. Without more, the people who write have no access to your customer's data. List the
+tools that the agent may use for them:
+
+```yaml
+tools:
+  capabilities:
+    grant:
+      - module: mcp
+    visitors:
+      allow:
+        - module: mcp
+          tools: [free_slots, book]
+      functions: [quote]
+```
+
+- As soon as `visitors` is there, the runtime hides and refuses every other tool and function when it answers these
+  people. An empty `visitors: {}` leaves none. Your customer keeps all of them in your own app.
+- A listed tool of an MCP server with `auth: host_token` or `oauth2` is called with the token of the customer who owns the
+  account, so `free_slots` reads Ana's calendar. The call says for whom in `_meta.visitor`, an id that stays the same
+  for each person. List only tools that are safe in the hands of anyone.
+- With `host_token`, the runtime needs a token of that customer that has not expired, even when they are away:
+  [send it from your server](/docs/howtos/connect-your-saas).
+- A function reads whose account it is in `ctx.user.visitor_of`: `{"external_id": "u_123", "name": "Ana Silva"}`.
+- `approve` still applies: the question goes to the person who writes. Do not count on it to protect your customer.
+- These rules are for channels whose users have their own accounts, not for `users.mode: resolver`.
+
 ## Let a human take over
 
 The owner of an account can answer someone themselves. Say how long the agent then leaves the chat to them:

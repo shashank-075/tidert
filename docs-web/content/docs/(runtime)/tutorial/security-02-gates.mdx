@@ -65,6 +65,11 @@ This is what
 [per-agent module restriction](/docs/tutorial/advanced-01-isolation)
 relies on.
 
+**Gate 1d - visitor.** Checked before all the others, and only when
+the agent answers a person who writes on the channel account of one of
+your users: with `tools.capabilities.visitors`, any tool or function
+that is not listed there is refused.
+
 **Gate 1c - mcp_server.** Only relevant to `mcp_<server>` modules:
 if the app declares an MCP server allowlist, a server not on it is
 blocked. A no-op for every app that doesn't declare one.

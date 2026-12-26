@@ -70,6 +70,7 @@ const (
 	GateModule         GateCode = "gate1a_module"
 	GateMCPServer      GateCode = "gate1c_mcp_server"
 	GateHidden         GateCode = "gate1b_hidden"
+	GateVisitor        GateCode = "gate1d_visitor"
 	GateRisk           GateCode = "gate2_risk"
 	GatePermissions    GateCode = "gate3_permissions"
 	GatePolicy         GateCode = "gate4_policy"
@@ -133,6 +134,9 @@ type PolicyContext struct {
 	RateLimiter *RateLimiter
 
 	MCPAllowedServers map[string]struct{}
+
+	// Visitor is true for a person who writes on the channel account of one of the app's users.
+	Visitor bool
 }
 
 type AgentModuleAccess struct {

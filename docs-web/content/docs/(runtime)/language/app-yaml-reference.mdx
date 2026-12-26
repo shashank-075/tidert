@@ -478,6 +478,8 @@ The top-level `context.sections[]` takes the same fields for every agent.
 | `tools.capabilities.deny[]` | list | Same fields: the call is refused. |
 | `tools.capabilities.hidden_actions[]` | list | Same fields: hidden from the agent, still usable by hooks and setup. |
 | `tools.capabilities.hidden_modules` | list of module ids | Modules hidden from the agent, still usable by hooks and setup. |
+| `tools.capabilities.visitors.allow[]` | list | Same fields: the only tools run for a person who writes on the channel account of one of your users. They run with that user's MCP credentials. |
+| `tools.capabilities.visitors.functions` | list of function names | The app's own functions run for that person. |
 | `tools.capabilities.approval_timeout` | 30–3600 seconds | How long a call waits for a person. Default `3600`. |
 | `tools.capabilities.approval_on_message` | `wait`, `answer` | What a message does to a call that waits. `wait`: it is held until the person decides. `answer`: the call is dropped and the agent reads the message. Default `wait`. |
 | `tools.capabilities.max_data_classification` | `public`, `internal`, `confidential`, `restricted` | A tool whose data class is above it is refused. Omitted: no limit. |

@@ -16,6 +16,7 @@ type registryActions struct {
 	Apps      appmgr.Manager
 	MCP       *mcpCatalog
 	Connector *hubToolCatalog
+	Visitor   func(userID string) bool
 }
 
 // AllRegistry returns every native module action from the daemon registry,
@@ -118,7 +119,7 @@ func (a registryActions) ForApp(appID, userID string) []policy.AvailableAction {
 	if a.Connector != nil {
 		out = append(out, a.Connector.forApp(appID, userID)...)
 	}
-	return out
+	return a.forVisitor(appID, userID, out)
 }
 
 func (a registryActions) moduleConstraintsFor(appID string) map[string]map[string]any {

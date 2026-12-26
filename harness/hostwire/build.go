@@ -59,6 +59,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 		// same effectiveAllowed the tool catalog uses, so what the agent can CALL
 		// always matches what it can SEE.
 		SessionModules: eng.SessionModules,
+		Visitor:        h.Visitor,
 	}
 	if h.Config != nil {
 		d := h.Config.Guard.Decision
@@ -93,6 +94,7 @@ func Build(h harness.Host) (harness.Harness, error) {
 		contextBuilder = contextBuilder.WithConnectors(h.Connectors)
 	}
 	contextBuilder.AppFunctions = h.AppFunctions
+	contextBuilder.Visitor = h.Visitor
 	eng.Context = contextBuilder
 
 	eng.Blobs = h.Blobs

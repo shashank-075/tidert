@@ -56,3 +56,32 @@ func TestHostToken_AnExpiredOneIsNotUsed(t *testing.T) {
 		t.Fatalf("expired token used: %+v", ac)
 	}
 }
+
+func TestHostToken_IsLentToAVisitorForTheListedToolsOnly(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+	cfg := &schema.MCPAuthConfig{Type: schema.MCPAuthHostToken}
+	s.SetServerAuthLookup(func(string, string) *schema.MCPAuthConfig { return cfg })
+	if err := s.SetManual(ctx, "ana", s.ProviderKeyResolved(ctx, cfg, "app", "shop"), &Token{AccessToken: "ANA", ExpiresAt: time.Now().Add(time.Hour).Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetLoans(func(_ context.Context, userID, _, _, tool string) *Loan {
+		if userID != "stranger" || (tool != "" && tool != "free_slots") {
+			return nil
+		}
+		return &Loan{User: "ana", Visitor: "channel-9f"}
+	})
+	ac, _, err := s.ResolveAuth(ctx, "stranger", "app", "mcp", "mcp_shop__free_slots")
+	if err != nil || ac.Token != "ANA" || ac.Visitor != "channel-9f" || ac.Module().Visitor != "channel-9f" {
+		t.Fatalf("a listed tool: %+v, %v", ac, err)
+	}
+	if ac := s.ListingAuthContext(ctx, cfg, "stranger", "app", "shop"); ac == nil || ac.Token != "ANA" {
+		t.Fatalf("the tools are not listed: %+v", ac)
+	}
+	if ac, _, err := s.ResolveAuth(ctx, "stranger", "app", "mcp", "mcp_shop__refund"); ac != nil || !errors.Is(err, ErrHostTokenNeeded) {
+		t.Fatalf("a tool kept from visitors got a token: %+v, %v", ac, err)
+	}
+	if ac, _, _ := s.ResolveAuth(ctx, "ana", "app", "mcp", "mcp_shop__refund"); ac == nil || ac.Visitor != "" {
+		t.Fatalf("the user themselves: %+v", ac)
+	}
+}

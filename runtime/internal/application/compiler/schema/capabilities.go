@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -17,12 +18,29 @@ type CapabilitiesConfig struct {
 	// ApprovalOnMessage is what a user's message does to a waiting card: "wait" (default) or "answer".
 	ApprovalOnMessage ApprovalMessageMode `yaml:"approval_on_message,omitempty" json:"approval_on_message,omitempty"`
 
+	// Visitors limits what is done for a person who writes on the channel account of one of the app's users. nil: no limit,
+	// and nothing of that user's is lent.
+	Visitors *VisitorTools `yaml:"visitors,omitempty" json:"visitors,omitempty"`
+
 	HiddenModules []string          `yaml:"hidden_modules,omitempty" json:"hidden_modules,omitempty"`
 	HiddenActions []CapabilityGrant `yaml:"hidden_actions,omitempty" json:"hidden_actions,omitempty"`
 
 	MaxDataClassification string `yaml:"max_data_classification,omitempty" json:"max_data_classification,omitempty"`
 
 	RateLimits map[string]int `yaml:"rate_limits,omitempty" json:"rate_limits,omitempty"`
+}
+
+// VisitorTools are the only tools run for a visitor. They run with the MCP credentials of the user whose account it is.
+type VisitorTools struct {
+	Allow []CapabilityGrant `yaml:"allow" json:"allow"`
+
+	// Functions are the app's own functions, by name.
+	Functions []string `yaml:"functions,omitempty" json:"functions,omitempty"`
+}
+
+// RunsFunction reports whether a function of the app is run for a visitor.
+func (v *VisitorTools) RunsFunction(name string) bool {
+	return v == nil || slices.Contains(v.Functions, name)
 }
 
 // MessageAnswersApproval reports whether a user's message answers the approval cards that wait.

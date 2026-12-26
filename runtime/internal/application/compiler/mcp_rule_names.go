@@ -23,6 +23,12 @@ func checkMCPRuleToolNames(entry string, def *schema.AppDefinition, bag *diagnos
 		{"deny", caps.Deny},
 		{"hidden_actions", caps.HiddenActions},
 	}
+	if caps.Visitors != nil {
+		lists = append(lists, struct {
+			name  string
+			rules []schema.CapabilityGrant
+		}{"visitors.allow", caps.Visitors.Allow})
+	}
 	for _, l := range lists {
 		for i, r := range l.rules {
 			if r.Module != "mcp" {

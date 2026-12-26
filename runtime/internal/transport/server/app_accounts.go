@@ -32,6 +32,9 @@ func (d *Daemon) endUserProfile(ctx context.Context, userID string) map[string]a
 	}
 	// The creator's own id for a user its server names: what the app's code
 	// uses to look the person up in the creator's systems.
+	if u.BilledTo != "" {
+		p["visitor_of"] = visitorOf(ctx, publicapi.New(d.gdb), u)
+	}
 	if u.Kind == publicapi.UserToken {
 		p["external_id"] = u.ExternalID
 	}

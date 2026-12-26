@@ -780,6 +780,7 @@ func (d *Daemon) buildEngine() {
 		defer cancel()
 		return d.endUserProfile(ctx, userID)
 	}
+	host.Visitor = d.isVisitor
 	if f := sessionHooks.LocalizeNames; f != nil {
 		host.LocalizeNames = func(sessionID, text string) string { return f(d, sessionID, text) }
 	}
@@ -813,6 +814,7 @@ func (d *Daemon) buildEngine() {
 	d.hubToolCat = connectorCat
 	if d.mcpOAuth != nil {
 		d.mcpOAuth.SetServerAuthLookup(d.mcpServerAuthLookup)
+		d.mcpOAuth.SetLoans(d.lentToVisitor)
 		d.mcpOAuth.SetServerURLLookup(d.mcpServerURLLookup)
 		d.mcpOAuth.SetRedirectBase(d.publicBaseURL())
 		d.mcpOAuth.SetPieceRedirectURL(d.cfg.OAuth.PieceRedirectURL)
@@ -851,7 +853,7 @@ func (d *Daemon) buildEngine() {
 		})
 	}
 
-	host.Actions = registryActions{Registry: d.modules, Apps: d.appMgr, MCP: mcpCat, Connector: connectorCat}
+	host.Actions = registryActions{Registry: d.modules, Apps: d.appMgr, MCP: mcpCat, Connector: connectorCat, Visitor: d.isVisitor}
 	if d.embeddingsClient != nil {
 		host.Embeddings = d.embeddingsClient
 		host.ToolSearchModel = d.cfg.Workers.Embeddings.ToolSearchModel

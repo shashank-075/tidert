@@ -160,6 +160,8 @@ type AuthContext struct {
 	Scope        string
 	ClientID     string
 	ClientSecret string
+	// Visitor is the person this is done for, when the credential is that of the user they write to.
+	Visitor string
 }
 
 func WithAuthContext(ctx context.Context, ac AuthContext) context.Context {

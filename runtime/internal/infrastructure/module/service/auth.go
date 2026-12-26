@@ -13,8 +13,18 @@ func WireAuth(ac pkgmodule.AuthContext) *AuthContext {
 	return &AuthContext{
 		Token: ac.Token, TokenType: ac.TokenType, EnvTokenVar: ac.EnvTokenVar,
 		ExpiresAt: ac.ExpiresAt, Provider: ac.Provider, RefreshToken: ac.RefreshToken,
-		Scope: ac.Scope, ClientID: ac.ClientID, ClientSecret: ac.ClientSecret,
+		Scope: ac.Scope, ClientID: ac.ClientID, ClientSecret: ac.ClientSecret, Visitor: ac.Visitor,
 	}
+}
+
+// For marks a credential lent for a visitor.
+func (a *AuthContext) For(visitor string) *AuthContext {
+	if a == nil || visitor == "" {
+		return a
+	}
+	lent := *a
+	lent.Visitor = visitor
+	return &lent
 }
 
 // Module is the credential as a module reads it from its context.
@@ -22,7 +32,7 @@ func (a *AuthContext) Module() pkgmodule.AuthContext {
 	return pkgmodule.AuthContext{
 		Token: a.Token, TokenType: a.TokenType, EnvTokenVar: a.EnvTokenVar,
 		ExpiresAt: a.ExpiresAt, Provider: a.Provider, RefreshToken: a.RefreshToken,
-		Scope: a.Scope, ClientID: a.ClientID, ClientSecret: a.ClientSecret,
+		Scope: a.Scope, ClientID: a.ClientID, ClientSecret: a.ClientSecret, Visitor: a.Visitor,
 	}
 }
 

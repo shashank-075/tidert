@@ -37,3 +37,12 @@ func TestAccount_DeclaredContextStaysUnverified(t *testing.T) {
 		t.Fatalf("the verified account does not say it wins:\n%s", verified)
 	}
 }
+
+func TestAccount_AVisitorIsToldApartFromTheUserTheyWriteTo(t *testing.T) {
+	got := biAccount(Data{Account: map[string]any{
+		"external_id": "channel-9f", "visitor_of": map[string]any{"name": "Ana Silva", "external_id": "u_123"},
+	}})
+	if !strings.Contains(got, "They write to: Ana Silva (id on the app's own site: u_123)") || strings.Contains(got, "channel-9f") {
+		t.Fatalf("the agent reads %q", got)
+	}
+}

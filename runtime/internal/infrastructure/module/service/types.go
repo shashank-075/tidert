@@ -49,6 +49,7 @@ type AuthContext struct {
 	Scope        string `json:"scope,omitempty"`
 	ClientID     string `json:"client_id,omitempty"`
 	ClientSecret string `json:"client_secret,omitempty"`
+	Visitor      string `json:"visitor,omitempty"`
 }
 
 type AuthChallenge struct {

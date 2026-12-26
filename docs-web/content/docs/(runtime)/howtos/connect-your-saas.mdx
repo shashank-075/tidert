@@ -171,6 +171,10 @@ With `forward_context: true`, each call carries this in `_meta`:
 
 This is information, not proof. Decide what a user may do from the token.
 
+When the agent answers [a person who writes to your user](/docs/howtos/connect-a-channel#choose-what-the-people-who-write-may-use),
+the token is your user's and `_meta.visitor` names that person. It is there whatever the settings: refuse with it what only
+your user may do.
+
 ### Let a tool end the turn
 
 After each tool, the agent reads the result and goes on. Some tools leave nothing to add: "nothing to report" in a routine,

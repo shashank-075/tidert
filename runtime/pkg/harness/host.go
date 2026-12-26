@@ -65,6 +65,7 @@ type Host struct {
 	ChannelBriefing    func(sessionID string) (string, bool)
 	IdentityVars       func(sessionID string) (company, agent map[string]any)
 	AccountProfile     func(userID string) map[string]any
+	Visitor            func(userID string) bool
 	LocalizeNames      func(sessionID, text string) string
 	LanguageNote       func(sessionID string) string
 	UserTimezone       func(userID string) string

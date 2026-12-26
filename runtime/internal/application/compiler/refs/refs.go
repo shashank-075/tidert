@@ -235,6 +235,9 @@ func (c *checker) checkTools() {
 		c.checkGrants(c.def.Tools.Capabilities.Approve, "tools.capabilities.approve")
 		c.checkGrants(c.def.Tools.Capabilities.Deny, "tools.capabilities.deny")
 		c.checkGrants(c.def.Tools.Capabilities.HiddenActions, "tools.capabilities.hidden_actions")
+		if v := c.def.Tools.Capabilities.Visitors; v != nil {
+			c.checkGrants(v.Allow, "tools.capabilities.visitors.allow")
+		}
 		for j, mod := range c.def.Tools.Capabilities.HiddenModules {
 			if isRetiredModule(mod) {
 				continue // deprecated module, already warned at tools.modules

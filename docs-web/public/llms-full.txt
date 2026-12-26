@@ -6822,6 +6822,35 @@ curl -X PUT https://agents.example.com/v1/channels/support.phone/accounts/ana \
 - To write first, or to link a sender, name the account in the channel's id: `support.phone/ana`, written
   `support.phone%2Fana` in the address.
 
+### Choose what the people who write may use
+
+The agent is told whose account it answers on: "They write to: Ana Silva (id on the app's own site: u_123)". This comes from
+the runtime, never from the message. Without more, the people who write have no access to your customer's data. List the
+tools that the agent may use for them:
+
+```yaml
+tools:
+  capabilities:
+    grant:
+      - module: mcp
+    visitors:
+      allow:
+        - module: mcp
+          tools: [free_slots, book]
+      functions: [quote]
+```
+
+- As soon as `visitors` is there, the runtime hides and refuses every other tool and function when it answers these
+  people. An empty `visitors: {}` leaves none. Your customer keeps all of them in your own app.
+- A listed tool of an MCP server with `auth: host_token` or `oauth2` is called with the token of the customer who owns the
+  account, so `free_slots` reads Ana's calendar. The call says for whom in `_meta.visitor`, an id that stays the same
+  for each person. List only tools that are safe in the hands of anyone.
+- With `host_token`, the runtime needs a token of that customer that has not expired, even when they are away:
+  [send it from your server](/docs/howtos/connect-your-saas).
+- A function reads whose account it is in `ctx.user.visitor_of`: `{"external_id": "u_123", "name": "Ana Silva"}`.
+- `approve` still applies: the question goes to the person who writes. Do not count on it to protect your customer.
+- These rules are for channels whose users have their own accounts, not for `users.mode: resolver`.
+
 ## Let a human take over
 
 The owner of an account can answer someone themselves. Say how long the agent then leaves the chat to them:
@@ -7351,6 +7380,10 @@ With `forward_context: true`, each call carries this in `_meta`:
 | `call_id` | This call: keep it to recognise a call you have already done |
 
 This is information, not proof. Decide what a user may do from the token.
+
+When the agent answers [a person who writes to your user](/docs/howtos/connect-a-channel#choose-what-the-people-who-write-may-use),
+the token is your user's and `_meta.visitor` names that person. It is there whatever the settings: refuse with it what only
+your user may do.
 
 ### Let a tool end the turn
 
@@ -10888,6 +10921,8 @@ The top-level `context.sections[]` takes the same fields for every agent.
 | `tools.capabilities.deny[]` | list | Same fields: the call is refused. |
 | `tools.capabilities.hidden_actions[]` | list | Same fields: hidden from the agent, still usable by hooks and setup. |
 | `tools.capabilities.hidden_modules` | list of module ids | Modules hidden from the agent, still usable by hooks and setup. |
+| `tools.capabilities.visitors.allow[]` | list | Same fields: the only tools run for a person who writes on the channel account of one of your users. They run with that user's MCP credentials. |
+| `tools.capabilities.visitors.functions` | list of function names | The app's own functions run for that person. |
 | `tools.capabilities.approval_timeout` | 30–3600 seconds | How long a call waits for a person. Default `3600`. |
 | `tools.capabilities.approval_on_message` | `wait`, `answer` | What a message does to a call that waits. `wait`: it is held until the person decides. `answer`: the call is dropped and the agent reads the message. Default `wait`. |
 | `tools.capabilities.max_data_classification` | `public`, `internal`, `confidential`, `restricted` | A tool whose data class is above it is refused. Omitted: no limit. |
@@ -15065,6 +15100,7 @@ CapabilitiesConfig ::= {
                          [ approval_on_message: "wait" | "answer" ],           # default wait
                          [ hidden_modules: [string, ...] ],
                          [ hidden_actions: [CapabilityGrant, ...] ],
+                         [ visitors: { [ allow: [CapabilityGrant, ...] ], [ functions: [string, ...] ] } ],
                          [ max_data_classification: string ],
                          [ rate_limits: { string: int } ]
                        }
@@ -16917,6 +16953,8 @@ compile error.
 | `approval_on_message` | `wait` \| `answer` | `wait` | What a message the user writes does to a card that waits. `wait`: the message is held until they decide. `answer`: the card closes, the action is not run, and the agent reads the message at once. |
 | `hidden_modules` | list[string] | `[]` | Modules hidden from the agent index but still callable from hooks. |
 | `hidden_actions` | list[CapabilityGrant] | `[]` | Specific actions hidden but executable internally. |
+| `visitors.allow` | list[CapabilityGrant] | none | The only tools run for [a person who writes to one of your users](/docs/howtos/connect-a-channel#choose-what-the-people-who-write-may-use). |
+| `visitors.functions` | list[string] | none | The app's own functions run for them, by name. |
 
 `CapabilityGrant` is `{module: str, actions: list[str], reason:
 str}` (`tools:` also works as an alias for `actions:` - both are
@@ -16941,6 +16979,7 @@ Real order - note **1c runs between 1a and 1b**, not after:
 | Gate | Code label | Triggers when... |
 |------|------------|-------------------|
 | 0 | `gate0_inactive` | The app is installed but disabled (`tide disable <app>`). |
+| 1d | `gate1d_visitor` | The turn is for a visitor, and the tool is not in `visitors`. Checked first, the app's own functions included. |
 | 1a | `gate1a_module` | The agent's per-agent `modules` restriction leaves the module out. |
 | 1c | `gate1c_mcp_server` | Module is `mcp_<server>` and the app has an `allowed_servers` list that doesn't include `<server>`. No-op if the app declares no MCP server allowlist. |
 | 1b | `gate1b_hidden` | The action is in `hidden_actions`, or its module in `hidden_modules`. |
@@ -25245,6 +25284,11 @@ can call. If the action's module isn't there, the call is blocked.
 This is what
 [per-agent module restriction](/docs/tutorial/advanced-01-isolation)
 relies on.
+
+**Gate 1d - visitor.** Checked before all the others, and only when
+the agent answers a person who writes on the channel account of one of
+your users: with `tools.capabilities.visitors`, any tool or function
+that is not listed there is refused.
 
 **Gate 1c - mcp_server.** Only relevant to `mcp_<server>` modules:
 if the app declares an MCP server allowlist, a server not on it is

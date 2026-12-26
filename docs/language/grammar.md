@@ -182,6 +182,7 @@ CapabilitiesConfig ::= {
                          [ approval_on_message: "wait" | "answer" ],           # default wait
                          [ hidden_modules: [string, ...] ],
                          [ hidden_actions: [CapabilityGrant, ...] ],
+                         [ visitors: { [ allow: [CapabilityGrant, ...] ], [ functions: [string, ...] ] } ],
                          [ max_data_classification: string ],
                          [ rate_limits: { string: int } ]
                        }

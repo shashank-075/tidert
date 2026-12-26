@@ -32,6 +32,11 @@ func (r *metaRecorder) server() *mcpsdk.Server {
 
 func callEcho(t *testing.T, forward bool) map[string]any {
 	t.Helper()
+	return callEchoAs(t, forward, "")
+}
+
+func callEchoAs(t *testing.T, forward bool, visitor string) map[string]any {
+	t.Helper()
 	rec := &metaRecorder{}
 	httpSrv := httptest.NewServer(mcpsdk.NewStreamableHTTPHandler(func(*http.Request) *mcpsdk.Server { return rec.server() }, &mcpsdk.StreamableHTTPOptions{JSONResponse: true}))
 	defer httpSrv.Close()
@@ -42,6 +47,9 @@ func callEcho(t *testing.T, forward bool) map[string]any {
 	ctx = tool.WithIdentity(ctx, tool.Identity{AppID: "events-assistant", SessionID: "s1", UserID: "u1"})
 	ctx = module.WithClientContext(ctx, map[string]any{"page": map[string]any{"route": "/events/e1"}, "read_only": true})
 	ctx = module.WithCallID(ctx, "call-7")
+	if visitor != "" {
+		ctx = module.WithAuthContext(ctx, module.AuthContext{Token: "ANA", Visitor: visitor})
+	}
 	m := New()
 	defer m.pool.shutdown(context.Background())
 	if specs := m.LiveTools(ctx); len(specs) == 0 {
@@ -134,5 +142,17 @@ func TestApprovalCard_ServerThatDidNotOptInIsNeverCalled(t *testing.T) {
 	meta, calls := askCard(t, false, `{"event":"e1"}`)
 	if meta["approval_card"] != "none" || len(calls) != 0 {
 		t.Fatalf("meta=%#v calls=%v: a server that did not opt in must not be called for a card", meta, calls)
+	}
+}
+
+func TestForwardContext_AServerAlwaysKnowsItServesAVisitor(t *testing.T) {
+	for _, forward := range []bool{false, true} {
+		meta := callEchoAs(t, forward, "channel-9f")
+		if _, more := meta["client_context"]; meta["visitor"] != "channel-9f" || more != forward {
+			t.Fatalf("forward_context %v: %#v", forward, meta)
+		}
+	}
+	if meta := callEcho(t, true); meta["visitor"] != nil {
+		t.Fatalf("the user themselves is called a visitor: %#v", meta)
 	}
 }

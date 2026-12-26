@@ -144,3 +144,4 @@ const ToolInjectionDiscovery = schema.ToolInjectionDiscovery
 const ToolInjectionFocused = schema.ToolInjectionFocused
 
 type ToolsBlock = schema.ToolsBlock
+type VisitorTools = schema.VisitorTools
