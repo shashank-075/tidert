@@ -1,13 +1,15 @@
 name: whatsapp
+title: WhatsApp
 version: 1.0.0
 protocol: "1"
 description: WhatsApp through the Meta Cloud API
 command: ["./whatsapp"]
 accounts:
   key: phone_number_id
-  settings: [phone_number_id, access_token]
+  settings: [phone_number_id, access_token, pin]
   # Meta posts all the numbers of an app to one address.
   shared_webhook: true
+  connect: true
 config:
   type: object
   required: [phone_number_id, access_token, app_secret, verify_token]
@@ -16,6 +18,11 @@ config:
     access_token: { type: string, secret: true }
     app_secret: { type: string, secret: true }
     verify_token: { type: string, secret: true }
+    # The number's two-step verification code, when the runtime registered it.
+    pin: { type: string, secret: true }
+    # Both let people connect their own number with Meta's sign-up window.
+    app_id: { type: string }
+    signup_config_id: { type: string }
     # The label of the button that opens a list of more than three choices.
     list_button: { type: string, default: Choose }
     api_version: { type: string, default: v27.0 }

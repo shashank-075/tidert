@@ -246,6 +246,78 @@ const res = await fetch(`https://agents.example.com/v1/channels/${channel}/accou
 const data = await res.json();
 ```
 
+## Create a link on which a user connects their account [#createchannelconnectlink]
+
+<Endpoint method="POST" path="/v1/channels/{channel}/connect-links" />
+
+Open the link in the user's browser. On WhatsApp the page opens Meta's sign-up window; on Telegram it asks for
+the bot's token. Once connected, the agent answers the people who write to the account, and the user goes to
+`return_url` with `account` and `status=connected` added. A link connects one account, once. The user is
+created when they are new. Experimental, behind the `channel_plugins` feature gate.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "account": { description: <>{"Your id for the account, 1 to 64 letters, digits, "}<code>{"_"}</code>{" or "}<code>{"-"}</code>{". If it exists, the user replaces what is connected."}</>, type: "string", required: true },
+    "user": { description: <>{"Your id for the user, 1 to 128 characters among letters, digits and "}<code>{". _ : @ + -"}</code>{"."}</>, type: "string", required: true },
+    "name": { description: <>{"The user's name, kept in their profile. (max length 200)"}</>, type: "string" },
+    "email": { description: <>{"The user's email, kept in their profile."}</>, type: "string" },
+    "return_url": { description: <>{"The page of your product that the user comes back to."}</>, type: "string" },
+    "ttl": { description: <>{"Seconds the link lasts. 900 when absent or "}<code>{"0"}</code>{". (min 0, max 86400)"}</>, type: "integer" },
+  }}
+/>
+
+### Response `200`
+
+The link.
+
+<TypeTable
+  type={{
+    "url": { description: <>{"The page to open. Whoever has it can connect the account, so give it to this user only."}</>, type: "string", required: true },
+    "expires_in": { description: <>{"Seconds."}</>, type: "integer", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "url": "https://agents.example.com/channels/support.phone/connect#eyJ...",
+  "expires_in": 900
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+
+```bash tab="curl"
+curl -X POST "https://agents.example.com/v1/channels/{channel}/connect-links" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"account": "ana", "user": "u_123", "name": "Ana Silva", "return_url": "https://app.example.com/settings"}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/connect-links`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"account": "ana", "user": "u_123", "name": "Ana Silva", "return_url": "https://app.example.com/settings"}),
+});
+const data = await res.json();
+```
+
 ## Create a code that links whoever sends it [#createchannellinkcode]
 
 <Endpoint method="POST" path="/v1/channels/{channel}/link-codes" />

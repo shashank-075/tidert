@@ -390,7 +390,50 @@ providers:
       users: { mode: open }
 ```
 
-Then connect an account from your server. `ana` is the id you choose for the account, and `user` is your id for the customer:
+### Let them connect it themselves
+
+Ask for a link from your server, and open it in your customer's browser. `ana` is the id you choose for the account, and
+`user` is your id for the customer:
+
+```bash
+curl -X POST https://agents.example.com/v1/channels/support.phone/connect-links \
+  -H "Authorization: Bearer $PROJECT_KEY" -H "Content-Type: application/json" \
+  -d '{"account": "ana", "user": "u_123", "name": "Ana Silva", "return_url": "https://app.example.com/settings"}'
+```
+
+```json
+{ "url": "https://agents.example.com/channels/support.phone/connect#eyJ...", "expires_in": 900 }
+```
+
+The page has one button. On WhatsApp it opens Meta's sign-up window, where your customer chooses their number. On
+Telegram it asks for the bot's token. They then come back to `return_url`, with `account=ana&status=connected` added.
+
+- The link connects this account only, once, and for 15 minutes unless you set `ttl`. Whoever has it can use it: ask for
+  one when your customer presses your button, and give it to nobody else.
+- `return_url` only tells your page what to show. Read the account with `GET` to be sure that it is connected.
+- Set `TIDE_BG_PUBLIC_URL` to the public address of the runtime: the page is served there.
+
+WhatsApp needs two more settings on the provider:
+
+```yaml
+    config:
+      app_id: "1234567890"             # your Meta app
+      signup_config_id: "9876543210"   # its Facebook Login for Business configuration
+```
+
+At Meta, before your customers can use it:
+
+1. Create a Facebook Login for Business configuration for WhatsApp Embedded Signup. Its id is `signup_config_id`.
+2. In the settings of Facebook Login for Business, turn on login with the JavaScript SDK, and add the runtime's address to
+   the allowed domains and to the valid OAuth redirect URIs. It must be `https`.
+3. Point the app's webhook to the provider's address, as in [the WhatsApp guide](whatsapp-agent.md).
+4. Become a Tech Provider and pass App Review. Until then, only people with a role on your app can connect a number.
+
+Each customer adds a payment method in WhatsApp Manager, for the messages that Meta charges.
+
+### Connect it from your server
+
+If you already have the settings of the account, send them:
 
 ```bash
 curl -X PUT https://agents.example.com/v1/channels/support.phone/accounts/ana \

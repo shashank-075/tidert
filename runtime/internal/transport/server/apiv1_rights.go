@@ -132,6 +132,7 @@ var v1Rights = []v1ScopedRoute{
 	{http.MethodGet, "/v1/channels/{channel}/links/{sender}", v1ProjectKey, v1NotDelegated},
 	{http.MethodDelete, "/v1/channels/{channel}/links/{sender}", v1ProjectKey, v1NotDelegated},
 	{http.MethodGet, "/v1/channels/{channel}/accounts", v1ProjectKey, v1NotDelegated},
+	{http.MethodPost, "/v1/channels/{channel}/connect-links", v1ProjectKey, v1NotDelegated},
 	{http.MethodPut, "/v1/channels/{channel}/accounts/{account}", v1ProjectKey, v1NotDelegated},
 	{http.MethodGet, "/v1/channels/{channel}/accounts/{account}", v1ProjectKey, v1NotDelegated},
 	{http.MethodDelete, "/v1/channels/{channel}/accounts/{account}", v1ProjectKey, v1NotDelegated},

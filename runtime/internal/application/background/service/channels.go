@@ -38,6 +38,7 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 		"GET " + instance + "/messages":                 s.told,
 		"DELETE " + instance + "/link":                  s.deleteLink,
 		"GET " + instance + "/accounts":                 s.listAccounts,
+		"POST " + instance + "/connect-links":           s.connectLink,
 		"PUT " + instance + "/accounts/{account}":       s.setAccount,
 		"GET " + instance + "/accounts/{account}":       s.getAccount,
 		"DELETE " + instance + "/accounts/{account}":    s.removeAccount,
@@ -52,6 +53,8 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 				http.Error(w, err.Error(), http.StatusNotFound)
 			case errors.Is(err, channelhost.ErrAccountRefused), errors.Is(err, channelhost.ErrAccountName):
 				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			case errors.Is(err, channelhost.ErrNoAddress):
+				http.Error(w, err.Error(), http.StatusNotImplemented)
 			case errors.Is(err, cq.ErrAccountTaken):
 				http.Error(w, err.Error(), http.StatusConflict)
 			case errors.Is(err, channelhost.ErrSenderID):
@@ -165,6 +168,24 @@ func (s *Service) setAccount(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return s.plugins.SetAccount(r.Context(), r.PathValue("project"), r.PathValue("instance"), r.PathValue("account"), in.User, in.Settings)
+}
+
+func (s *Service) connectLink(r *http.Request) (any, error) {
+	var in struct {
+		Account string `json:"account"`
+		User    string `json:"user"`
+		Return  string `json:"return_url"`
+		TTL     int    `json:"ttl"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
+		return nil, err
+	}
+	lasts := time.Duration(in.TTL) * time.Second
+	if lasts <= 0 || lasts > linkCodeLastsMax {
+		lasts = linkCodeLasts
+	}
+	to, err := s.plugins.ConnectLink(r.Context(), r.PathValue("project"), r.PathValue("instance"), in.Account, in.User, in.Return, lasts)
+	return map[string]any{"url": to, "expires_in": int(lasts.Seconds())}, err
 }
 
 func (s *Service) getAccount(r *http.Request) (any, error) {

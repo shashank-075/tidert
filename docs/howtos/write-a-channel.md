@@ -151,6 +151,25 @@ To release a new version, raise `version` in `channel.yaml` and in `initialize`,
 Apps on `chatbox@1` take the highest `1.x.y` when `tide-background` starts again. To change a channel that comes with the
 runtime, install yours under the same name: yours is used, and an upgrade does not touch it.
 
+## Let an app have many accounts
+
+An app can let each of its users [connect their own account](connect-a-channel.md#when-each-of-your-users-has-their-own-account).
+Say in `channel.yaml` which settings each account has of its own; the others are the app's:
+
+```yaml
+title: Chatbox                 # the name people know the platform by
+accounts:
+  key: webhook_token           # names the account: two accounts never share its value
+  settings: [webhook_token]
+```
+
+- Your program receives one `instance.open` for each account, with `provider` set to the provider's id. `new: true` asks
+  you to check with the platform that the settings own the account.
+- If the platform posts for all the accounts to one address, add `shared_webhook: true`. Your program then also opens the
+  provider itself, with `shared: true`, and gives the events of each account with the `events` request.
+- The page where a person connects their account asks for these settings, with the `title` and `description` that `config`
+  gives them. If the platform has a sign-in window, add `connect: true` and answer `account.connect` instead.
+
 ## Protocol reference
 
 ### Requests your program answers
@@ -164,6 +183,7 @@ runtime, install yours under the same name: yours is used, and an upgrade does n
 | `send` | `instance`, `target`, `message`, `idempotency_key` | `message_id` |
 | `typing` | `instance`, `target` | `{}`, if you announce `typing` |
 | `media.fetch` | `instance`, `ref`, `max_bytes`, `path` | `mime`, `name`, `size`, after writing the file at `path` |
+| `account.connect` | `config`, `secrets`, `answer` | Without `answer`, `page`: the `script` and `button` of the page where a person connects their account, and the `hosts` it talks to. With it, the `settings` of the account. Called only if the manifest says `accounts: { connect: true }` |
 | `health` | | `{}` |
 | `shutdown` | | `{}`, then your program ends |
 

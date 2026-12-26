@@ -7,7 +7,7 @@ import (
 )
 
 // Protocol is the version this code speaks. A minor version only adds methods, fields and capabilities.
-var Protocol = Version{Major: 1, Minor: 0}
+var Protocol = Version{Major: 1, Minor: 1}
 
 // Methods the host calls on a plugin.
 const (
@@ -20,6 +20,8 @@ const (
 	MethodMediaFetch    = "media.fetch"
 	MethodHealth        = "health"
 	MethodShutdown      = "shutdown"
+	// MethodConnect is for a plugin whose manifest says accounts.connect. Since 1.1.
+	MethodConnect = "account.connect"
 )
 
 // Methods a plugin calls on the host.
@@ -92,6 +94,32 @@ type Instance struct {
 	Shared bool `json:"shared,omitempty"`
 	// New asks the plugin to check with the platform that the credentials own the account, once, when it is connected.
 	New bool `json:"new,omitempty"`
+}
+
+// ConnectParams asks for the page on which a person connects their account, or gives what they did there.
+type ConnectParams struct {
+	// Config and Secrets are the settings of the provider that takes the account.
+	Config  map[string]any    `json:"config,omitempty"`
+	Secrets map[string]string `json:"secrets,omitempty"`
+	// Answer is what the page gave to connect.finish. nil: the page is asked for.
+	Answer json.RawMessage `json:"answer,omitempty"`
+}
+
+// ConnectResult is the page, or the settings of the account.
+type ConnectResult struct {
+	Page     *ConnectPage   `json:"page,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// ConnectPage is what the channel adds to the runtime's page, which has one button.
+type ConnectPage struct {
+	// Button is the button's words. Empty: "Connect" and the title of the channel.
+	Button string `json:"button,omitempty"`
+	// Script defines connect.start, called when the button is pressed. It ends with connect.finish(answer),
+	// connect.fail(words) or connect.cancel().
+	Script string `json:"script"`
+	// Hosts are the ones the script loads from or talks to, such as https://*.example.com.
+	Hosts []string `json:"hosts,omitempty"`
 }
 
 type InstanceRef struct {

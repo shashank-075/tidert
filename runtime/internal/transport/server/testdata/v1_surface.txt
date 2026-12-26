@@ -1087,6 +1087,7 @@ route POST /v1/agents/{agent}/connectors/{connector}/connect
 route POST /v1/agents/{agent}/functions/{function}
 route POST /v1/agents/{agent}/invoke
 route POST /v1/audio/transcriptions
+route POST /v1/channels/{channel}/connect-links
 route POST /v1/channels/{channel}/link-codes
 route POST /v1/channels/{channel}/messages
 route POST /v1/channels/{channel}/turns

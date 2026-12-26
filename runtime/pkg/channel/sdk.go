@@ -39,6 +39,11 @@ type MediaFetcher interface {
 	FetchMedia(ctx context.Context, params MediaFetchParams) (Media, error)
 }
 
+// Connector lets a person connect their account by signing in with the platform, instead of typing its settings.
+type Connector interface {
+	Connect(ctx context.Context, params ConnectParams) (ConnectResult, error)
+}
+
 type HealthChecker interface {
 	Health(ctx context.Context, instanceID string) error
 }
@@ -126,6 +131,10 @@ func (s *server) handle(ctx context.Context, method string, raw json.RawMessage)
 	case MethodMediaFetch:
 		if f, ok := s.plugin.(MediaFetcher); ok {
 			return call(raw, func(in MediaFetchParams) (Media, error) { return f.FetchMedia(ctx, in) })
+		}
+	case MethodConnect:
+		if c, ok := s.plugin.(Connector); ok {
+			return call(raw, func(in ConnectParams) (ConnectResult, error) { return c.Connect(ctx, in) })
 		}
 	case MethodHealth:
 		if h, ok := s.plugin.(HealthChecker); ok {

@@ -278,13 +278,7 @@ func (h *Host) Open(ctx context.Context, spec InstanceSpec, values map[string]an
 	if spec.Instance.Shared && !installed.Accounts.SharedWebhook {
 		return nil
 	}
-	h.mu.Lock()
-	plugin := h.plugins[spec.Channel]
-	if plugin == nil {
-		plugin = NewSupervisor(installed.Manifest, h.answerPlugin(spec.Channel), h.set.Plugin)
-		h.plugins[spec.Channel] = plugin
-	}
-	h.mu.Unlock()
+	plugin := h.plugin(installed.Manifest)
 	if len(spec.Users.Allow) > 0 {
 		caps, err := plugin.Capabilities(ctx)
 		if err != nil {
@@ -311,6 +305,19 @@ func (h *Host) Open(ctx context.Context, spec InstanceSpec, values map[string]an
 		return fmt.Errorf("channel instance %s: %w", spec.ID, err)
 	}
 	return nil
+}
+
+// plugin is the process of a channel, which starts at its first call.
+func (h *Host) plugin(m channel.Manifest) *Supervisor {
+	name := m.Name + "@" + m.Version
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	plugin := h.plugins[name]
+	if plugin == nil {
+		plugin = NewSupervisor(m, h.answerPlugin(name), h.set.Plugin)
+		h.plugins[name] = plugin
+	}
+	return plugin
 }
 
 func (h *Host) CloseInstance(ctx context.Context, id string) error {

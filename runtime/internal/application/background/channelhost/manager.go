@@ -172,6 +172,12 @@ func (m *Manager) Refresh() {
 }
 
 func (m *Manager) ServeWebhook(w http.ResponseWriter, r *http.Request, instance, path string) {
+	if path == connectPath && m.accounts != nil {
+		if base, ok := m.accounts.base(instance); ok {
+			m.serveConnect(w, r, base)
+			return
+		}
+	}
 	// The accounts that have an address of their own have it below their provider's.
 	if rest, ok := strings.CutPrefix(path, accountsPath); ok && m.accounts != nil {
 		name, below, _ := strings.Cut(rest, "/")

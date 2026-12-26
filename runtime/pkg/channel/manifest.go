@@ -16,7 +16,9 @@ const ManifestFile = "channel.yaml"
 
 // Manifest is channel.yaml: what a plugin is and how to start it.
 type Manifest struct {
-	Name        string         `yaml:"name"`
+	Name string `yaml:"name"`
+	// Title is the name people know the platform by.
+	Title       string         `yaml:"title"`
 	Version     string         `yaml:"version"`
 	Protocol    string         `yaml:"protocol"`
 	Description string         `yaml:"description"`
@@ -34,6 +36,8 @@ type Accounts struct {
 	// SharedWebhook says that the platform posts for all the accounts to the provider's address, which the plugin serves
 	// as an instance of its own. Otherwise each account has its address.
 	SharedWebhook bool `yaml:"shared_webhook"`
+	// Connect says that the plugin has a page to connect an account. Otherwise the person types the settings.
+	Connect bool `yaml:"connect"`
 }
 
 var (

@@ -305,20 +305,32 @@ func metaHost(address string) bool {
 }
 
 func (a *account) post(ctx context.Context, path string, body, out any) error {
-	raw, err := json.Marshal(body)
+	return a.graph(ctx, http.MethodPost, "/"+a.phoneID+path, body, out)
+}
+
+func (a *account) graph(ctx context.Context, method, path string, body, out any) error {
+	var sent io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		sent = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, a.api+path, sent)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.api+"/"+a.phoneID+path, bytes.NewReader(raw))
-	if err != nil {
-		return err
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Content-Type", "application/json")
 	return a.do(req, out)
 }
 
 func (a *account) do(req *http.Request, out any) error {
-	req.Header.Set("Authorization", "Bearer "+a.token)
+	if a.token != "" {
+		req.Header.Set("Authorization", "Bearer "+a.token)
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return channel.Temporary(0, "WhatsApp does not answer: %v", cause(err))

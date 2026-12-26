@@ -34,18 +34,7 @@ func (d *Daemon) v1PutChannelAccount(w http.ResponseWriter, r *http.Request) {
 		v1Invalid(w, r, "settings", "required: what the channel needs to act for this account")
 		return
 	}
-	st := publicapi.New(d.gdb)
-	u, err := st.EnsureEndUser(r.Context(), p.Project.ID, in.User, publicapi.UserToken, "")
-	if prob := v1UserErr(err); prob != nil {
-		v1Fail(w, r, *prob)
-		return
-	}
-	switch err := st.SetEndUserProfile(r.Context(), p.Project.ID, u.ID, in.Email, in.Name); {
-	case errors.Is(err, publicapi.ErrBadInput):
-		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: "email must be a valid address; name at most 200 characters", Fields: map[string]string{"email": "valid address", "name": "at most 200 characters"}})
-		return
-	case err != nil:
-		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+	if !d.v1AccountUser(w, r, p, in.User, in.Name, in.Email) {
 		return
 	}
 	status, refusal, done := d.v1ChannelCall(w, r, p, http.MethodPut, "accounts/"+url.PathEscape(chi.URLParam(r, "account")), nil, map[string]any{"user": in.User, "settings": in.Settings})
@@ -98,6 +87,72 @@ func v1NoAccount(w http.ResponseWriter, r *http.Request, status int, refusal str
 	switch {
 	case status == http.StatusNotFound && strings.Contains(refusal, "no such account"):
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "account_not_found", Message: "no account with this id on this channel"})
+	case status == http.StatusNotFound && strings.Contains(refusal, "has no accounts"):
+		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "channel_not_found", Message: "this channel has no accounts: set accounts: true on its provider"})
+	case status == http.StatusNotFound:
+		v1NoChannel(w, r)
+	default:
+		v1ChannelsDown(w, r)
+	}
+}
+
+// v1AccountUser creates the user of an account when they are new, and keeps the name and email that came with it.
+func (d *Daemon) v1AccountUser(w http.ResponseWriter, r *http.Request, p *v1Principal, user string, name, email *string) bool {
+	st := publicapi.New(d.gdb)
+	u, err := st.EnsureEndUser(r.Context(), p.Project.ID, user, publicapi.UserToken, "")
+	if prob := v1UserErr(err); prob != nil {
+		v1Fail(w, r, *prob)
+		return false
+	}
+	switch err := st.SetEndUserProfile(r.Context(), p.Project.ID, u.ID, email, name); {
+	case errors.Is(err, publicapi.ErrBadInput):
+		v1Fail(w, r, v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: "email must be a valid address; name at most 200 characters", Fields: map[string]string{"email": "valid address", "name": "at most 200 characters"}})
+		return false
+	case err != nil:
+		v1Fail(w, r, v1Problem{Status: http.StatusInternalServerError})
+		return false
+	}
+	return true
+}
+
+// v1ChannelConnectLink gives the address of the page on which a user connects their account.
+func (d *Daemon) v1ChannelConnectLink(w http.ResponseWriter, r *http.Request) {
+	p := v1ProjectOnly(w, r)
+	if p == nil {
+		return
+	}
+	var in struct {
+		Account string  `json:"account"`
+		User    string  `json:"user"`
+		Name    *string `json:"name"`
+		Email   *string `json:"email"`
+		Return  string  `json:"return_url"`
+		TTL     int     `json:"ttl"`
+	}
+	if !v1Decode(w, r, &in) || !v1LinkedUser(w, r, in.User) {
+		return
+	}
+	if in.TTL < 0 || in.TTL > int(v1MaxLinkCodeLife.Seconds()) {
+		v1Invalid(w, r, "ttl", "at most 86400 seconds")
+		return
+	}
+	if in.Return != "" {
+		if to, err := url.Parse(in.Return); err != nil || to.Host == "" || to.Scheme != "https" && to.Scheme != "http" {
+			v1Invalid(w, r, "return_url", "an http(s) address")
+			return
+		}
+	}
+	if !d.v1AccountUser(w, r, p, in.User, in.Name, in.Email) {
+		return
+	}
+	status, refusal, done := d.v1ChannelCall(w, r, p, http.MethodPost, "connect-links", nil,
+		map[string]any{"account": in.Account, "user": in.User, "return_url": in.Return, "ttl": in.TTL})
+	switch {
+	case done:
+	case status == http.StatusUnprocessableEntity:
+		v1Invalid(w, r, "account", "1 to 64 letters, digits, _ or -")
+	case status == http.StatusNotImplemented:
+		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "the runtime has no public address: set TIDE_BG_PUBLIC_URL"})
 	case status == http.StatusNotFound && strings.Contains(refusal, "has no accounts"):
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "channel_not_found", Message: "this channel has no accounts: set accounts: true on its provider"})
 	case status == http.StatusNotFound:

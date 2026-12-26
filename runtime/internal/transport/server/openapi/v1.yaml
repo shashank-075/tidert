@@ -4667,6 +4667,80 @@ paths:
           x-error-codes: [account_not_found, channel_not_found]
         default:
           $ref: '#/components/responses/Error'
+  /v1/channels/{channel}/connect-links:
+    post:
+      operationId: createChannelConnectLink
+      tags: [Channels]
+      summary: Create a link on which a user connects their account
+      description: |
+        Open the link in the user's browser. On WhatsApp the page opens Meta's sign-up window; on Telegram it asks for
+        the bot's token. Once connected, the agent answers the people who write to the account, and the user goes to
+        `return_url` with `account` and `status=connected` added. A link connects one account, once. The user is
+        created when they are new. Experimental, behind the `channel_plugins` feature gate.
+      parameters:
+        - $ref: '#/components/parameters/Channel'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account, user]
+              properties:
+                account:
+                  type: string
+                  description: Your id for the account, 1 to 64 letters, digits, `_` or `-`. If it exists, the user replaces what is connected.
+                user:
+                  type: string
+                  description: 'Your id for the user, 1 to 128 characters among letters, digits and `. _ : @ + -`.'
+                name:
+                  type: string
+                  maxLength: 200
+                  description: The user's name, kept in their profile.
+                email:
+                  type: string
+                  description: The user's email, kept in their profile.
+                return_url:
+                  type: string
+                  description: The page of your product that the user comes back to.
+                ttl:
+                  type: integer
+                  minimum: 0
+                  maximum: 86400
+                  description: Seconds the link lasts. 900 when absent or `0`.
+            example:
+              account: ana
+              user: u_123
+              name: Ana Silva
+              return_url: https://app.example.com/settings
+      responses:
+        '200':
+          description: The link.
+          content:
+            application/json:
+              example:
+                url: https://agents.example.com/channels/support.phone/connect#eyJ...
+                expires_in: 900
+              schema:
+                type: object
+                required: [url, expires_in]
+                properties:
+                  url:
+                    type: string
+                    description: The page to open. Whoever has it can connect the account, so give it to this user only.
+                  expires_in:
+                    type: integer
+                    description: Seconds.
+        '404':
+          description: |-
+            `channel_not_found`: No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [channel_not_found]
+        default:
+          $ref: '#/components/responses/Error'
   /v1/channels/{channel}/link-codes:
     post:
       operationId: createChannelLinkCode

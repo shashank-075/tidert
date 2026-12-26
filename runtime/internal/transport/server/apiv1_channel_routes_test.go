@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,6 +29,14 @@ func TestV1Channels_RoutesAnswerWhatTheBackgroundServiceSends(t *testing.T) {
 			writeJSON(w, http.StatusOK, account)
 		case "DELETE accounts/ana":
 			writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+		case "POST connect-links":
+			var in map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			if in["account"] != "ana" || in["return_url"] != "https://app.example.com/done" {
+				http.Error(w, "an account's name is wrong", http.StatusUnprocessableEntity)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"url": "https://agents.example.com/channels/shop.chat/connect#t", "expires_in": 900})
 		case "PUT accounts/taken":
 			http.Error(w, "this account is already connected", http.StatusConflict)
 		case "PUT accounts/wrong":
@@ -73,6 +82,15 @@ func TestV1Channels_RoutesAnswerWhatTheBackgroundServiceSends(t *testing.T) {
 		return strings.HasPrefix(o["id"].(string), "turn_")
 	})
 	want("DELETE", "/v1/channels/shop.chat/links/33612345678", "", func(o map[string]any) bool { return o["deleted"] == true })
+	want("POST", "/v1/channels/shop.chat/connect-links", `{"account":"ana","user":"u_9","name":"Bo Lee","return_url":"https://app.example.com/done"}`, func(o map[string]any) bool {
+		return strings.HasSuffix(o["url"].(string), "/connect#t")
+	})
+	want("GET", "/v1/users/u_9", "", func(o map[string]any) bool { return o["name"] == "Bo Lee" })
+	for _, body := range []string{`{"account":"a/b","user":"u_9"}`, `{"account":"ana","user":"u_9","return_url":"javascript:alert(1)"}`} {
+		if rec, out := x.do(t, "POST", "/v1/channels/shop.chat/connect-links", server, body); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d %v", body, rec.Code, out)
+		}
+	}
 	const settings = `"settings":{"phone_number_id":"106540352242922","access_token":"t"}`
 	want("PUT", "/v1/channels/shop.chat/accounts/ana", `{"user":"u_123","name":"Ana Silva","email":"ana@example.com",`+settings+`}`, func(o map[string]any) bool { return o["status"] == "open" })
 	want("GET", "/v1/channels/shop.chat/accounts/ana", "", func(o map[string]any) bool { return o["user"] == "u_123" })

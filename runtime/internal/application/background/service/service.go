@@ -53,6 +53,7 @@ type Channels interface {
 	Account(ctx context.Context, project, provider, name string) (*channelhost.AccountView, error)
 	Accounts(ctx context.Context, project, provider, user, after string, limit int) ([]channelhost.AccountView, error)
 	RemoveAccount(ctx context.Context, project, provider, name string) error
+	ConnectLink(ctx context.Context, project, provider, name, user, back string, lasts time.Duration) (string, error)
 }
 
 type Service struct {
