@@ -28,7 +28,9 @@ type ModuleConfig struct {
 type ProviderConfig struct {
 	Adapter string `yaml:"adapter"`
 	// Channel names a channel plugin ("whatsapp@1") instead of a built-in adapter.
-	Channel       string               `yaml:"channel"`
+	Channel string `yaml:"channel"`
+	// Accounts lets each user of the app connect an account of their own. The config is what all of them share.
+	Accounts      bool                 `yaml:"accounts"`
 	Conversation  ConversationConfig   `yaml:"conversation"`
 	Config        map[string]any       `yaml:"config"`
 	Activation    ActivationConfig     `yaml:"activation"`

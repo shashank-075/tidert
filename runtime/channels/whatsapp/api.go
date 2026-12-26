@@ -341,6 +341,25 @@ func (a *account) do(req *http.Request, out any) error {
 	return nil
 }
 
+// owned checks that the token opens the number. Without it, whoever knows the id of a number could connect it and read
+// what its customers write.
+func (a *account) owned(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.api+"/"+a.phoneID+"?fields=id", nil)
+	if err != nil {
+		return err
+	}
+	var got struct {
+		ID string `json:"id"`
+	}
+	if err := a.do(req, &got); err != nil {
+		return err
+	}
+	if got.ID != a.phoneID {
+		return channel.Errorf(channel.CodeConfig, "this access token does not open the number %s", a.phoneID)
+	}
+	return nil
+}
+
 var (
 	versionForm = regexp.MustCompile(`^v[0-9]+\.[0-9]+$`)
 	// versionsTold holds what checkVersion has already said: once for all the numbers.

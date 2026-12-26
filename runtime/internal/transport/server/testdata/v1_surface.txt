@@ -176,6 +176,11 @@ field AttachmentRef.hash
 field AttachmentRef.mime
 field AttachmentRef.name
 field AttachmentRef.size
+field ChannelAccount.error
+field ChannelAccount.id
+field ChannelAccount.key
+field ChannelAccount.status
+field ChannelAccount.user
 field ChannelLink.context
 field ChannelLink.conversation
 field ChannelLink.sender
@@ -935,6 +940,7 @@ object ApprovalRequestedEvent
 object ApprovalResolvedEvent
 object Attachment
 object AttachmentRef
+object ChannelAccount
 object ChannelLink
 object ChannelMessage
 object ChannelTemplate
@@ -1020,6 +1026,7 @@ object WorkspaceGitInit
 route DELETE /v1/agents/{agent}/connectors/{connector}
 route DELETE /v1/agents/{agent}/skills/{skill}
 route DELETE /v1/agents/{agent}/snippets/{snippet}
+route DELETE /v1/channels/{channel}/accounts/{account}
 route DELETE /v1/channels/{channel}/links/{sender}
 route DELETE /v1/conversations/{conversation}
 route DELETE /v1/conversations/{conversation}/queue/{entry}
@@ -1038,6 +1045,8 @@ route GET /v1/agents/{agent}/llms.txt
 route GET /v1/agents/{agent}/skills
 route GET /v1/agents/{agent}/skills/{skill}
 route GET /v1/agents/{agent}/snippets
+route GET /v1/channels/{channel}/accounts
+route GET /v1/channels/{channel}/accounts/{account}
 route GET /v1/channels/{channel}/links
 route GET /v1/channels/{channel}/links/{sender}
 route GET /v1/channels/{channel}/messages/{message}
@@ -1106,6 +1115,7 @@ route POST /v1/users/{user}/token
 route POST /v1/workspace/git-init
 route PUT /v1/agents/{agent}/skills/{skill}
 route PUT /v1/agents/{agent}/snippets/{snippet}
+route PUT /v1/channels/{channel}/accounts/{account}
 route PUT /v1/channels/{channel}/links/{sender}
 route PUT /v1/conversations/{conversation}/files/content
 route PUT /v1/plans/{plan}

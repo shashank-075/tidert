@@ -86,12 +86,18 @@ func (s *Store) Assign(ctx context.Context, instance, sender, userID string, abo
 	}).Create(&linkRow{Instance: instance, Sender: sender, UserID: userID, Context: about}).Error
 }
 
+// ForgetUser also reaches the accounts of these instances.
 func (s *Store) ForgetUser(ctx context.Context, instances []string, userID string) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("user_id = ? AND instance IN ?", userID, instances).Delete(&linkRow{}).Error; err != nil {
-			return err
+		for _, id := range instances {
+			accounts := id + "/"
+			for _, table := range []any{&linkRow{}, &codeRow{}} {
+				if err := tx.Where("user_id = ? AND (instance = ? OR substr(instance, 1, ?) = ?)", userID, id, len(accounts), accounts).Delete(table).Error; err != nil {
+					return err
+				}
+			}
 		}
-		return tx.Where("user_id = ? AND instance IN ?", userID, instances).Delete(&codeRow{}).Error
+		return nil
 	})
 }
 

@@ -94,6 +94,7 @@ to get it in the JSON body. Without either, the call returns at once with `statu
 <TypeTable
   type={{
     "Runtime-User": { description: <>{"External user identifier when calling from a backend with a project secret key (sk_). (min length 1, max length 128)"}</>, type: "string" },
+    "Runtime-Billed-User": { description: <>{"Another user of the project whose usage this user's counts as, from now on. Only with a project secret key. (min length 1, max length 128)"}</>, type: "string" },
     "Idempotency-Key": { description: <>{"Idempotency key replaying the original response for 24 hours on retries. (min length 1, max length 255)"}</>, type: "string" },
     "X-Trace-Id": { description: <>{"Caller trace identifier echoed on responses and errors. (min length 1, max length 64)"}</>, type: "string" },
   }}

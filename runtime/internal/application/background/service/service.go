@@ -49,6 +49,10 @@ type Channels interface {
 	Ask(ctx context.Context, project, instance, sender, userID string, t channelhost.AskedTurn) (string, error)
 	Told(ctx context.Context, project, instance, id string) (*channelhost.Told, error)
 	ForgetUser(ctx context.Context, project, userID string) error
+	SetAccount(ctx context.Context, project, provider, name, user string, settings map[string]any) (*channelhost.AccountView, error)
+	Account(ctx context.Context, project, provider, name string) (*channelhost.AccountView, error)
+	Accounts(ctx context.Context, project, provider, user, after string, limit int) ([]channelhost.AccountView, error)
+	RemoveAccount(ctx context.Context, project, provider, name string) error
 }
 
 type Service struct {

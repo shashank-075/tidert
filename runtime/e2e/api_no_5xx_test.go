@@ -31,7 +31,7 @@ func TestAPI_NoRouteAnswers5xxToABadRequest(t *testing.T) {
 	sort.Strings(names)
 	values := map[string]string{
 		"conversation": convID, "agent": "shop", "user": "smoke", "plan": "noplan",
-		"hash": strings.Repeat("ab", 32), "channel": "shop.whatsapp", "sender": "336",
+		"hash": strings.Repeat("ab", 32), "channel": "shop.whatsapp", "sender": "336", "account": "ana",
 		"message": "m1", "skill": "s1", "snippet": "n1", "connector": "gmail", "function": "fn",
 		"page": "p1", "task": "t1", "entry": "e1", "approval": "a1", "call": "c1", "kb": "kb1", "document": "d1",
 	}

@@ -142,10 +142,16 @@ func (d *Daemon) signedGatewayToken(ctx context.Context, userID string) string {
 		return ""
 	}
 	owner := ""
+	c := ClaimsOf(ctx)
 	if e := embedUserOf(ctx); e.valid() && e.User == userID {
 		owner = e.Owner
 	}
-	if c := ClaimsOf(ctx); c != nil && c.UserID == userID {
+	switch {
+	case c == nil || c.UserID != userID:
+	case owner != "" && c.Billed != nil:
+		userID = c.Billed.ID
+		d.gatewayTokens.Saw(userID, c.Billed.Email, c.Billed.Name)
+	default:
 		d.gatewayTokens.Saw(userID, c.Email, c.Name)
 	}
 	tok, err := d.gatewayTokens.For(userID, owner)

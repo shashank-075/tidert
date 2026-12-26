@@ -38,6 +38,7 @@ const (
 	v1MaxBody          = 1 << 20
 	v1DefaultReplayMax = 64 << 20
 	v1UserHeader       = brand.UserHeader
+	v1BilledHeader     = brand.BilledUserHeader
 	v1InternalToken    = 5 * time.Minute
 )
 
@@ -296,6 +297,10 @@ func (d *Daemon) mountAPIv1(r chi.Router) {
 		r.Put("/channels/{channel}/links/{sender}", d.v1PutChannelLink)
 		r.Get("/channels/{channel}/links/{sender}", d.v1ChannelLink)
 		r.Delete("/channels/{channel}/links/{sender}", d.v1ChannelLink)
+		r.Get("/channels/{channel}/accounts", d.v1ChannelAccounts)
+		r.Put("/channels/{channel}/accounts/{account}", d.v1PutChannelAccount)
+		r.Get("/channels/{channel}/accounts/{account}", d.v1ChannelAccount)
+		r.Delete("/channels/{channel}/accounts/{account}", d.v1ChannelAccount)
 		r.Post("/channels/{channel}/messages", d.v1TellOnChannel)
 		r.Post("/channels/{channel}/turns", d.v1AskOnChannel)
 		r.Get("/channels/{channel}/messages/{message}", d.v1ChannelMessage)
@@ -455,10 +460,33 @@ func (d *Daemon) v1ProjectPrincipal(r *http.Request, tok string) (*v1Principal, 
 	if u.Disabled {
 		return nil, &v1Problem{Status: http.StatusForbidden, Code: "user_disabled", Message: "this user is disabled"}
 	}
+	if prob := v1BillTo(r, st, u); prob != nil {
+		return nil, prob
+	}
 	exp := time.Now().Add(v1InternalToken)
 	p.User = u
 	p.bearer = publicapi.MintEndUserToken(d.endUserTokenKey(), publicapi.EndUserClaims{ProjectID: proj.ID, EndUserID: u.ID, Exp: exp.Unix(), Gen: u.TokenGen})
 	return p, nil
+}
+
+// v1BillTo counts the user's usage as that of the one the request names. It gives no right over that user.
+func v1BillTo(r *http.Request, st *publicapi.Store, u *models.PublicEndUser) *v1Problem {
+	named := strings.TrimSpace(r.Header.Get(v1BilledHeader))
+	if named == "" {
+		return nil
+	}
+	invalid := &v1Problem{Status: http.StatusUnprocessableEntity, Code: "invalid_request", Message: v1BilledHeader + ": another user of this project", Fields: map[string]string{v1BilledHeader: "invalid"}}
+	payer, err := st.FindEndUser(r.Context(), u.ProjectID, named)
+	if errors.Is(err, publicapi.ErrNotFound) {
+		return invalid
+	}
+	if err == nil {
+		err = st.BillEndUserTo(r.Context(), u, payer)
+	}
+	if errors.Is(err, publicapi.ErrBadInput) {
+		return invalid
+	}
+	return v1UserErr(err)
 }
 
 func v1UserErr(err error) *v1Problem {

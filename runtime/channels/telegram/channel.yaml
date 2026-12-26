@@ -3,6 +3,9 @@ version: 1.0.0
 protocol: "1"
 description: Telegram through the Bot API
 command: ["./telegram"]
+accounts:
+  key: token
+  settings: [token]
 config:
   type: object
   required: [token]

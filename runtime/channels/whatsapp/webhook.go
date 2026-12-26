@@ -129,11 +129,29 @@ func (p *plugin) Webhook(ctx context.Context, req channel.WebhookRequest) (chann
 	out := channel.WebhookResponse{Status: http.StatusOK}
 	for _, entry := range in.Entry {
 		for _, change := range entry.Changes {
-			events, err := a.events(ctx, change.Value)
-			if err != nil {
-				return channel.WebhookResponse{}, err
+			v := change.Value
+			if len(v.Messages) == 0 && len(v.Statuses) == 0 {
+				continue
 			}
-			out.Events = append(out.Events, events...)
+			// Meta posts all the numbers of an app to one address.
+			to := p.at(a, v.Metadata.PhoneNumberID)
+			if to == nil {
+				log.Printf("instance %s: a message for the number %q was left out: no account here serves it", a.id, v.Metadata.PhoneNumberID)
+				continue
+			}
+			events, err := to.events(ctx, v)
+			switch {
+			case err != nil:
+				return channel.WebhookResponse{}, err
+			case to == a:
+				out.Events = append(out.Events, events...)
+			case len(events) > 0:
+				// Meta is answered once they are stored. When one account fails it posts them all again, and those
+				// already stored are not stored twice.
+				if err := a.host.Events(ctx, to.id, events); err != nil {
+					return channel.WebhookResponse{}, err
+				}
+			}
 		}
 	}
 	return out, nil
@@ -159,14 +177,6 @@ func signed(secret string, body []byte, header string) bool {
 }
 
 func (a *account) events(ctx context.Context, v value) ([]channel.Event, error) {
-	if len(v.Messages) == 0 && len(v.Statuses) == 0 {
-		return nil, nil
-	}
-	// Meta posts all the numbers of an app to one address.
-	if v.Metadata.PhoneNumberID != a.phoneID {
-		log.Printf("instance %s: a message for the number %q was left out: this instance serves %q", a.id, v.Metadata.PhoneNumberID, a.phoneID)
-		return nil, nil
-	}
 	var out []channel.Event
 	for _, m := range v.Messages {
 		ev, ok := read(m)

@@ -136,6 +136,14 @@ func TestGatewayTokens_TheRequestUserIsWhoTheGatewayBills(t *testing.T) {
 		t.Fatalf("claims: %v", c)
 	}
 
+	r = r.WithContext(withClaims(withUserID(context.Background(), "eu_6"), &VerifierClaims{UserID: "eu_6", Name: "A stranger", Raw: map[string]any{
+		"token_use": "embed_user", "owner": "creator-1", "app": "shop",
+	}, Billed: &billedUser{ID: "eu_5", Name: "Ana Silva"}}))
+	c = gatewayClaims(t, d.gatewayTokens, d.resolveGatewayJWT(r))
+	if c["sub"] != "eu_5" || c["owner"] != "creator-1" || c["name"] != "Ana Silva" {
+		t.Fatalf("a stranger's message counts as the usage of the account's owner: %v", c)
+	}
+
 	tok, err := d.accessTokenForUser(context.Background(), "user-9")
 	if err != nil || gatewayClaims(t, d.gatewayTokens, tok)["sub"] != "user-9" {
 		t.Fatalf("a background run gets a token with no stored refresh token: %v", err)

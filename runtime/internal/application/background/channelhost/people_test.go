@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	cq "github.com/tidert/tidert/runtime/internal/application/background/channelqueue"
 	"github.com/tidert/tidert/runtime/pkg/channel"
 )
 
@@ -140,6 +141,39 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer(http.StatusOK, map[string]any{"status": "completed", "replies": []map[string]any{{"content": "in " + id}, {"content": in.Content}}})
+}
+
+func TestOnlyAStrangerCountsAsTheOwnersUsage(t *testing.T) {
+	t.Parallel()
+	ctx, store := context.Background(), newStore(t)
+	d := NewDirectory(store)
+	spec := InstanceSpec{ID: "app.wa/ana", Owner: "user-ana", Users: Users{Mode: UsersOpen}}
+	billed := func(sender string) string {
+		t.Helper()
+		link, err := store.Link(ctx, spec.ID, sender)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := d.Identify(ctx, spec, said(sender, "hello"), link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Person.UserID == spec.Owner {
+			t.Fatal("a stranger acts as the owner of the account")
+		}
+		return v.Person.BilledTo
+	}
+	for range 2 {
+		if got := billed("331"); got != "user-ana" {
+			t.Fatalf("a stranger counts as %q", got)
+		}
+	}
+	if err := store.SaveLink(ctx, cq.Link{Instance: spec.ID, Sender: "332", UserID: "user-ben"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := billed("332"); got != "" {
+		t.Fatalf("a user of the app counts as %q", got)
+	}
 }
 
 func TestAPersonKeepsOneConversationUntilItIsDeleted(t *testing.T) {

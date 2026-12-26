@@ -86,6 +86,7 @@ type PluginProvider struct {
 	AppID        string
 	Name         string
 	Channel      string
+	Accounts     bool
 	Config       map[string]any
 	Conversation channels.ConversationConfig
 	// Err is set when a secret could not be read, unlike one that is not set.
@@ -123,7 +124,7 @@ func PluginProviders(apps []AppChannels, env func(string) string, secret func(ap
 			events := &pc.Conversation.Events
 			events.URL = cfgStr(map[string]any{"url": events.URL}, "url", resolve)
 			events.Secret = cfgStr(map[string]any{"secret": events.Secret}, "secret", resolve)
-			out = append(out, PluginProvider{AppID: app.AppID, Name: name, Channel: pc.Channel, Config: config, Conversation: pc.Conversation, Err: failed})
+			out = append(out, PluginProvider{AppID: app.AppID, Name: name, Channel: pc.Channel, Accounts: pc.Accounts, Config: config, Conversation: pc.Conversation, Err: failed})
 		}
 	}
 	return out

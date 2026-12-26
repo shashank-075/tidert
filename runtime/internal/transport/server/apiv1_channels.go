@@ -61,42 +61,64 @@ func (d *Daemon) channelPluginsOn() bool {
 	return d.cfg != nil && d.cfg.Background.OpsURL != "" && bgchannels.Plugins.Enabled()
 }
 
-func (d *Daemon) v1ChannelOp(w http.ResponseWriter, r *http.Request, p *v1Principal, method, path string, q url.Values, sent any) {
+// v1ChannelCall asks the background service about a channel and sends what it answers. It returns false when the
+// service refused, for the route to say why.
+func (d *Daemon) v1ChannelCall(w http.ResponseWriter, r *http.Request, p *v1Principal, method, path string, q url.Values, sent any) (status int, refusal string, done bool) {
 	if !d.channelPluginsOn() {
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "channel_not_found", Message: "channel plugins are not turned on in this runtime"})
-		return
+		return 0, "", true
 	}
 	var payload []byte
 	if sent != nil {
 		payload, _ = json.Marshal(sent)
 	}
-	status, body, err := d.channelOps(r.Context(), method, p.Project.ID, url.PathEscape(chi.URLParam(r, "channel"))+"/"+path, q, payload)
-	switch {
-	case err == nil && status == http.StatusOK:
+	status, body, err := d.channelOps(r.Context(), method, p.Project.ID, url.PathEscape(v1PathValue(r, "channel"))+"/"+path, q, payload)
+	if err != nil {
+		d.logger.Warn("channels: the background service does not answer", slog.String("err", err.Error()))
+		v1ChannelsDown(w, r)
+		return 0, "", true
+	}
+	if status == http.StatusOK {
 		v1OK(w, http.StatusOK, json.RawMessage(body))
-	case err == nil && status == http.StatusNotFound && strings.Contains(string(body), "not linked"):
+		return 0, "", true
+	}
+	return status, strings.TrimSpace(string(body)), false
+}
+
+func v1ChannelsDown(w http.ResponseWriter, r *http.Request) {
+	v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "the channels are not available now", RetryAfter: 2})
+}
+
+func v1NoChannel(w http.ResponseWriter, r *http.Request) {
+	v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "channel_not_found", Message: "no channel with this id acts for this project; its id is <agent>.<provider>"})
+}
+
+func (d *Daemon) v1ChannelOp(w http.ResponseWriter, r *http.Request, p *v1Principal, method, path string, q url.Values, sent any) {
+	status, refusal, done := d.v1ChannelCall(w, r, p, method, path, q, sent)
+	if done {
+		return
+	}
+	switch {
+	case status == http.StatusNotFound && strings.Contains(refusal, "not linked"):
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "link_not_found", Message: "this sender is not linked to a user"})
-	case err == nil && status == http.StatusNotFound && strings.Contains(string(body), "no such message"):
+	case status == http.StatusNotFound && strings.Contains(refusal, "no such message"):
 		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "message_not_found", Message: "no message with this id was sent on this channel, or it is too old"})
-	case err == nil && status == http.StatusBadRequest && strings.Contains(string(body), "country code"):
-		v1Invalid(w, r, "sender", strings.TrimSpace(string(body)))
-	case err == nil && status == http.StatusUnprocessableEntity && strings.Contains(string(body), "16 KB"):
+	case status == http.StatusBadRequest && strings.Contains(refusal, "country code"):
+		v1Invalid(w, r, "sender", refusal)
+	case status == http.StatusUnprocessableEntity && strings.Contains(refusal, "16 KB"):
 		v1Invalid(w, r, "context", "with the link's context, at most 16 KB of JSON")
-	case err == nil && status == http.StatusUnprocessableEntity && strings.Contains(string(body), "template"):
+	case status == http.StatusUnprocessableEntity && strings.Contains(refusal, "template"):
 		v1Invalid(w, r, "template", "this channel has no template messages")
-	case err == nil && status == http.StatusUnprocessableEntity:
+	case status == http.StatusUnprocessableEntity:
 		v1Invalid(w, r, "attachments", "this channel sends no file, or not one of this size")
-	case err == nil && status == http.StatusConflict && strings.Contains(string(body), "answer first"):
+	case status == http.StatusConflict && strings.Contains(refusal, "answer first"):
 		v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "answer_pending", Message: "the agent waits for this person's answer: ask again once they have given it"})
-	case err == nil && status == http.StatusConflict:
+	case status == http.StatusConflict:
 		v1Fail(w, r, v1Problem{Status: http.StatusConflict, Code: "several_senders", Message: "this user has several senders on this channel: name one with sender"})
-	case err == nil && status == http.StatusNotFound:
-		v1Fail(w, r, v1Problem{Status: http.StatusNotFound, Code: "channel_not_found", Message: "no channel with this id acts for this project; its id is <agent>.<provider>"})
+	case status == http.StatusNotFound:
+		v1NoChannel(w, r)
 	default:
-		if err != nil {
-			d.logger.Warn("channels: the background service does not answer", slog.String("err", err.Error()))
-		}
-		v1Fail(w, r, v1Problem{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "the channels are not available now", RetryAfter: 2})
+		v1ChannelsDown(w, r)
 	}
 }
 

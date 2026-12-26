@@ -3,6 +3,11 @@ version: 1.0.0
 protocol: "1"
 description: WhatsApp through the Meta Cloud API
 command: ["./whatsapp"]
+accounts:
+  key: phone_number_id
+  settings: [phone_number_id, access_token]
+  # Meta posts all the numbers of an app to one address.
+  shared_webhook: true
 config:
   type: object
   required: [phone_number_id, access_token, app_secret, verify_token]

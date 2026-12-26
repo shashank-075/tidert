@@ -84,6 +84,14 @@ type Instance struct {
 	Secrets map[string]string `json:"secrets,omitempty"`
 	// WebhookURL is where the platform must post for this instance.
 	WebhookURL string `json:"webhook_url,omitempty"`
+	// Provider is set on an account that is one of many: the instance whose settings it shares, and whose webhook may
+	// take its messages.
+	Provider string `json:"provider,omitempty"`
+	// Shared is set on that instance. It has no account of its own: it only takes webhooks, and gives the events of each
+	// account with the events call. It opens after its accounts.
+	Shared bool `json:"shared,omitempty"`
+	// New asks the plugin to check with the platform that the credentials own the account, once, when it is connected.
+	New bool `json:"new,omitempty"`
 }
 
 type InstanceRef struct {

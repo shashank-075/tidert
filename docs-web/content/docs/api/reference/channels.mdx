@@ -5,6 +5,247 @@ description: Link the people who write on a messaging platform to your users, an
 
 {/* Generated from runtime/internal/transport/server/openapi/v1.yaml by docs-web/scripts/gen_api_reference.py. Edit the spec, not this page. */}
 
+## List the accounts your users connected [#listchannelaccounts]
+
+<Endpoint method="GET" path="/v1/channels/{channel}/accounts" />
+
+In the order of their ids. The settings are never returned. Experimental, behind the `channel_plugins` feature gate.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Query parameters
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Only this user's accounts."}</>, type: "string" },
+    "limit": { description: <>{"How many accounts per page, 1 to 100. (min 1, max 100)"}</>, type: "integer", default: "50" },
+    "cursor": { description: <>{"The "}<code>{"next_cursor"}</code>{" of the previous page."}</>, type: "string" },
+  }}
+/>
+
+### Response `200`
+
+One page of accounts.
+
+<TypeTable
+  type={{
+    "data": { description: <>{"The accounts, in the order of their ids."}</>, type: "ChannelAccount[]", typeDescriptionLink: "/docs/api/reference/objects#channelaccount", required: true },
+    "next_cursor": { description: <>{"Send it as "}<code>{"cursor"}</code>{" for the next page. Empty on the last page."}</>, type: "string", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "data": [
+    {
+      "id": "ana",
+      "user": "u_123",
+      "key": "106540352242922",
+      "status": "open"
+    }
+  ],
+  "next_cursor": ""
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `account_not_found` | No account with this id on this channel. |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/channels/{channel}/accounts" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/accounts`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Read a connected account [#getchannelaccount]
+
+<Endpoint method="GET" path="/v1/channels/{channel}/accounts/{account}" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+    "account": { description: <>{"Your id for the account, 1 to 64 letters, digits, "}<code>{"_"}</code>{" or "}<code>{"-"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+The account.
+
+A [ChannelAccount](/docs/api/reference/objects#channelaccount) object.
+
+```json title="Example"
+{
+  "id": "ana",
+  "user": "u_123",
+  "key": "106540352242922",
+  "status": "open"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `account_not_found` | No account with this id on this channel. |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+
+```bash tab="curl"
+curl -X GET "https://agents.example.com/v1/channels/{channel}/accounts/{account}" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/accounts/${account}`, {
+  method: "GET",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
+## Connect an account of one of your users [#putchannelaccount]
+
+<Endpoint method="PUT" path="/v1/channels/{channel}/accounts/{account}" />
+
+The agent then answers the people who write to it. The provider must have `accounts: true`. The channel
+checks the settings with the platform first; when they are refused, what was connected before stays.
+The user is created when they are new.
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+    "account": { description: <>{"Your id for the account, 1 to 64 letters, digits, "}<code>{"_"}</code>{" or "}<code>{"-"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Request body
+
+<TypeTable
+  type={{
+    "user": { description: <>{"Your id for the user, 1 to 128 characters among letters, digits and "}<code>{". _ : @ + -"}</code>{"."}</>, type: "string", required: true },
+    "name": { description: <>{"The user's name, kept in their profile. (max length 200)"}</>, type: "string" },
+    "email": { description: <>{"The user's email, kept in their profile."}</>, type: "string" },
+    "settings": { description: <>{"The settings the channel keeps for each account. For WhatsApp, "}<code>{"phone_number_id"}</code>{" and "}<code>{"access_token"}</code>{". For Telegram, "}<code>{"token"}</code>{". They are stored encrypted."}</>, type: "object", required: true },
+  }}
+/>
+
+### Response `200`
+
+The account.
+
+A [ChannelAccount](/docs/api/reference/objects#channelaccount) object.
+
+```json title="Example"
+{
+  "id": "ana",
+  "user": "u_123",
+  "key": "106540352242922",
+  "status": "open"
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `account_not_found` | No account with this id on this channel. |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+| `409` | `account_taken` | This number or bot is already connected under another id. |
+
+```bash tab="curl"
+curl -X PUT "https://agents.example.com/v1/channels/{channel}/accounts/{account}" \
+  -H "Authorization: Bearer $TIDERT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"user": "u_123", "name": "Ana Silva", "settings": {"phone_number_id": "106540352242922", "access_token": "EAAG..."}}'
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/accounts/${account}`, {
+  method: "PUT",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({"user": "u_123", "name": "Ana Silva", "settings": {"phone_number_id": "106540352242922", "access_token": "EAAG..."}}),
+});
+const data = await res.json();
+```
+
+## Disconnect an account [#deletechannelaccount]
+
+<Endpoint method="DELETE" path="/v1/channels/{channel}/accounts/{account}" />
+
+### Path parameters
+
+<TypeTable
+  type={{
+    "channel": { description: <><code>{"<agent>.<provider>"}</code>{", the provider being its name in the agent's "}<code>{"app.yaml"}</code>{"."}</>, type: "string", required: true },
+    "account": { description: <>{"Your id for the account, 1 to 64 letters, digits, "}<code>{"_"}</code>{" or "}<code>{"-"}</code>{"."}</>, type: "string", required: true },
+  }}
+/>
+
+### Response `200`
+
+Disconnected. Its settings, its links and its unsent messages are erased.
+
+<TypeTable
+  type={{
+    "deleted": { description: <>{"Always "}<code>{"true"}</code>{"."}</>, type: "true", required: true },
+  }}
+/>
+
+```json title="Example"
+{
+  "deleted": true
+}
+```
+
+### Errors
+
+What this route can send, besides [the errors every route can send](/docs/api/reference/errors#every-route):
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `404` | `account_not_found` | No account with this id on this channel. |
+| `404` | `channel_not_found` | No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`. |
+
+```bash tab="curl"
+curl -X DELETE "https://agents.example.com/v1/channels/{channel}/accounts/{account}" \
+  -H "Authorization: Bearer $TIDERT_KEY"
+```
+
+```ts tab="TypeScript"
+const res = await fetch(`https://agents.example.com/v1/channels/${channel}/accounts/${account}`, {
+  method: "DELETE",
+  headers: { Authorization: `Bearer ${key}` },
+});
+const data = await res.json();
+```
+
 ## Create a code that links whoever sends it [#createchannellinkcode]
 
 <Endpoint method="POST" path="/v1/channels/{channel}/link-codes" />

@@ -734,8 +734,10 @@ type PublicEndUser struct {
 	PlanKey        string `gorm:"size:40;not null;default:''"`
 	PlanUntil      *time.Time
 	LimitsOverride string `gorm:"type:text"`
-	CreatedAt      time.Time
-	LastSeenAt     *time.Time
+	// BilledTo is the id of the user of the project whose usage this user's counts as ('' = their own).
+	BilledTo   string `gorm:"size:64;not null;default:''"`
+	CreatedAt  time.Time
+	LastSeenAt *time.Time
 }
 
 func (PublicEndUser) TableName() string { return "public_end_users" }

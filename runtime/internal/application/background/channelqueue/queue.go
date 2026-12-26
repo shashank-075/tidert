@@ -114,3 +114,36 @@ type Store interface {
 	PluginState(ctx context.Context, instance, key string) (json.RawMessage, error)
 	SetPluginState(ctx context.Context, instance, key string, value json.RawMessage) error
 }
+
+// ErrAccountTaken means that another account already has this key.
+var ErrAccountTaken = errors.New("this account is already connected")
+
+// Account is one account of a provider that has many of them.
+type Account struct {
+	// Instance is "provider/name".
+	Instance string
+	// Owner is the user of the app whose account it is.
+	Owner string
+	// Key names the account on its platform. One provider has it once.
+	Key string
+	// Sealed holds its settings, encrypted.
+	Sealed string
+	// Revision changes each time the account is saved.
+	Revision  string
+	Removed   bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type Accounts interface {
+	// SaveAccount creates or replaces an account. ErrAccountTaken: another one has its key.
+	SaveAccount(ctx context.Context, a Account) error
+	// RemoveAccount forgets an account, its secrets, its links and its unsent messages. It returns false when there is none.
+	RemoveAccount(ctx context.Context, instance string) (bool, error)
+	// Account returns nil when there is none, or when it was removed.
+	Account(ctx context.Context, instance string) (*Account, error)
+	// AccountsAfter lists the accounts of a provider saved or removed since a time, in the order of their instances.
+	AccountsAfter(ctx context.Context, provider string, since time.Time, after string, limit int) ([]Account, error)
+	// Accounts lists the accounts of a provider, or those of one owner.
+	Accounts(ctx context.Context, provider, owner, after string, limit int) ([]Account, error)
+}

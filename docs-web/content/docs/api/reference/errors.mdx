@@ -55,6 +55,15 @@ Any route can send these, from the key check, the limits and the `Idempotency-Ke
 
 Each code, what it means, and the routes that send it besides the ones every route can send.
 
+### `account_not_found` [#account-not-found]
+
+No account with this id on this channel.
+
+- `404` [DELETE /v1/channels/&#123;channel&#125;/accounts/&#123;account&#125;](/docs/api/reference/channels#deletechannelaccount)
+- `404` [GET /v1/channels/&#123;channel&#125;/accounts](/docs/api/reference/channels#listchannelaccounts)
+- `404` [GET /v1/channels/&#123;channel&#125;/accounts/&#123;account&#125;](/docs/api/reference/channels#getchannelaccount)
+- `404` [PUT /v1/channels/&#123;channel&#125;/accounts/&#123;account&#125;](/docs/api/reference/channels#putchannelaccount)
+
 ### `account_only` [#account-only]
 
 This route takes an account key (`dk_`) or a connected application, not a project key or a client token.
@@ -64,6 +73,12 @@ This route takes an account key (`dk_`) or a connected application, not a projec
 - `403` [GET /v1/knowledge/&#123;kb&#125;/documents](/docs/api/reference/knowledge#listknowledgedocuments)
 - `403` [POST /v1/knowledge/&#123;kb&#125;/documents](/docs/api/reference/knowledge#addknowledgedocument)
 - `403` [POST /v1/knowledge/&#123;kb&#125;/search](/docs/api/reference/knowledge#searchknowledge)
+
+### `account_taken` [#account-taken]
+
+This number or bot is already connected under another id.
+
+- `409` [PUT /v1/channels/&#123;channel&#125;/accounts/&#123;account&#125;](/docs/api/reference/channels#putchannelaccount)
 
 ### `agent_ambiguous` [#agent-ambiguous]
 
@@ -165,13 +180,17 @@ The request body is larger than this route accepts.
 
 No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.
 
+- `404` [DELETE /v1/channels/&#123;channel&#125;/accounts/&#123;account&#125;](/docs/api/reference/channels#deletechannelaccount)
 - `404` [DELETE /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#deletechannellink)
+- `404` [GET /v1/channels/&#123;channel&#125;/accounts](/docs/api/reference/channels#listchannelaccounts)
+- `404` [GET /v1/channels/&#123;channel&#125;/accounts/&#123;account&#125;](/docs/api/reference/channels#getchannelaccount)
 - `404` [GET /v1/channels/&#123;channel&#125;/links](/docs/api/reference/channels#listchannellinks)
 - `404` [GET /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#getchannellink)
 - `404` [GET /v1/channels/&#123;channel&#125;/messages/&#123;message&#125;](/docs/api/reference/channels#getchannelmessage)
 - `404` [POST /v1/channels/&#123;channel&#125;/link-codes](/docs/api/reference/channels#createchannellinkcode)
 - `404` [POST /v1/channels/&#123;channel&#125;/messages](/docs/api/reference/channels#sendchannelmessage)
 - `404` [POST /v1/channels/&#123;channel&#125;/turns](/docs/api/reference/channels#askonchannel)
+- `404` [PUT /v1/channels/&#123;channel&#125;/accounts/&#123;account&#125;](/docs/api/reference/channels#putchannelaccount)
 - `404` [PUT /v1/channels/&#123;channel&#125;/links/&#123;sender&#125;](/docs/api/reference/channels#putchannellink)
 
 ### `connect_not_found` [#connect-not-found]

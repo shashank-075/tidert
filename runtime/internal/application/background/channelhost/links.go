@@ -114,6 +114,9 @@ func (m *Manager) ForgetUser(ctx context.Context, project, userID string) error 
 		case err != nil:
 			return err
 		case owner == project:
+			if err := m.removeAccountsOf(ctx, project, id, userID); err != nil {
+				return err
+			}
 			own = append(own, id)
 		}
 	}

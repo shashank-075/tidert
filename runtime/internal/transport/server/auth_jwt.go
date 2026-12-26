@@ -127,6 +127,12 @@ type VerifierClaims struct {
 	IssuedAt     time.Time
 	ExpiresAt    time.Time
 	Raw          map[string]any
+	// Billed is whose usage the calls count as, when it is not the user's. The runtime sets it, never a token.
+	Billed *billedUser
+}
+
+type billedUser struct {
+	ID, Email, Name string
 }
 
 var (

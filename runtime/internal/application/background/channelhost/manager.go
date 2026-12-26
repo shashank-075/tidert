@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
+	cq "github.com/tidert/tidert/runtime/internal/application/background/channelqueue"
 	"github.com/tidert/tidert/runtime/pkg/channel"
 )
 
@@ -17,6 +19,8 @@ type Wanted struct {
 	Values map[string]any
 	// Key is the project key its turns run with.
 	Key string
+	// Accounts says that the instance is only what its accounts share: each user of the app connects their own.
+	Accounts bool
 	// Err says why the instance cannot be described now; one that is open stays as it is.
 	Err error
 }
@@ -35,6 +39,8 @@ type Manager struct {
 	mu     sync.RWMutex
 	opened map[string]Wanted
 	keys   map[string]string
+
+	accounts *accounts
 }
 
 func NewManager(people *Directory, wanted func() ([]Wanted, error), every time.Duration) *Manager {
@@ -45,6 +51,9 @@ func NewManager(people *Directory, wanted func() ([]Wanted, error), every time.D
 func (m *Manager) Serve(host *Host, api *API) *Manager {
 	m.host, m.project = host, api.Project
 	host.wanted = func(id string) bool {
+		if m.accounts != nil && m.accounts.known(id) {
+			return true
+		}
 		m.mu.RLock()
 		defer m.mu.RUnlock()
 		_, ok := m.keys[id]
@@ -55,6 +64,12 @@ func (m *Manager) Serve(host *Host, api *API) *Manager {
 
 // Key is the project key of an instance.
 func (m *Manager) Key(instance string) string {
+	if provider := cq.Provider(instance); provider != instance {
+		if m.accounts == nil || !m.accounts.known(instance) {
+			return ""
+		}
+		instance = provider
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.keys[instance]
@@ -97,6 +112,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 			}
 			w = was
 		}
+		w.Spec.Instance.Shared = w.Accounts
 		now[id] = w
 	}
 	m.mu.Lock()
@@ -110,6 +126,10 @@ func (m *Manager) reconcile(ctx context.Context) {
 	}
 	m.mu.Unlock()
 
+	// Before the instances they share, which take their webhooks.
+	if m.accounts != nil {
+		m.accounts.sync(ctx, now)
+	}
 	for id, was := range m.opened {
 		if is, ok := now[id]; ok && reflect.DeepEqual(was.Spec, is.Spec) && reflect.DeepEqual(was.Values, is.Values) {
 			m.opened[id] = is
@@ -152,5 +172,10 @@ func (m *Manager) Refresh() {
 }
 
 func (m *Manager) ServeWebhook(w http.ResponseWriter, r *http.Request, instance, path string) {
+	// The accounts that have an address of their own have it below their provider's.
+	if rest, ok := strings.CutPrefix(path, accountsPath); ok && m.accounts != nil {
+		name, below, _ := strings.Cut(rest, "/")
+		instance, path = instance+"/"+name, below
+	}
 	m.host.ServeWebhook(w, r, instance, path)
 }

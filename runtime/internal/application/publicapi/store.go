@@ -429,6 +429,21 @@ func (s *Store) SetEndUserProfile(ctx context.Context, projectID, endUserID stri
 	return s.db.WithContext(ctx).Model(&models.PublicEndUser{}).Where("id = ? AND project_id = ?", endUserID, projectID).Updates(set).Error
 }
 
+// BillEndUserTo counts what an end user uses from now on as another's of the same project.
+func (s *Store) BillEndUserTo(ctx context.Context, u *models.PublicEndUser, payer *models.PublicEndUser) error {
+	if payer.ProjectID != u.ProjectID || payer.ID == u.ID {
+		return ErrBadInput
+	}
+	if u.BilledTo == payer.ID {
+		return nil
+	}
+	if err := s.db.WithContext(ctx).Model(&models.PublicEndUser{}).Where("id = ?", u.ID).Update("billed_to", payer.ID).Error; err != nil {
+		return err
+	}
+	u.BilledTo = payer.ID
+	return nil
+}
+
 // EndTokens ends at once every token already given to the end user; they sign
 // in again (or the creator's server mints a new token).
 func (s *Store) EndTokens(ctx context.Context, ownerScope, projectID, endUserID string) error {

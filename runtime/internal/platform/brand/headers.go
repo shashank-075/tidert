@@ -8,6 +8,9 @@ const formerHeaderPrefix = "X-TideRT-"
 
 const UserHeader = "Runtime-User"
 
+// BilledUserHeader names the user whose usage the request counts as, when it is not the one who acts.
+const BilledUserHeader = "Runtime-Billed-User"
+
 const formerUserHeader = "TideRT-User"
 
 func User(h http.Header) string {

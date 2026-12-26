@@ -372,6 +372,48 @@ Each attachment of the message has a `url` that serves the file for 15 minutes.
 If your server does not answer, the message is kept and tried again, 8 attempts in all. The agent is not called in the
 meantime.
 
+## When each of your users has their own account
+
+Your customers can each connect their own WhatsApp number or Telegram bot. The agent then answers the people who write to
+them. Set `accounts: true` on the provider, and leave out the settings that differ for each account:
+
+```yaml
+providers:
+  phone:
+    channel: whatsapp@1
+    accounts: true
+    config:
+      app_secret: "{{secret.WHATSAPP_APP_SECRET}}"
+      verify_token: "{{secret.WHATSAPP_VERIFY_TOKEN}}"
+    conversation:
+      key: "{{secret.PROJECT_KEY}}"
+      users: { mode: open }
+```
+
+Then connect an account from your server. `ana` is the id you choose for the account, and `user` is your id for the customer:
+
+```bash
+curl -X PUT https://agents.example.com/v1/channels/support.phone/accounts/ana \
+  -H "Authorization: Bearer $PROJECT_KEY" -H "Content-Type: application/json" \
+  -d '{"user": "u_123", "name": "Ana Silva", "email": "ana@example.com",
+       "settings": {"phone_number_id": "106540352242922", "access_token": "EAAG..."}}'
+```
+
+| Channel | Settings of an account | Webhook |
+| --- | --- | --- |
+| WhatsApp | `phone_number_id`, `access_token` | One for all the numbers: the provider's own address |
+| Telegram | `token` | Nothing to set |
+
+- The runtime checks the account with the platform before it answers, and starts without a restart. If new settings are
+  refused, the account keeps the previous ones.
+- `GET` on the same address gives the `status`: `open`, `opening` or `failing`, with the reason in `error`.
+- `DELETE` disconnects the account and erases its settings, its links and its unsent messages. Deleting the user does the same.
+- The settings are stored encrypted and never returned.
+- The people who write are strangers: each has their own conversation, and none acts as your customer. Their usage is filed
+  under your customer in the gateway.
+- To write first, or to link a sender, name the account in the channel's id: `support.phone/ana`, written
+  `support.phone%2Fana` in the address.
+
 ## In the conversation
 
 - **Several messages in a row.** By default each one gets an answer. With `conversation.batch: { idle: 2s, max: 10s }`, the

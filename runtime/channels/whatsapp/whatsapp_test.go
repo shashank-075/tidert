@@ -46,9 +46,17 @@ type state struct {
 	values map[string]json.RawMessage
 	reads  int
 	down   bool
+	given  []string
 }
 
-func (s *state) Events(context.Context, string, []channel.Event) error { return nil }
+func (s *state) Events(_ context.Context, instance string, events []channel.Event) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ev := range events {
+		s.given = append(s.given, instance+":"+ev.ID)
+	}
+	return nil
+}
 
 func (s *state) State(_ context.Context, _, key string) (json.RawMessage, error) {
 	s.mu.Lock()
@@ -414,6 +422,72 @@ func BenchmarkRender(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		render(text)
+	}
+}
+
+func TestManyNumbersShareOneWebhook(t *testing.T) {
+	t.Parallel()
+	meta := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimPrefix(r.URL.Path, "/v27.0/")
+		if r.Header.Get("Authorization") != "Bearer token-of-"+id {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"code":10,"message":"no permission"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"`+id+`"}`)
+	}))
+	defer meta.Close()
+	host := &state{values: map[string]json.RawMessage{}}
+	p := &plugin{accounts: map[string]*account{}}
+	connect := func(name, phone, token string) error {
+		return p.Open(t.Context(), channel.Instance{ID: "app.wa/" + name, Provider: "app.wa", New: true,
+			Config:  map[string]any{"phone_number_id": phone, "api_base": meta.URL},
+			Secrets: map[string]string{"access_token": token, "app_secret": "sec", "verify_token": "ver"}}, host)
+	}
+	for name, phone := range map[string]string{"ana": "1", "ben": "2"} {
+		if err := connect(name, phone, "token-of-"+phone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := connect("thief", "3", "token-of-1"); err == nil || channel.IsRetryable(err) {
+		t.Fatalf("a number was connected with the token of another: %v", err)
+	}
+	if err := connect("copy", "1", "token-of-1"); err == nil || !strings.Contains(err.Error(), "already connected") {
+		t.Fatalf("a number was connected twice: %v", err)
+	}
+	if err := p.Open(t.Context(), channel.Instance{ID: "app.wa", Shared: true, Config: map[string]any{"api_base": meta.URL},
+		Secrets: map[string]string{"app_secret": "sec", "verify_token": "ver"}}, host); err != nil {
+		t.Fatal(err)
+	}
+	hook := func(secret string) channel.WebhookResponse {
+		t.Helper()
+		var changes []string
+		for i, phone := range []string{"1", "2", "9"} {
+			changes = append(changes, fmt.Sprintf(`{"changes":[{"value":{"metadata":{"phone_number_id":%q},"messages":[{"id":"m%d","from":"336","type":"text","text":{"body":"hi"}}]}}]}`, phone, i))
+		}
+		body := []byte(`{"entry":[` + strings.Join(changes, ",") + `]}`)
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write(body)
+		got, err := p.Webhook(t.Context(), channel.WebhookRequest{Instance: "app.wa", Method: http.MethodPost, Body: body,
+			Headers: map[string][]string{"X-Hub-Signature-256": {"sha256=" + hex.EncodeToString(mac.Sum(nil))}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := hook("forged"); got.Status != http.StatusUnauthorized || len(host.given) != 0 {
+		t.Fatalf("a forged post: %+v, %v", got, host.given)
+	}
+	// The number 9 is nobody's: the others are served all the same.
+	if got := hook("sec"); got.Status != http.StatusOK || !reflect.DeepEqual(host.given, []string{"app.wa/ana:m0", "app.wa/ben:m1"}) {
+		t.Fatalf("got %+v, given %v", got, host.given)
+	}
+	host.given = nil
+	if err := p.Close(t.Context(), "app.wa/ana"); err != nil {
+		t.Fatal(err)
+	}
+	if hook("sec"); !reflect.DeepEqual(host.given, []string{"app.wa/ben:m1"}) {
+		t.Fatalf("after one left: %v", host.given)
 	}
 }
 

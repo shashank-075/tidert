@@ -8,8 +8,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tidert/tidert/runtime/internal/platform/safego"
 	"github.com/tidert/tidert/runtime/pkg/channel"
 )
+
+// openAtOnce is how many instances open at the same time.
+const openAtOnce = 32
 
 type Options struct {
 	StartTimeout time.Duration
@@ -56,27 +60,34 @@ func NewSupervisor(m channel.Manifest, host channel.HostFunc, opt Options) *Supe
 // Open configures an instance. One that fails for a passing reason stays registered and is opened again.
 func (s *Supervisor) Open(ctx context.Context, in channel.Instance) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	proc, err := s.running(ctx)
-	if err == nil {
-		err = proc.Call(ctx, channel.MethodInstanceOpen, in, nil)
-	}
+	again := in
+	again.New = false
 	if err == nil || channel.IsRetryable(err) {
-		s.instances[in.ID] = in
-	} else {
+		s.instances[in.ID] = again
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	// Out of the lock: an account whose platform is slow holds back no other.
+	if err = proc.Call(ctx, channel.MethodInstanceOpen, in, nil); err != nil && !channel.IsRetryable(err) {
+		s.mu.Lock()
 		delete(s.instances, in.ID)
+		s.mu.Unlock()
 	}
 	return err
 }
 
 func (s *Supervisor) CloseInstance(ctx context.Context, id string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	delete(s.instances, id)
-	if s.proc == nil || !alive(s.proc) {
+	proc := s.proc
+	s.mu.Unlock()
+	if proc == nil || !alive(proc) {
 		return nil
 	}
-	return s.proc.Call(ctx, channel.MethodInstanceClose, channel.InstanceRef{Instance: id}, nil)
+	return proc.Call(ctx, channel.MethodInstanceClose, channel.InstanceRef{Instance: id}, nil)
 }
 
 // Capabilities starts the plugin if needed and reports what it can do.
@@ -151,10 +162,24 @@ func (s *Supervisor) running(ctx context.Context) (*channel.Process, error) {
 		return nil, channel.Temporary(time.Until(s.notBefore), "%s", err)
 	}
 	s.proc, s.started = proc, time.Now()
-	for id, in := range s.instances {
-		if err := proc.Call(startCtx, channel.MethodInstanceOpen, in, nil); err != nil {
-			s.opt.Log.Warn("channel: instance did not reopen", "channel", s.manifest.Name, "instance", id, "err", err.Error())
+	// A shared instance opens last: when it takes a webhook, every account is known.
+	for _, shared := range []bool{false, true} {
+		var opening sync.WaitGroup
+		slots := make(chan struct{}, openAtOnce)
+		for id, in := range s.instances {
+			if in.Shared != shared {
+				continue
+			}
+			slots <- struct{}{}
+			opening.Go(func() {
+				defer safego.Recover("channel.reopen")
+				defer func() { <-slots }()
+				if err := proc.Call(startCtx, channel.MethodInstanceOpen, in, nil); err != nil {
+					s.opt.Log.Warn("channel: instance did not reopen", "channel", s.manifest.Name, "instance", id, "err", err.Error())
+				}
+			})
 		}
+		opening.Wait()
 	}
 	return proc, nil
 }

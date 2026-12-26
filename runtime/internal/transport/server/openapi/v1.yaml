@@ -35,6 +35,14 @@ components:
       description: '`<agent>.<provider>`, the provider being its name in the agent''s `app.yaml`.'
       schema:
         type: string
+    ChannelAccount:
+      in: path
+      name: account
+      required: true
+      description: Your id for the account, 1 to 64 letters, digits, `_` or `-`.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
     Sender:
       name: sender
       in: path
@@ -123,6 +131,15 @@ components:
         maxLength: 128
         minLength: 1
         type: string
+    RuntimeBilledUser:
+      description: Another user of the project whose usage this user's counts as, from now on. Only with a project secret key.
+      in: header
+      name: Runtime-Billed-User
+      required: false
+      schema:
+        maxLength: 128
+        minLength: 1
+        type: string
     TraceId:
       description: Caller trace identifier echoed on responses and errors.
       in: header
@@ -152,6 +169,8 @@ components:
         '503': [unavailable]
       x-error-catalog:
         account_only: 'This route takes an account key (`dk_`) or a connected application, not a project key or a client token.'
+        account_not_found: 'No account with this id on this channel.'
+        account_taken: 'This number or bot is already connected under another id.'
         agent_ambiguous: 'Several agents have this name. Use the agent''s id; `candidates` lists the ids.'
         agent_not_found: 'No agent with this id or name is reachable with this key.'
         answer_pending: 'A turn waits for a person''s decision or answer. Send again once it is given, or once the turn has ended.'
@@ -2093,6 +2112,26 @@ components:
           description: The period the amount applies to. `lifetime` never starts again.
           type: string
           enum: [day, week, month, lifetime]
+    ChannelAccount:
+      type: object
+      required: [id, user, status]
+      properties:
+        id:
+          type: string
+          description: The id you gave the account.
+        user:
+          type: string
+          description: Your id for the user whose account it is.
+        key:
+          type: string
+          description: The platform's id of the account, such as a WhatsApp `phone_number_id`. Absent when the platform has only a secret.
+        status:
+          type: string
+          enum: [open, opening, failing]
+          description: '`open`: the agent answers there. `opening`: it is about to. `failing`: it could not be opened and is tried again; `error` says why.'
+        error:
+          type: string
+          description: Why the account could not be opened.
     ChannelLink:
       type: object
       required: [sender, user]
@@ -4438,6 +4477,196 @@ paths:
           x-error-codes: [transcription_unavailable]
         default:
           $ref: '#/components/responses/Error'
+  /v1/channels/{channel}/accounts:
+    get:
+      operationId: listChannelAccounts
+      tags: [Channels]
+      summary: List the accounts your users connected
+      description: In the order of their ids. The settings are never returned. Experimental, behind the `channel_plugins` feature gate.
+      parameters:
+        - $ref: '#/components/parameters/Channel'
+        - name: user
+          in: query
+          description: Only this user's accounts.
+          schema:
+            type: string
+        - name: limit
+          description: How many accounts per page, 1 to 100.
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of accounts.
+          content:
+            application/json:
+              example:
+                data:
+                - id: ana
+                  user: u_123
+                  key: '106540352242922'
+                  status: open
+                next_cursor: ''
+              schema:
+                type: object
+                required: [data, next_cursor]
+                properties:
+                  data:
+                    description: The accounts, in the order of their ids.
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChannelAccount'
+                  next_cursor:
+                    type: string
+                    description: Send it as `cursor` for the next page. Empty on the last page.
+        '404':
+          description: |-
+            `account_not_found`: No account with this id on this channel.
+            `channel_not_found`: No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [account_not_found, channel_not_found]
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/channels/{channel}/accounts/{account}:
+    put:
+      operationId: putChannelAccount
+      tags: [Channels]
+      summary: Connect an account of one of your users
+      description: |
+        The agent then answers the people who write to it. The provider must have `accounts: true`. The channel
+        checks the settings with the platform first; when they are refused, what was connected before stays.
+        The user is created when they are new.
+      parameters:
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/ChannelAccount'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user, settings]
+              properties:
+                user:
+                  type: string
+                  description: 'Your id for the user, 1 to 128 characters among letters, digits and `. _ : @ + -`.'
+                name:
+                  type: string
+                  maxLength: 200
+                  description: The user's name, kept in their profile.
+                email:
+                  type: string
+                  description: The user's email, kept in their profile.
+                settings:
+                  type: object
+                  description: The settings the channel keeps for each account. For WhatsApp, `phone_number_id` and `access_token`. For Telegram, `token`. They are stored encrypted.
+            example:
+              user: u_123
+              name: Ana Silva
+              settings:
+                phone_number_id: '106540352242922'
+                access_token: EAAG...
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              example:
+                id: ana
+                user: u_123
+                key: '106540352242922'
+                status: open
+              schema:
+                $ref: '#/components/schemas/ChannelAccount'
+        '404':
+          description: |-
+            `account_not_found`: No account with this id on this channel.
+            `channel_not_found`: No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [account_not_found, channel_not_found]
+        '409':
+          description: |-
+            `account_taken`: This number or bot is already connected under another id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [account_taken]
+        default:
+          $ref: '#/components/responses/Error'
+    get:
+      operationId: getChannelAccount
+      tags: [Channels]
+      summary: Read a connected account
+      parameters:
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/ChannelAccount'
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              example:
+                id: ana
+                user: u_123
+                key: '106540352242922'
+                status: open
+              schema:
+                $ref: '#/components/schemas/ChannelAccount'
+        '404':
+          description: |-
+            `account_not_found`: No account with this id on this channel.
+            `channel_not_found`: No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [account_not_found, channel_not_found]
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteChannelAccount
+      tags: [Channels]
+      summary: Disconnect an account
+      parameters:
+        - $ref: '#/components/parameters/Channel'
+        - $ref: '#/components/parameters/ChannelAccount'
+      responses:
+        '200':
+          description: Disconnected. Its settings, its links and its unsent messages are erased.
+          content:
+            application/json:
+              example:
+                deleted: true
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted:
+                    description: Always `true`.
+                    type: boolean
+                    enum: [true]
+        '404':
+          description: |-
+            `account_not_found`: No account with this id on this channel.
+            `channel_not_found`: No channel with this id acts for this project, or channel plugins are off on this runtime. A channel id is `<agent>.<provider>`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          x-error-codes: [account_not_found, channel_not_found]
+        default:
+          $ref: '#/components/responses/Error'
   /v1/channels/{channel}/link-codes:
     post:
       operationId: createChannelLinkCode
@@ -4950,6 +5179,7 @@ paths:
         to get it in the JSON body. Without either, the call returns at once with `status: running`.
       parameters:
         - $ref: '#/components/parameters/RuntimeUser'
+        - $ref: '#/components/parameters/RuntimeBilledUser'
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/TraceId'
       requestBody:

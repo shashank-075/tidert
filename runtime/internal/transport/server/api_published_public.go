@@ -80,7 +80,7 @@ func (d *Daemon) exchangeEndUserToken(ctx context.Context, raw string) (*apiKeyI
 	if owner == "" || owner == p.OwnerScope || len(apps) == 0 {
 		return nil, publicapi.ErrDisabled
 	}
-	return &apiKeyIdentity{Claims: &VerifierClaims{
+	claims := &VerifierClaims{
 		UserID:    publicapi.EndUserPrincipal(u),
 		Email:     u.Email,
 		Name:      u.Name,
@@ -89,7 +89,16 @@ func (d *Daemon) exchangeEndUserToken(ctx context.Context, raw string) (*apiKeyI
 			"token_use": "embed_user", "owner": owner, "project": p.ID,
 			"apps": apps, "connectors": publicapi.SettingsOf(p).Connectors,
 		},
-	}}, nil
+	}
+	if u.BilledTo != "" {
+		// Nobody pays for the messages of a user who is disabled or gone.
+		payer, err := st.EndUserByID(ctx, p.ID, u.BilledTo)
+		if err != nil {
+			return nil, err
+		}
+		claims.Billed = &billedUser{ID: publicapi.EndUserPrincipal(payer), Email: payer.Email, Name: payer.Name}
+	}
+	return &apiKeyIdentity{Claims: claims}, nil
 }
 
 func (d *Daemon) operatorOwner(ctx context.Context, apps []string) string {

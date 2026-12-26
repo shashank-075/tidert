@@ -49,7 +49,7 @@ func TestHandlingAMessageReadsNothingMoreThanItsClaim(t *testing.T) {
 	_ = db.Callback().Query().After("gorm:query").Register("n:q", note)
 	_ = db.Callback().Create().After("gorm:create").Register("n:c", note)
 	_ = db.Callback().Update().After("gorm:update").Register("n:u", note)
-	h := NewHost(store, channel.Catalog{Dirs: []string{root}}, NewDirectory(store), instant{}, Settings{Poll: time.Hour})
+	h := NewHost(store, channel.Catalog{Dirs: []string{root}}, NewDirectory(store), instant{}, Settings{Poll: time.Hour, Lease: time.Hour})
 	ctx, cancel := context.WithCancel(context.Background())
 	if err := h.Open(ctx, InstanceSpec{ID: "one", App: "a", Channel: "echo@1", Users: Users{Mode: UsersOpen}}, map[string]any{"api_base": platform.URL, "webhook_secret": "s"}); err != nil {
 		t.Fatal(err)

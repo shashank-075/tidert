@@ -21,11 +21,19 @@ const (
 type plugin struct {
 	mu       sync.RWMutex
 	accounts map[string]*account
+	// numbers finds an account of a provider that has many, by the number Meta names.
+	numbers map[number]*account
 }
+
+type number struct{ provider, phoneID string }
 
 // account is one business phone number.
 type account struct {
-	id          string
+	id string
+	// provider is empty for the only number of a provider.
+	provider string
+	// shared takes the webhook of all the numbers of the provider and has none itself.
+	shared      bool
 	phoneID     string
 	token       string
 	appSecret   string
@@ -55,7 +63,7 @@ func (p *plugin) Info() channel.Info {
 	}}
 }
 
-func (p *plugin) Open(_ context.Context, in channel.Instance, host channel.Host) error {
+func (p *plugin) Open(ctx context.Context, in channel.Instance, host channel.Host) error {
 	setting := func(name string) string {
 		v, ok := in.Config[name]
 		if !ok || v == nil {
@@ -64,11 +72,14 @@ func (p *plugin) Open(_ context.Context, in channel.Instance, host channel.Host)
 		return strings.TrimSpace(fmt.Sprint(v))
 	}
 	a := &account{
-		id: in.ID, phoneID: setting("phone_number_id"), host: host,
+		id: in.ID, provider: in.Provider, shared: in.Shared, phoneID: setting("phone_number_id"), host: host,
 		token: in.Secrets["access_token"], appSecret: in.Secrets["app_secret"], verifyToken: in.Secrets["verify_token"],
 		listButton: cut(cmp.Or(setting("list_button"), "Choose"), maxButtonTitle),
 	}
 	switch {
+	case a.shared && (a.appSecret == "" || a.verifyToken == ""):
+		return channel.Errorf(channel.CodeConfig, "app_secret and verify_token are required")
+	case a.shared:
 	case a.phoneID == "" || strings.Trim(a.phoneID, "0123456789") != "":
 		return channel.Errorf(channel.CodeConfig, "phone_number_id must be the number's id in Meta's API setup page: digits only, and not the phone number")
 	case a.token == "" || a.appSecret == "" || a.verifyToken == "":
@@ -84,16 +95,55 @@ func (p *plugin) Open(_ context.Context, in channel.Instance, host channel.Host)
 		return channel.Errorf(channel.CodeConfig, "api_version must be a version of Meta's Graph API, such as %s", defaultVersion)
 	}
 	a.api = base + "/" + a.version
+	if in.New {
+		if err := a.owned(ctx); err != nil {
+			return err
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	at := number{a.provider, a.phoneID}
+	if other := p.numbers[at]; a.provider != "" && other != nil && other.id != a.id {
+		return channel.Errorf(channel.CodeConfig, "this number is already connected")
+	}
+	p.forget(in.ID)
 	p.accounts[in.ID] = a
+	if a.provider != "" {
+		if p.numbers == nil {
+			p.numbers = map[number]*account{}
+		}
+		p.numbers[at] = a
+	}
 	return nil
+}
+
+// forget drops an account. p.mu is held.
+func (p *plugin) forget(id string) {
+	if a, ok := p.accounts[id]; ok {
+		if at := (number{a.provider, a.phoneID}); p.numbers[at] == a {
+			delete(p.numbers, at)
+		}
+		delete(p.accounts, id)
+	}
+}
+
+// at returns the account that serves a number: this one, or one of those that share its webhook. nil when there is none.
+func (p *plugin) at(a *account, phoneID string) *account {
+	if !a.shared {
+		if phoneID == a.phoneID {
+			return a
+		}
+		return nil
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.numbers[number{a.id, phoneID}]
 }
 
 func (p *plugin) Close(_ context.Context, id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	delete(p.accounts, id)
+	p.forget(id)
 	return nil
 }
 

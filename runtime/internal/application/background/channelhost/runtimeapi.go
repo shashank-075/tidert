@@ -306,6 +306,9 @@ func (a *API) do(ctx context.Context, method, instance string, person Person, pa
 	} else {
 		req.Header.Set("Authorization", "Bearer "+a.key(instance))
 		req.Header.Set(brand.UserHeader, person.UserID)
+		if person.BilledTo != "" {
+			req.Header.Set(brand.BilledUserHeader, person.BilledTo)
+		}
 	}
 	resp, err := a.http.Do(req)
 	if err != nil {

@@ -37,6 +37,10 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 		"POST " + instance + "/turns":                   s.askTurn,
 		"GET " + instance + "/messages":                 s.told,
 		"DELETE " + instance + "/link":                  s.deleteLink,
+		"GET " + instance + "/accounts":                 s.listAccounts,
+		"PUT " + instance + "/accounts/{account}":       s.setAccount,
+		"GET " + instance + "/accounts/{account}":       s.getAccount,
+		"DELETE " + instance + "/accounts/{account}":    s.removeAccount,
 		"DELETE /ops/projects/{project}/channels/users": s.forgetUser,
 	} {
 		m.Handle(pattern, withOpsAuth(s.cfg.OpsToken, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +48,12 @@ func (s *Service) channelRoutes(m *http.ServeMux) {
 			switch {
 			case errors.Is(err, channelhost.ErrNoLink), errors.Is(err, channelhost.ErrNoInstance), errors.Is(err, channelhost.ErrNoMessage):
 				http.Error(w, err.Error(), http.StatusNotFound)
+			case errors.Is(err, channelhost.ErrNoAccount), errors.Is(err, channelhost.ErrNoAccounts):
+				http.Error(w, err.Error(), http.StatusNotFound)
+			case errors.Is(err, channelhost.ErrAccountRefused), errors.Is(err, channelhost.ErrAccountName):
+				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			case errors.Is(err, cq.ErrAccountTaken):
+				http.Error(w, err.Error(), http.StatusConflict)
 			case errors.Is(err, channelhost.ErrSenderID):
 				http.Error(w, err.Error(), http.StatusBadRequest)
 			case errors.Is(err, channelhost.ErrFileRefused), errors.Is(err, channelhost.ErrTemplateRefused), errors.Is(err, channelhost.ErrContextTooLarge):
@@ -141,6 +151,44 @@ func (s *Service) deleteLink(r *http.Request) (any, error) {
 
 func (s *Service) forgetUser(r *http.Request) (any, error) {
 	return map[string]any{"deleted": true}, s.plugins.ForgetUser(r.Context(), r.PathValue("project"), r.URL.Query().Get("user"))
+}
+
+func (s *Service) setAccount(r *http.Request) (any, error) {
+	var in struct {
+		User     string         `json:"user"`
+		Settings map[string]any `json:"settings"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	// A platform's id is longer than what a float holds exactly.
+	dec.UseNumber()
+	if err := dec.Decode(&in); err != nil {
+		return nil, err
+	}
+	return s.plugins.SetAccount(r.Context(), r.PathValue("project"), r.PathValue("instance"), r.PathValue("account"), in.User, in.Settings)
+}
+
+func (s *Service) getAccount(r *http.Request) (any, error) {
+	return s.plugins.Account(r.Context(), r.PathValue("project"), r.PathValue("instance"), r.PathValue("account"))
+}
+
+func (s *Service) removeAccount(r *http.Request) (any, error) {
+	return map[string]any{"deleted": true}, s.plugins.RemoveAccount(r.Context(), r.PathValue("project"), r.PathValue("instance"), r.PathValue("account"))
+}
+
+func (s *Service) listAccounts(r *http.Request) (any, error) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	limit = min(max(limit, 1), 100)
+	data, err := s.plugins.Accounts(r.Context(), r.PathValue("project"), r.PathValue("instance"), q.Get("user"), q.Get("cursor"), limit+1)
+	if err != nil {
+		return nil, err
+	}
+	next := ""
+	if len(data) > limit {
+		data = data[:limit]
+		next = data[limit-1].Name
+	}
+	return map[string]any{"data": data, "next_cursor": next}, nil
 }
 
 type toldMessage struct {

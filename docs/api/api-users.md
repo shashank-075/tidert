@@ -11,6 +11,17 @@ email address). Administration endpoints take the user ID in the URL path,
 require a project secret key (`sk_...`), and never use the `Runtime-User`
 header.
 
+## Count one user's usage as another's
+
+Some requests act for a person who is not your customer, such as a stranger who
+writes to your customer's WhatsApp number. Name that person in `Runtime-User` and
+your customer in `Runtime-Billed-User`. The gateway then files the model calls
+under your customer, with their name and email. The person keeps their own
+conversations and gets no access to your customer's data. Both must be users of
+the same project, and the setting stays until a request names another user.
+
+[Channels with accounts](../howtos/connect-a-channel.md) do this by themselves.
+
 ## Users
 
 | Endpoint | Purpose |

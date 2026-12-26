@@ -22,7 +22,18 @@ type Manifest struct {
 	Description string         `yaml:"description"`
 	Command     []string       `yaml:"command"`
 	Config      map[string]any `yaml:"config"`
+	Accounts    *Accounts      `yaml:"accounts"`
 	Dir         string         `yaml:"-"`
+}
+
+// Accounts says what each account of a provider with many of them has of its own. The other settings are the provider's.
+type Accounts struct {
+	// Key is the setting that names the account on the platform: two accounts never share its value.
+	Key      string   `yaml:"key"`
+	Settings []string `yaml:"settings"`
+	// SharedWebhook says that the platform posts for all the accounts to the provider's address, which the plugin serves
+	// as an instance of its own. Otherwise each account has its address.
+	SharedWebhook bool `yaml:"shared_webhook"`
 }
 
 var (
@@ -53,18 +64,46 @@ func LoadManifest(dir string) (Manifest, error) {
 	if _, err := ParseVersion(m.Protocol); err != nil {
 		return m, fmt.Errorf("%s: %w", path, err)
 	}
+	if a := m.Accounts; a != nil && (a.Key == "" || !slices.Contains(a.Settings, a.Key)) {
+		return m, fmt.Errorf("%s: accounts.key must be one of accounts.settings", path)
+	}
 	return m, nil
 }
 
 // SplitConfig checks an instance's settings against the manifest's schema and puts the secret ones apart.
 func (m Manifest) SplitConfig(values map[string]any) (config map[string]any, secrets map[string]string, err error) {
+	return m.split(values, nil)
+}
+
+// Secret says whether a setting is one.
+func (m Manifest) Secret(name string) bool {
+	properties, _ := m.Config["properties"].(map[string]any)
+	property, _ := properties[name].(map[string]any)
+	secret, _ := property["secret"].(bool)
+	return secret
+}
+
+// SplitShared does the same for the settings that the accounts of a provider share.
+func (m Manifest) SplitShared(values map[string]any) (config map[string]any, secrets map[string]string, err error) {
+	if m.Accounts == nil {
+		return nil, nil, Errorf(CodeConfig, "channel %s has one account for each provider: remove accounts", m.Name)
+	}
+	for _, name := range m.Accounts.Settings {
+		if _, ok := values[name]; ok {
+			return nil, nil, Errorf(CodeConfig, "%s is a setting of each account, not of the provider", name)
+		}
+	}
+	return m.split(values, m.Accounts.Settings)
+}
+
+func (m Manifest) split(values map[string]any, left []string) (config map[string]any, secrets map[string]string, err error) {
 	properties, _ := m.Config["properties"].(map[string]any)
 	required, _ := m.Config["required"].([]any)
 
 	var missing []string
 	for _, r := range required {
 		name, _ := r.(string)
-		if v, ok := values[name]; !ok || v == nil || v == "" {
+		if v, ok := values[name]; (!ok || v == nil || v == "") && !slices.Contains(left, name) {
 			missing = append(missing, name)
 		}
 	}

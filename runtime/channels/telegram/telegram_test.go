@@ -147,6 +147,48 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("never happened: %s", what)
 }
 
+func TestManyBotsAreServedEachWithItsOwnToken(t *testing.T) {
+	t.Parallel()
+	f, h := fakeTelegram(t, nil), &host{}
+	p := &plugin{bots: map[string]*bot{}}
+	connect := func(id, token string) {
+		t.Helper()
+		in := channel.Instance{ID: "app.tg/" + id, Provider: "app.tg", WebhookURL: "https://agents.example.com/channels/app.tg/accounts/" + id,
+			Config: map[string]any{"api_base": f.URL}, Secrets: map[string]string{"token": token}}
+		if err := p.Open(t.Context(), in, h); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = p.Close(context.Background(), in.ID) })
+	}
+	connect("ana", "1:ana")
+	connect("ben", "2:ben")
+	status := func(id, secret string) int {
+		t.Helper()
+		got, err := p.Webhook(t.Context(), channel.WebhookRequest{Instance: "app.tg/" + id, Method: http.MethodPost, Body: []byte(`{"update_id":1}`),
+			Headers: map[string][]string{"X-Telegram-Bot-Api-Secret-Token": {secret}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Status
+	}
+	ana, ben := p.bots["app.tg/ana"].secret, p.bots["app.tg/ben"].secret
+	if ana == ben || status("ana", ana) != http.StatusOK || status("ben", ben) != http.StatusOK {
+		t.Fatal("a bot does not take its own messages")
+	}
+	if got := status("ana", ben); got == http.StatusOK {
+		t.Fatalf("a bot takes what another's secret signs: %d", got)
+	}
+	if len(f.seen("/bot1:ana/setWebhook")) != 1 || len(f.seen("/bot2:ben/setWebhook")) != 1 {
+		t.Fatalf("each bot tells Telegram its own address with its own token: %+v", f.calls)
+	}
+	if err := p.Close(t.Context(), "app.tg/ana"); err != nil {
+		t.Fatal(err)
+	}
+	if status("ben", ben) != http.StatusOK {
+		t.Fatal("a bot stopped when another was removed")
+	}
+}
+
 func TestEveryKindOfMessageIsRead(t *testing.T) {
 	t.Parallel()
 	p := open(t, fakeTelegram(t, nil))
