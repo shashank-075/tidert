@@ -263,3 +263,59 @@ func TestAnInstanceThatIsNotOpenHereIsLeftToTheOthers(t *testing.T) {
 		t.Fatalf("%+v", items)
 	}
 }
+
+func TestAProviderIsClaimedWithAllItsAccounts(t *testing.T) {
+	t.Parallel()
+	q, ctx := newStore(t), context.Background()
+	at := func(instance string) cq.NewItem {
+		return cq.NewItem{Direction: cq.Inbound, Instance: instance, Chat: "c", Key: "k", Payload: []byte("{}")}
+	}
+	if n, err := q.Add(ctx, at("app.inbox/ana"), at("app.inbox/ben"), at("app.inboxes/eve"), at("app.other")); n != 4 || err != nil {
+		t.Fatal(n, err)
+	}
+	items, err := q.Claim(ctx, cq.Inbound, []string{"app.inbox"}, 10, time.Minute)
+	if err != nil || len(items) != 2 || items[0].Instance != "app.inbox/ana" || items[1].Instance != "app.inbox/ben" {
+		t.Fatalf("%+v, %v", items, err)
+	}
+}
+
+func TestAMessageStoredBeforeTheUpdateIsStillClaimed(t *testing.T) {
+	t.Parallel()
+	q, ctx := newStore(t), context.Background()
+	if _, err := q.Add(ctx, in("a", "a1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.db.Exec("UPDATE channel_items SET provider = ''").Error; err != nil {
+		t.Fatal(err)
+	}
+	if items := claim(t, q, cq.Inbound, time.Minute); len(items) != 1 {
+		t.Fatalf("%+v", items)
+	}
+}
+
+func TestAnItemGivenBackKeepsItsAttempts(t *testing.T) {
+	t.Parallel()
+	q, ctx := newStore(t), context.Background()
+	if _, err := q.Add(ctx, in("a", "a1")); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		items := claim(t, q, cq.Inbound, time.Minute)
+		if len(items) != 1 || items[0].Attempts != 1 {
+			t.Fatalf("%+v", items)
+		}
+		if err := q.Release(ctx, items[0], 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	item := claim(t, q, cq.Inbound, time.Minute)[0]
+	if err := q.Release(ctx, item, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if items := claim(t, q, cq.Inbound, time.Minute); len(items) != 0 {
+		t.Fatalf("claimed before its time: %+v", items)
+	}
+	if err := q.Release(ctx, item, 0); !errors.Is(err, cq.ErrLeaseLost) {
+		t.Fatal(err)
+	}
+}

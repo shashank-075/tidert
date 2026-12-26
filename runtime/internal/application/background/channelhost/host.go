@@ -232,6 +232,7 @@ type Host struct {
 
 	mu        sync.RWMutex
 	instances map[string]InstanceSpec
+	providers map[string]openCount
 	plugins   map[string]*Supervisor
 
 	atWork sync.Map // claim (id, token) → *work
@@ -250,7 +251,7 @@ type work struct {
 
 func NewHost(queue cq.Store, catalog channel.Catalog, people People, runtime Runtime, set Settings) *Host {
 	return &Host{queue: queue, catalog: catalog, people: people, runtime: runtime, set: set.withDefaults(),
-		instances: map[string]InstanceSpec{}, plugins: map[string]*Supervisor{}, wake: map[cq.Direction]chan struct{}{cq.Inbound: make(chan struct{}, 1), cq.Outbound: make(chan struct{}, 1), cq.Event: make(chan struct{}, 1)}}
+		instances: map[string]InstanceSpec{}, providers: map[string]openCount{}, plugins: map[string]*Supervisor{}, wake: map[cq.Direction]chan struct{}{cq.Inbound: make(chan struct{}, 1), cq.Outbound: make(chan struct{}, 1), cq.Event: make(chan struct{}, 1)}}
 }
 
 // Open starts serving an instance. Its values are the app's settings, checked against the plugin's manifest.
@@ -286,12 +287,12 @@ func (h *Host) Open(ctx context.Context, spec InstanceSpec, values map[string]an
 	}
 	h.mu.Lock()
 	// Known before it opens: a polling plugin may hand over events at once.
-	h.instances[spec.ID] = spec
+	h.setInstance(spec.ID, &spec)
 	h.mu.Unlock()
 	if err := plugin.Open(ctx, spec.Instance); err != nil {
 		if !channel.IsRetryable(err) {
 			h.mu.Lock()
-			delete(h.instances, spec.ID)
+			h.setInstance(spec.ID, nil)
 			h.mu.Unlock()
 		}
 		return fmt.Errorf("channel instance %s: %w", spec.ID, err)
@@ -305,23 +306,52 @@ func (h *Host) CloseInstance(ctx context.Context, id string) error {
 		return nil
 	}
 	h.mu.Lock()
-	delete(h.instances, spec.ID)
+	h.setInstance(spec.ID, nil)
 	h.mu.Unlock()
 	return plugin.CloseInstance(ctx, id)
 }
 
-// open lists the instances that have items of a direction.
+// open lists the providers that have items of a direction.
 func (h *Host) open(direction cq.Direction) []string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	var out []string
-	for id, spec := range h.instances {
-		if direction != cq.Event || spec.Events.URL != "" {
-			out = append(out, id)
+	for provider, open := range h.providers {
+		if direction != cq.Event || open.events > 0 {
+			out = append(out, provider)
 		}
 	}
 	slices.Sort(out)
 	return out
+}
+
+// setInstance records an instance, or forgets it when spec is nil. h.mu is held.
+func (h *Host) setInstance(id string, spec *InstanceSpec) {
+	provider := cq.Provider(id)
+	n := h.providers[provider]
+	if was, ok := h.instances[id]; ok {
+		n.add(was, -1)
+		delete(h.instances, id)
+	}
+	if spec != nil {
+		n.add(*spec, 1)
+		h.instances[id] = *spec
+	}
+	if n.all == 0 {
+		delete(h.providers, provider)
+		return
+	}
+	h.providers[provider] = n
+}
+
+// openCount is how many instances of a provider are open, and how many of them tell the app what happens.
+type openCount struct{ all, events int }
+
+func (c *openCount) add(spec InstanceSpec, by int) {
+	c.all += by
+	if spec.Events.URL != "" {
+		c.events += by
+	}
 }
 
 func (h *Host) instance(id string) (InstanceSpec, *Supervisor, bool) {
@@ -577,9 +607,18 @@ func (h *Host) purge(ctx context.Context) {
 	}
 }
 
+// notOpenDelay is when a message of an account that is not open here is looked at again, here or by another worker.
+const notOpenDelay = time.Second
+
 func (h *Host) handle(ctx context.Context, it cq.Item) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if _, _, ok := h.instance(it.Instance); !ok {
+		if err := h.queue.Release(ctx, it, notOpenDelay); err != nil {
+			h.set.Plugin.Log.Warn("channel: message not given back", "item", it.ID, "err", err.Error())
+		}
+		return
+	}
 	key := claimKey{it.ID, it.ClaimToken}
 	h.atWork.Store(key, &work{item: it, stop: cancel})
 	defer h.atWork.Delete(key)

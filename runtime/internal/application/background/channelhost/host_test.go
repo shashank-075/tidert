@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -317,5 +318,51 @@ func TestAMessageThatKeepsKillingItsWorkerIsGivenUp(t *testing.T) {
 	w.host.handle(context.Background(), cq.Item{ID: 1, Direction: cq.Inbound, Instance: "support", Chat: "sam", Payload: payload, Attempts: 4})
 	if len(w.runtime.turns) != 0 {
 		t.Fatal("the message ran a fourth time")
+	}
+}
+
+// A message is neither lost nor charged an attempt while its account is closed, and the other accounts go on.
+func TestAMessageWaitsForItsAccountToOpen(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, func(turn Turn) (string, error) { return turn.Instance + " heard " + turn.Text, nil })
+	ctx := context.Background()
+	spec, _, _ := w.host.instance("support")
+	open := func(id string) {
+		t.Helper()
+		in := spec
+		in.ID = id
+		if err := w.host.Open(ctx, in, map[string]any{"api_base": spec.Instance.Config["api_base"], "webhook_secret": "s"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := func(instance, id string) {
+		t.Helper()
+		if err := w.host.store(ctx, instance, []channel.Event{{ID: id, Type: channel.EventMessage, Sender: channel.Party{ID: "sam"}, Chat: channel.Chat{ID: "sam", Kind: channel.ChatPrivate}, Parts: []channel.Part{{Type: channel.PartText, Text: id}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open("inbox/ana")
+	store("inbox/ben", "early")
+	store("inbox/ana", "now")
+	if got := w.receive(t); got != "sam: inbox/ana heard now" {
+		t.Fatal(got)
+	}
+	// More looks than MaxAttempts allows.
+	time.Sleep(5 * notOpenDelay)
+	open("inbox/ben")
+	if got := w.receive(t); got != "sam: inbox/ben heard early" {
+		t.Fatal(got)
+	}
+	if err := w.host.CloseInstance(ctx, "inbox/ana"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.host.open(cq.Inbound); !slices.Equal(got, []string{"inbox", "support"}) {
+		t.Fatalf("open after one account closed: %v", got)
+	}
+	if err := w.host.CloseInstance(ctx, "inbox/ben"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.host.open(cq.Inbound); !slices.Equal(got, []string{"support"}) {
+		t.Fatalf("open after both closed: %v", got)
 	}
 }
