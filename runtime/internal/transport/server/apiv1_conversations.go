@@ -494,6 +494,25 @@ func (d *Daemon) v1GivenFiles(sid string, after uint64) []sessionstore.BlobRef {
 	return out
 }
 
+// v1EndedByTool says that a tool ended the turn: nothing was written after its result.
+func (d *Daemon) v1EndedByTool(sid string, after uint64, replies []v1Message) bool {
+	if n := len(replies); n > 0 {
+		after = max(after, replies[n-1].Seq)
+	}
+	st, err := d.sessionStore.State(sid)
+	if err != nil || st == nil {
+		return false
+	}
+	st.RLock()
+	defer st.RUnlock()
+	for _, c := range st.ToolCalls {
+		if c.EndsTurn && c.CompletedSeq > after {
+			return true
+		}
+	}
+	return false
+}
+
 // v1TurnCalls lists the calls made or ended after seq, in order, without their results. Nothing when the app hides its work.
 func (d *Daemon) v1TurnCalls(sid string, after uint64, running bool) []map[string]any {
 	st, err := d.sessionStore.State(sid)
@@ -571,7 +590,8 @@ func (d *Daemon) v1Await(r *http.Request, sid string, seq uint64, clientID strin
 			replies = nil
 			running = running || queued
 		}
-		settled := !running && (len(replies) > 0 || time.Since(started) > 3*time.Second)
+		byTool := !running && (seq > 0 || clientID == "") && d.v1EndedByTool(sid, seq, replies)
+		settled := !running && (len(replies) > 0 || byTool || time.Since(started) > 3*time.Second)
 		waitedFor := v1WaitedFor(pending, seq)
 		if len(waitedFor) > 0 || settled || time.Now().After(deadline) || r.Context().Err() != nil {
 			out := map[string]any{"status": v1Status(running, waitedFor), "replies": nonNil(replies), "pending_approvals": nonNil(pending)}
@@ -589,6 +609,9 @@ func (d *Daemon) v1Await(r *http.Request, sid string, seq uint64, clientID strin
 			}
 			if n := len(replies); n > 0 {
 				out["reply"] = replies[n-1].Content
+			}
+			if byTool {
+				out["ended_by_tool"] = true
 			}
 			return out
 		}

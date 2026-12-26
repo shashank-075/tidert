@@ -1162,6 +1162,37 @@ func (e *Engine) runPhases(
 	promoted := 0 // tools found by search this turn and now offered directly (promoteFound)
 	var idle idleSearches
 	maxIdle := schema.MaxIdleSearchesOf(appRuntime(app), agent)
+	// heldOpen says whether a stop hook keeps a turn that is about to end.
+	heldOpen := func(content string) bool {
+		if stopVetoes >= maxStopHold {
+			e.Logger.Warn("runtime: stop-veto cap reached; ending turn",
+				slog.String("session_id", in.SessionID),
+				slog.Int("cap", maxStopHold))
+			return false
+		}
+		stopRes := e.fireHook(ctx, in.AppID, agent, schema.HookEventStop,
+			withTurnState(hooks.Payload{
+				AppID: in.AppID, SessionID: in.SessionID, UserID: in.UserID, TurnID: tr.ID,
+			}, e.computeHookMetrics(snap, agent, content, toolCallsUsed)))
+		if stopRes.Gate == nil || stopRes.Gate.Allow {
+			return false
+		}
+		stopVetoes++
+		if len(stopRes.Injects) > 0 {
+			e.applyInjections(ctx, in, tr, stopRes.Injects)
+		} else if r := strings.TrimSpace(stopRes.Gate.Reason); r != "" {
+			e.injectSystemDirective(ctx, in, tr.ID,
+				wrapRuntimeDirective("stop", "critical", r),
+				DirectiveHookInject, map[string]any{"hook": "stop"}, nil)
+		}
+		if st, sErr := e.Sessions.State(in.SessionID); sErr == nil && st != nil {
+			snap = st.Snapshot()
+		}
+		e.Logger.Info("runtime: stop hook held the turn open",
+			slog.String("session_id", in.SessionID),
+			slog.Int("veto", stopVetoes))
+		return true
+	}
 	for iter := 0; iter < maxIter; iter++ {
 		if err := ctx.Err(); err != nil {
 			return nil, hooks.Payload{}, fmt.Errorf("runtime: turn cancelled at iter %d: %w", iter, err)
@@ -1394,32 +1425,8 @@ func (e *Engine) runPhases(
 		}
 
 		if len(resp.ToolCalls) == 0 {
-			if stopVetoes < maxStopHold {
-				stopRes := e.fireHook(ctx, in.AppID, agent, schema.HookEventStop,
-					withTurnState(hooks.Payload{
-						AppID: in.AppID, SessionID: in.SessionID, UserID: in.UserID, TurnID: tr.ID,
-					}, e.computeHookMetrics(snap, agent, resp.Content, toolCallsUsed)))
-				if stopRes.Gate != nil && !stopRes.Gate.Allow {
-					stopVetoes++
-					if len(stopRes.Injects) > 0 {
-						e.applyInjections(ctx, in, tr, stopRes.Injects)
-					} else if r := strings.TrimSpace(stopRes.Gate.Reason); r != "" {
-						e.injectSystemDirective(ctx, in, tr.ID,
-							wrapRuntimeDirective("stop", "critical", r),
-							DirectiveHookInject, map[string]any{"hook": "stop"}, nil)
-					}
-					if st, sErr := e.Sessions.State(in.SessionID); sErr == nil && st != nil {
-						snap = st.Snapshot()
-					}
-					e.Logger.Info("runtime: stop hook held the turn open",
-						slog.String("session_id", in.SessionID),
-						slog.Int("veto", stopVetoes))
-					continue
-				}
-			} else {
-				e.Logger.Warn("runtime: stop-veto cap reached; ending turn",
-					slog.String("session_id", in.SessionID),
-					slog.Int("cap", maxStopHold))
+			if heldOpen(resp.Content) {
+				continue
 			}
 			finalAnswer = true
 			break
@@ -1452,6 +1459,11 @@ func (e *Engine) runPhases(
 
 		if st, sErr := e.Sessions.State(in.SessionID); sErr == nil && st != nil {
 			snap = st.Snapshot()
+		}
+
+		if toolEndsTurn(outcomes) && !heldOpen(resp.Content) {
+			finalAnswer = true
+			break
 		}
 
 		// Mid-turn mode switch: the agent may have called change_mode during the

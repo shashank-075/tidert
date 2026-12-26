@@ -137,10 +137,11 @@ func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path s
 			Replies []struct {
 				Content string `json:"content"`
 			} `json:"replies"`
-			Files   []Attachment `json:"files"`
-			Tools   []ToolCall   `json:"tool_calls"`
-			Pending []apiAsk     `json:"pending_approvals"`
-			Error   struct {
+			EndedByTool bool         `json:"ended_by_tool"`
+			Files       []Attachment `json:"files"`
+			Tools       []ToolCall   `json:"tool_calls"`
+			Pending     []apiAsk     `json:"pending_approvals"`
+			Error       struct {
 				Code    string `json:"code"`
 				Message string `json:"message"`
 			} `json:"error"`
@@ -163,6 +164,10 @@ func (a *API) follow(ctx context.Context, turn Turn, body map[string]any, path s
 			if text := strings.TrimSpace(r.Content); text != "" {
 				said = append(said, text)
 			}
+		}
+		if turn.LastOnly && out.EndedByTool {
+			// The agent gave no answer: it only spoke between its tool calls.
+			said = nil
 		}
 		if turn.LastOnly && len(said) > 1 {
 			said = said[len(said)-1:]

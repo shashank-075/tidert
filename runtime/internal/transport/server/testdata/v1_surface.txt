@@ -278,6 +278,7 @@ field ConversationCreated.child_approvals
 field ConversationCreated.context_window
 field ConversationCreated.conversation
 field ConversationCreated.created_at
+field ConversationCreated.ended_by_tool
 field ConversationCreated.error
 field ConversationCreated.files
 field ConversationCreated.git
@@ -328,6 +329,7 @@ field ConversationTurn.child_approvals
 field ConversationTurn.context_window
 field ConversationTurn.conversation
 field ConversationTurn.created_at
+field ConversationTurn.ended_by_tool
 field ConversationTurn.error
 field ConversationTurn.files
 field ConversationTurn.git
@@ -815,6 +817,7 @@ field ToolResultEvent.tool
 field ToolScreen.result
 field ToolScreen.uri
 field Turn.conversation
+field Turn.ended_by_tool
 field Turn.error
 field Turn.files
 field Turn.message

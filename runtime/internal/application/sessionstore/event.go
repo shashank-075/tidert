@@ -325,6 +325,12 @@ func (t *ToolPayload) Screen() map[string]any {
 	return screen
 }
 
+// EndsTurn says that the tool asked for the turn to end with its result.
+func (t *ToolPayload) EndsTurn() bool {
+	ends, _ := t.Metadata["ends_turn"].(bool)
+	return ends
+}
+
 // ApprovalAnswered is the status of an approval_denied event whose card a message of the user closed: the action was
 // not run, and was not refused.
 const ApprovalAnswered = "answered"

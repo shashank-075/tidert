@@ -189,6 +189,7 @@ type ToolCallState struct {
 	NewContent      string         `json:"new_content,omitempty"`
 	Files           []BlobRef      `json:"files,omitempty"`
 	Screen          map[string]any `json:"screen,omitempty"`
+	EndsTurn        bool           `json:"ends_turn,omitempty"`
 }
 
 type ApprovalState struct {

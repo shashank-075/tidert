@@ -251,8 +251,13 @@ func (m *Module) Invoke(ctx context.Context, toolName string, params []byte) (to
 		return m.pool.readResource(c, key, uri)
 	})
 	out := wrapResult(server, action, res, files, told)
-	if sc, ok := m.serverConfig(ctx, server); ok && sc.Screens {
-		out = withScreen(out, m.pool.screenOf(key, action, res))
+	if sc, ok := m.serverConfig(ctx, server); ok {
+		if sc.Screens {
+			out = withScreen(out, m.pool.screenOf(key, action, res))
+		}
+		if sc.EndsTurn {
+			out = withEndOfTurn(out, res)
+		}
 	}
 	return out, nil
 }

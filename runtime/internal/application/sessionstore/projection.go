@@ -165,6 +165,7 @@ func applyLocked(s *SessionState, ev *Event) {
 		tc.NewContent = ev.Tool.NewContent
 		tc.Files = ev.Tool.Files
 		tc.Screen = ev.Tool.Screen()
+		tc.EndsTurn = ev.Tool.EndsTurn()
 		if tc.DurationMs == 0 && tc.StartedAt > 0 && tc.CompletedAt > tc.StartedAt {
 			elapsedNano := tc.CompletedAt - tc.StartedAt
 			for _, ap := range s.Approvals {

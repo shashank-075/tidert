@@ -178,6 +178,19 @@ With `forward_context: true`, each call carries this in `_meta`:
 
 This is information, not proof. Decide what a user may do from the token.
 
+### Let a tool end the turn
+
+After each tool, the agent reads the result and goes on. Some tools leave nothing to add: "nothing to report" in a routine,
+or a form that your page has just opened. Set `ends_turn: true` on the server, and answer with this `_meta`:
+
+```json
+{ "content": [{ "type": "text", "text": "Nothing was sent." }], "_meta": { "ends_turn": true } }
+```
+
+The agent is not called again, so it writes nothing more and you do not pay for that call. It goes on all the same if a
+tool called at the same time has failed. The API answers `ended_by_tool: true`. On a channel with
+`conversation.answers: last`, nothing is sent.
+
 ## 7. Put the conversation in your page
 
 A working chat handles

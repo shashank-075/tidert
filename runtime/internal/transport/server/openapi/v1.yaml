@@ -605,6 +605,9 @@ components:
         reply:
           type: string
           description: The agent's last answer in this turn.
+        ended_by_tool:
+          type: boolean
+          description: '`true` when a tool ended the turn. The agent wrote nothing after it: `reply` is what it said before, if anything.'
         replies:
           type: array
           description: Every answer the agent wrote in this turn, in order.

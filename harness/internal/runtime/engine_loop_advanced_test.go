@@ -301,6 +301,39 @@ func TestAdvanced_LLMSeesAllPriorToolResults(t *testing.T) {
 	}
 }
 
+func TestAdvanced_AToolCanEndTheTurn(t *testing.T) {
+	ends := runtimepkg.ToolOutcome{Status: "completed", Metadata: map[string]any{"ends_turn": true}}
+	for name, c := range map[string]struct {
+		beside runtimepkg.ToolOutcome
+		calls  int
+	}{
+		"the agent is not called again":             {runtimepkg.ToolOutcome{Status: "completed"}, 1},
+		"unless a tool called beside it has failed": {runtimepkg.ToolOutcome{Status: "errored", Error: "down"}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sess := newProjectingSessions("sess-1")
+			lc := &stubLLM{responses: []*llm.ChatResponse{
+				{ToolCalls: []llm.ChatToolCall{{ID: "c1", Name: "look"}, {ID: "c2", Name: "no_reply"}}},
+				{Content: "Nothing to say."},
+			}}
+			e := newEngine(t, &stubApps{app: okApp(t, "", "", schema.Brain{Provider: "openai", Model: "gpt-4o-mini"})}, sess, lc)
+			e.Dispatcher = outcomesByName{"look": c.beside, "no_reply": ends}
+			if _, err := e.Run(context.Background(), runtimepkg.TurnInput{AppID: "app-1", SessionID: "sess-1", UserID: "u"}); err != nil {
+				t.Fatal(err)
+			}
+			if len(lc.allGots) != c.calls {
+				t.Fatalf("the model was called %d times, want %d", len(lc.allGots), c.calls)
+			}
+		})
+	}
+}
+
+type outcomesByName map[string]runtimepkg.ToolOutcome
+
+func (o outcomesByName) Dispatch(_ context.Context, call runtimepkg.ToolInvocation) runtimepkg.ToolOutcome {
+	return o[call.Name]
+}
+
 func TestAdvanced_DispatcherCarriesAppAndUser(t *testing.T) {
 	const N = 30
 	apps := &stubApps{app: okApp(t, "", "", schema.Brain{Provider: "openai", Model: "gpt-4o-mini"})}

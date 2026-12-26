@@ -37,6 +37,7 @@ type MCPServerConfig struct {
 	ForwardContext bool              `yaml:"forward_context,omitempty" json:"forward_context,omitempty"`
 	ApprovalCard   bool              `yaml:"approval_card,omitempty" json:"approval_card,omitempty"`
 	Screens        bool              `yaml:"screens,omitempty" json:"screens,omitempty"`
+	EndsTurn       bool              `yaml:"ends_turn,omitempty" json:"ends_turn,omitempty"`
 	Extra          map[string]any    `yaml:",inline" json:"-"`
 }
 

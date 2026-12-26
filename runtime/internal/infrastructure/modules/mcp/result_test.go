@@ -118,6 +118,25 @@ func TestResult_AFailureIsNotCalledOK(t *testing.T) {
 	}
 }
 
+func TestResult_OnlyAToolThatWorkedEndsTheTurn(t *testing.T) {
+	for name, c := range map[string]struct {
+		meta   mcpsdk.Meta
+		failed bool
+		ends   bool
+	}{
+		"it says so":           {meta: mcpsdk.Meta{"ends_turn": true}, ends: true},
+		"it says nothing":      {},
+		"it says the contrary": {meta: mcpsdk.Meta{"ends_turn": false}},
+		"it failed":            {meta: mcpsdk.Meta{"ends_turn": true}, failed: true},
+	} {
+		res := &mcpsdk.CallToolResult{Meta: c.meta, IsError: c.failed, Content: texts("Done.")}
+		out := withEndOfTurn(wrapResult("shop", "close", res, nil, nil), res)
+		if ends, _ := out.Metadata["ends_turn"].(bool); ends != c.ends {
+			t.Errorf("%s: ends the turn: %v", name, ends)
+		}
+	}
+}
+
 func TestResult_TwoTextsAreNotGluedTogether(t *testing.T) {
 	if got := splitContent(texts("12", "34")).text; got != "12\n34" {
 		t.Fatalf("%q", got)

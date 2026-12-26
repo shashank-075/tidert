@@ -74,6 +74,47 @@ func TestV1Conversations_AnAgentThatFailsIsReportedAsFailedNotCompleted(t *testi
 	}
 }
 
+func TestV1Conversations_ATurnEndedByAToolSaysSo(t *testing.T) {
+	_, bus, _, _, cleanup := setupBridge(t)
+	defer cleanup()
+	d := signingTestDaemon()
+	d.sessionStore = bus
+	d.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	for name, c := range map[string]struct {
+		ends  bool
+		after string
+		want  any
+	}{
+		"ended by the tool":           {ends: true, want: true},
+		"the agent wrote after it":    {ends: true, after: "Done."},
+		"a tool that does not end it": {after: "Done."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sid := "conv-ends-" + strings.ReplaceAll(name, " ", "-")
+			appendEv := func(ev sessionstore.Event) uint64 {
+				ev.SessionID, ev.AppID, ev.UserID = sid, "support", "ada"
+				seq, err := bus.AppendDurable(context.Background(), ev)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return seq
+			}
+			appendEv(sessionstore.Event{Type: sessionstore.EventSessionStarted, Meta: &sessionstore.MetaPayload{Workdir: t.TempDir()}})
+			asked := appendEv(sessionstore.Event{Type: sessionstore.EventUserMessage, Message: &sessionstore.MessagePayload{Role: "user", Content: "anything new?"}})
+			appendEv(sessionstore.Event{Type: sessionstore.EventAssistantMessage, Message: &sessionstore.MessagePayload{Role: "assistant", Content: "Let me look."}})
+			appendEv(sessionstore.Event{Type: sessionstore.EventToolCall, Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "shop.no_reply"}})
+			appendEv(sessionstore.Event{Type: sessionstore.EventToolResult, Tool: &sessionstore.ToolPayload{CallID: "c1", Name: "shop.no_reply", Status: "completed", Metadata: map[string]any{"ends_turn": c.ends}}})
+			if c.after != "" {
+				appendEv(sessionstore.Event{Type: sessionstore.EventAssistantMessage, Message: &sessionstore.MessagePayload{Role: "assistant", Content: c.after}})
+			}
+			out := d.v1Await(httptest.NewRequest("GET", "/", nil), sid, asked, "", 10)
+			if out["status"] != "completed" || out["ended_by_tool"] != c.want {
+				t.Fatalf("%v", out)
+			}
+		})
+	}
+}
+
 func TestV1Files_DiffAndReviewApproveAndRejectAllOrSelected(t *testing.T) {
 	x := newV1Harness(t)
 	_, bus, _, paths, cleanup := setupBridge(t)

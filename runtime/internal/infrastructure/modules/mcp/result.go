@@ -12,6 +12,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/tidert/tidert/runtime/internal/domain/tool"
+	"github.com/tidert/tidert/runtime/pkg/module"
 )
 
 const (
@@ -75,6 +76,18 @@ func wrapResult(serverID, toolName string, res *mcpsdk.CallToolResult, files []t
 		return tool.Result{Success: false, Error: errMsg, Data: data, OutputParts: withText(data, media)}
 	}
 	return tool.Result{Success: true, Data: data, Files: files, OutputParts: withText(data, media)}
+}
+
+// withEndOfTurn passes on that the tool ends the turn. A failure never does: the agent has to deal with it.
+func withEndOfTurn(out tool.Result, res *mcpsdk.CallToolResult) tool.Result {
+	if ends, _ := res.Meta[module.EndsTurn].(bool); !ends || !out.Success {
+		return out
+	}
+	if out.Metadata == nil {
+		out.Metadata = map[string]any{}
+	}
+	out.Metadata[module.EndsTurn] = true
+	return out
 }
 
 // withText puts what a result says before its images. A result without images needs no parts.

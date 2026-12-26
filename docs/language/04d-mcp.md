@@ -146,6 +146,7 @@ To give your own product an agent, follow
 | `forward_context` | `false` | Sends the page's context, the conversation and the call's id in `_meta` |
 | `approval_card` | `false` | The server writes [what the user approves](../howtos/connect-your-saas.md#5-ask-before-acting) |
 | `screens` | `false` | Tools may [show a page](#tools-that-show-a-screen) |
+| `ends_turn` | `false` | Tools may [end the turn](../howtos/connect-your-saas.md#let-a-tool-end-the-turn) |
 
 A server's id is lower case letters, digits and `_`, and starts with a letter.
 `__` separates a server from its tool in a tool's name, so an id has no double

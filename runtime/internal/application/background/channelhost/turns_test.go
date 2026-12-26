@@ -57,6 +57,23 @@ func TestOnlyTheLastTextOfATurnIsSentWhenAsked(t *testing.T) {
 	}
 }
 
+func TestATurnThatAToolEndedHasNoLastText(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "ended_by_tool": true, "replies": []map[string]string{{"content": "Let me look."}}})
+	}))
+	defer srv.Close()
+	a := NewAPI(srv.URL, func(string) string { return "key" })
+	turn := Turn{Instance: "one", MessageID: "m", Text: "anything new?", Person: Person{UserID: "u", Conversation: "c"}}
+	if got, err := a.Run(context.Background(), turn); err != nil || got.Text != "Let me look." {
+		t.Fatalf("with all the texts: %q, %v", got.Text, err)
+	}
+	turn.LastOnly = true
+	if got, err := a.Run(context.Background(), turn); err != nil || got.Text != "" {
+		t.Fatalf("with the last one only: %q, %v", got.Text, err)
+	}
+}
+
 func TestTheTurnEventsAreSentOnlyWhenAskedFor(t *testing.T) {
 	t.Parallel()
 	all := EventSink{URL: "https://example.com"}
