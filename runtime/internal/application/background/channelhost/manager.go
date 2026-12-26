@@ -3,6 +3,7 @@ package channelhost
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"reflect"
 	"strings"
@@ -143,10 +144,9 @@ func (m *Manager) reconcile(ctx context.Context) {
 	}
 	var opening sync.WaitGroup
 	var mu sync.Mutex
+	// Those to open are listed first: the ones that open write to m.opened.
+	maps.DeleteFunc(now, func(id string, _ Wanted) bool { _, ok := m.opened[id]; return ok })
 	for id, w := range now {
-		if _, ok := m.opened[id]; ok {
-			continue
-		}
 		opening.Go(func() {
 			if err := m.host.Open(ctx, w.Spec, w.Values); err != nil {
 				if ctx.Err() == nil {
