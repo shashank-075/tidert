@@ -137,6 +137,12 @@ type BlockInfo struct {
 	Actual       float64
 }
 
+func (e *Engine) SetFlushInterval(d time.Duration) {
+	if d > 0 {
+		e.flushInterval = d
+	}
+}
+
 // NewEngine builds the in-memory quota engine but does NOT start the
 // background tasks; call Start(ctx) explicitly after Boot(ctx).
 func NewEngine(pool *db.Pool, registry *Registry) *Engine {

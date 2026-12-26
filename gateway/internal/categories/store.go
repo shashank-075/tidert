@@ -38,6 +38,8 @@ type Category struct {
 	ResponseMS       int
 	RaceAfterMS      int
 	MaxInflight      int
+	AuthBlockS       int
+	CreditBlockS     int
 }
 
 // Store keeps a sync.Map of categories (slug -> *Category) and a
@@ -153,7 +155,8 @@ func (s *Store) Hydrate(ctx context.Context) error {
 	rows, err := s.pool.Query(ctx, `
 		SELECT slug, name, COALESCE(description, ''), display_order,
 		       fails_before_block, default_cooldown_s, max_attempts, auto_race,
-		       first_token_timeout_ms, response_timeout_ms, race_after_ms, max_inflight
+		       first_token_timeout_ms, response_timeout_ms, race_after_ms, max_inflight,
+		       auth_block_s, out_of_credit_block_s
 		FROM gateway_credential_categories
 	`)
 	if err != nil {
@@ -165,7 +168,8 @@ func (s *Store) Hydrate(ctx context.Context) error {
 		c := &Category{}
 		if err := rows.Scan(&c.Slug, &c.Name, &c.Description, &c.DisplayOrder,
 			&c.FailsBeforeBlock, &c.DefaultCooldownS, &c.MaxAttempts, &c.AutoRace,
-			&c.FirstTokenMS, &c.ResponseMS, &c.RaceAfterMS, &c.MaxInflight); err != nil {
+			&c.FirstTokenMS, &c.ResponseMS, &c.RaceAfterMS, &c.MaxInflight,
+			&c.AuthBlockS, &c.CreditBlockS); err != nil {
 			continue
 		}
 		fresh[c.Slug] = c
@@ -370,9 +374,25 @@ func (s *Store) PolicyForCategorySlug(slug string) Policy {
 			Response:         time.Duration(c.ResponseMS) * time.Millisecond,
 			RaceAfter:        time.Duration(c.RaceAfterMS) * time.Millisecond,
 			MaxInflight:      c.MaxInflight,
+			AuthBlock:        time.Duration(c.AuthBlockS) * time.Second,
+			CreditBlock:      time.Duration(c.CreditBlockS) * time.Second,
 		}
 	}
 	return DefaultPolicy
+}
+
+func (p Policy) AuthBlockFor() time.Duration {
+	if p.AuthBlock > 0 {
+		return p.AuthBlock
+	}
+	return DefaultAuthBlockS * time.Second
+}
+
+func (p Policy) CreditBlockFor() time.Duration {
+	if p.CreditBlock > 0 {
+		return p.CreditBlock
+	}
+	return DefaultCreditBlockS * time.Second
 }
 
 // Policy is the runtime form of a category's failure-handling settings.
@@ -385,11 +405,15 @@ type Policy struct {
 	Response         time.Duration
 	RaceAfter        time.Duration
 	MaxInflight      int
+	AuthBlock        time.Duration
+	CreditBlock      time.Duration
 }
 
 const (
 	DefaultFirstTokenMS = 30000
 	DefaultResponseMS   = 300000
+	DefaultAuthBlockS   = 300
+	DefaultCreditBlockS = 3600
 )
 
 // DefaultPolicy applies to credentials without a category (legacy).
@@ -401,4 +425,6 @@ var DefaultPolicy = Policy{
 	AutoRace:         false,
 	FirstToken:       DefaultFirstTokenMS * time.Millisecond,
 	Response:         DefaultResponseMS * time.Millisecond,
+	AuthBlock:        DefaultAuthBlockS * time.Second,
+	CreditBlock:      DefaultCreditBlockS * time.Second,
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/tidert/tidert/gateway/internal/categories"
 	"github.com/tidert/tidert/gateway/internal/credentials"
 	"github.com/tidert/tidert/gateway/internal/db"
 	"github.com/tidert/tidert/gateway/internal/routehealth"
@@ -42,7 +43,11 @@ func RunRouteProber(
 	pool *db.Pool,
 	cipher *credentials.Cipher,
 	health *routehealth.Store,
+	policyFor func(category string) categories.Policy,
 ) {
+	if policyFor == nil {
+		policyFor = func(string) categories.Policy { return categories.DefaultPolicy }
+	}
 	if pool == nil || cipher == nil || health == nil {
 		return
 	}
@@ -52,15 +57,15 @@ func RunRouteProber(
 		blockedTicker := time.NewTicker(blockedReprobeInterval)
 		defer blockedTicker.Stop()
 		// First pass immediately so freshly-booted gateways have signal.
-		probeAll(ctx, pool, cipher, health)
+		probeAll(ctx, pool, cipher, health, policyFor)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-fullTicker.C:
-				probeAll(ctx, pool, cipher, health)
+				probeAll(ctx, pool, cipher, health, policyFor)
 			case <-blockedTicker.C:
-				probeBlocked(ctx, pool, cipher, health)
+				probeBlocked(ctx, pool, cipher, health, policyFor)
 			}
 		}
 	})
@@ -78,7 +83,7 @@ func RunRouteProber(
 // Cheap: typically 0-5 credentials are blocked at any given time, so
 // this runs in <100 ms even at 5 s cadence. Worst-case all 50 free
 // creds are 429-blocked simultaneously — still ~2-3 s total.
-func probeBlocked(ctx context.Context, pool *db.Pool, cipher *credentials.Cipher, health *routehealth.Store) {
+func probeBlocked(ctx context.Context, pool *db.Pool, cipher *credentials.Cipher, health *routehealth.Store, policyFor func(string) categories.Policy) {
 	now := time.Now()
 	all := health.All()
 	if len(all) == 0 {
@@ -105,7 +110,7 @@ func probeBlocked(ctx context.Context, pool *db.Pool, cipher *credentials.Cipher
 	defer cancel()
 	rows, err := pool.Query(timeoutCtx, `
 		SELECT c.id::text, c.provider_slug, c.encrypted_value,
-		       COALESCE(p.base_url, ''), COALESCE(p.compat, ''), COALESCE(p.auth_type, 'api_key')
+		       COALESCE(p.base_url, ''), COALESCE(p.compat, ''), COALESCE(p.auth_type, 'api_key'), COALESCE(c.category, '')
 		FROM gateway_credentials c
 		JOIN gateway_providers   p ON p.slug = c.provider_slug AND p.archived_at IS NULL
 		WHERE c.status = 'active' AND c.id::text = ANY($1::text[])
@@ -117,9 +122,11 @@ func probeBlocked(ctx context.Context, pool *db.Pool, cipher *credentials.Cipher
 	client := &http.Client{Timeout: 5 * time.Second}
 	for rows.Next() {
 		var t probeTarget
-		if err := rows.Scan(&t.credID, &t.providerSlug, &t.encrypted, &t.baseURL, &t.compat, &t.authType); err != nil {
+		var category string
+		if err := rows.Scan(&t.credID, &t.providerSlug, &t.encrypted, &t.baseURL, &t.compat, &t.authType, &category); err != nil {
 			continue
 		}
+		t.policy = policyFor(category)
 		probeOne(timeoutCtx, client, cipher, &t, health)
 	}
 }
@@ -131,15 +138,16 @@ type probeTarget struct {
 	baseURL      string
 	compat       string
 	authType     string
+	policy       categories.Policy
 }
 
-func probeAll(ctx context.Context, pool *db.Pool, cipher *credentials.Cipher, health *routehealth.Store) {
+func probeAll(ctx context.Context, pool *db.Pool, cipher *credentials.Cipher, health *routehealth.Store, policyFor func(string) categories.Policy) {
 	timeoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	rows, err := pool.Query(timeoutCtx, `
 		SELECT c.id::text, c.provider_slug, c.encrypted_value,
-		       COALESCE(p.base_url, ''), COALESCE(p.compat, ''), COALESCE(p.auth_type, 'api_key')
+		       COALESCE(p.base_url, ''), COALESCE(p.compat, ''), COALESCE(p.auth_type, 'api_key'), COALESCE(c.category, '')
 		FROM gateway_credentials c
 		JOIN gateway_providers   p ON p.slug = c.provider_slug AND p.archived_at IS NULL
 		WHERE c.status = 'active'
@@ -151,9 +159,11 @@ func probeAll(ctx context.Context, pool *db.Pool, cipher *credentials.Cipher, he
 	var targets []probeTarget
 	for rows.Next() {
 		var t probeTarget
-		if err := rows.Scan(&t.credID, &t.providerSlug, &t.encrypted, &t.baseURL, &t.compat, &t.authType); err != nil {
+		var category string
+		if err := rows.Scan(&t.credID, &t.providerSlug, &t.encrypted, &t.baseURL, &t.compat, &t.authType, &category); err != nil {
 			continue
 		}
+		t.policy = policyFor(category)
 		targets = append(targets, t)
 	}
 	rows.Close()
@@ -196,13 +206,13 @@ func probeOne(
 
 	plaintext, derr := cipher.Decrypt(t.encrypted)
 	if derr != nil {
-		health.MarkBlocked(t.credID, time.Now().Add(5*time.Minute), "credential_unreadable")
+		health.MarkBlocked(t.credID, time.Now().Add(t.policy.AuthBlockFor()), "credential_unreadable")
 		return
 	}
 	secret := parseSecretJSON(plaintext)
 	apiKey := pickAPIKey(secret)
 	if apiKey == "" {
-		health.MarkBlocked(t.credID, time.Now().Add(5*time.Minute), "credential_empty")
+		health.MarkBlocked(t.credID, time.Now().Add(t.policy.AuthBlockFor()), "credential_empty")
 		return
 	}
 
@@ -255,14 +265,11 @@ func probeOne(
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
 		health.MarkSuccess(t.credID)
 	case resp.StatusCode == 401 || resp.StatusCode == 403:
-		health.MarkBlocked(t.credID, time.Now().Add(15*time.Minute),
-			"auth")
+		health.MarkBlocked(t.credID, time.Now().Add(t.policy.AuthBlockFor()), "auth")
 	case resp.StatusCode == 402:
-		health.MarkBlocked(t.credID, time.Now().Add(15*time.Minute),
-			"billing")
+		health.MarkBlocked(t.credID, time.Now().Add(t.policy.CreditBlockFor()), "billing")
 	case resp.StatusCode == 429:
-		health.MarkBlocked(t.credID, time.Now().Add(60*time.Second),
-			"rate_limit")
+		health.MarkBlocked(t.credID, time.Now().Add(time.Duration(max(t.policy.DefaultCooldownS, 1))*time.Second), "rate_limit")
 	default:
 		health.MarkFailure(t.credID, "upstream_5xx", resp.Status, resp.StatusCode)
 	}

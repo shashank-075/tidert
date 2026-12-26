@@ -199,6 +199,12 @@ A category also sets how long its keys may keep a caller waiting:
 | `auto_race` | off, on for `free` | Races the routes of a call, streamed or not, see below. |
 | `race_after_ms` | 0 | With `auto_race`, how long the first route runs alone before the next one starts. |
 | `max_inflight` | 0 | The most calls a key serves at once; above it, calls go to the next route. 0 means no limit. |
+| `auth_block_s` | 300 | How long a key its provider refused (401, 403) is set aside, in seconds, when the model has another route. |
+| `out_of_credit_block_s` | 3600 | How long a key out of credit (402) is set aside, in seconds. |
+
+A key set aside is tried again once its time is up, by the next call or by the
+probe that checks every key each minute, which uses the same durations. A
+rate-limited key is set aside for `default_cooldown_s`.
 
 With `auto_race`, the first route starts alone; if it has not answered after
 `race_after_ms`, the next route starts beside it, the first answer is returned

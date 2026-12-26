@@ -67,6 +67,8 @@ type categoryBody struct {
 	ResponseMS       *int   `json:"response_timeout_ms"`
 	RaceAfterMS      *int   `json:"race_after_ms"`
 	MaxInflight      *int   `json:"max_inflight"`
+	AuthBlockS       *int   `json:"auth_block_s"`
+	CreditBlockS     *int   `json:"out_of_credit_block_s"`
 }
 
 func (b categoryBody) check() string {
@@ -79,6 +81,10 @@ func (b categoryBody) check() string {
 		return "race_after_ms must be between 0 and 600000"
 	case b.MaxInflight != nil && (*b.MaxInflight < 0 || *b.MaxInflight > 100000):
 		return "max_inflight must be between 0 (no limit) and 100000"
+	case b.AuthBlockS != nil && (*b.AuthBlockS < 1 || *b.AuthBlockS > 604800):
+		return "auth_block_s must be between 1 and 604800 (a week)"
+	case b.CreditBlockS != nil && (*b.CreditBlockS < 1 || *b.CreditBlockS > 604800):
+		return "out_of_credit_block_s must be between 1 and 604800 (a week)"
 	}
 	return ""
 }
@@ -133,11 +139,13 @@ func (h *AdminCategoriesHandler) Create(w http.ResponseWriter, r *http.Request) 
 	if _, err := h.DB.Exec(r.Context(), `
 		INSERT INTO gateway_credential_categories
 			(slug, name, description, display_order, fails_before_block, default_cooldown_s, max_attempts, auto_race,
-			 first_token_timeout_ms, response_timeout_ms, race_after_ms, max_inflight)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			 first_token_timeout_ms, response_timeout_ms, race_after_ms, max_inflight,
+			 auth_block_s, out_of_credit_block_s)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 	`, body.Slug, body.Name, body.Description, displayOrder, failsBeforeBlock, defaultCooldownS, maxAttempts, autoRace,
 		orDefault(body.FirstTokenMS, categories.DefaultFirstTokenMS), orDefault(body.ResponseMS, categories.DefaultResponseMS),
-		orDefault(body.RaceAfterMS, 0), orDefault(body.MaxInflight, 0)); err != nil {
+		orDefault(body.RaceAfterMS, 0), orDefault(body.MaxInflight, 0),
+		orDefault(body.AuthBlockS, categories.DefaultAuthBlockS), orDefault(body.CreditBlockS, categories.DefaultCreditBlockS)); err != nil {
 		writeDBError(w, r, err)
 		return
 	}
@@ -205,7 +213,7 @@ func (h *AdminCategoriesHandler) Patch(w http.ResponseWriter, r *http.Request) {
 	for _, f := range []struct {
 		col string
 		v   *int
-	}{{"first_token_timeout_ms", body.FirstTokenMS}, {"response_timeout_ms", body.ResponseMS}, {"race_after_ms", body.RaceAfterMS}, {"max_inflight", body.MaxInflight}} {
+	}{{"first_token_timeout_ms", body.FirstTokenMS}, {"response_timeout_ms", body.ResponseMS}, {"race_after_ms", body.RaceAfterMS}, {"max_inflight", body.MaxInflight}, {"auth_block_s", body.AuthBlockS}, {"out_of_credit_block_s", body.CreditBlockS}} {
 		if f.v != nil {
 			cols = append(cols, f.col+" = $"+itoa(len(args)+1))
 			args = append(args, *f.v)
@@ -263,6 +271,8 @@ func categoryToMap(c *categories.Category) map[string]any {
 		"response_timeout_ms":    c.ResponseMS,
 		"race_after_ms":          c.RaceAfterMS,
 		"max_inflight":           c.MaxInflight,
+		"auth_block_s":           c.AuthBlockS,
+		"out_of_credit_block_s":  c.CreditBlockS,
 	}
 }
 

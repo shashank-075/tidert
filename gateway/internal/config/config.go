@@ -20,6 +20,7 @@ type Config struct {
 	ReadHeaderTimeout      time.Duration
 	ReadTimeout            time.Duration
 	WriteTimeout           time.Duration
+	QuotaFlushInterval     time.Duration
 	IdleTimeout            time.Duration
 	RequestIdleTimeout     time.Duration
 	MaxRequestBytes        int64
@@ -151,6 +152,7 @@ func Load() Config {
 		ReadHeaderTimeout:   getDuration("TIDE_GATEWAY_READ_HEADER_S", 10),
 		ReadTimeout:         getDuration("TIDE_GATEWAY_READ_S", 60),
 		WriteTimeout:        getDuration("TIDE_GATEWAY_WRITE_S", 600),
+		QuotaFlushInterval:  getDuration("TIDE_GATEWAY_QUOTA_FLUSH_INTERVAL_S", 5),
 		IdleTimeout:         getDuration("TIDE_GATEWAY_IDLE_S", 300),
 		RequestIdleTimeout:  getDuration("TIDE_GATEWAY_REQUEST_IDLE_S", 120),
 		// 20 MB: a single vision turn carries a base64 screenshot (Craft desktop

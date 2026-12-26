@@ -165,7 +165,7 @@ func (h *ChatHandler) Embeddings(w http.ResponseWriter, r *http.Request) {
 		Params:   params,
 	}
 
-	bfCtx := schemas.NewBifrostContext(ctxOut, time.Now().Add(5*time.Minute))
+	bfCtx := schemas.NewBifrostContext(ctxOut, callDeadline())
 	defer bfCtx.Cancel()
 	applyOAuthHeaders(bfCtx, ctxOut)
 	if needsRawResponse(string(provider)) {
@@ -381,7 +381,7 @@ func (h *ChatHandler) dispatchEmbeddingWithFailover(
 			break
 		}
 		altCtx := credentials.WithResolved(r.Context(), alt)
-		altBf := schemas.NewBifrostContext(altCtx, time.Now().Add(5*time.Minute))
+		altBf := schemas.NewBifrostContext(altCtx, callDeadline())
 		applyOAuthHeaders(altBf, altCtx)
 		if needsRawResponse(alt.ProviderSlug) {
 			altBf.SetValue(schemas.BifrostContextKeyAllowPerRequestRawOverride, true)

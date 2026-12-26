@@ -339,7 +339,7 @@ func (h *ChatHandler) Messages(w http.ResponseWriter, r *http.Request) {
 		Params:   params,
 	}
 
-	bfCtx := schemas.NewBifrostContext(ctxOut, time.Now().Add(10*time.Minute))
+	bfCtx := schemas.NewBifrostContext(ctxOut, callDeadline())
 	defer bfCtx.Cancel()
 	applyOAuthHeaders(bfCtx, ctxOut)
 	if needsRawResponse(string(provider)) {

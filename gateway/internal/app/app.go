@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/tidert/tidert/gateway/internal/server/routes"
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tidert/tidert/gateway/internal/alerts"
@@ -351,9 +353,16 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 		background.RunOAuthRefresher(ctx, pool, credCipher, credRepo)
 	}
 
+	routes.SetCallMaxDuration(cfg.WriteTimeout)
 	healthStore := routehealth.New()
+	var proberCategories atomic.Pointer[categories.Store]
 	if pool != nil && credCipher != nil {
-		background.RunRouteProber(ctx, pool, credCipher, healthStore)
+		background.RunRouteProber(ctx, pool, credCipher, healthStore, func(category string) categories.Policy {
+			if s := proberCategories.Load(); s != nil {
+				return s.PolicyForCategorySlug(category)
+			}
+			return categories.DefaultPolicy
+		})
 		log.Info().Msg("route prober started (per-credential probes every 60s)")
 	}
 
@@ -365,6 +374,7 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 			log.Warn().Err(rerr).Msg("plans reload failed (quota will be permissive until next reload)")
 		}
 		quotaEngine = quota.NewEngine(pool, plansReg)
+		quotaEngine.SetFlushInterval(cfg.QuotaFlushInterval)
 		if berr := quotaEngine.Boot(ctx); berr != nil {
 			log.Warn().Err(berr).Msg("quota engine boot (in-memory seed from DB) failed")
 		}
@@ -392,6 +402,7 @@ func Build(parent context.Context, cfg config.Config) (*App, error) {
 	var categoryStore *categories.Store
 	if pool != nil {
 		categoryStore = categories.New(pool)
+		proberCategories.Store(categoryStore)
 		if hErr := categoryStore.Hydrate(ctx); hErr != nil {
 			log.Warn().Err(hErr).Msg("category store hydrate failed (tier gate will fail open)")
 		} else {

@@ -158,7 +158,7 @@ func (h *ChatHandler) dispatchSpeculativeRace(
 			}()
 
 			altCtx := credentials.WithResolved(raceCtx, alt)
-			altBf := schemas.NewBifrostContext(altCtx, time.Now().Add(10*time.Minute))
+			altBf := schemas.NewBifrostContext(altCtx, callDeadline())
 			defer altBf.Cancel()
 			applyOAuthHeaders(altBf, altCtx)
 			if needsRawResponseCapture(alt.ProviderSlug) {
@@ -289,7 +289,7 @@ func (h *ChatHandler) dispatchHedged(r *http.Request, ctx *schemas.BifrostContex
 		bf, credID, category, call := ctx, primaryCredID, "", req
 		if alt != nil {
 			altCtx := credentials.WithResolved(r.Context(), *alt)
-			bf = schemas.NewBifrostContext(altCtx, time.Now().Add(10*time.Minute))
+			bf = schemas.NewBifrostContext(altCtx, callDeadline())
 			applyOAuthHeaders(bf, altCtx)
 			if needsRawResponse(alt.ProviderSlug) {
 				bf.SetValue(schemas.BifrostContextKeyAllowPerRequestRawOverride, true)

@@ -172,7 +172,7 @@ func (h *ChatHandler) Responses(w http.ResponseWriter, r *http.Request) {
 		Params:   &params,
 	}
 
-	bfCtx := schemas.NewBifrostContext(ctxOut, time.Now().Add(10*time.Minute))
+	bfCtx := schemas.NewBifrostContext(ctxOut, callDeadline())
 	defer bfCtx.Cancel()
 	applyOAuthHeaders(bfCtx, ctxOut)
 	applyResponsesProviderMode(bfCtx, ctxOut, provider)
@@ -373,7 +373,7 @@ func (h *ChatHandler) dispatchResponsesWithFailover(
 			continue
 		}
 		altCtx := credentials.WithResolved(r.Context(), alt)
-		altBf := schemas.NewBifrostContext(altCtx, time.Now().Add(10*time.Minute))
+		altBf := schemas.NewBifrostContext(altCtx, callDeadline())
 		applyOAuthHeaders(altBf, altCtx)
 		altProvider := schemas.ModelProvider(alt.ProviderSlug)
 		applyResponsesProviderMode(altBf, altCtx, altProvider)
@@ -440,7 +440,7 @@ func (h *ChatHandler) openResponsesStreamWithFailover(
 			}
 		}
 		altCtx := credentials.WithResolved(r.Context(), *alt)
-		altBf := schemas.NewBifrostContext(altCtx, time.Now().Add(10*time.Minute))
+		altBf := schemas.NewBifrostContext(altCtx, callDeadline())
 		applyOAuthHeaders(altBf, altCtx)
 		altProvider := schemas.ModelProvider(alt.ProviderSlug)
 		applyResponsesProviderMode(altBf, altCtx, altProvider)

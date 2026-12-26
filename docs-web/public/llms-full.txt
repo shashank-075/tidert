@@ -4581,7 +4581,7 @@ The quickstart's `up.sh` generates the two keys at random;
 | `TIDE_GATEWAY_MAX_REQUEST_BYTES` | 20 MB | Largest request body, in bytes. |
 | `TIDE_GATEWAY_READ_HEADER_S` | 10 | Longest time to read a request's headers. |
 | `TIDE_GATEWAY_READ_S` | 60 | Longest time to read a whole request. |
-| `TIDE_GATEWAY_WRITE_S` | 600 | Longest response; streams of long answers need it. |
+| `TIDE_GATEWAY_WRITE_S` | 600 | Longest response; streams of long answers need it. No call to a model lasts longer. |
 | `TIDE_GATEWAY_IDLE_S` | 300 | How long an idle keep-alive connection stays open. |
 | `TIDE_GATEWAY_REQUEST_IDLE_S` | 120 | Not used in this version. |
 | `TIDE_GATEWAY_SHUTDOWN_GRACE_S` | 15 | On stop, how long requests in progress may finish. |
@@ -4602,6 +4602,7 @@ The quickstart's `up.sh` generates the two keys at random;
 | --- | --- | --- |
 | `TIDE_GATEWAY_PREAUTH_IP_RPS` | 200 | Requests per second from one IP, checked before the key or token. Calls from the runtime that carry `TIDE_GATEWAY_SERVICE_SECRET` are not counted. `0` turns it off. |
 | `TIDE_GATEWAY_PREAUTH_IP_BURST` | 400 | Its burst. |
+| `TIDE_GATEWAY_QUOTA_FLUSH_INTERVAL_S` | 5 | How often quota counters are written to the database, in seconds. Shorter loses less on a crash and writes more. |
 | `TIDE_GATEWAY_USER_RPS` | 5000 | Requests per second per user, after authentication. A plan's limits ([Plans and quotas](/docs/gateway/plans-and-quotas)) apply on top. |
 | `TIDE_GATEWAY_USER_BURST` | 10000 | Its burst. |
 
@@ -5315,6 +5316,12 @@ A category also sets how long its keys may keep a caller waiting:
 | `auto_race` | off, on for `free` | Races the routes of a call, streamed or not, see below. |
 | `race_after_ms` | 0 | With `auto_race`, how long the first route runs alone before the next one starts. |
 | `max_inflight` | 0 | The most calls a key serves at once; above it, calls go to the next route. 0 means no limit. |
+| `auth_block_s` | 300 | How long a key its provider refused (401, 403) is set aside, in seconds, when the model has another route. |
+| `out_of_credit_block_s` | 3600 | How long a key out of credit (402) is set aside, in seconds. |
+
+A key set aside is tried again once its time is up, by the next call or by the
+probe that checks every key each minute, which uses the same durations. A
+rate-limited key is set aside for `default_cooldown_s`.
 
 With `auto_race`, the first route starts alone; if it has not answered after
 `race_after_ms`, the next route starts beside it, the first answer is returned

@@ -29,6 +29,13 @@ export type CredentialCategory = {
   /** Max number of credentials the chat dispatcher will try per request
    * before giving up. Free ships 10 (50 routes to play with); pro ships 3. */
   max_attempts: number;
+  auto_race: boolean;
+  first_token_timeout_ms: number;
+  response_timeout_ms: number;
+  race_after_ms: number;
+  max_inflight: number;
+  auth_block_s: number;
+  out_of_credit_block_s: number;
 };
 
 export type CredentialCategoryInput = {
@@ -39,6 +46,13 @@ export type CredentialCategoryInput = {
   fails_before_block?: number;
   default_cooldown_s?: number;
   max_attempts?: number;
+  auto_race?: boolean;
+  first_token_timeout_ms?: number;
+  response_timeout_ms?: number;
+  race_after_ms?: number;
+  max_inflight?: number;
+  auth_block_s?: number;
+  out_of_credit_block_s?: number;
 };
 
 export type CredentialCategoryPatch = Partial<Omit<CredentialCategoryInput, "slug">>;

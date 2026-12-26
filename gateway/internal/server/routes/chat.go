@@ -544,7 +544,7 @@ func (h *ChatHandler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		Params:   params,
 	}
 
-	bfCtx := schemas.NewBifrostContext(ctxOut, time.Now().Add(10*time.Minute))
+	bfCtx := schemas.NewBifrostContext(ctxOut, callDeadline())
 	defer bfCtx.Cancel()
 	applyOAuthHeaders(bfCtx, ctxOut)
 	if needsRawResponse(string(provider)) {
@@ -998,7 +998,7 @@ func (h *ChatHandler) dispatchWithFailover(
 		// Build a fresh context with the alternate credential injected so
 		// OAuth headers / extra headers are re-applied via applyOAuthHeaders.
 		altCtx := credentials.WithResolved(r.Context(), alt)
-		altBf := schemas.NewBifrostContext(altCtx, time.Now().Add(10*time.Minute))
+		altBf := schemas.NewBifrostContext(altCtx, callDeadline())
 		applyOAuthHeaders(altBf, altCtx)
 		if needsRawResponse(alt.ProviderSlug) {
 			altBf.SetValue(schemas.BifrostContextKeyAllowPerRequestRawOverride, true)
@@ -1089,15 +1089,9 @@ func (h *ChatHandler) markUpstreamFailure(credID, errClass, errMsg string, statu
 		// The request was refused, not the provider: a conversation too long
 		// for the model says nothing about the route.
 	case status == 401 || status == 403:
-		// Auth invalid — credential is broken until rotated. Block
-		// for 5 minutes so the dashboard can show the operator without
-		// permanent-marking a transient JWKS hiccup.
-		h.Health.MarkBlocked(credID, time.Now().Add(5*time.Minute), "auth_invalid_"+errClass)
+		h.Health.MarkBlocked(credID, time.Now().Add(policy.AuthBlockFor()), "auth_invalid_"+errClass)
 	case status == 402:
-		// Out of credit / billing rejected. Sticky 1h block —
-		// unlikely to recover without an admin top-up, but we don't
-		// nuke it forever in case the provider auto-resets.
-		h.Health.MarkBlocked(credID, time.Now().Add(1*time.Hour), "out_of_credit")
+		h.Health.MarkBlocked(credID, time.Now().Add(policy.CreditBlockFor()), "out_of_credit")
 	case status == 429:
 		if hasFailover {
 			h.Health.MarkBlocked(credID, time.Now().Add(time.Duration(cooldownS)*time.Second), "rate_limit_429")
@@ -1207,7 +1201,7 @@ func (h *ChatHandler) openStreamWithFailover(r *http.Request, ctx *schemas.Bifro
 			}
 		}
 		altCtx := credentials.WithResolved(r.Context(), *alt)
-		altBf := schemas.NewBifrostContext(altCtx, time.Now().Add(10*time.Minute))
+		altBf := schemas.NewBifrostContext(altCtx, callDeadline())
 		applyOAuthHeaders(altBf, altCtx)
 		if needsRawResponse(alt.ProviderSlug) {
 			altBf.SetValue(schemas.BifrostContextKeyAllowPerRequestRawOverride, true)
@@ -1776,7 +1770,7 @@ func (h *ChatHandler) tryAlternativeAlias(r *http.Request, alias string, rawBody
 		Input:    messages,
 		Params:   params,
 	}
-	bfCtx := schemas.NewBifrostContext(ctxOut, time.Now().Add(10*time.Minute))
+	bfCtx := schemas.NewBifrostContext(ctxOut, callDeadline())
 	defer bfCtx.Cancel()
 	applyOAuthHeaders(bfCtx, ctxOut)
 	mergeNormalizationHeaders(bfCtx, altReq.Headers)
