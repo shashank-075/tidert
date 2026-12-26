@@ -10,9 +10,9 @@ import type { Trace } from "@/lib/traces/tree";
 
 const TONE = {
   bad: { icon: XCircle, cls: "border-destructive/40 bg-destructive/[0.06]", ic: "text-destructive" },
-  warn: { icon: AlertTriangle, cls: "border-amber-500/40 bg-amber-500/[0.06]", ic: "text-amber-400" },
+  warn: { icon: AlertTriangle, cls: "border-warning/40 bg-warning/[0.06]", ic: "text-warning" },
   info: { icon: Info, cls: "border-border bg-card", ic: "text-muted-foreground" },
-  good: { icon: CheckCircle2, cls: "border-emerald-500/30 bg-emerald-500/[0.05]", ic: "text-emerald-400" },
+  good: { icon: CheckCircle2, cls: "border-success/30 bg-success/[0.05]", ic: "text-success" },
 } as const;
 
 export function InsightStrip({ items, onFocus, onErrors }: { items: Insight[]; onFocus: (id: string) => void; onErrors: () => void }) {
@@ -51,12 +51,12 @@ function Bars({ title, rows, total }: { title: string; rows: { key: string; labe
                 {r.color && <i className="inline-block h-2 w-2 flex-none rounded-full" style={{ background: r.color }} />}
                 <span className="truncate">{r.label}</span>
               </span>
-              <span className="font-mono tabular-nums">{usd(r.value)}</span>
+              <span className="tabular-nums">{usd(r.value)}</span>
             </div>
             <div className="mt-1 h-1.5 rounded-full bg-muted">
               <div className="h-1.5 rounded-full" style={{ width: `${total > 0 ? (r.value / total) * 100 : 0}%`, background: r.color ?? "hsl(var(--primary))" }} />
             </div>
-            <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">{r.note}</div>
+            <div className="mt-0.5 text-xs text-muted-foreground">{r.note}</div>
           </li>
         ))}
       </ul>
@@ -65,10 +65,10 @@ function Bars({ title, rows, total }: { title: string; rows: { key: string; labe
 }
 
 const MIX = [
-  { key: "fresh", label: "Input sent fresh", color: "#7c8cff" },
-  { key: "cacheRead", label: "Input read from cache", color: "#3ecf8e" },
-  { key: "cacheWrite", label: "Input written to cache", color: "#f5a524" },
-  { key: "output", label: "Output", color: "#ff7ab6" },
+  { key: "fresh", label: "Input sent fresh", color: "hsl(var(--chart-1))" },
+  { key: "cacheRead", label: "Input read from cache", color: "hsl(var(--chart-2))" },
+  { key: "cacheWrite", label: "Input written to cache", color: "hsl(var(--chart-3))" },
+  { key: "output", label: "Output", color: "hsl(var(--chart-4))" },
 ] as const;
 
 function CostPanel({ trace, prices }: { trace: Trace; prices: PriceBook }) {
@@ -81,7 +81,7 @@ function CostPanel({ trace, prices }: { trace: Trace; prices: PriceBook }) {
   const useMoney = money.priced && totalMoney > 0;
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <Bars title="By agent" total={trace.cost} rows={agents.map((a) => ({ key: a.key, label: a.label, value: a.cost, note: `${a.calls} model calls · ${tok(a.tokens)} tokens`, color: agentColor(a.label) }))} />
+      <Bars title="By agent" total={trace.cost} rows={agents.map((a) => ({ key: a.key, label: a.label, value: a.cost, note: `${a.calls} model calls · ${tok(a.tokens)} tokens`, color: trace.colors?.get(a.label) ?? agentColor(a.label) }))} />
       <Bars title="By model" total={trace.cost} rows={byModel.map((m) => ({ key: m.key, label: m.label, value: m.cost, note: `${m.calls} calls · ${tok(m.tokens)} tokens` }))} />
       <div>
         <div className="mb-2 text-sm font-medium">{useMoney ? "What the money paid for" : "What the tokens were"}</div>
@@ -96,7 +96,7 @@ function CostPanel({ trace, prices }: { trace: Trace; prices: PriceBook }) {
           {MIX.map((m) => (
             <li key={m.key} className="flex items-center justify-between gap-2 text-sm">
               <span className="flex items-center gap-2"><i className="inline-block h-2 w-2 rounded-full" style={{ background: m.color }} />{m.label}</span>
-              <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              <span className="text-xs tabular-nums text-muted-foreground">
                 {tok(toks[m.key])}{useMoney && <span className="ml-2 text-foreground">{usd(money[m.key])}</span>}
               </span>
             </li>
@@ -123,18 +123,18 @@ function ContextPanel({ trace, windows, onFocus }: { trace: Trace; windows: Wind
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <div className="text-sm font-medium">Context sent on each model call</div>
         <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-          {agents.map((a) => <span key={a} className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-full" style={{ background: agentColor(a) }} />{a}</span>)}
+          {agents.map((a) => <span key={a} className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-full" style={{ background: (trace.colors?.get(a) ?? agentColor(a)) }} />{a}</span>)}
           {measured.length > 0 && <span className="flex items-center gap-1.5"><i className="inline-block w-3 border-t-2 border-foreground/70" />counted by the runtime</span>}
-          {compactions.length > 0 && <span className="flex items-center gap-1.5"><i className="inline-block h-3 border-l-2 border-[#f5a524]" />compaction</span>}
-          {w && <span className="flex items-center gap-1.5"><i className="inline-block w-3 border-t border-dashed border-destructive" />window {tok(w)}</span>}
+          {compactions.length > 0 && <span className="flex items-center gap-1.5"><i className="inline-block h-3 border-l-2 border-chart-3" />compaction</span>}
+          {w ? <span className="flex items-center gap-1.5"><i className="inline-block w-3 border-t border-dashed border-destructive" />window {tok(w)}</span> : null}
         </div>
       </div>
       <div className="h-64">
         <ResponsiveContainer width="100%" height="100%">
           <ScatterChart margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-            <XAxis type="number" dataKey="at" domain={[0, trace.duration]} tickFormatter={(v: number) => dur(v)} tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
-            <YAxis type="number" dataKey="tokens" domain={[0, w && w < peak * 4 ? w : "auto"]} tickFormatter={(v: number) => tok(v)} width={48} tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
+            <XAxis type="number" dataKey="at" domain={[0, trace.duration]} tickFormatter={(v: number) => dur(v)} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+            <YAxis type="number" dataKey="tokens" domain={[0, w && w < peak * 4 ? w : "auto"]} tickFormatter={(v: number) => tok(v)} width={48} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
             <ZAxis range={[46, 46]} />
             <Tooltip
               cursor={{ strokeDasharray: "3 3" }}
@@ -143,11 +143,11 @@ function ContextPanel({ trace, windows, onFocus }: { trace: Trace; windows: Wind
             />
             {w && <ReferenceLine y={w} stroke="hsl(var(--destructive))" strokeDasharray="4 4" />}
             {compactions.map((c, i) => (
-              <ReferenceLine key={`c${i}`} x={c.at} stroke={(eventValue(c.attributes, "compact.tokens_freed") ?? 1) === 0 ? "hsl(var(--destructive))" : "#f5a524"} strokeWidth={2} />
+              <ReferenceLine key={`c${i}`} x={c.at} stroke={(eventValue(c.attributes, "compact.tokens_freed") ?? 1) === 0 ? "hsl(var(--destructive))" : "hsl(var(--chart-3))"} strokeWidth={2} />
             ))}
             {measured.length > 0 && <Scatter name="runtime" data={measured} fill="hsl(var(--foreground))" line={{ stroke: "hsl(var(--foreground))", strokeOpacity: 0.7, strokeWidth: 1.5 }} shape={() => null} legendType="none" isAnimationActive={false} />}
             {agents.map((a) => (
-              <Scatter key={a} name={a} data={pts.filter((p) => p.agent === a)} fill={agentColor(a)} onClick={(d: { stepId?: string }) => d.stepId && onFocus(d.stepId)} className="cursor-pointer" />
+              <Scatter key={a} name={a} data={pts.filter((p) => p.agent === a)} fill={(trace.colors?.get(a) ?? agentColor(a))} onClick={(d: { stepId?: string }) => d.stepId && onFocus(d.stepId)} className="cursor-pointer" />
             ))}
           </ScatterChart>
         </ResponsiveContainer>
@@ -163,16 +163,16 @@ function ErrorsPanel({ trace, onFocus }: { trace: Trace; onFocus: (id: string) =
   return (
     <ul className="space-y-3">
       {groups.map((g) => (
-        <li key={g.key} className="rounded-lg border border-destructive/30 bg-destructive/[0.04] p-3">
+        <li key={g.key} className="rounded-xl border border-destructive/30 bg-destructive/[0.04] p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-destructive/15 px-2 font-mono text-xs text-destructive">{g.steps.length}×</span>
+            <span className="rounded-full bg-destructive/15 px-2 text-xs font-medium tabular-nums text-destructive">{g.steps.length}×</span>
             <span className="font-medium">{g.tool}</span>
-            {g.code && <span className="rounded border border-border px-1.5 font-mono text-[11px] text-muted-foreground">{g.code}</span>}
+            {g.code && <span className="rounded-md border border-border px-1.5 font-mono text-xs text-muted-foreground">{g.code}</span>}
           </div>
           <p className="mt-1.5 whitespace-pre-wrap text-sm">{g.message}</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {g.steps.map((s) => (
-              <button key={s.id} type="button" onClick={() => onFocus(s.id)} className="rounded-md border border-border bg-background/60 px-2 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground">
+              <button key={s.id} type="button" onClick={() => onFocus(s.id)} className="rounded-md border border-border bg-background/60 px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground">
                 {agentOf(s, trace.steps)} · +{dur(s.start)}
               </button>
             ))}

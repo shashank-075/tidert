@@ -32,8 +32,8 @@ function Turn({ traceId, index }: { traceId: string; index: number }) {
         <p className="text-sm italic text-muted-foreground">Not kept: this gateway does not store what model calls receive and answer.</p>
       ) : (
         <div className="space-y-2">
-          {question && <p className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-lg rounded-tr-sm bg-primary/10 px-3 py-2 text-sm">{question}</p>}
-          {answer ? <p className="max-w-[85%] whitespace-pre-wrap rounded-lg rounded-tl-sm bg-muted/60 px-3 py-2 text-sm">{answer.length > 1200 ? `${answer.slice(0, 1200)}…` : answer}</p> : <p className="text-sm text-muted-foreground">No text answer: the turn ended on tool calls.</p>}
+          {question && <p className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-md rounded-tr-sm bg-primary/10 px-3 py-2 text-sm">{question}</p>}
+          {answer ? <p className="max-w-[85%] whitespace-pre-wrap rounded-md rounded-tl-sm bg-muted/60 px-3 py-2 text-sm">{answer.length > 1200 ? `${answer.slice(0, 1200)}…` : answer}</p> : <p className="text-sm text-muted-foreground">No text answer: the turn ended on tool calls.</p>}
         </div>
       )}
     </li>

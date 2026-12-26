@@ -190,7 +190,7 @@ export function DynamicCredentialForm({
             Login with GitHub
           </Button>
           {!label && (
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-xs text-muted-foreground">
               Type a label above first (e.g. "Production"), then click Login.
             </div>
           )}

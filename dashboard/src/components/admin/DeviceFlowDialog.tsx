@@ -242,7 +242,7 @@ export function DeviceFlowDialog({
                 . Type the code below to authorize the gateway:
               </p>
             </div>
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/40 px-4 py-3">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 px-4 py-3">
               <code className="font-mono text-2xl tracking-[0.5em] font-semibold">
                 {phase.flow.user_code}
               </code>
@@ -275,7 +275,7 @@ export function DeviceFlowDialog({
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 Polling every {phase.flow.interval}s...
               </span>
-              <span className="font-mono tabular-nums">
+              <span className="tabular-nums">
                 Expires in {Math.floor(secondsLeft / 60)}:
                 {String(secondsLeft % 60).padStart(2, "0")}
               </span>

@@ -38,7 +38,7 @@ function SentCell({ o, step, kept }: { o: FailureOccurrence; step: string; kept:
   if (!kept) return <span className="text-xs italic text-muted-foreground">not kept</span>;
   if (s.loading) return <span className="text-xs text-muted-foreground">…</span>;
   if (!s.args) return <span className="text-xs italic text-muted-foreground">{s.missing ? "not kept for this call" : "not found"}</span>;
-  return <span className="block truncate font-mono text-[11.5px]" title={s.args}>{argsPreview(s.args)}</span>;
+  return <span className="block truncate font-mono text-xs" title={s.args}>{argsPreview(s.args)}</span>;
 }
 
 function Details({ o, step, kept, reported }: { o: FailureOccurrence; step: string; kept: boolean; reported: boolean }) {
@@ -54,22 +54,22 @@ function Details({ o, step, kept, reported }: { o: FailureOccurrence; step: stri
     <div className="grid gap-4 px-4 py-3 lg:grid-cols-2">
       {step && (
         <div className="min-w-0">
-          <div className="mb-1 text-[11.5px] font-medium text-muted-foreground">What the agent sent</div>
+          <div className="mb-1 text-xs font-medium text-muted-foreground">What the agent sent</div>
           {why ? <p className="text-[12.5px] italic text-muted-foreground">{why}</p>
             : s.loading ? <p className="text-[12.5px] text-muted-foreground">Loading…</p>
-            : s.args ? <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/60 p-2 font-mono text-[11.5px]">{pretty(s.args)}</pre>
+            : s.args ? <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/60 p-2 font-mono text-xs">{pretty(s.args)}</pre>
             : <p className="text-[12.5px] italic text-muted-foreground">The model's answer holds no call to {step}.</p>}
-          <div className="mb-1 mt-3 text-[11.5px] font-medium text-muted-foreground">What the model received back</div>
+          <div className="mb-1 mt-3 text-xs font-medium text-muted-foreground">What the model received back</div>
           {why ? null
             : s.nextLoading ? <p className="text-[12.5px] text-muted-foreground">Loading…</p>
-            : s.result != null ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/60 p-2 font-mono text-[11.5px]">{s.result}</pre>
+            : s.result != null ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/60 p-2 font-mono text-xs">{s.result}</pre>
             : <p className="text-[12.5px] italic text-muted-foreground">{o.next_span_id ? "Not found in the agent's next model call." : "The agent made no model call after this step in this turn."}</p>}
         </div>
       )}
       <div className="min-w-0 space-y-3 text-[12.5px]">
         <div>
-          <div className="mb-1 text-[11.5px] font-medium text-muted-foreground">Error as recorded</div>
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-destructive/30 bg-destructive/5 p-2 font-mono text-[11.5px] text-destructive">{o.error || "no reason recorded"}</pre>
+          <div className="mb-1 text-xs font-medium text-muted-foreground">Error as recorded</div>
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border border-destructive/30 bg-destructive/5 p-2 font-mono text-xs text-destructive">{o.error || "no reason recorded"}</pre>
         </div>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           <dt className="text-muted-foreground">Trace</dt><dd className="truncate font-mono text-xs">{o.trace_id}</dd>
@@ -158,7 +158,7 @@ export function FailureOccurrences({ cause, period }: { cause: FailureCause; per
                         ) : <span className="text-muted-foreground">—</span>}
                       </td>
                       <td className="px-2 py-2 text-xs">
-                        <span className="block truncate">{o.agent || "agent"}{o.sub_agent && <span className="ml-1 rounded bg-muted px-1 text-[10.5px] text-muted-foreground">sub-agent</span>}</span>
+                        <span className="block truncate">{o.agent || "agent"}{o.sub_agent && <span className="ml-1 rounded-md bg-muted px-1 text-xs text-muted-foreground">sub-agent</span>}</span>
                         <span className="block truncate text-muted-foreground">{o.model || "—"}</span>
                       </td>
                       {step && <td className="min-w-0 px-2 py-2"><SentCell o={o} step={step} kept={kept} /></td>}

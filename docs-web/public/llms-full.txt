@@ -4648,7 +4648,7 @@ those that drifted.
 
 | Variable | Default | |
 | --- | --- | --- |
-| `TIDE_GATEWAY_AUTH_ISSUERS` | | A JSON list of token issuers to trust, each with `issuer`, `jwks_url` and `audience`. The runtime is one; your identity provider can be another. |
+| `TIDE_GATEWAY_AUTH_ISSUERS` | | A JSON list of token issuers to trust, each with `issuer`, `jwks_url` and `audience`, and optionally `roles_claim` (where the roles are, default `roles`, a dotted path works) and `admin_roles` (the roles that administer the gateway, default `["admin"]`). The runtime is one; your identity provider can be another. |
 | `TIDE_GATEWAY_SERVICE_SECRET` | | A secret shared with the runtime, which sets the same variable. The runtime sends it with each call it makes for a user who came through an API key or a published agent; without it, or with another value, those calls are refused with `403` (`embed_scope`). |
 | `TIDE_GATEWAY_AUTH_JWKS_URL` | | One more issuer, older form: the keys of tokens whose `iss` is `TIDE_GATEWAY_AUTH_ISSUER`. Prefer `TIDE_GATEWAY_AUTH_ISSUERS`. |
 | `TIDE_GATEWAY_AUTH_ISSUER` | `tide` | The `iss` expected with `TIDE_GATEWAY_AUTH_JWKS_URL`. |
@@ -4771,6 +4771,131 @@ the database is reachable and how many provider keys are healthy:
 
 
 ========================================================================
+# The dashboard: open it, sign in, put your brand on it
+Source: https://tidert.dev/docs/gateway/dashboard
+========================================================================
+
+The dashboard is the gateway's admin page: providers, keys, models, routing,
+spend and traces. It comes in two forms that read the same settings:
+
+| Form | Where it runs | When to use it |
+| --- | --- | --- |
+| Served by the gateway | `http://<gateway>/dashboard/`, inside the `tide-gateway` binary | On your machine, or anywhere you run the binary without Docker. |
+| The Docker image | `ghcr.io/tidert/dashboard`, its own address (`8080` in the quickstart) | Docker and Kubernetes deployments, behind your own domain. |
+
+## Open the dashboard served by the gateway
+
+`TIDE_GATEWAY_DASHBOARD` decides when the gateway serves it:
+
+| Value | Effect |
+| --- | --- |
+| `auto` (default) | Served only when the gateway listens on this machine alone: `127.0.0.1`, `::1` or `localhost`. |
+| `on` | Always served, also on a gateway open to the network. |
+| `off` | Never served. |
+
+So a gateway started with `TIDE_GATEWAY_ADDR=127.0.0.1:8002` shows it at
+`http://127.0.0.1:8002/dashboard/`, and one listening on `:8002` does not until
+you set `on`. The page sends a strict Content Security Policy and cannot be
+framed by another site.
+
+This dashboard is on the gateway's own origin, so it needs no
+`TIDE_GATEWAY_CORS_ALLOW_ORIGINS` entry.
+
+## Sign in
+
+The sign-in screen offers what `config.json` enables:
+
+- **The admin key**, `TIDE_GATEWAY_ADMIN_KEY`, pasted once per tab. The tab
+  forgets it when it closes.
+- **Your identity provider** (OIDC). Trust it in
+  `TIDE_GATEWAY_AUTH_ISSUERS`; its users are administrators when their token
+  carries an admin role. Each issuer reads its roles from `roles_claim`
+  (default `roles`, a dotted path such as `realm_access.roles` works) and
+  counts `admin_roles` as administrators (default `["admin"]`).
+- **A one-time link**, on a gateway that listens on this machine alone: no key
+  is typed into the browser. See
+  [A one-time sign-in link](/docs/gateway/access#a-one-time-sign-in-link-on-this-machine).
+
+## Put your brand on it
+
+With no brand set, the dashboard shows TideRT: its mark, its name, "Gateway"
+under it, and its tab icon. To show your own, give the dashboard a
+`config.json`:
+
+```json
+{
+  "gateway_url": "",
+  "brand": {
+    "name": "Acme AI",
+    "tagline": "Model console",
+    "logo_url": "https://acme.example/brand/mark.svg",
+    "favicon_url": "https://acme.example/brand/favicon.svg",
+    "accent": "#7c3aed"
+  },
+  "auth": {
+    "admin_key": true
+  }
+}
+```
+
+| Key | Effect | Default |
+| --- | --- | --- |
+| `brand.name` | Shown in the sidebar, on the sign-in and in the browser tab. | `TideRT` |
+| `brand.tagline` | The line under the name. | `Gateway` |
+| `brand.logo_url` | The square mark beside the name, shown at 32 px in the sidebar and 40 px on the sign-in. | The TideRT mark while the name is TideRT; otherwise the first letter of your name. |
+| `brand.favicon_url` | The browser tab icon. | The TideRT mark while the name is TideRT; otherwise the browser's default. |
+| `brand.accent` | The main colour (buttons, active items), as `#rrggbb`. | The TideRT blue. |
+| `brand.docs_url` | Where the "Docs" link beside each page's description points, an `https:` address; each page adds its own path, such as `/models-and-routing#routing`. | The TideRT docs while the name is TideRT; otherwise no link. |
+| `gateway_url` | The gateway to call. Empty means the page's own origin. | Empty |
+| `auth.admin_key` | Offer sign-in with the admin key. | `true` |
+| `auth.oidc` | Offer sign-in with your identity provider: `issuer`, `client_id`, and optionally `scopes`, `audience`, `label`. Left incomplete, it is not shown. | Not shown |
+
+A key left out or left empty takes its default. As soon as you set your own
+`name`, the TideRT mark and tab icon are no longer used: without your own
+`logo_url`, the first letter of your name is shown instead.
+
+### On the dashboard served by the gateway
+
+Point `TIDE_GATEWAY_DASHBOARD_CONFIG` at the file:
+
+```bash
+TIDE_GATEWAY_DASHBOARD_CONFIG=/etc/tide/dashboard.json tide-gateway
+```
+
+The gateway reads the file at every visit: edit it and reload the page, no
+restart. A file that cannot be read gives the page a `500` instead of a
+silent fallback.
+
+The gateway serves only the dashboard's own files, so the logo and the tab
+icon must be an `https://` address or a `data:` URL such as
+`data:image/svg+xml;base64,…`. The page's security policy refuses any other
+source.
+
+### On the Docker image
+
+Set the brand with environment variables, no rebuild:
+
+| Variable | Key |
+| --- | --- |
+| `BRAND_NAME` | `brand.name` |
+| `BRAND_TAGLINE` | `brand.tagline` |
+| `BRAND_LOGO_URL` | `brand.logo_url` |
+| `BRAND_FAVICON_URL` | `brand.favicon_url` |
+| `BRAND_ACCENT` | `brand.accent` |
+| `BRAND_DOCS_URL` | `brand.docs_url` |
+| `GATEWAY_URL` | `gateway_url` |
+| `AUTH_ADMIN_KEY` | `auth.admin_key` (`false` hides it) |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_SCOPES`, `OIDC_AUDIENCE`, `OIDC_LABEL` | `auth.oidc` |
+
+In the quickstart, put your files in `deploy/quickstart/brand/`. The image
+serves that folder at `/brand/`, so `BRAND_LOGO_URL=/brand/logo.svg` works.
+Or mount your own `config.json` read-only over
+`/usr/share/nginx/html/config.json` (with `:ro`): the image then keeps it and
+ignores the variables. A writable file is rewritten at start as soon as one
+variable is set.
+
+
+========================================================================
 # Model gateway
 Source: https://tidert.dev/docs/gateway/gateway-index
 ========================================================================
@@ -4863,7 +4988,8 @@ tide-gateway
 
 Then open `http://127.0.0.1:8002/dashboard/`. A gateway that listens beyond
 this machine serves the dashboard only with `TIDE_GATEWAY_DASHBOARD=on`
-([configuration](/docs/gateway/configuration#server)).
+([configuration](/docs/gateway/configuration#server)). To show your own name, logo
+and colour, see [The dashboard](/docs/gateway/dashboard#put-your-brand-on-it).
 
 Two features are off by default. Turn them on before you go further, or
 the Traces page stays empty and the API Keys page says that keys are off.
@@ -5007,9 +5133,13 @@ A provider has a slug, an auth type and a compat dialect.
 | `custom` | Free-form fields. |
 
 The **compat dialect** is the API the provider speaks: `openai`, `anthropic`,
-`openai_compat`, `bedrock`, `vertex_ai`, `azure`, `soniox` or `custom`. A
-**Base URL** is only used with `openai_compat` and `soniox`; `openai_compat` is the dialect for any OpenAI-compatible
-endpoint, such as Mistral, Groq, OpenRouter, vLLM or Ollama.
+`openai_compat`, `bedrock`, `vertex_ai`, `azure`, `soniox` or `custom`.
+`openai_compat` is the dialect for any OpenAI-compatible endpoint, such as
+Mistral, Groq, OpenRouter, vLLM or Ollama.
+
+The **Base URL** is where calls go. An `openai_compat` provider needs one:
+without it, its calls fail. With another dialect it is optional and replaces
+the provider's usual address, for example to go through a proxy.
 
 Two billing options sit on the provider:
 
@@ -5113,9 +5243,15 @@ The `X-Runtime-Attempts` response header says how many routes it tried and
 
 A route that fails too many times in a row is marked **blocked** and skipped.
 How many failures that takes depends on its credential's
-[category](#categories): 3 for `pro` keys, 1 for `free` keys. In the background
-the gateway probes blocked routes with a one-token call and unblocks them when
-they answer again. You can also act by hand:
+[category](#categories): 3 for `pro` keys, 1 for `free` keys, 5 for
+`enterprise` keys. The route stays out for its category's cooldown (30 seconds
+for `pro` and `free`, 60 for `enterprise`) and comes back on its own when the
+cooldown ends; the gateway looks at blocked routes every 5 seconds.
+
+Every minute the gateway also asks each provider for its model list with each
+active key. A key the provider refuses (401 or 403) or reports out of credit
+(402) is blocked for 15 minutes, before a user's call reaches it. You can also
+act by hand:
 
 | Action | Effect |
 | --- | --- |
@@ -5190,8 +5326,10 @@ where did the money go, and what exactly did this agent do. The screenshots
 on this page come from a gateway in production; names, emails and messages
 were replaced before they were taken.
 
-Every page has the same period picker (24 h to all time, or a custom range)
-and a **vs previous** switch that compares each figure with the period before.
+The pages that sum a period have a period picker with a custom range, and
+most have a **vs previous** switch that compares each figure with the period
+before. The ranges fit the page: Usage goes from 24 hours to all time, Overview
+from 7 days, Traces from 1 hour to 7 days.
 
 ## Attribute every call
 
@@ -5447,7 +5585,7 @@ call to any alias or route.
 Settings apply on the next request, without a restart, except the ones marked
 **restart required**. Some are marked **not wired**: they are shown but have no
 effect yet. Today that is the response cache, the cross-provider failover
-tuning and the auto-truncation settings. Failover itself works; only its
+tuning, the auto-truncation settings and the quota flush interval. Failover itself works; only its
 tuning knobs are not wired. **Default margin** (enterprise) is the margin
 added to models that have none of their own.
 

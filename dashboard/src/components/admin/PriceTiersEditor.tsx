@@ -36,7 +36,7 @@ export function PriceTiersEditor({ value, onChange }: { value: PriceTier[]; onCh
       {value.map((t, i) => (
         <div key={i} className="grid grid-cols-[1.2fr_repeat(4,1fr)_auto] items-end gap-2">
           <div>
-            <Label className="text-[10px] text-muted-foreground">above input tokens</Label>
+            <Label className="text-xs text-muted-foreground">above input tokens</Label>
             <Input
               type="number"
               min={1}
@@ -47,7 +47,7 @@ export function PriceTiersEditor({ value, onChange }: { value: PriceTier[]; onCh
           </div>
           {PRICES.map((p) => (
             <div key={p.key}>
-              <Label className="text-[10px] text-muted-foreground">{p.label}</Label>
+              <Label className="text-xs text-muted-foreground">{p.label}</Label>
               <Input
                 type="number"
                 step="0.00001"
@@ -58,7 +58,7 @@ export function PriceTiersEditor({ value, onChange }: { value: PriceTier[]; onCh
               />
             </div>
           ))}
-          <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label="remove tier" onClick={() => onChange(value.filter((_, j) => j !== i))}>
+          <Button type="button" size="icon" variant="ghost" className="h-[34px] w-[34px]" aria-label="remove tier" onClick={() => onChange(value.filter((_, j) => j !== i))}>
             <X className="h-4 w-4" />
           </Button>
         </div>

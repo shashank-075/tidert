@@ -58,7 +58,8 @@ export default function Audit() {
   return (
     <PageContainer>
       <SectionHeader
-        title="Audit timeline"
+        docs="operate#audit"
+        title="Audit"
         description="Plan, model and provider changes."
         action={
           q.data && (
@@ -83,7 +84,7 @@ export default function Audit() {
         }
       />
 
-      <div className="surface mt-4 flex flex-wrap items-center gap-2 rounded-lg p-3">
+      <div className="surface mt-4 flex flex-wrap items-center gap-2 rounded-xl p-3">
         <div className="flex items-center gap-1">
           {KINDS.map(({ id, label, icon: Icon }) => {
             const on = activeKinds.includes(id);
@@ -93,9 +94,9 @@ export default function Audit() {
                 type="button"
                 onClick={() => toggleKind(id)}
                 aria-pressed={on}
-                className={`flex items-center gap-1 rounded border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition ${
+                className={`flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition ${
                   on
-                    ? "border-primary bg-primary/10 text-primary"
+                    ? "border-foreground bg-accent text-foreground"
                     : "border-border text-muted-foreground hover:bg-secondary/40"
                 }`}
                 title={`Filter: ${label}`}
@@ -109,14 +110,14 @@ export default function Audit() {
             <button
               type="button"
               onClick={() => setActiveKinds([])}
-              className="ml-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground"
+              className="ml-1 text-xs font-medium text-muted-foreground hover:text-foreground"
             >
               clear
             </button>
           )}
         </div>
 
-        <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+        <span className="ml-2 text-xs font-medium text-muted-foreground">
           window
         </span>
         <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
@@ -133,7 +134,7 @@ export default function Audit() {
           </SelectContent>
         </Select>
 
-        <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+        <span className="ml-2 text-xs font-medium text-muted-foreground">
           limit
         </span>
         <Select value={String(limit)} onValueChange={(v) => setLimit(Number(v))}>
@@ -158,15 +159,15 @@ export default function Audit() {
       </div>
 
       {q.isLoading && !q.data ? (
-        <div className="surface mt-4 rounded-lg p-12 text-center font-mono text-xs text-muted-foreground">
+        <div className="surface mt-4 rounded-xl p-12 text-center text-xs text-muted-foreground">
           loading audit feed…
         </div>
       ) : q.error ? (
-        <div className="surface mt-4 rounded-lg p-6 text-sm text-destructive">
+        <div className="surface mt-4 rounded-xl p-6 text-sm text-destructive">
           {(q.error as Error).message}
         </div>
       ) : !q.data || q.data.events.length === 0 ? (
-        <div className="surface mt-4 rounded-lg p-12 text-center font-mono text-xs text-muted-foreground">
+        <div className="surface mt-4 rounded-xl p-12 text-center text-xs text-muted-foreground">
           No audit events in the last {days} day{days === 1 ? "" : "s"}
           {userFilter ? ` for user ${userFilter.slice(0, 12)}…` : ""}.
         </div>
@@ -195,7 +196,7 @@ export default function Audit() {
       )}
 
       {q.data && (
-        <div className="mt-4 text-center font-mono text-[10px] text-muted-foreground">
+        <div className="mt-4 text-center text-xs text-muted-foreground">
           {q.data.events.length} event{q.data.events.length === 1 ? "" : "s"} ·
           sources: {Object.keys(q.data.sources).join(" + ")}
         </div>
@@ -218,7 +219,7 @@ function Row({
   const ts = evt.ts ? new Date(evt.ts) : null;
 
   return (
-    <div className="surface rounded-lg">
+    <div className="surface rounded-xl">
       <button
         type="button"
         onClick={onToggle}
@@ -231,21 +232,21 @@ function Row({
           <div className="flex items-center gap-2">
             <Badge
               variant="outline"
-              className="font-mono text-[9px] uppercase"
+              className="text-xs font-medium"
             >
               {evt.kind.replace("_", " ")}
             </Badge>
             {evt.subkind && (
               <Badge
                 variant={subColor as "secondary" | "default" | "destructive" | "outline"}
-                className="font-mono text-[9px]"
+                className="font-mono text-xs"
               >
                 {evt.subkind}
               </Badge>
             )}
             <span className="truncate text-sm">{evt.summary}</span>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-3 font-mono text-[10px] text-muted-foreground">
+          <div className="mt-1 flex flex-wrap items-center gap-3 font-mono text-xs text-muted-foreground">
             <span>{ts ? ts.toLocaleString() : "—"}</span>
             {evt.user_id && (
               <span className="flex items-center gap-1">
@@ -359,7 +360,7 @@ function DetailsPanel({
     );
   }
   return (
-    <pre className="overflow-auto font-mono text-[10px] text-muted-foreground">
+    <pre className="overflow-auto font-mono text-xs text-muted-foreground">
       {JSON.stringify(details, null, 2)}
     </pre>
   );

@@ -79,7 +79,7 @@ function RouteTestButton({ routeId }: { routeId: string }) {
               {!result ? (
                 <Activity className="h-4 w-4 animate-pulse" />
               ) : result.ok ? (
-                <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                <CheckCircle2 className="h-5 w-5 text-success" />
               ) : (
                 <XCircle className="h-5 w-5 text-destructive" />
               )}
@@ -91,7 +91,7 @@ function RouteTestButton({ routeId }: { routeId: string }) {
             </DialogDescription>
           </DialogHeader>
           {!result ? (
-            <div className="font-mono text-sm text-muted-foreground">
+            <div className="text-sm text-muted-foreground">
               Sending 1-token call through this route...
             </div>
           ) : (
@@ -111,7 +111,7 @@ function RouteTestButton({ routeId }: { routeId: string }) {
                   </div>
                   {result.response_preview && (
                     <div>
-                      <div className="mb-1 text-xs uppercase tracking-wider text-muted-foreground">
+                      <div className="mb-1 text-xs font-medium text-muted-foreground">
                         response preview
                       </div>
                       <div className="rounded-md border border-border/40 bg-muted/30 p-3 text-sm">
@@ -127,7 +127,7 @@ function RouteTestButton({ routeId }: { routeId: string }) {
                     <RouteTestStat label="http_status" value={String(result.http_status)} accent="destructive" />
                   )}
                   <div>
-                    <div className="mb-1 text-xs uppercase tracking-wider text-muted-foreground">
+                    <div className="mb-1 text-xs font-medium text-muted-foreground">
                       error
                     </div>
                     <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
@@ -156,7 +156,7 @@ function RouteTestStat({
 }: { label: string; value?: string; accent?: "destructive" }) {
   return (
     <div className="rounded-md border border-border/30 bg-background/40 p-2">
-      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+      <div className="text-xs font-medium text-muted-foreground">
         {label}
       </div>
       <div className={`text-sm font-semibold ${accent === "destructive" ? "text-destructive" : ""}`}>
@@ -166,7 +166,6 @@ function RouteTestStat({
   );
 }
 import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -196,7 +195,7 @@ function HealthBadge({ row }: { row: RouteRow }) {
     return (
       <Badge
         variant="outline"
-        className="border-destructive/40 text-destructive text-[10px]"
+        className="border-destructive/40 text-destructive text-xs"
         title={row.last_error || "Marked unhealthy by recent failures"}
       >
         <AlertTriangle className="h-3 w-3 mr-1" />
@@ -208,7 +207,7 @@ function HealthBadge({ row }: { row: RouteRow }) {
     return (
       <Badge
         variant="outline"
-        className="border-warning/40 text-warning text-[10px]"
+        className="border-warning/40 text-warning text-xs"
         title={row.last_error || "Recent failure(s) - retrying"}
       >
         recovering ({row.consecutive_failures})
@@ -216,7 +215,7 @@ function HealthBadge({ row }: { row: RouteRow }) {
     );
   }
   return (
-    <Badge className="bg-success/15 text-success hover:bg-success/15 text-[10px]">
+    <Badge className="bg-success/15 text-success hover:bg-success/15 text-xs">
       healthy
     </Badge>
   );
@@ -299,7 +298,7 @@ function AddRouteDialog({
                 {providerOptions.map((p) => (
                   <SelectItem key={p.slug} value={p.slug}>
                     {p.name}{" "}
-                    <span className="opacity-60 font-mono text-[10px]">
+                    <span className="opacity-60 font-mono text-xs">
                       {p.slug}
                     </span>
                   </SelectItem>
@@ -307,7 +306,7 @@ function AddRouteDialog({
               </SelectContent>
             </Select>
             {isCrossProvider && (
-              <div className="text-[11px] text-warning mt-1">
+              <div className="text-xs text-warning mt-1">
                 Cross-provider route - the alias normally targets{" "}
                 <code className="font-mono">{modelProviderSlug}</code>.
               </div>
@@ -489,7 +488,7 @@ function EditRouteDialog({
                 {providerOptions.map((p) => (
                   <SelectItem key={p.slug} value={p.slug}>
                     {p.name}{" "}
-                    <span className="opacity-60 font-mono text-[10px]">
+                    <span className="opacity-60 font-mono text-xs">
                       {p.slug}
                     </span>
                   </SelectItem>
@@ -497,7 +496,7 @@ function EditRouteDialog({
               </SelectContent>
             </Select>
             {isCrossProvider && (
-              <div className="text-[11px] text-warning mt-1">
+              <div className="text-xs text-warning mt-1">
                 Cross-provider route - the alias normally targets{" "}
                 <code className="font-mono">{modelProviderSlug}</code>.
               </div>
@@ -658,26 +657,16 @@ export default function Routing() {
     <PageContainer>
       <SectionHeader
         title="Routing"
-        description="Routes per model, in priority order."
+        description="Routes per model, in priority order. A failing route is skipped on its own."
+        docs="models-and-routing#routing"
       />
 
-      <Alert>
-        <RouteIcon className="h-4 w-4" />
-        <AlertTitle>Failover happens automatically</AlertTitle>
-        <AlertDescription>
-          A route marked <Badge variant="outline" className="text-[10px] mx-1">blocked</Badge>
-          has 3+ consecutive failures and is on cooldown. The background prober
-          probes it every 30 seconds with a 1-token call and clears the block
-          when it recovers. No manual intervention needed.
-        </AlertDescription>
-      </Alert>
-
       {error ? (
-        <div className="surface rounded-lg p-6 text-sm text-destructive">
+        <div className="surface rounded-xl p-6 text-sm text-destructive">
           Failed to load: {String((error as Error).message)}
         </div>
       ) : isLoading ? (
-        <div className="surface rounded-lg p-6 text-sm text-muted-foreground">
+        <div className="surface rounded-xl p-6 text-sm text-muted-foreground">
           Loading...
         </div>
       ) : (
@@ -701,13 +690,13 @@ export default function Routing() {
                 <X className="h-4 w-4" />
               </button>
             )}
-            <span className="absolute right-10 top-1/2 -translate-y-1/2 font-mono text-[10px] tabular-nums text-muted-foreground">
+            <span className="absolute right-10 top-1/2 -translate-y-1/2 text-xs tabular-nums text-muted-foreground">
               {search ? `${filteredModels.length}/${allModels.length}` : `${allModels.length}`}
             </span>
           </div>
 
           {filteredModels.length === 0 ? (
-            <div className="surface mt-4 rounded-lg p-6 text-sm text-muted-foreground">
+            <div className="surface mt-4 rounded-xl p-6 text-sm text-muted-foreground">
               {allModels.length === 0
                 ? "No models configured yet. Add one on the Models page."
                 : `No model or route matches "${search}".`}
@@ -720,13 +709,13 @@ export default function Routing() {
             );
             const takenPriorities = new Set(modelRoutes.map((r) => r.priority));
             return (
-              <div key={m.alias} className="surface rounded-lg overflow-hidden">
+              <div key={m.alias} className="surface rounded-xl overflow-hidden">
                 <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-secondary/30">
                   <div className="min-w-0 flex-1">
                     <code className="font-mono text-sm font-medium">
                       {m.alias}
                     </code>
-                    <span className="ml-2 text-[11px] uppercase tracking-wider text-muted-foreground">
+                    <span className="ml-2 text-xs font-medium text-muted-foreground">
                       → {m.provider_slug} · {m.real_model_id}
                     </span>
                   </div>
@@ -761,7 +750,7 @@ export default function Routing() {
                         >
                           <Badge
                             variant={r.priority === 0 ? "default" : "outline"}
-                            className="font-mono text-[10px] w-20 justify-center"
+                            className="font-mono text-xs w-20 justify-center"
                           >
                             {r.priority === 0 ? "PRIMARY" : `P${r.priority}`}
                           </Badge>
@@ -771,14 +760,14 @@ export default function Routing() {
                               {isCross && (
                                 <Badge
                                   variant="outline"
-                                  className="text-[10px] border-warning/40 text-warning"
+                                  className="text-xs border-warning/40 text-warning"
                                   title={`Cross-provider: alias targets ${m.provider_slug} but this route hits ${r.provider_slug}`}
                                 >
                                   cross-provider
                                 </Badge>
                               )}
                             </div>
-                            <div className="text-[11px] text-muted-foreground font-mono">
+                            <div className="text-xs text-muted-foreground font-mono">
                               {r.provider_slug} · {r.real_model_id}
                             </div>
                           </div>

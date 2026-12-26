@@ -54,7 +54,7 @@ export function UserCell({
   if (dir.isLoading) {
     return (
       <span
-        className={`inline-block h-3.5 w-24 animate-pulse rounded bg-muted ${className}`}
+        className={`inline-block h-3.5 w-24 animate-pulse rounded-md bg-muted ${className}`}
         aria-label="loading user"
       />
     );

@@ -15,10 +15,10 @@ export function JsonView({ value, openDepth = 2, className, label }: Props) {
   };
   return (
     <div className={cn("relative rounded-md border border-border bg-muted/40", className)} role="tree" aria-label={label ?? "JSON"}>
-      <button type="button" onClick={copy} aria-label="Copy JSON" className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground">
+      <button type="button" onClick={copy} aria-label="Copy JSON" className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
         {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
       </button>
-      <div className="max-h-96 overflow-auto p-2 pr-8 font-mono text-[11.5px] leading-[18px]">
+      <div className="max-h-96 overflow-auto p-2 pr-8 font-mono text-xs leading-[18px]">
         <Node value={value} depth={0} openDepth={openDepth} last />
       </div>
     </div>
@@ -29,7 +29,7 @@ function Node({ name, value, depth, openDepth, last }: { name?: string; value: u
   const parsed = parseLoose(value);
   const fromString = parsed !== value;
   const [open, setOpen] = useState(depth < openDepth);
-  const key = name !== undefined && <span className="text-sky-300/90">{JSON.stringify(name)}<span className="text-muted-foreground">: </span></span>;
+  const key = name !== undefined && <span className="text-info">{JSON.stringify(name)}<span className="text-muted-foreground">: </span></span>;
   const comma = last ? "" : ",";
   if (parsed !== null && typeof parsed === "object") {
     const entries = Array.isArray(parsed) ? parsed.map((v, i) => [String(i), v] as const) : Object.entries(parsed as Record<string, unknown>);
@@ -42,7 +42,7 @@ function Node({ name, value, depth, openDepth, last }: { name?: string; value: u
           <ChevronRight className={cn("h-3 w-3 flex-none text-muted-foreground transition-transform", open && "rotate-90")} />
           <span className="ml-0.5">{key}<span className="text-muted-foreground">{o}</span></span>
         </button>
-        {fromString && <span className="ml-1 rounded border border-border px-1 text-[10px] text-muted-foreground" title="This value is a string that holds JSON">JSON string</span>}
+        {fromString && <span className="ml-1 rounded-md border border-border px-1 text-xs text-muted-foreground" title="This value is a string that holds JSON">JSON string</span>}
         {open ? (
           <>
             <div role="group" className="ml-[7px] border-l border-border/70 pl-4">
@@ -52,7 +52,7 @@ function Node({ name, value, depth, openDepth, last }: { name?: string; value: u
           </>
         ) : (
           <>
-            <button type="button" onClick={() => setOpen(true)} className="mx-1 rounded bg-muted px-1 text-[10.5px] text-muted-foreground hover:text-foreground">{count}</button>
+            <button type="button" onClick={() => setOpen(true)} className="mx-1 rounded-md bg-muted px-1 text-xs text-muted-foreground hover:text-foreground">{count}</button>
             <span className="text-muted-foreground">{c}</span>{comma}
           </>
         )}
@@ -69,12 +69,12 @@ function Scalar({ value }: { value: unknown }) {
     const shown = long && !all ? `${value.slice(0, 280)}…` : value;
     return (
       <>
-        <span className="whitespace-pre-wrap text-emerald-300/90">{JSON.stringify(shown)}</span>
-        {long && <button type="button" onClick={() => setAll((a) => !a)} className="ml-1 text-[10.5px] text-primary hover:underline">{all ? "less" : `+${(value.length - 280).toLocaleString()} chars`}</button>}
+        <span className="whitespace-pre-wrap text-success">{JSON.stringify(shown)}</span>
+        {long && <button type="button" onClick={() => setAll((a) => !a)} className="ml-1 text-xs text-primary hover:underline">{all ? "less" : `+${(value.length - 280).toLocaleString()} chars`}</button>}
       </>
     );
   }
-  if (typeof value === "number") return <span className="text-amber-300/90">{String(value)}</span>;
-  if (typeof value === "boolean") return <span className="text-violet-300/90">{String(value)}</span>;
+  if (typeof value === "number") return <span className="text-warning">{String(value)}</span>;
+  if (typeof value === "boolean") return <span className="text-chart-4">{String(value)}</span>;
   return <span className="text-muted-foreground">null</span>;
 }

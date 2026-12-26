@@ -68,7 +68,7 @@ export default function UserDetail() {
               : "Not seen by the gateway yet: a plan or a wallet can still be set in advance."
         }
         action={
-          <Badge variant="secondary" className="font-mono text-[10px]">
+          <Badge variant="secondary" className="font-mono text-xs">
             {userId}
           </Badge>
         }
@@ -174,11 +174,11 @@ function QuotaSection({
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <Label className="font-mono text-[10px] uppercase tracking-wider">plan</Label>
+              <Label className="text-xs font-medium">plan</Label>
               <div className="mt-1 font-mono text-xs">
                 {quota.plan_id ?? <span className="italic text-muted-foreground">(default)</span>}
                 {quota.has_override && (
-                  <Badge variant="secondary" className="ml-2 font-mono text-[9px]">override</Badge>
+                  <Badge variant="secondary" className="ml-2 font-mono text-xs">override</Badge>
                 )}
               </div>
             </div>
@@ -202,8 +202,8 @@ function QuotaSection({
 
           {quota.usage.block_info && (
             <div className="rounded-md border border-warning/40 bg-warning/5 p-2.5">
-              <div className="font-mono text-[10px] uppercase text-warning">sticky block</div>
-              <div className="mt-1 grid grid-cols-2 gap-1 text-[11px]">
+              <div className="text-xs font-medium text-warning">sticky block</div>
+              <div className="mt-1 grid grid-cols-2 gap-1 text-xs">
                 <div>reason: {quota.usage.block_info.reason}</div>
                 <div>metric: {quota.usage.block_info.metric}</div>
                 <div>limit: {quota.usage.block_info.limit}</div>
@@ -213,15 +213,15 @@ function QuotaSection({
           )}
 
           <div className="rounded-md border border-border">
-            <div className="border-b border-border px-2.5 py-1.5 font-mono text-[10px] uppercase text-muted-foreground">
+            <div className="border-b border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
               live counters · {quota.usage.counters.length}
             </div>
             {quota.usage.counters.length === 0 ? (
-              <div className="p-3 text-center font-mono text-[11px] text-muted-foreground">no usage</div>
+              <div className="p-3 text-center text-xs text-muted-foreground">no usage</div>
             ) : (
               <ul className="max-h-40 divide-y divide-border overflow-y-auto">
                 {quota.usage.counters.map((c, i) => (
-                  <li key={i} className="flex justify-between px-2.5 py-1 font-mono text-[11px]">
+                  <li key={i} className="flex justify-between px-2.5 py-1 font-mono text-xs">
                     <span>{c.metric} · {c.window}</span>
                     <span className="tabular-nums">{c.value}</span>
                   </li>
@@ -240,7 +240,7 @@ function QuotaSection({
             <RotateCcw className="mr-1 h-3 w-3" />
             {reset.isPending ? "resetting…" : "reset counters + block"}
           </Button>
-          <p className="text-[10px] leading-snug text-muted-foreground">
+          <p className="text-xs leading-snug text-muted-foreground">
             Zeroes this cycle's plan counters and lifts the sticky block. Gives the
             user their full plan allowance again immediately. Does NOT touch the
             overage wallet below.
@@ -307,7 +307,7 @@ function OverageSection({
   return (
     <Card title="Overage wallet" subtitle="USD cash on top of plan">
       <div className="space-y-3">
-        <p className="text-[11px] text-muted-foreground leading-snug">
+        <p className="text-xs text-muted-foreground leading-snug">
           Cash spent AFTER the plan limit (day / week / cycle). Drained by each
           request's real cost, persists across cycles until used up, then the
           cycle resumes cleanly. Hot path stays at zero SQL.
@@ -315,22 +315,22 @@ function OverageSection({
 
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded-md border border-border bg-muted/20 px-2 py-2">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">remaining</div>
-            <div className={`font-mono text-sm ${balance > 0 ? "text-emerald-500" : "text-muted-foreground"}`}>{fmtUSD(balance)}</div>
+            <div className="text-xs font-medium text-muted-foreground">remaining</div>
+            <div className={`font-mono text-sm ${balance > 0 ? "text-success" : "text-muted-foreground"}`}>{fmtUSD(balance)}</div>
           </div>
           <div className="rounded-md border border-border bg-muted/20 px-2 py-2">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">consumed</div>
+            <div className="text-xs font-medium text-muted-foreground">consumed</div>
             <div className="font-mono text-sm">{fmtUSD(consumed)}</div>
           </div>
           <div className="rounded-md border border-border bg-muted/20 px-2 py-2">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">granted total</div>
+            <div className="text-xs font-medium text-muted-foreground">granted total</div>
             <div className="font-mono text-sm">{fmtUSD(granted)}</div>
           </div>
         </div>
 
         <div className="flex items-end gap-2">
           <div className="flex-1">
-            <Label className="text-[10px] uppercase tracking-wider text-muted-foreground">amount (USD)</Label>
+            <Label className="text-xs font-medium text-muted-foreground">amount (USD)</Label>
             <Input
               type="number"
               min={0}
@@ -338,7 +338,7 @@ function OverageSection({
               placeholder="e.g. 10.00"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="h-8 px-2 font-mono text-xs"
+              className="h-[34px] px-2 font-mono text-xs"
             />
           </div>
           <Button onClick={() => submit("add")} disabled={credit.isPending} size="sm">
@@ -373,14 +373,14 @@ function Card({
   className?: string;
 }) {
   return (
-    <div className={`surface rounded-lg p-4 ${className}`}>
+    <div className={`surface rounded-xl p-4 ${className}`}>
       <div className="mb-3 flex items-center justify-between">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             {title}
           </div>
           {subtitle && (
-            <div className="text-[10px] text-muted-foreground/70">{subtitle}</div>
+            <div className="text-xs text-muted-foreground/70">{subtitle}</div>
           )}
         </div>
         {action}
@@ -391,18 +391,18 @@ function Card({
 }
 
 function Loading() {
-  return <div className="py-4 text-center font-mono text-xs text-muted-foreground">loading…</div>;
+  return <div className="py-4 text-center text-xs text-muted-foreground">loading…</div>;
 }
 
 function ErrorPanel({ err, title }: { err: unknown; title?: string }) {
   return (
     <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3">
       {title && (
-        <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-destructive">
+        <div className="mb-1 text-xs font-medium text-destructive">
           {title}
         </div>
       )}
-      <pre className="whitespace-pre-wrap break-all font-mono text-[11px]">
+      <pre className="whitespace-pre-wrap break-all font-mono text-xs">
         {errMsg(err)}
       </pre>
     </div>
@@ -446,10 +446,10 @@ function QuotaStateV2Section({ userId }: { userId: string }) {
     : "border-border/40 bg-card/30";
 
   return (
-    <section className={`rounded-lg border p-5 ${accent}`}>
+    <section className={`rounded-xl border p-5 ${accent}`}>
       <header className="mb-3 flex items-end justify-between gap-4">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             quota state · v2
           </div>
           <h3 className="text-lg font-semibold tracking-tight">
@@ -470,7 +470,7 @@ function QuotaStateV2Section({ userId }: { userId: string }) {
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-md border border-border/30 bg-background/40 p-3">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             plan name
           </div>
           <div className="mt-1 font-mono text-sm font-semibold">
@@ -478,7 +478,7 @@ function QuotaStateV2Section({ userId }: { userId: string }) {
           </div>
         </div>
         <div className="rounded-md border border-border/30 bg-background/40 p-3">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             blocked until
           </div>
           <div className={`mt-1 font-mono text-sm font-semibold ${isBlocked ? "text-destructive" : ""}`}>
@@ -486,7 +486,7 @@ function QuotaStateV2Section({ userId }: { userId: string }) {
           </div>
         </div>
         <div className="rounded-md border border-border/30 bg-background/40 p-3">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             block reason
           </div>
           <div className="mt-1 font-mono text-sm font-semibold">
@@ -494,14 +494,14 @@ function QuotaStateV2Section({ userId }: { userId: string }) {
           </div>
         </div>
         <div className="rounded-md border border-border/30 bg-background/40 p-3">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             unblock in
           </div>
           <div className={`mt-1 font-mono text-sm font-semibold ${isBlocked ? "text-warning" : ""}`}>
             {isBlocked ? formatDuration(secondsRemaining) : "—"}
           </div>
           {isBlocked && s.block_metric && (
-            <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+            <div className="mt-0.5 text-xs text-muted-foreground">
               metric: {s.block_metric}
             </div>
           )}
@@ -578,10 +578,10 @@ function BurnRateAlert({ userId }: { userId: string }) {
       : { label: "ON TRACK", color: "text-success" };
 
   return (
-    <section className={`rounded-lg border p-5 ${accent}`}>
+    <section className={`rounded-xl border p-5 ${accent}`}>
       <header className="mb-3 flex items-end justify-between gap-4">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             burn rate
           </div>
           <h3 className="text-lg font-semibold tracking-tight">
@@ -654,7 +654,7 @@ function BurnRateAlert({ userId }: { userId: string }) {
           ) : (
             <>
               hit the cap in{" "}
-              <span className="font-mono text-warning">
+              <span className="text-warning">
                 {daysToLimit.toFixed(1)} day{daysToLimit === 1 ? "" : "s"}
               </span>
               , leaving{" "}
@@ -685,7 +685,7 @@ function BurnStat({
 }) {
   return (
     <div>
-      <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+      <div className="text-xs font-medium text-muted-foreground">
         {label}
       </div>
       <div
@@ -696,7 +696,7 @@ function BurnStat({
         {value}
       </div>
       {hint && (
-        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+        <div className="mt-0.5 text-xs text-muted-foreground">
           {hint}
         </div>
       )}
@@ -719,10 +719,10 @@ function ForecastSection({ userId }: { userId: string }) {
   const f = useUsageForecast(userId, lookback);
 
   return (
-    <section className="rounded-lg border border-border/40 bg-card/30 p-5">
+    <section className="rounded-xl border border-border/40 bg-card/30 p-5">
       <header className="mb-4 flex items-end justify-between gap-4">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             forecast
           </div>
           <h3 className="text-lg font-semibold tracking-tight">
@@ -738,7 +738,7 @@ function ForecastSection({ userId }: { userId: string }) {
           value={String(lookback)}
           onValueChange={(v) => setLookback(Number(v))}
         >
-          <SelectTrigger className="h-8 w-32 font-mono text-xs">
+          <SelectTrigger className="h-[34px] w-32 font-mono text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -751,13 +751,13 @@ function ForecastSection({ userId }: { userId: string }) {
       </header>
 
       {f.isLoading ? (
-        <div className="font-mono text-xs text-muted-foreground">Loading...</div>
+        <div className="text-xs text-muted-foreground">Loading...</div>
       ) : f.error ? (
-        <div className="font-mono text-xs text-destructive">
+        <div className="text-xs text-destructive">
           Failed to load forecast
         </div>
       ) : !f.data ? (
-        <div className="font-mono text-xs text-muted-foreground">No data</div>
+        <div className="text-xs text-muted-foreground">No data</div>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -792,17 +792,17 @@ function ForecastSection({ userId }: { userId: string }) {
                   </defs>
                   <XAxis
                     dataKey="day"
-                    tick={{ fontSize: 9, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" }}
+                    tick={{ fontSize: 11, fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans-serif", fill: "hsl(var(--muted-foreground))" }}
                     tickFormatter={(v: string) => v.slice(5)}
                   />
                   <YAxis
-                    tick={{ fontSize: 9, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" }}
+                    tick={{ fontSize: 11, fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans-serif", fill: "hsl(var(--muted-foreground))" }}
                     tickFormatter={(v: number) => `$${v.toFixed(4)}`}
                   />
                   <RechartsTooltip
                     labelFormatter={(v) => `${v}`}
                     formatter={(v: number) => [`$${v.toFixed(6)}`, "cost"]}
-                    contentStyle={{ backgroundColor: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", fontSize: 11, fontFamily: "monospace" }}
+                    contentStyle={{ backgroundColor: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", fontSize: 11, fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans-serif" }}
                   />
                   <Area
                     type="monotone"
@@ -816,7 +816,7 @@ function ForecastSection({ userId }: { userId: string }) {
             </div>
           )}
 
-          <div className="mt-3 font-mono text-[10px] text-muted-foreground">
+          <div className="mt-3 text-xs text-muted-foreground">
             Daily avg: {f.data.daily_avg_requests} requests, {f.data.daily_avg_tokens.toLocaleString()} tokens
           </div>
         </>
@@ -836,7 +836,7 @@ function ForecastStat({
 }) {
   return (
     <div className="rounded-md border border-border/30 bg-background/40 p-3">
-      <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+      <div className="text-xs font-medium text-muted-foreground">
         {label}
       </div>
       <div className={`mt-1 font-mono text-lg font-semibold ${highlight ? "text-primary" : ""}`}>
@@ -855,10 +855,10 @@ function AppsConsumedSection({ userId }: { userId: string }) {
   const apps = useUsageUserApps(userId, days, 50);
 
   return (
-    <section className="rounded-lg border border-border/40 bg-card/30 p-5">
+    <section className="rounded-xl border border-border/40 bg-card/30 p-5">
       <header className="mb-4 flex items-end justify-between gap-4">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             attribution
           </div>
           <h3 className="text-lg font-semibold tracking-tight">Apps consumed</h3>
@@ -867,7 +867,7 @@ function AppsConsumedSection({ userId }: { userId: string }) {
           </p>
         </div>
         <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
-          <SelectTrigger className="h-8 w-32 font-mono text-xs">
+          <SelectTrigger className="h-[34px] w-32 font-mono text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -880,9 +880,9 @@ function AppsConsumedSection({ userId }: { userId: string }) {
       </header>
 
       {apps.isLoading ? (
-        <div className="font-mono text-xs text-muted-foreground">Loading...</div>
+        <div className="text-xs text-muted-foreground">Loading...</div>
       ) : apps.error ? (
-        <div className="font-mono text-xs text-destructive">
+        <div className="text-xs text-destructive">
           Failed to load apps usage.
         </div>
       ) : apps.data?.apps?.length ? (
@@ -890,7 +890,7 @@ function AppsConsumedSection({ userId }: { userId: string }) {
         <TableScroll surface={false}>
           <table className="w-full text-base">
             <thead>
-              <tr className="border-b border-border/30 text-left font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              <tr className="border-b border-border/30 text-left text-xs font-medium text-foreground">
                 <th className="pb-3 font-normal">app</th>
                 <th className="pb-3 text-right font-normal">requests</th>
                 <th className="pb-3 text-right font-normal">tokens</th>
@@ -926,7 +926,7 @@ function AppsConsumedSection({ userId }: { userId: string }) {
         </TableScroll>
         )}</Paged>
       ) : (
-        <div className="font-mono text-xs text-muted-foreground">
+        <div className="text-xs text-muted-foreground">
           No app activity in the last {days} day{days !== 1 ? "s" : ""}.
         </div>
       )}

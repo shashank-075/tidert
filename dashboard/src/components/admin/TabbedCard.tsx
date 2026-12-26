@@ -35,7 +35,7 @@ export function TabbedCard({
   const current = tabs.find((t) => t.value === value) ?? tabs[0];
   if (!current) return null;
   return (
-    <Tabs value={current.value} onValueChange={setValue} className={cn("surface rounded-lg", className)}>
+    <Tabs value={current.value} onValueChange={setValue} className={cn("surface rounded-xl", className)}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4">
         <TabsList aria-label={label} className="h-auto gap-5 rounded-none bg-transparent p-0">
           {tabs.map((t) => (
@@ -64,7 +64,7 @@ export function TabCount({ value, tone }: { value: ReactNode; tone?: "muted" | "
   return (
     <span
       className={cn(
-        "rounded-full px-1.5 font-mono text-[10px] tabular-nums",
+        "rounded-full px-1.5 text-xs tabular-nums",
         tone === "destructive" ? "bg-destructive/15 text-destructive"
           : tone === "warning" ? "bg-warning/15 text-warning"
             : tone === "success" ? "bg-success/15 text-success"
@@ -77,5 +77,5 @@ export function TabCount({ value, tone }: { value: ReactNode; tone?: "muted" | "
 }
 
 export function TabLink({ to, children }: { to: string; children: ReactNode }) {
-  return <Link to={to} className="font-mono text-[11px] text-muted-foreground hover:text-foreground">{children}</Link>;
+  return <Link to={to} className="text-xs font-medium text-muted-foreground hover:text-foreground">{children}</Link>;
 }

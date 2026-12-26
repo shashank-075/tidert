@@ -232,3 +232,29 @@ describe("a tool's schema", () => {
     expect(shapeOf('{"results":[{"name":"Le Sucre","email":null}],"total":1}')?.map((f) => [f.path, f.type, f.sample])).toEqual([["results", "array of 1", ""], ["results[].name", "string", '"Le Sucre"'], ["results[].email", "null", "null"], ["total", "integer", "1"]]);
   });
 });
+
+describe("agent colours", () => {
+  it("gives the first agent of a trace the first colour and never one agent's colour to another", () => {
+    const t = buildTrace(spans);
+    expect(t.colors.get("assistant")).toBe("hsl(var(--agent-1))");
+    expect(t.colors.get("mail_writer")).toBe("hsl(var(--agent-2))");
+    const named = buildTrace([span("a", undefined, "agent turn", 0, 10, { attributes: { "tide.agent_id": "support-agent", "tide.turn_id": "x" } })]);
+    expect(named.colors.get("support-agent")).toBe("hsl(var(--agent-1))");
+  });
+});
+
+describe("compaction", () => {
+  it("shows a compaction as its own step, from its start to its end, with the tokens before and after", () => {
+    const t = buildTrace([
+      span("a", undefined, "agent turn", 0, 5000, { attributes: { "tide.agent_id": "support-agent", "tide.turn_id": "x" } }),
+      span("c1", "a", "context compacting", 1000, 1000, { attributes: { "tide.compact.tokens_before": 3410 } }),
+      span("c2", "a", "context compacted", 1900, 1900, { attributes: { "tide.compact.tokens_before": 3410, "tide.compact.tokens_after": 1240 } }),
+    ]);
+    const c = t.steps.get("c2")!;
+    expect(c.label).toBe("Compaction");
+    expect(c.detail).toBe("3.4k → 1.2k");
+    expect(c.start).toBe(1000);
+    expect(t.steps.has("c1")).toBe(false);
+    expect(t.steps.get("a")!.events.some((e) => e.name === "context compacted")).toBe(true);
+  });
+});

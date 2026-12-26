@@ -49,11 +49,12 @@ Edit `public/config.json` (or `dist/config.json` after a build) and reload.
 | Key | Meaning |
 |---|---|
 | `gateway_url` | The gateway's address. Empty: the dashboard's own origin. |
-| `brand.name` | Shown in the sidebar, the sign-in and the browser tab. |
-| `brand.tagline` | Under the name; "Administration" by default. |
-| `brand.logo_url` | Your logo. Without one the first letter of the name is shown. |
-| `brand.favicon_url` | The browser tab icon. |
+| `brand.name` | Shown in the sidebar, the sign-in and the browser tab; TideRT by default. |
+| `brand.tagline` | Under the name; "Gateway" by default. |
+| `brand.logo_url` | Your logo. Left empty, TideRT shows its mark; another name shows its first letter, never the TideRT mark. |
+| `brand.favicon_url` | The browser tab icon; the TideRT mark while the name is TideRT. |
 | `brand.accent` | Main colour, `#rrggbb`. |
+| `brand.docs_url` | Base of the "Docs" link on each page, `https:` only; the TideRT docs while the name is TideRT, no link otherwise. |
 | `auth.admin_key` | Offer sign-in with the gateway's admin key. |
 | `auth.oidc` | Offer sign-in with your identity provider. Left empty, it is not shown. |
 

@@ -19,11 +19,11 @@ const REQUESTS_PER_PAGE = 8;
 const CONVERSATIONS_PER_PAGE = 8;
 const APPS_PER_PAGE = 6;
 
-const axisTick = { fontSize: 10, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" };
+const axisTick = { fontSize: 11, fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans-serif", fill: "hsl(var(--muted-foreground))" };
 const tooltipStyle = {
   background: "hsl(var(--popover))",
   border: "1px solid hsl(var(--border))",
-  fontFamily: "monospace",
+  fontFamily: "'Geist Variable', ui-sans-serif, system-ui, sans-serif",
   fontSize: 11,
 };
 
@@ -109,10 +109,10 @@ export function SpendOverview({ period, afterStats }: { period: Period; afterSta
 
       {afterStats}
 
-      <div className="surface rounded-lg p-4">
+      <div className="surface rounded-xl p-4">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <div className="text-sm font-medium">Spend per day</div>
-          <div className="flex items-center gap-4 font-mono text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-4 text-xs text-muted-foreground">
             <span className="flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm bg-primary" />{period.label}</span>
             {period.compare && <span className="flex items-center gap-1"><span className="inline-block h-0 w-3 border-t border-dashed border-muted-foreground" />{period.previousLabel}</span>}
           </div>
@@ -142,7 +142,7 @@ export function SpendOverview({ period, afterStats }: { period: Period; afterSta
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="surface rounded-lg p-4">
+        <div className="surface rounded-xl p-4">
           <div className="mb-2 text-sm font-medium">Top users by spend</div>
           {users.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">No spend in this period.</p>
@@ -160,7 +160,7 @@ export function SpendOverview({ period, afterStats }: { period: Period; afterSta
           )}
         </div>
 
-        <div className="surface rounded-lg p-4">
+        <div className="surface rounded-xl p-4">
           <div className="mb-2 text-sm font-medium">Spend by application</div>
           {appRows.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">No application has spent in this period.</p>
@@ -170,12 +170,12 @@ export function SpendOverview({ period, afterStats }: { period: Period; afterSta
                 <li key={a.app_id}>
                   <div className="flex items-baseline justify-between gap-2 text-sm">
                     <span className="truncate font-mono">{a.app_id}</span>
-                    <span className="font-mono tabular-nums">{usd(a.cost_usd)}</span>
+                    <span className="tabular-nums">{usd(a.cost_usd)}</span>
                   </div>
                   <div className="mt-1 h-1.5 rounded-full bg-muted">
                     <div className="h-1.5 rounded-full bg-primary" style={{ width: `${maxApp > 0 ? (a.cost_usd / maxApp) * 100 : 0}%` }} />
                   </div>
-                  <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+                  <div className="mt-1 text-xs text-muted-foreground">
                     {count(a.requests)} requests · {a.users} users · {a.sessions} conversations
                   </div>
                 </li>
@@ -208,7 +208,7 @@ export function SpendOverview({ period, afterStats }: { period: Period; afterSta
           <TableScroll surface={false}>
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                <tr className="text-left text-xs font-medium text-foreground">
                   <th className="py-2 pr-3">Last activity</th>
                   <th className="py-2 pr-3">User</th>
                   <th className="py-2 pr-3">App</th>
@@ -224,10 +224,10 @@ export function SpendOverview({ period, afterStats }: { period: Period; afterSta
                     <td className="py-2 pr-3 font-mono text-xs text-muted-foreground">{c.last_seen_at ? when(c.last_seen_at) : "—"}</td>
                     <td className="py-2 pr-3">{c.user_id ? <Link to={`/users/${encodeURIComponent(c.user_id)}`}><UserCell user_id={c.user_id} /></Link> : "—"}</td>
                     <td className="py-2 pr-3 font-mono text-xs">{c.app_id ?? "—"}</td>
-                    <td className="py-2 pr-3 text-right font-mono tabular-nums">{c.events}</td>
-                    <td className="py-2 pr-3 text-right font-mono tabular-nums">{count(c.prompt_tokens + c.completion_tokens)}</td>
-                    <td className="py-2 pr-3 text-right font-mono tabular-nums">{usd(c.cost_usd)}</td>
-                    <td className="py-2 text-right"><Link to={`/sessions/${encodeURIComponent(c.session_id)}`} className="font-mono text-[11px] text-primary hover:underline">open →</Link></td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{c.events}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{count(c.prompt_tokens + c.completion_tokens)}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{usd(c.cost_usd)}</td>
+                    <td className="py-2 text-right"><Link to={`/sessions/${encodeURIComponent(c.session_id)}`} className="text-xs text-primary hover:underline">open →</Link></td>
                   </tr>
                 ))}
                 {conversations.data && conversations.data.sessions.length === 0 && (
@@ -251,7 +251,7 @@ export function SpendOverview({ period, afterStats }: { period: Period; afterSta
               <TableScroll surface={false}>
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              <tr className="text-left text-xs font-medium text-foreground">
                 <th className="py-2 pr-3">When</th>
                 <th className="py-2 pr-3">User</th>
                 <th className="py-2 pr-3">App</th>
@@ -263,16 +263,16 @@ export function SpendOverview({ period, afterStats }: { period: Period; afterSta
             <tbody>
               {(recent.data?.items ?? []).map((r) => (
                 <tr key={r.id} className="border-t border-border">
-                  <td className="py-2 pr-3 font-mono text-xs text-muted-foreground">{when(r.created_at)}</td>
+                  <td className="py-2 pr-3 text-xs text-muted-foreground">{when(r.created_at)}</td>
                   <td className="py-2 pr-3"><Link to={`/users/${encodeURIComponent(r.user_id)}`}><UserCell user_id={r.user_id} /></Link></td>
                   <td className="py-2 pr-3 font-mono text-xs">{r.app_id ?? "—"}</td>
                   <td className="py-2 pr-3 font-mono text-xs">
                     {r.session_id ? <Link to={`/sessions/${encodeURIComponent(r.session_id)}`} className="text-primary hover:underline">{r.session_id.slice(0, 8)}</Link> : "—"}
                   </td>
-                  <td className="py-2 pr-3 text-right font-mono text-xs tabular-nums">
+                  <td className="py-2 pr-3 text-right text-xs tabular-nums">
                     {count(r.prompt_tokens)} · <span className={r.cache_read_tokens > 0 ? "text-accent" : "text-muted-foreground"}>{count(r.cache_read_tokens)}</span> · {count(r.completion_tokens)}
                   </td>
-                  <td className={cn("py-2 text-right font-mono tabular-nums", r.error_code ? "text-destructive" : "")}>{r.error_code ? r.error_code : usd(r.cost_usd)}</td>
+                  <td className={cn("py-2 text-right tabular-nums", r.error_code ? "text-destructive" : "")}>{r.error_code ? r.error_code : usd(r.cost_usd)}</td>
                 </tr>
               ))}
               {recent.data && recent.data.items.length === 0 && (

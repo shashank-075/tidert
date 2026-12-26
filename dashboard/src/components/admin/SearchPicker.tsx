@@ -37,7 +37,7 @@ export function SearchPicker({
   const selected = options.find((o) => o.value === value);
   return (
     <div className={compact ? "flex" : "flex flex-col gap-1"}>
-      <label className={compact ? "sr-only" : "font-mono text-[10px] uppercase tracking-wider text-muted-foreground"}>
+      <label className={compact ? "sr-only" : "text-xs font-medium text-muted-foreground"}>
         {label}
       </label>
       <Popover open={open} onOpenChange={setOpen}>
@@ -47,7 +47,7 @@ export function SearchPicker({
             role="combobox"
             aria-label={label}
             aria-expanded={open}
-            className={`${compact ? "h-7" : "h-8"} ${width} justify-between font-mono text-xs font-normal`}
+            className={`${compact ? "h-7" : "h-[34px]"} ${width} justify-between text-xs font-normal`}
           >
             <span className="truncate">{selected ? selected.label : placeholder}</span>
             <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
@@ -55,7 +55,7 @@ export function SearchPicker({
         </PopoverTrigger>
         <PopoverContent className="w-64 p-0" align="start">
           <Command>
-            <CommandInput placeholder={`Search ${label}...`} className="font-mono text-xs" />
+            <CommandInput placeholder={`Search ${label}...`} className="text-xs" />
             <CommandList>
               <CommandEmpty className="py-3 text-center text-xs text-muted-foreground">
                 No {label} found.
@@ -75,7 +75,7 @@ export function SearchPicker({
                     key={o.value}
                     value={o.label}
                     onSelect={() => { onSelect(o.value); setOpen(false); }}
-                    className="font-mono text-xs"
+                    className="text-xs"
                   >
                     <Check className={cn("mr-2 h-3.5 w-3.5", value === o.value ? "opacity-100" : "opacity-0")} />
                     <span className="truncate">{o.label}</span>

@@ -81,6 +81,7 @@ export default function SettingsPage() {
   return (
     <PageContainer>
       <SectionHeader
+        docs="operate#settings"
         title="Settings"
         description={
           live
@@ -110,9 +111,9 @@ export default function SettingsPage() {
           const flags = flagsByGroup[group] || [];
           const sensitive = sensitiveByGroup[group] || [];
           return (
-            <section key={group} className="rounded-lg border border-border/40 bg-card/30 p-5">
+            <section key={group} className="rounded-xl border border-border/40 bg-card/30 p-5">
               <header className="mb-4">
-                <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+                <div className="text-xs font-medium text-muted-foreground">
                   group
                 </div>
                 <h3 className="text-lg font-semibold tracking-tight">
@@ -176,7 +177,7 @@ function FlagRow({ flag, live }: { flag: RuntimeFlag; live: boolean }) {
               {flag.label}
             </Label>
             {flag.restart_required && (
-              <Badge variant="secondary" className="gap-1 font-mono text-[9px]">
+              <Badge variant="secondary" className="gap-1 font-mono text-xs">
                 <RotateCcw className="h-2.5 w-2.5" />
                 restart required
               </Badge>
@@ -184,7 +185,7 @@ function FlagRow({ flag, live }: { flag: RuntimeFlag; live: boolean }) {
             {!wired && (
               <Badge
                 variant="outline"
-                className="gap-1 border-warning/40 text-warning font-mono text-[9px]"
+                className="gap-1 border-warning/40 text-warning text-xs"
                 title="The gateway-go runtime does not read this flag yet. Toggling persists to DB but has no effect at request time."
               >
                 not wired
@@ -193,12 +194,12 @@ function FlagRow({ flag, live }: { flag: RuntimeFlag; live: boolean }) {
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">{flag.description}</p>
           {flag.restart_required && flag.restart_reason && (
-            <p className="mt-0.5 font-mono text-[10px] text-amber-500/80">
+            <p className="mt-0.5 text-xs text-warning">
               {flag.restart_reason}
             </p>
           )}
         </div>
-        <code className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+        <code className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
           {flag.key}
         </code>
       </div>
@@ -221,7 +222,7 @@ function FlagRow({ flag, live }: { flag: RuntimeFlag; live: boolean }) {
             min={flag.min}
             max={flag.max}
             disabled={!editable}
-            className="h-8 max-w-[180px] font-mono text-xs"
+            className="h-[34px] max-w-[180px] font-mono text-xs"
           />
         ) : (
           <Input
@@ -229,7 +230,7 @@ function FlagRow({ flag, live }: { flag: RuntimeFlag; live: boolean }) {
             value={String(draft ?? "")}
             onChange={(e) => setDraft(e.target.value)}
             disabled={!editable}
-            className="h-8 max-w-[260px] font-mono text-xs"
+            className="h-[34px] max-w-[260px] font-mono text-xs"
           />
         )}
 
@@ -269,7 +270,7 @@ function SensitiveRow({ flag }: { flag: SensitiveFlag }) {
           <Label className="text-sm font-medium">{flag.label}</Label>
           <p className="mt-0.5 text-xs text-muted-foreground">{flag.description}</p>
         </div>
-        <code className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+        <code className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
           {flag.key}
         </code>
       </div>
@@ -279,7 +280,7 @@ function SensitiveRow({ flag }: { flag: SensitiveFlag }) {
           {flag.configured ? "configured" : "empty"}
         </Badge>
         {flag.preview && (
-          <code className="font-mono text-[11px] text-muted-foreground">
+          <code className="font-mono text-xs text-muted-foreground">
             {flag.preview}
           </code>
         )}

@@ -145,7 +145,7 @@ describe("Sessions paging and sorting", () => {
     expect(screen.getByRole("link", { name: /s1/ })).toHaveAttribute("href", "/sessions/s1");
     fireEvent.click(screen.getByRole("button", { name: /^Cost/ }));
     expect(pageArgs.at(-1)).toMatchObject({ sort: { key: "cost", dir: "desc" }, offset: 0 });
-    fireEvent.click(screen.getByText("next →"));
+    fireEvent.click(screen.getByText("Next →"));
     expect(pageArgs.at(-1)).toMatchObject({ sort: { key: "cost", dir: "desc" }, offset: 50 });
   });
 });
@@ -157,7 +157,7 @@ describe("Sessions paging and sorting", () => {
     expect(screen.getByRole("link", { name: /s1/ })).toHaveAttribute("href", "/sessions/s1");
     fireEvent.click(screen.getByRole("button", { name: /^Cost/ }));
     expect(pageArgs.at(-1)).toMatchObject({ sort: { key: "cost", dir: "desc" }, offset: 0 });
-    fireEvent.click(screen.getByText("next →"));
+    fireEvent.click(screen.getByText("Next →"));
     expect(pageArgs.at(-1)).toMatchObject({ sort: { key: "cost", dir: "desc" }, offset: 50 });
   });
 });

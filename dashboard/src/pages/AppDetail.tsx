@@ -69,7 +69,7 @@ export default function AppDetail() {
         }
         action={
           <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
-            <SelectTrigger className="h-8 w-32 font-mono text-xs">
+            <SelectTrigger className="h-[34px] w-32 font-mono text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -124,9 +124,9 @@ export default function AppDetail() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Top users */}
-        <section className="rounded-lg border border-border/40 bg-card/30 p-5">
+        <section className="rounded-xl border border-border/40 bg-card/30 p-5">
           <header className="mb-4">
-            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+            <div className="text-xs font-medium text-muted-foreground">
               attribution
             </div>
             <h3 className="text-lg font-semibold tracking-tight">Top users</h3>
@@ -144,9 +144,9 @@ export default function AppDetail() {
         </section>
 
         {/* Top agents */}
-        <section className="rounded-lg border border-border/40 bg-card/30 p-5">
+        <section className="rounded-xl border border-border/40 bg-card/30 p-5">
           <header className="mb-4">
-            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+            <div className="text-xs font-medium text-muted-foreground">
               attribution
             </div>
             <h3 className="text-lg font-semibold tracking-tight">
@@ -188,12 +188,12 @@ function StatCard({
     <div className="rounded-md border border-border/30 bg-background/40 p-3">
       <div className="flex items-center gap-2">
         {Icon && <Icon className="h-3 w-3 text-muted-foreground" />}
-        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           {label}
         </span>
       </div>
       <div className="mt-1 font-mono text-xl font-semibold">{value}</div>
-      {hint && <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">{hint}</div>}
+      {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}
     </div>
   );
 }
@@ -204,7 +204,7 @@ function UsersTable({ rows }: { rows: UsageAppUserRow[] }) {
     <TableScroll surface={false}>
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-border/30 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <tr className="border-b border-border/30 text-left text-xs font-medium text-foreground">
             <th className="pb-2 font-normal">user</th>
             <th className="pb-2 text-right font-normal">requests</th>
             <th className="pb-2 text-right font-normal">tokens</th>
@@ -237,7 +237,7 @@ function AgentsTable({ rows }: { rows: UsageAppAgentRow[] }) {
     <TableScroll surface={false}>
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-border/30 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <tr className="border-b border-border/30 text-left text-xs font-medium text-foreground">
             <th className="pb-2 font-normal">agent</th>
             <th className="pb-2 text-right font-normal">requests</th>
             <th className="pb-2 text-right font-normal">tokens</th>
@@ -273,7 +273,7 @@ function SkeletonRows() {
   return (
     <div className="space-y-2">
       {Array.from({ length: 5 }).map((_, i) => (
-        <div key={i} className="h-6 animate-pulse rounded bg-muted/40" />
+        <div key={i} className="h-6 animate-pulse rounded-md bg-muted/40" />
       ))}
     </div>
   );
@@ -308,9 +308,9 @@ function ConversationDepthSection({
   const q = useUsageConversations(days, appId, userId);
 
   return (
-    <section className="mb-6 rounded-lg border border-border/40 bg-card/30 p-5">
+    <section className="mb-6 rounded-xl border border-border/40 bg-card/30 p-5">
       <header className="mb-4">
-        <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+        <div className="text-xs font-medium text-muted-foreground">
           conversation depth
         </div>
         <h3 className="text-lg font-semibold tracking-tight">
@@ -324,7 +324,7 @@ function ConversationDepthSection({
       </header>
 
       {q.isLoading ? (
-        <div className="font-mono text-xs text-muted-foreground">Loading...</div>
+        <div className="text-xs text-muted-foreground">Loading...</div>
       ) : q.error ? (
         <div className="font-mono text-xs text-destructive">Failed</div>
       ) : q.data && q.data.total_sessions > 0 ? (
@@ -344,7 +344,7 @@ function ConversationDepthSection({
           />
         </div>
       ) : (
-        <div className="font-mono text-xs text-muted-foreground">
+        <div className="text-xs text-muted-foreground">
           No conversation data in the last {days} day{days !== 1 ? "s" : ""}.
         </div>
       )}
@@ -364,11 +364,11 @@ function DepthStat({
 }) {
   return (
     <div className="rounded-md border border-border/30 bg-background/40 p-3">
-      <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+      <div className="text-xs font-medium text-muted-foreground">
         {label}
       </div>
       <div
-        className={`mt-1 font-mono text-base font-semibold ${warn ? "text-amber-500" : ""}`}
+        className={`mt-1 font-mono text-base font-semibold ${warn ? "text-warning" : ""}`}
       >
         {value}
       </div>

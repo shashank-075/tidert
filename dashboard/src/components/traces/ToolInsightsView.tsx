@@ -20,13 +20,13 @@ const pct = (r: number) => `${Math.round(r * 100)}%`;
 const SIZE_LABELS = ["≤500", "≤2k", "≤8k", "≤32k", ">32k"];
 
 function rateTone(r: number) {
-  return r >= 0.2 ? "text-destructive" : r > 0 ? "text-amber-400" : "text-muted-foreground";
+  return r >= 0.2 ? "text-destructive" : r > 0 ? "text-warning" : "text-muted-foreground";
 }
 
 function Kpi({ label, value, hint, tone, delta }: { label: string; value: string; hint?: string; tone?: string; delta?: ReactNode }) {
   return (
     <div className="min-w-0 rounded-xl border border-border bg-card px-3 py-2">
-      <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className={cn("text-lg font-semibold tabular-nums", tone)}>{value}</div>
       {delta}
       {hint && <div className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</div>}
@@ -39,7 +39,7 @@ function Rate({ errors, calls }: { errors: number; calls: number }) {
   return (
     <div className="flex items-center gap-2">
       <div className="h-1.5 w-14 overflow-hidden rounded-full bg-muted">
-        <div className={cn("h-full rounded-full", r >= 0.2 ? "bg-destructive" : r > 0 ? "bg-amber-400" : "bg-emerald-500")} style={{ width: `${Math.max(r * 100, r > 0 ? 6 : 0)}%` }} />
+        <div className={cn("h-full rounded-full", r >= 0.2 ? "bg-destructive" : r > 0 ? "bg-warning" : "bg-success")} style={{ width: `${Math.max(r * 100, r > 0 ? 6 : 0)}%` }} />
       </div>
       <span className={cn("w-9 text-right tabular-nums", rateTone(r))}>{pct(r)}</span>
     </div>
@@ -48,8 +48,8 @@ function Rate({ errors, calls }: { errors: number; calls: number }) {
 
 const SEVERITY = {
   high: { icon: AlertTriangle, tone: "text-destructive", ring: "border-destructive/40 bg-destructive/[0.06]" },
-  medium: { icon: AlertTriangle, tone: "text-amber-400", ring: "border-amber-500/30 bg-amber-500/[0.05]" },
-  info: { icon: Info, tone: "text-sky-400", ring: "border-border bg-card" },
+  medium: { icon: AlertTriangle, tone: "text-warning", ring: "border-warning/30 bg-warning/[0.05]" },
+  info: { icon: Info, tone: "text-info", ring: "border-border bg-card" },
 } as const;
 
 function Findings({ findings, onTool }: { findings: ToolFinding[]; onTool: (name: string) => void }) {
@@ -57,7 +57,7 @@ function Findings({ findings, onTool }: { findings: ToolFinding[]; onTool: (name
   if (!findings.length) {
     return (
       <div className="flex h-full items-center gap-2 px-4 py-3 text-sm text-muted-foreground">
-        <Sparkles className="size-4 text-emerald-500" /> Nothing stands out: no tool fails often, loops, floods the context or is invented.
+        <Sparkles className="size-4 text-success" /> Nothing stands out: no tool fails often, loops, floods the context or is invented.
       </div>
     );
   }
@@ -131,24 +131,24 @@ function ToolTable({ tools, onTool }: { tools: ToolUsage[]; onTool: (name: strin
             {page.map((u) => (
               <tr key={u.name} onClick={() => onTool(u.name)} className="cursor-pointer border-b border-border/60 align-middle hover:bg-muted/40">
                 <td className="max-w-[340px] px-3 py-1.5">
-                  <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                     <span className="truncate font-mono text-xs text-foreground" title={u.name}>{u.name}</span>
-                    {u.kind === "discovery" && <span className="shrink-0 rounded bg-sky-500/15 px-1 text-sky-400">discovery</span>}
+                    {u.kind === "discovery" && <span className="shrink-0 rounded-md bg-info/15 px-1 text-info">discovery</span>}
                     {u.via_discovery > 0 && <span className="shrink-0" title="Reached through execute_tool after a search">{u.via_discovery} via search</span>}
-                    {u.loop_turns > 0 && <span className="shrink-0 text-amber-400" title="Turns where it ran 5 or more times">loops ×{u.loop_turns}</span>}
+                    {u.loop_turns > 0 && <span className="shrink-0 text-warning" title="Turns where it ran 5 or more times">loops ×{u.loop_turns}</span>}
                     {u.declined > 0 && <span className="shrink-0">{u.declined} declined</span>}
                     {u.interrupted > 0 && <span className="shrink-0" title="No result when the turn ended: a new message or a restart cut it">{u.interrupted} cut off</span>}
                   </div>
                 </td>
-                <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{u.calls.toLocaleString()} <span className="text-[11px] text-muted-foreground">{pct(u.share)}</span></td>
+                <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{u.calls.toLocaleString()} <span className="text-xs text-muted-foreground">{pct(u.share)}</span></td>
                 <td className="px-3 py-1.5"><MiniBars points={u.trend.slice(-24).map((p) => ({ total: p.calls, failed: p.errors }))} /></td>
-                <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums" title={`${u.per_turn_avg.toFixed(1)} calls a turn, at most ${u.per_turn_max}`}>{pct(u.turn_share)} <span className="text-[11px] text-muted-foreground">{u.per_turn_avg.toFixed(1)}/turn</span></td>
+                <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums" title={`${u.per_turn_avg.toFixed(1)} calls a turn, at most ${u.per_turn_max}`}>{pct(u.turn_share)} <span className="text-xs text-muted-foreground">{u.per_turn_avg.toFixed(1)}/turn</span></td>
                 <td className="px-3 py-1.5"><Rate errors={u.errors} calls={u.calls} /></td>
-                <td className={cn("px-3 py-1.5 text-right tabular-nums", u.retried_after_failure ? "text-amber-400" : "text-muted-foreground")}>
+                <td className={cn("px-3 py-1.5 text-right tabular-nums", u.retried_after_failure ? "text-warning" : "text-muted-foreground")}>
                   {u.errors ? `${u.retried_after_failure}/${u.errors}` : "—"}
                 </td>
                 <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums" title={u.next_input.measured ? `Average of ${u.next_input.measured} calls that ran alone; p95 ${tok(Math.round(u.next_input.p95))}. Tokens the provider counted.` : u.next_input.grouped ? "Only called together with other tools: counted as a group, see the trace" : "Not measured"}>
-                  {u.next_input.measured ? <>{tok(Math.round(u.next_input.avg))} <span className="text-[11px] text-muted-foreground">p95 {tok(Math.round(u.next_input.p95))}</span></> : "—"}
+                  {u.next_input.measured ? <>{tok(Math.round(u.next_input.avg))} <span className="text-xs text-muted-foreground">p95 {tok(Math.round(u.next_input.p95))}</span></> : "—"}
                 </td>
                 <td className="px-3 py-1.5 text-right tabular-nums">{dur(u.latency.p95)}</td>
                 <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs text-muted-foreground" title={when(u.last_ns)}>{ago(u.last_ns)}</td>
@@ -200,7 +200,7 @@ function Discovery({ d, turns }: { d: ToolInsights["discovery"]; turns: number }
               <span className="shrink-0 font-mono text-xs text-muted-foreground">{n.count}×</span>
             </li>
           ))}
-          {!d.unknown_tools.length && <li className="text-xs text-emerald-500">None: every call named a real tool.</li>}
+          {!d.unknown_tools.length && <li className="text-xs text-success">None: every call named a real tool.</li>}
         </ul>
       </div>
     </section>
@@ -210,9 +210,9 @@ function Discovery({ d, turns }: { d: ToolInsights["discovery"]; turns: number }
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div>
-      <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className="mt-0.5 text-base font-semibold tabular-nums">{value}</div>
-      {sub && <div className="text-[11px] text-muted-foreground">{sub}</div>}
+      {sub && <div className="text-xs text-muted-foreground">{sub}</div>}
     </div>
   );
 }
@@ -221,7 +221,7 @@ function Flow({ title, items }: { title: string; items: { name: string; count: n
   const total = items.reduce((s, i) => s + i.count, 0) || 1;
   return (
     <div className="min-w-0 flex-1">
-      <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{title}</div>
+      <div className="text-xs font-medium text-muted-foreground">{title}</div>
       <ul className="mt-1.5 space-y-1">
         {items.map((i) => (
           <li key={i.name} className="relative overflow-hidden rounded-md border border-border/60 px-2 py-1 text-xs">
@@ -257,12 +257,12 @@ function ToolDetail({ tool, bucket, period }: { tool: ToolUsage; bucket: "hour" 
         {tool.error_groups.length ? (
           <ul className="space-y-1.5">
             {tool.error_groups.map((g) => (
-              <li key={g.message} className="rounded-lg border border-border bg-card px-3 py-2">
+              <li key={g.message} className="rounded-xl border border-border bg-card px-3 py-2">
                 <Link to={`/traces/${g.trace_id}`} className="group flex items-baseline gap-2">
-                  <span className="rounded-full bg-destructive/15 px-1.5 font-mono text-[11px] text-destructive">{g.count}×</span>
+                  <span className="rounded-full bg-destructive/15 px-1.5 font-mono text-xs text-destructive">{g.count}×</span>
                   <span className="text-[13px] group-hover:underline">{g.message}</span>
                 </Link>
-                {!!g.last_ns && <div className="mt-0.5 pl-9 text-[11px] text-muted-foreground">last {when(g.last_ns)} · {ago(g.last_ns)}</div>}
+                {!!g.last_ns && <div className="mt-0.5 pl-9 text-xs text-muted-foreground">last {when(g.last_ns)} · {ago(g.last_ns)}</div>}
               </li>
             ))}
           </ul>
@@ -294,13 +294,13 @@ function ToolDetail({ tool, bucket, period }: { tool: ToolUsage; bucket: "hour" 
               <div className="flex h-20 items-end gap-3 border-b border-border">
                 {tool.next_input.sizes.map((n, i) => (
                   <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-                    {n > 0 && <span className="text-[10px] tabular-nums text-muted-foreground">{n}</span>}
-                    {n > 0 && <div className={cn("w-full max-w-[56px] rounded-t-[3px]", i >= 3 ? "bg-amber-400/80" : "bg-primary/80")} style={{ height: `${Math.max((n / peak) * 78, 6)}%` }} />}
+                    {n > 0 && <span className="text-xs tabular-nums text-muted-foreground">{n}</span>}
+                    {n > 0 && <div className={cn("w-full max-w-[56px] rounded-t-[3px]", i >= 3 ? "bg-warning/80" : "bg-primary/80")} style={{ height: `${Math.max((n / peak) * 78, 6)}%` }} />}
                   </div>
                 ))}
               </div>
               <div className="mt-1 flex gap-3">
-                {SIZE_LABELS.map((l) => <span key={l} className="flex-1 text-center font-mono text-[10px] text-muted-foreground">{l}</span>)}
+                {SIZE_LABELS.map((l) => <span key={l} className="flex-1 text-center font-mono text-xs text-muted-foreground">{l}</span>)}
               </div>
             </div>
             {tool.next_input.max_trace && <Link to={`/traces/${tool.next_input.max_trace}`} className="mt-2 inline-block text-xs text-primary hover:underline">Open the largest</Link>}
@@ -376,7 +376,7 @@ export function ToolInsightsView({ period, appId }: { period: Period; appId?: st
         <Kpi label="Failed" value={pct(failRate)} hint={`${data.errors.toLocaleString()} calls`} tone={rateTone(failRate)} delta={line(failRate, p && p.calls ? p.errors / p.calls : undefined, { better: "down", rate: true, sample: calls, minSample: 20, format: pct })} />
         <Kpi label="Next input +" value={tok(data.next_input_tokens)} hint="tokens tool rounds added, provider-counted" delta={line(data.next_input_tokens, p?.next_input_tokens, { better: "neutral", sample: calls, format: (v) => tok(Math.round(v)) })} />
         <Kpi label="Time in tools" value={dur(data.tool_ms)} hint={data.calls ? `${dur(data.tool_ms / data.calls)} a call` : undefined} delta={line(data.calls ? data.tool_ms / data.calls : 0, p && p.calls ? p.tool_ms / p.calls : undefined, { better: "down", sample: calls, format: (v) => `${dur(v)} a call` })} />
-        <Kpi label="Searches per turn" value={data.discovery.searches_per_turn.toFixed(1)} hint={`${data.discovery.searches} searches`} tone={data.discovery.searches_per_turn >= 1 ? "text-amber-400" : undefined} delta={line(data.discovery.searches_per_turn, p?.discovery.searches_per_turn, { better: "down", sample: Math.min(turns, pTurns), format: (v) => v.toFixed(1) })} />
+        <Kpi label="Searches per turn" value={data.discovery.searches_per_turn.toFixed(1)} hint={`${data.discovery.searches} searches`} tone={data.discovery.searches_per_turn >= 1 ? "text-warning" : undefined} delta={line(data.discovery.searches_per_turn, p?.discovery.searches_per_turn, { better: "down", sample: Math.min(turns, pTurns), format: (v) => v.toFixed(1) })} />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

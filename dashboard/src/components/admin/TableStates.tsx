@@ -17,8 +17,8 @@ export function TableLoading({ rows = 5 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="flex items-center gap-3 px-4 py-3">
           <div className="h-3.5 w-3.5 shrink-0 animate-pulse rounded-full bg-muted" />
-          <div className="h-3.5 flex-1 animate-pulse rounded bg-muted" />
-          <div className="h-3.5 w-16 animate-pulse rounded bg-muted" />
+          <div className="h-3.5 flex-1 animate-pulse rounded-md bg-muted" />
+          <div className="h-3.5 w-16 animate-pulse rounded-md bg-muted" />
         </div>
       ))}
     </div>
@@ -37,7 +37,7 @@ export function TableEmpty({
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
       <Icon className="h-6 w-6 text-muted-foreground/70" />
-      <div className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+      <div className="text-xs font-medium text-muted-foreground">
         {title}
       </div>
       {description && (
@@ -61,7 +61,7 @@ export function TableError({
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
       <AlertCircle className="h-6 w-6 text-destructive" />
-      <div className="font-mono text-xs uppercase tracking-wider text-destructive">
+      <div className="text-xs font-medium text-destructive">
         {title}
       </div>
       {description && (
@@ -72,7 +72,7 @@ export function TableError({
       {onRetry && (
         <button
           onClick={onRetry}
-          className="mt-2 rounded border border-border px-3 py-1 font-mono text-[10px] uppercase tracking-wider hover:bg-secondary"
+          className="mt-2 rounded-md border border-border px-3 py-1 text-xs font-medium hover:bg-secondary"
         >
           Retry
         </button>
@@ -83,7 +83,7 @@ export function TableError({
 
 export function InlineSpinner({ label }: { label?: string }) {
   return (
-    <div className="inline-flex items-center gap-2 font-mono text-xs text-muted-foreground">
+    <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
       <Loader2 className="h-3.5 w-3.5 animate-spin" />
       {label || "Loading…"}
     </div>

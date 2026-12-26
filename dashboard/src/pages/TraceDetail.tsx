@@ -124,14 +124,13 @@ export default function TraceDetail() {
       </div>
 
       <header className="mb-4">
-        <h2 className="text-xl font-semibold tracking-tight">
+        <h2 className="text-2xl font-semibold tracking-tight">
           {root ? <>{root.label}{root.detail && <span className="font-normal text-muted-foreground"> · {root.detail}</span>}</> : "Trace"}
         </h2>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           {who && <Link to={`/users/${encodeURIComponent(first!.user_id!)}`} className="hover:text-foreground">{who}</Link>}
           {first?.app_id && <Link to={`/apps/${encodeURIComponent(first.app_id)}`} className="hover:text-foreground">{first.app_id}</Link>}
           {started && <span>{started.toLocaleString()}</span>}
-          {trace && <span>{dur(trace.duration)} · {usd(trace.cost)}</span>}
           <button
             type="button"
             onClick={() => void navigator.clipboard?.writeText(id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); })}
@@ -154,7 +153,7 @@ export default function TraceDetail() {
         <TableError title="Could not load the trace" onRetry={() => q.refetch()} />
       ) : trace ? (
         <>
-          {q.data?.truncated && <p className="mb-3 text-sm text-amber-400">This trace has more steps than the gateway returns at once; the latest ones are not shown.</p>}
+          {q.data?.truncated && <p className="mb-3 text-sm text-warning">This trace has more steps than the gateway returns at once; the latest ones are not shown.</p>}
           <InsightStrip items={said} onFocus={focusOn} onErrors={() => setTab("errors")} />
           <TraceTabs
             trace={trace}

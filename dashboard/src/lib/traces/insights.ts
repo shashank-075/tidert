@@ -217,7 +217,7 @@ export function insights(t: Trace, prices: PriceBook, windows: Windows): Insight
     const mm = moneyMix(t, prices);
     const writeCost = mm.priced ? ` (${money(mm.cacheWrite)})` : "";
     out.push({
-      tone: read >= 0.6 ? "good" : read >= 0.3 ? "warn" : "bad",
+      tone: read >= 0.6 ? "good" : "info",
       title: `Cache ${pct(read)} read`,
       detail: `${tokens(mix.cacheRead)} read, ${tokens(mix.cacheWrite)} written${writeCost}, ${tokens(mix.fresh)} sent fresh`,
     });

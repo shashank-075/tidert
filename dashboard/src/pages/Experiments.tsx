@@ -23,7 +23,7 @@ function change(base: number, v: number, lowerIsBetter = true): { text: string; 
 
 function Delta({ base, value, lowerIsBetter = true }: { base: number; value: number; lowerIsBetter?: boolean }) {
   const c = change(base, value, lowerIsBetter);
-  return <span className={cn("ml-1.5 text-xs", c.good === true && "text-emerald-400", c.good === false && "text-destructive", c.good === null && "text-muted-foreground")}>{c.text}</span>;
+  return <span className={cn("ml-1.5 text-xs", c.good === true && "text-success", c.good === false && "text-destructive", c.good === null && "text-muted-foreground")}>{c.text}</span>;
 }
 
 const ROWS: { label: string; value: (v: VariantStats) => number; show: (v: VariantStats) => string; lowerIsBetter?: boolean }[] = [
@@ -63,13 +63,14 @@ export function ExperimentDetail() {
           <Link to="/experiments"><ArrowLeft className="mr-1 h-4 w-4" /> Experiments</Link>
         </Button>
       </div>
-      <SectionHeader title={name} description="Each variant against the baseline: the same conversations replayed on another runtime, model or setting." />
+      <SectionHeader docs="operate#experiments"
+        title={name} description="Each variant against the baseline: the same conversations replayed on another runtime, model or setting." />
       {q.isLoading ? <TableLoading rows={8} /> : q.error ? <TableError title="Could not load the experiment" onRetry={() => q.refetch()} /> : (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted-foreground">Baseline</span>
             {variants.map((v) => (
-              <button key={v.variant} type="button" aria-pressed={v.variant === base?.variant} onClick={() => setBase(v.variant)} className={cn("rounded-md border px-2.5 py-1 font-mono text-xs", v.variant === base?.variant ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:text-foreground")}>
+              <button key={v.variant} type="button" aria-pressed={v.variant === base?.variant} onClick={() => setBase(v.variant)} className={cn("rounded-md border px-2.5 py-1 font-mono text-xs", v.variant === base?.variant ? "border-foreground bg-accent text-foreground" : "border-border text-muted-foreground hover:text-foreground")}>
                 {v.variant || "(no variant)"}
               </button>
             ))}
@@ -82,7 +83,7 @@ export function ExperimentDetail() {
                   {variants.map((v) => (
                     <th key={v.variant} className="px-3 py-2.5 text-right font-normal">
                       <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground"><i className="h-2 w-2 rounded-full" style={{ background: agentColor(v.variant) }} />{v.variant || "(no variant)"}</span>
-                      <span className="block font-mono text-[11px]">{(v.versions ?? []).join(", ") || "—"} · {v.messages} messages</span>
+                      <span className="block text-xs">{(v.versions ?? []).join(", ") || "—"} · {v.messages} messages</span>
                     </th>
                   ))}
                 </tr>
@@ -162,8 +163,8 @@ function VersionTrend({ span }: { span: Span }) {
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={rows}>
           <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-          <XAxis dataKey="day" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
-          <YAxis tickFormatter={(v: number) => usd(v)} width={64} tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
+          <XAxis dataKey="day" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+          <YAxis tickFormatter={(v: number) => usd(v)} width={64} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
           <Tooltip contentStyle={{ background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", fontSize: 12 }} formatter={(v: number, name: string) => [usd(v), `cost per message · ${name}`]} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           {versions.map((v) => <Line key={v} type="monotone" dataKey={v} stroke={agentColor(v)} strokeWidth={2} dot={{ r: 2 }} connectNulls />)}

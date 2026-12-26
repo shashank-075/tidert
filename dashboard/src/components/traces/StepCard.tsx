@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Bot, Check, ChevronRight, Copy, GitFork, Link2, Sparkles, Wrench, X } from "lucide-react";
+import { useState } from "react";
+import { Bot, Check, ChevronRight, Copy, GitFork, Link2, Shrink, Sparkles, Wrench, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Step, Trace } from "@/lib/traces/tree";
 import { compactionReason, dur, markOf, tok, usd } from "@/lib/traces/format";
@@ -9,7 +9,7 @@ import { ProblemReportDetails, ReportedProblems } from "./ProblemReport";
 import { FailedSteps, FailureDetails } from "./FailureDetails";
 import { CallContent } from "./CallContent";
 import type { ContextPoint, ToolContext } from "@/lib/traces/context";
-import { ContextDiff, ToolExchange } from "./WhatTheAgentSaw";
+import { AgentExchange, ContextDiff, ToolExchange } from "./WhatTheAgentSaw";
 
 type PromptBreakdown = { measured: boolean; tokens?: Record<string, number>; pieces?: Record<string, number>; framing?: number; images?: number; tool_list?: { name: string; tokens: number }[] };
 
@@ -30,7 +30,7 @@ export function PromptParts({ parts }: { parts: PromptBreakdown }) {
   const pieces = parts.pieces ?? {};
   if (!parts.measured || !parts.tokens) {
     const listed = promptPartLabels.filter(([k]) => pieces[k]).map(([k, label]) => `${pieces[k]} ${label.toLowerCase()}`);
-    return <p className="text-[12.5px] text-muted-foreground">Not measured: this model's maker publishes no tokenizer, so only its provider can count its tokens.{listed.length > 0 && <> The prompt held {listed.join(", ")}.</>}</p>;
+    return listed.length > 0 ? <p className="text-[13px] text-muted-foreground">{listed.join(", ")}</p> : null;
   }
   const rows: [string, number][] = promptPartLabels.filter(([k]) => (parts.tokens![k] ?? 0) > 0).map(([k, label]) => [label, parts.tokens![k]]);
   if (parts.framing != null) rows.push(["Framing added by the provider", parts.framing]);
@@ -40,7 +40,7 @@ export function PromptParts({ parts }: { parts: PromptBreakdown }) {
       {rows.map(([label, n]) => (
         <div key={label} className="flex items-center gap-2 text-[12.5px]">
           <span className="w-40 flex-none truncate text-muted-foreground">{label}</span>
-          <span className="h-[5px] flex-1 overflow-hidden rounded-full bg-border"><i className="block h-full bg-[#7c8cff]" style={{ width: `${(n / total) * 100}%` }} /></span>
+          <span className="h-[5px] flex-1 overflow-hidden rounded-full bg-border"><i className="block h-full bg-chart-1" style={{ width: `${(n / total) * 100}%` }} /></span>
           <span className="w-16 flex-none text-right tabular-nums">{tok(n)}</span>
         </div>
       ))}
@@ -70,47 +70,40 @@ function useCopy(): [string | null, (key: string, text: string) => void] {
   ];
 }
 
-type Props = { step: Step; trace: Trace; color: string; anchor: DOMRect; running: boolean; onClose: () => void; onOpen?: (id: string) => void; toolContext?: ToolContext; modelContext?: ContextPoint };
+type Props = { step: Step; trace: Trace; color: string; anchor?: DOMRect; running: boolean; onClose: () => void; onOpen?: (id: string) => void; toolContext?: ToolContext; modelContext?: ContextPoint };
 
 function status(s: Step, running: boolean): [string, string] {
   if (running) return ["Running", "hsl(var(--muted-foreground))"];
   if (s.endedOnError) return ["Ended on an error", "hsl(var(--destructive))"];
   if (s.error) return ["Failed", "hsl(var(--destructive))"];
-  if (s.retry) return ["Succeeded after a failure", "#b07cff"];
-  return ["Done", "hsl(var(--primary))"];
+  if (s.retry) return ["Succeeded after a failure", "hsl(var(--chart-4))"];
+  return ["Done", "hsl(var(--success))"];
 }
 
-export function StepCard({ step: s, trace, color, anchor, running, onClose, onOpen, toolContext, modelContext }: Props) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: anchor.left, top: anchor.bottom + 8 });
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const left = Math.min(Math.max(12, anchor.left), window.innerWidth - r.width - 12);
-    let top = anchor.bottom + 8;
-    if (top + r.height > window.innerHeight - 12) top = Math.max(12, anchor.top - r.height - 8);
-    setPos({ left, top });
-  }, [anchor, s.id]);
-
-  useEffect(() => {
-    const away = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as HTMLElement).closest?.("[role=treeitem]")) onClose();
-    };
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [onClose]);
-
+export function StepCard({ step: s, trace, color, running, onClose, onOpen, toolContext, modelContext }: Props) {
   const bad = s.error || s.endedOnError;
   const [label, pc] = status(s, running);
-  const C = s.kind === "agent" ? Bot : s.kind === "model" ? Sparkles : s.kind === "handoff" ? GitFork : Wrench;
+  const C = s.kind === "agent" ? Bot : s.kind === "model" ? Sparkles : s.kind === "handoff" ? GitFork : s.kind === "span" && s.label === "Compaction" ? Shrink : Wrench;
   const parent = s.parentId ? trace.steps.get(s.parentId) : undefined;
   const cells: [string, string][] = [
     ["Duration", dur(s.end - s.start)],
     ["Started", `+${dur(s.start)}`],
-    ["Cost", usd(s.kind === "model" ? s.cost : s.total)],
   ];
+  if (s.kind === "model" || s.kind === "agent" || s.kind === "handoff") cells.push(["Cost", usd(s.kind === "model" ? s.cost : s.total)]);
+  if (s.kind === "span" && s.label === "Compaction") {
+    const n = (suffix: string) => Number(Object.entries(s.attributes).find(([k]) => k.endsWith(suffix))?.[1] ?? NaN);
+    const reason = String(Object.entries(s.attributes).find(([k]) => k.endsWith("compact.reason"))?.[1] ?? "");
+    const val = (v: number, f: (x: number) => string) => (Number.isFinite(v) ? f(v) : "—");
+    cells.push(
+      ["Tokens before", val(n("compact.tokens_before"), tok)],
+      ["Tokens after", val(n("compact.tokens_after"), tok)],
+      ["Freed", val(n("compact.tokens_freed"), tok)],
+      ["Messages dropped", val(n("compact.messages_dropped"), String)],
+      ["Kept as is", val(n("compact.keep_recent"), (x) => `${x} recent`)],
+      ["How", String(Object.entries(s.attributes).find(([k]) => k.endsWith("compact.strategy"))?.[1] ?? "—")],
+    );
+    if (reason) cells.push(["Why", compactionReason(reason)]);
+  }
   if (s.kind === "model") {
     const secs = (s.end - s.start) / 1000;
     const attempts = Number(s.attributes["gateway.attempts"] ?? 1);
@@ -154,45 +147,57 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
   };
 
   return (
-    <div ref={ref} role="dialog" aria-label={`Step ${s.label}`} className="fixed z-50 max-h-[min(560px,calc(100vh-24px))] w-[min(380px,calc(100vw-24px))] overflow-y-auto rounded-xl border border-border bg-card p-3 shadow-2xl" style={pos}>
-      <div className="flex items-center gap-2">
-        <span className="grid h-[30px] w-[30px] flex-none place-items-center rounded-lg border border-border" style={{ background: `color-mix(in srgb, ${bad ? "hsl(var(--destructive))" : color} 18%, transparent)`, color: bad ? "hsl(var(--destructive))" : color }}>
+    <aside role="dialog" aria-label={`Step ${s.label}`} className="flex max-h-[calc(min(640px,70vh)+30px)] w-[min(420px,40%)] flex-none flex-col border-l border-border bg-card">
+      <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">
+        <span className="grid h-8 w-8 flex-none place-items-center rounded-lg" style={{ background: `color-mix(in srgb, ${bad ? "hsl(var(--destructive))" : color} 18%, transparent)`, color: bad ? "hsl(var(--destructive))" : color }}>
           <C className="h-4 w-4" aria-hidden />
         </span>
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold">{s.label}</div>
+          <div className="truncate text-[15px] font-semibold leading-5">{s.label}</div>
           {s.detail && <div className="truncate text-xs text-muted-foreground">{s.detail}</div>}
         </div>
-        <span className="flex-none whitespace-nowrap rounded-full px-2 text-[11.5px] font-medium" style={{ color: pc, background: `color-mix(in srgb, ${pc} 16%, transparent)` }}>{label}</span>
-        <button type="button" onClick={onClose} aria-label="Close" className="ml-auto grid h-[26px] w-[26px] flex-none place-items-center rounded-full border border-border text-muted-foreground hover:bg-muted">
-          <X className="h-3 w-3" />
+        <span className="flex-none whitespace-nowrap rounded-full px-2 text-xs font-medium" style={{ color: pc, background: `color-mix(in srgb, ${pc} 16%, transparent)` }}>{label}</span>
+        <button type="button" onClick={onClose} aria-label="Close" className="ml-auto grid h-7 w-7 flex-none place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+          <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="my-2.5 grid grid-cols-3 gap-x-2 gap-y-2.5 rounded-lg bg-muted/60 px-3 py-2.5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+      <div className="my-3 grid grid-cols-3 gap-x-3 gap-y-3 rounded-lg bg-muted/60 px-3 py-3">
         {cells.map(([k, v]) => (
           <div key={k} className="min-w-0">
-            <div className="text-[11.5px] text-muted-foreground">{k}</div>
-            <div className="truncate text-[13.5px] font-medium tabular-nums">{v}</div>
+            <div className="text-xs text-muted-foreground">{k}</div>
+            <div className="truncate text-sm font-medium tabular-nums">{v}</div>
           </div>
         ))}
         {s.kind === "model" && (
           <div className="col-span-3">
-            <div className="text-[11.5px] text-muted-foreground">Input: {Math.round(cache * 100)}% read from cache, {tok(s.cacheWrite)} written to it, {tok(freshInput(s))} sent fresh</div>
+            <div className="text-xs text-muted-foreground">Input: {Math.round(cache * 100)}% read from cache, {tok(s.cacheWrite)} written to it, {tok(freshInput(s))} sent fresh</div>
             <div className="mt-1.5 flex h-[5px] overflow-hidden rounded-full bg-border">
-              <i className="block h-full" style={{ width: `${s.tokensIn ? (s.cacheRead / s.tokensIn) * 100 : 0}%`, background: "#3ecf8e" }} />
-              <i className="block h-full" style={{ width: `${s.tokensIn ? (s.cacheWrite / s.tokensIn) * 100 : 0}%`, background: "#f5a524" }} />
-              <i className="block h-full" style={{ width: `${s.tokensIn ? (freshInput(s) / s.tokensIn) * 100 : 0}%`, background: "#7c8cff" }} />
+              <i className="block h-full" style={{ width: `${s.tokensIn ? (s.cacheRead / s.tokensIn) * 100 : 0}%`, background: "hsl(var(--chart-2))" }} />
+              <i className="block h-full" style={{ width: `${s.tokensIn ? (s.cacheWrite / s.tokensIn) * 100 : 0}%`, background: "hsl(var(--chart-3))" }} />
+              <i className="block h-full" style={{ width: `${s.tokensIn ? (freshInput(s) / s.tokensIn) * 100 : 0}%`, background: "hsl(var(--chart-1))" }} />
             </div>
           </div>
         )}
       </div>
-      {parent && (
-        <Section title={s.kind === "agent" ? "Started by" : "Agent"}>{parent.kind === "handoff" ? `${parent.label} (${trace.steps.get(parent.parentId ?? "")?.label ?? ""})` : parent.label}</Section>
-      )}
-      {s.kind === "tool" && <Section title="Tool" mono>{s.detail}</Section>}
       {(s.error || s.endedOnError || s.events.some((e) => e.name === "exception" || e.name === "turn.interrupted")) && (
         <Section title="Why it failed">
           <FailureDetails step={s} />
+        </Section>
+      )}
+      {s.kind === "model" && (
+        <Section title="Conversation">
+          <CallContent traceId={trace.id} spanId={s.id} defaultOpen />
+        </Section>
+      )}
+      {(s.kind === "tool" || s.kind === "handoff") && (
+        <Section title="Arguments and result">
+          <ToolExchange trace={trace} step={s} defaultOpen />
+        </Section>
+      )}
+      {s.kind === "agent" && (
+        <Section title="Conversation">
+          <AgentExchange trace={trace} step={s} />
         </Section>
       )}
       {reportOf(s) && (
@@ -208,28 +213,23 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
       {toolContext && (
         <Section title="Context">
           <ContextFlow before={toolContext.before} after={toolContext.after} />
-          <p className="mt-1.5 text-[12.5px] text-muted-foreground">
-            {toolContext.groupAdded < 0 ? <>The next model call read <span className="font-medium text-sky-400">{tok(-toolContext.groupAdded)}</span> fewer input tokens than the one before: earlier messages were trimmed or compacted</> : <>The next model call read <span className="font-medium text-sky-400">+{tok(toolContext.groupAdded)}</span> more input tokens than the one before, as the provider counted them: the agent's message asking for {toolContext.group > 1 ? "these tools" : "this tool"} and {toolContext.group > 1 ? "their results" : "its result"}</>}
-            {toolContext.group > 1 && <>, for {toolContext.group} tools that ran between the same model calls (counted together, not per tool)</>}.
+          <p className="mt-1.5 text-[13px] text-muted-foreground" title="Input tokens of the next model call, as the provider counted them, compared with the call before">
+            {toolContext.groupAdded < 0 ? <>{tok(-toolContext.groupAdded)} fewer input tokens on the next model call: earlier messages were trimmed</> : <>+{tok(toolContext.groupAdded)} input tokens on the next model call</>}
+            {toolContext.group > 1 && <>, shared by {toolContext.group} tools</>}
           </p>
-        </Section>
-      )}
-      {s.kind === "model" && promptParts(s.attributes["gateway.context"]) && (
-        <Section title="What the prompt was made of">
-          <PromptParts parts={promptParts(s.attributes["gateway.context"])!} />
         </Section>
       )}
       {modelContext && modelContext.tokens > 0 && (
         <Section title="Context">
           <ContextFlow before={modelContext.tokens - modelContext.added} after={modelContext.tokens} />
-          <p className="mt-1.5 text-[12.5px] text-muted-foreground">
-            {modelContext.added === 0 && modelContext.tools.length === 0 ? "The agent's first call: everything it was given." : modelContext.added < 0 ? <>The context <span className="font-medium text-amber-400">shrank by {tok(-modelContext.added)}</span> since the previous call (compaction or a summary).</> : <><span className="font-medium text-sky-400">+{tok(modelContext.added)}</span> since the previous call{modelContext.tools.length > 0 && <>, from {modelContext.tools.length} {modelContext.tools.length === 1 ? "tool result" : "tool results"}</>}.</>}
+          <p className="mt-1.5 text-[13px] text-muted-foreground">
+            {modelContext.added === 0 && modelContext.tools.length === 0 ? "The agent's first call." : modelContext.added < 0 ? <>{tok(-modelContext.added)} fewer than the previous call, after a compaction or a summary</> : <>+{tok(modelContext.added)} since the previous call{modelContext.tools.length > 0 && <>, from {modelContext.tools.length} {modelContext.tools.length === 1 ? "tool result" : "tool results"}</>}</>}
           </p>
           {modelContext.tools.length > 0 && (
             <ul className="mt-1.5 flex flex-wrap gap-1">
               {modelContext.tools.map((id) => {
                 const t = trace.steps.get(id);
-                return t ? <li key={id}><button type="button" onClick={() => onOpen?.(id)} className={cn("rounded border px-1.5 py-0.5 font-mono text-[11px] hover:bg-muted", t.error ? "border-destructive/40 text-destructive" : "border-border text-muted-foreground")}>{t.label}</button></li> : null;
+                return t ? <li key={id}><button type="button" onClick={() => onOpen?.(id)} className={cn("rounded-md border px-1.5 py-0.5 font-mono text-xs hover:bg-muted", t.error ? "border-destructive/40 text-destructive" : "border-border text-muted-foreground")}>{t.label}</button></li> : null;
               })}
             </ul>
           )}
@@ -241,19 +241,17 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
         </Section>
       )}
       {s.kind === "model" && (
-        <Section title="Input and output">
-          <CallContent traceId={trace.id} spanId={s.id} />
-        </Section>
-      )}
-      {s.kind === "model" && (
         <Section title="What changed since the previous call">
           <ContextDiff trace={trace} step={s} />
         </Section>
       )}
-      {(s.kind === "tool" || s.kind === "handoff") && (
-        <Section title="Arguments and result">
-          <ToolExchange trace={trace} step={s} />
+      {s.kind === "model" && promptParts(s.attributes["gateway.context"]) && (
+        <Section title="Prompt">
+          <PromptParts parts={promptParts(s.attributes["gateway.context"])!} />
         </Section>
+      )}
+      {parent && (
+        <Section title={s.kind === "agent" ? "Started by" : "Agent"}>{parent.kind === "handoff" ? `${parent.label} (${trace.steps.get(parent.parentId ?? "")?.label ?? ""})` : parent.label}</Section>
       )}
       {s.events.length > 0 && (
         <Section title="Runtime events">
@@ -274,7 +272,7 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
               return (
                 <li key={n} className="flex items-baseline gap-2 text-[12.5px]">
                   <i className="inline-block h-2 w-2 flex-none translate-y-[-1px] rotate-45 rounded-[1px]" style={{ background: m?.color ?? "hsl(var(--muted-foreground))" }} />
-                  <span className="flex-none font-mono text-[11px] text-muted-foreground">+{dur(e.at)}</span>
+                  <span className="flex-none font-mono text-xs text-muted-foreground">+{dur(e.at)}</span>
                   <span className="min-w-0"><span className="font-medium">{m?.label ?? e.name.charAt(0).toUpperCase() + e.name.slice(1)}</span>{facts && <span className="text-muted-foreground"> · {facts}</span>}</span>
                 </li>
               );
@@ -286,9 +284,9 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
         <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 text-[12px] text-muted-foreground hover:text-foreground">
           <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" />
           All attributes
-          <span className="ml-auto font-mono text-[11px]">{Object.keys(s.attributes).length}</span>
+          <span className="ml-auto font-mono text-xs">{Object.keys(s.attributes).length}</span>
         </summary>
-        <dl className="max-h-56 overflow-y-auto border-t border-border px-2.5 py-1.5 font-mono text-[11.5px]">
+        <dl className="max-h-56 overflow-y-auto border-t border-border px-2.5 py-1.5 font-mono text-xs">
           {Object.entries(s.attributes)
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([k, v]) => (
@@ -307,18 +305,19 @@ export function StepCard({ step: s, trace, color, anchor, running, onClose, onOp
           {copied === "json" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />} {copied === "json" ? "Copied" : "Copy as JSON"}
         </button>
       </div>
-    </div>
+      </div>
+    </aside>
   );
 }
 
 function ContextFlow({ before, after }: { before: number; after: number }) {
   const top = Math.max(before, after, 1);
   return (
-    <div className="space-y-1 font-mono text-[11px] text-muted-foreground">
+    <div className="space-y-1 text-xs text-muted-foreground">
       {[["before", before], ["after", after]].map(([label, v]) => (
         <div key={label as string} className="flex items-center gap-2">
-          <span className="w-10">{label}</span>
-          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><i className="block h-full rounded-full bg-sky-400/80" style={{ width: `${((v as number) / top) * 100}%` }} /></span>
+          <span className="w-12 whitespace-nowrap">{label}</span>
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><i className="block h-full rounded-full bg-info/80" style={{ width: `${((v as number) / top) * 100}%` }} /></span>
           <span className="w-12 text-right tabular-nums text-foreground">{tok(v as number)}</span>
         </div>
       ))}
@@ -328,9 +327,9 @@ function ContextFlow({ before, after }: { before: number; after: number }) {
 
 function Section({ title, children, mono, muted }: { title: string; children: React.ReactNode; mono?: boolean; muted?: boolean }) {
   return (
-    <div className="mt-2">
-      <div className="mb-0.5 text-[11.5px] text-muted-foreground">{title}</div>
-      <div className={cn("break-words text-[13px]", mono && "font-mono text-[12.5px]", muted && "italic text-muted-foreground")}>{children}</div>
+    <div className="mt-4">
+      <div className="mb-1.5 text-xs font-medium text-muted-foreground">{title}</div>
+      <div className={cn("break-words text-[13px]", mono && "font-mono text-xs", muted && "italic text-muted-foreground")}>{children}</div>
     </div>
   );
 }

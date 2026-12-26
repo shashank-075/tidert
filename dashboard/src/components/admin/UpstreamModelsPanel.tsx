@@ -125,7 +125,7 @@ export function UpstreamModelsPanel({
           onChange={(e) => setFilter(e.target.value)}
           className="h-8 text-xs"
         />
-        <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
           {filter ? `${filtered.length}/${rows.length}` : `${rows.length}`}
         </span>
       </div>
@@ -146,11 +146,11 @@ export function UpstreamModelsPanel({
               className="flex min-w-0 flex-1 flex-col text-left"
               title="Click to copy model id"
             >
-              <span className="truncate font-mono text-[11.5px]">
+              <span className="truncate font-mono text-xs">
                 {m.id}
               </span>
               {m.display_name && m.display_name !== m.id && (
-                <span className="truncate text-[10.5px] text-muted-foreground">
+                <span className="truncate text-xs text-muted-foreground">
                   {m.display_name}
                 </span>
               )}
@@ -160,7 +160,7 @@ export function UpstreamModelsPanel({
                 <button
                   type="button"
                   onClick={() => onPick(m.id)}
-                  className="rounded p-1 hover:bg-secondary/60"
+                  className="rounded-md p-1 hover:bg-secondary/60"
                   title="Add as gateway model alias"
                 >
                   <Plus className="h-3 w-3" />
@@ -169,7 +169,7 @@ export function UpstreamModelsPanel({
               <button
                 type="button"
                 onClick={() => void copy(m.id)}
-                className="rounded p-1 hover:bg-secondary/60"
+                className="rounded-md p-1 hover:bg-secondary/60"
                 title="Copy model id"
               >
                 <Copy className="h-3 w-3" />
@@ -178,12 +178,12 @@ export function UpstreamModelsPanel({
           </div>
         ))}
         {filtered.length === 0 && (
-          <div className="px-2.5 py-2 text-[11px] text-muted-foreground">
+          <div className="px-2.5 py-2 text-xs text-muted-foreground">
             No model id matches “{filter}”.
           </div>
         )}
       </div>
-      <p className="text-[10px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {onPick
           ? "Click + to add as alias · click row to copy · cached 5 min"
           : "Click a row to copy the model id · cached 5 min · live data"}

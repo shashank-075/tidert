@@ -1,4 +1,5 @@
 import type { TraceSpan } from "@/lib/api/traces";
+import { orderedAgentColors, tok } from "@/lib/traces/format";
 
 export type StepKind = "agent" | "model" | "tool" | "handoff" | "span";
 
@@ -41,6 +42,7 @@ export type Trace = {
   errors: number;
   agents: number;
   slowestModel: string | null;
+  colors: Map<string, string>;
 };
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v !== "" && !isNaN(+v) ? +v : 0);
@@ -58,6 +60,11 @@ export function shortModel(m: string): string {
 
 function classify(s: TraceSpan): Pick<Step, "kind" | "label" | "detail"> {
   const a = s.attributes ?? {};
+  if (s.name === "context compacted") {
+    const before = num(attr(a, "compact.tokens_before"));
+    const after = num(attr(a, "compact.tokens_after"));
+    return { kind: "span", label: "Compaction", detail: before || after ? `${tok(before)} → ${tok(after)}` : "" };
+  }
   const model = str(a["gen_ai.request.model"]);
   if (model || s.name.startsWith("chat ")) {
     return { kind: "model", label: "Model call", detail: shortModel(model || s.name.slice(5)) };
@@ -85,7 +92,11 @@ export function buildTrace(input: TraceSpan[]): Trace {
     if (!CONTEXT_STEPS.has(s.name) || !s.parent_span_id || !ids.has(s.parent_span_id)) return true;
     const evs = s.events?.length ? s.events : [{ name: s.name, time_ns: s.start_ns, attributes: s.attributes }];
     folded.set(s.parent_span_id, [...(folded.get(s.parent_span_id) ?? []), ...evs]);
-    return false;
+    return s.name === "context compacted";
+  }).map((s) => {
+    if (s.name !== "context compacted") return s;
+    const began = input.filter((o) => o.name === "context compacting" && o.parent_span_id === s.parent_span_id && o.start_ns <= s.start_ns).reduce<number | null>((m, o) => (m == null || o.start_ns > m ? o.start_ns : m), null);
+    return began == null ? s : { ...s, start_ns: began, end_ns: Math.max(s.end_ns, s.start_ns) };
   });
   const t0 = spans.length ? Math.min(...spans.map((s) => s.start_ns)) : 0;
   const steps = new Map<string, Step>();
@@ -168,6 +179,7 @@ export function buildTrace(input: TraceSpan[]): Trace {
     errors: all.filter((s) => s.error).length,
     agents: all.filter((s) => s.kind === "agent").length,
     slowestModel: models.length > 1 && slowest ? slowest.id : null,
+    colors: orderedAgentColors(all.filter((s) => s.kind === "agent").sort((a, b) => a.start - b.start).map((s) => s.label)),
   };
 }
 

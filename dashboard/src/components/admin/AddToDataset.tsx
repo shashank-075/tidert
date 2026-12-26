@@ -87,7 +87,7 @@ function AddForm({ sessionId, traceId, reason = "manual" }: Omit<Props, "label">
         Note (optional)
         <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="What should a better version do?" className="w-full rounded-md border border-input bg-background px-2 py-1 text-sm" />
       </label>
-      <p className="text-[11px] text-muted-foreground">{traceId && sessionId ? "Only this turn is kept." : "The whole conversation is kept."}</p>
+      <p className="text-xs text-muted-foreground">{traceId && sessionId ? "Only this turn is kept." : "The whole conversation is kept."}</p>
       {error && <p className="text-xs text-destructive">{error.message}</p>}
       <Button type="submit" size="sm" disabled={!ready || busy} className="w-full">{busy ? "Adding…" : "Add"}</Button>
     </form>

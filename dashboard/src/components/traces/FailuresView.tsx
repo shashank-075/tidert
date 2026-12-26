@@ -67,7 +67,7 @@ function Days({ perDay, period, reported }: { perDay: Record<string, number>; pe
     <span className="inline-flex h-4 w-16 items-end gap-[2px] border-b border-border" aria-label="Failures per day">
       {bars.map((b) => (
         <span key={b.d} title={`${b.d}: ${b.n}`} className="flex h-full flex-1 flex-col justify-end">
-          {b.n > 0 && <span className={cn("w-full rounded-t-[1.5px]", reported ? "bg-amber-500/80" : "bg-destructive/80")} style={{ height: `${Math.max((b.n / top) * 100, 14)}%` }} />}
+          {b.n > 0 && <span className={cn("w-full rounded-t-[1.5px]", reported ? "bg-warning/80" : "bg-destructive/80")} style={{ height: `${Math.max((b.n / top) * 100, 14)}%` }} />}
         </span>
       ))}
     </span>
@@ -100,15 +100,15 @@ function Progress({ summary, onPick }: { summary: FailureSummary; onPick: (s: St
   const items: { label: string; value: number; hint: string; tone: string; state: State }[] = [
     { label: "Open", value: summary.open, hint: "nobody fixed them yet", tone: summary.open ? "text-foreground" : "text-muted-foreground", state: "open" },
     { label: "Regressed", value: summary.regressed, hint: "failed again after a fix", tone: summary.regressed ? "text-destructive" : "text-muted-foreground", state: "open" },
-    { label: "Watching", value: summary.watching, hint: "fixed, waiting to confirm", tone: summary.watching ? "text-sky-400" : "text-muted-foreground", state: "resolved" },
-    { label: "Verified fixes", value: summary.verified, hint: "no failure since the fix", tone: summary.verified ? "text-emerald-500" : "text-muted-foreground", state: "resolved" },
-    { label: "Failures avoided", value: summary.avoided, hint: "at the rate before each fix", tone: summary.avoided ? "text-emerald-500" : "text-muted-foreground", state: "resolved" },
+    { label: "Watching", value: summary.watching, hint: "fixed, waiting to confirm", tone: summary.watching ? "text-info" : "text-muted-foreground", state: "resolved" },
+    { label: "Verified fixes", value: summary.verified, hint: "no failure since the fix", tone: summary.verified ? "text-success" : "text-muted-foreground", state: "resolved" },
+    { label: "Failures avoided", value: summary.avoided, hint: "at the rate before each fix", tone: summary.avoided ? "text-success" : "text-muted-foreground", state: "resolved" },
   ];
   return (
     <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-5">
       {items.map((i) => (
         <button key={i.label} type="button" onClick={() => onPick(i.state)} className="rounded-xl border border-border bg-card px-3 py-2 text-left hover:border-primary/40">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{i.label}</div>
+          <div className="text-xs font-medium text-muted-foreground">{i.label}</div>
           <div className={cn("text-lg font-semibold tabular-nums", i.tone)}>{i.value.toLocaleString()}</div>
           <div className="text-xs text-muted-foreground">{i.hint}</div>
         </button>
@@ -171,14 +171,14 @@ export function FailuresView({ period }: { period: Period }) {
         <span className="ml-auto inline-flex gap-2">
         <span role="tablist" aria-label="Status" className="inline-flex rounded-md border border-border p-0.5">
           {STATE.map((o) => (
-            <button key={o.id} type="button" role="tab" aria-selected={state === o.id} onClick={() => setState(o.id)} className={cn("rounded px-2 py-0.5", state === o.id ? "bg-muted text-foreground" : "hover:text-foreground")}>
-              {o.label} <span className="font-mono text-[10px]">{inState[o.id]}</span>
+            <button key={o.id} type="button" role="tab" aria-selected={state === o.id} onClick={() => setState(o.id)} className={cn("rounded-md px-2 py-0.5", state === o.id ? "bg-muted text-foreground" : "hover:text-foreground")}>
+              {o.label} <span className="font-mono text-xs">{inState[o.id]}</span>
             </button>
           ))}
         </span>
         <span role="tablist" aria-label="Show" className="inline-flex rounded-md border border-border p-0.5">
           {SHOW.map((o) => (
-            <button key={o.id} type="button" role="tab" aria-selected={show === o.id} onClick={() => setShow(o.id)} className={cn("rounded px-2 py-0.5", show === o.id ? "bg-muted text-foreground" : "hover:text-foreground")}>{o.label}</button>
+            <button key={o.id} type="button" role="tab" aria-selected={show === o.id} onClick={() => setShow(o.id)} className={cn("rounded-md px-2 py-0.5", show === o.id ? "bg-muted text-foreground" : "hover:text-foreground")}>{o.label}</button>
           ))}
         </span>
         </span>
@@ -228,7 +228,7 @@ export function FailuresView({ period }: { period: Period }) {
                   </td>
                   <td className="max-w-[330px] px-3 py-1.5">
                     <span className="flex min-w-0 items-center gap-1.5">
-                      {c.kind === "reported" ? <span className="shrink-0"><SeverityBadge severity={c.code} /></span> : c.code && <span className="shrink-0 rounded border border-destructive/40 px-1.5 font-mono text-[11px] text-destructive">{c.code}</span>}
+                      {c.kind === "reported" ? <span className="shrink-0"><SeverityBadge severity={c.code} /></span> : c.code && <span className="shrink-0 rounded-md border border-destructive/40 px-1.5 font-mono text-xs text-destructive">{c.code}</span>}
                       <span title={c.message} className={cn("truncate", c.message === "no reason recorded" && "italic text-muted-foreground")}>{c.message}</span>
                     </span>
                   </td>

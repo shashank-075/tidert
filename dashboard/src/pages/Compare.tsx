@@ -65,7 +65,8 @@ export default function Compare() {
   return (
     <PageContainer>
       <SectionHeader
-        title="Compare providers"
+        docs="operate#compare"
+        title="Compare"
         description="Re-price past traffic on other models."
         action={
           q.data && (
@@ -87,14 +88,14 @@ export default function Compare() {
         }
       />
 
-      <div className="surface mt-4 grid gap-4 rounded-lg p-4 lg:grid-cols-[1fr_2fr]">
+      <div className="surface mt-4 grid gap-4 rounded-xl p-4 lg:grid-cols-[1fr_2fr]">
         <div>
-          <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <label className="text-xs font-medium text-muted-foreground">
             Source alias
           </label>
           <Select value={source} onValueChange={setSource}>
             <SelectTrigger className="mt-1 font-mono text-xs">
-              <SelectValue placeholder="pick the alias to re-cost…" />
+              <SelectValue placeholder="Pick the alias to re-cost…" />
             </SelectTrigger>
             <SelectContent>
               {allAliases.map((a) => (
@@ -105,7 +106,7 @@ export default function Compare() {
             </SelectContent>
           </Select>
 
-          <label className="mt-4 block font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <label className="mt-4 block text-xs font-medium text-muted-foreground">
             Window
           </label>
           <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
@@ -135,23 +136,23 @@ export default function Compare() {
           </Button>
 
           {candidates.length === 0 && (
-            <p className="mt-2 text-[10px] text-muted-foreground">
+            <p className="mt-2 text-xs text-muted-foreground">
               Pick at least one candidate on the right ({MAX_CANDIDATES} max).
             </p>
           )}
         </div>
 
         <div>
-          <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <label className="text-xs font-medium text-muted-foreground">
             Candidates ({candidates.length}/{MAX_CANDIDATES})
           </label>
-          <div className="mt-1 grid max-h-72 grid-cols-2 gap-1 overflow-y-auto rounded border border-border p-2">
+          <div className="mt-1 grid max-h-72 grid-cols-2 gap-1 overflow-y-auto rounded-md border border-border p-2">
             {allAliases
               .filter((a) => a !== source)
               .map((a) => (
                 <label
                   key={a}
-                  className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-mono text-xs hover:bg-secondary/40"
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 font-mono text-xs hover:bg-secondary/40"
                 >
                   <Checkbox
                     checked={candidates.includes(a)}
@@ -174,7 +175,7 @@ export default function Compare() {
       </div>
 
       {q.error && (
-        <div className="surface mt-4 rounded-lg p-4 text-sm text-destructive">
+        <div className="surface mt-4 rounded-xl p-4 text-sm text-destructive">
           {(q.error as Error).message}
         </div>
       )}
@@ -199,7 +200,7 @@ function CompareResults({
   return (
     <div className="mt-6 space-y-4">
       {/* Volume + actual cost summary */}
-      <div className="surface grid grid-cols-2 gap-4 rounded-lg p-4 md:grid-cols-4">
+      <div className="surface grid grid-cols-2 gap-4 rounded-xl p-4 md:grid-cols-4">
         <Stat label="actual cost" value={`$${fmtUsd(data.actual_cost_usd)}`} accent="primary" />
         <Stat label="requests" value={data.volume.requests.toLocaleString()} />
         <Stat
@@ -217,10 +218,10 @@ function CompareResults({
       </div>
 
       {/* The matrix */}
-      <div className="surface overflow-hidden rounded-lg">
+      <div className="surface overflow-hidden rounded-xl">
         <Paged rows={sorted}>{(pageRows) => (
         <table className="w-full font-mono text-sm">
-          <thead className="bg-secondary/40 text-left text-xs uppercase tracking-wider text-muted-foreground">
+          <thead className="bg-secondary/40 text-left text-xs font-medium text-foreground">
             <tr>
               <th className="px-4 py-2">candidate alias</th>
               <th className="px-4 py-2">provider</th>
@@ -243,7 +244,7 @@ function CompareResults({
                     <div className="flex items-center gap-2">
                       <span className="truncate">{c.alias}</span>
                       {isCheapest && (
-                        <Badge variant="default" className="font-mono text-[9px]">
+                        <Badge variant="default" className="font-mono text-xs">
                           best
                         </Badge>
                       )}
@@ -324,7 +325,7 @@ function Stat({
 }) {
   return (
     <div>
-      <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+      <div className="text-xs font-medium text-muted-foreground">
         {label}
       </div>
       <div
@@ -335,7 +336,7 @@ function Stat({
         {value}
       </div>
       {hint && (
-        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+        <div className="mt-0.5 text-xs text-muted-foreground">
           {hint}
         </div>
       )}

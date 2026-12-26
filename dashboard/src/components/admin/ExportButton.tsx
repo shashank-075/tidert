@@ -148,7 +148,7 @@ export function ExportButton<T>({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuLabel className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
           {rows.length} row{rows.length === 1 ? "" : "s"}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />

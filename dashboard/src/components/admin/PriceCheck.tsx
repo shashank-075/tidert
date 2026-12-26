@@ -49,12 +49,12 @@ function Row({ c, checked, onToggle }: { c: ModelPriceCheck; checked: boolean; o
       </td>
       <td className="py-2 pr-3">
         <div className="font-mono text-xs font-medium">{c.model.alias}</div>
-        <div className="font-mono text-[10px] text-muted-foreground">
+        <div className="font-mono text-xs text-muted-foreground">
           {c.model.provider_slug} · {c.model.real_model_id}
         </div>
       </td>
       <td className="py-2 pr-3">
-        <Badge variant="outline" className={`font-mono text-[10px] ${STATUS[c.status].cls}`}>
+        <Badge variant="outline" className={`font-mono text-xs ${STATUS[c.status].cls}`}>
           {STATUS[c.status].label}
         </Badge>
       </td>
@@ -67,7 +67,7 @@ function Row({ c, checked, onToggle }: { c: ModelPriceCheck; checked: boolean; o
           </div>
         ))}
         {c.catalog && (
-          <div className="text-[10px] text-muted-foreground">
+          <div className="text-xs text-muted-foreground">
             {c.catalog.source}: {c.catalog.key}
           </div>
         )}
@@ -187,7 +187,7 @@ export function PriceAlertsBanner() {
   if (!alerts.data?.enabled || n === 0) return null;
   const missing = alerts.data.alerts.filter((a) => a.status === "missing_price").length;
   return (
-    <div className="mb-4 flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm">
+    <div className="mb-4 flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/5 p-3 text-sm">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
       <div className="flex-1">
         <div className="font-medium">

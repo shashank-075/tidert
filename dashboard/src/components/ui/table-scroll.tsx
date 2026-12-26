@@ -35,7 +35,7 @@ export function TableScroll({
   }, [children]);
 
   return (
-    <div className={cn("relative", surface && "surface rounded-lg", className)}>
+    <div className={cn("relative", surface && "surface rounded-xl", className)}>
       <div
         ref={ref}
         className="overflow-auto"

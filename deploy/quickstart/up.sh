@@ -8,8 +8,8 @@ if [ ! -f .env ]; then
     echo "TIDE_GATEWAY_MASTER_KEY=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   } > .env
   {
-    echo "BRAND_NAME=${BRAND_NAME:-Gateway}"
-    echo "BRAND_TAGLINE=${BRAND_TAGLINE:-Administration}"
+    echo "BRAND_NAME=${BRAND_NAME:-TideRT}"
+    echo "BRAND_TAGLINE=${BRAND_TAGLINE:-Gateway}"
     echo "BRAND_LOGO_URL=${BRAND_LOGO_URL:-}"
     echo "BRAND_FAVICON_URL=${BRAND_FAVICON_URL:-}"
     echo "BRAND_ACCENT=${BRAND_ACCENT:-}"

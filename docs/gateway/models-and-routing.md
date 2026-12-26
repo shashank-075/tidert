@@ -29,9 +29,13 @@ A provider has a slug, an auth type and a compat dialect.
 | `custom` | Free-form fields. |
 
 The **compat dialect** is the API the provider speaks: `openai`, `anthropic`,
-`openai_compat`, `bedrock`, `vertex_ai`, `azure`, `soniox` or `custom`. A
-**Base URL** is only used with `openai_compat` and `soniox`; `openai_compat` is the dialect for any OpenAI-compatible
-endpoint, such as Mistral, Groq, OpenRouter, vLLM or Ollama.
+`openai_compat`, `bedrock`, `vertex_ai`, `azure`, `soniox` or `custom`.
+`openai_compat` is the dialect for any OpenAI-compatible endpoint, such as
+Mistral, Groq, OpenRouter, vLLM or Ollama.
+
+The **Base URL** is where calls go. An `openai_compat` provider needs one:
+without it, its calls fail. With another dialect it is optional and replaces
+the provider's usual address, for example to go through a proxy.
 
 Two billing options sit on the provider:
 
@@ -135,9 +139,15 @@ The `X-Runtime-Attempts` response header says how many routes it tried and
 
 A route that fails too many times in a row is marked **blocked** and skipped.
 How many failures that takes depends on its credential's
-[category](#categories): 3 for `pro` keys, 1 for `free` keys. In the background
-the gateway probes blocked routes with a one-token call and unblocks them when
-they answer again. You can also act by hand:
+[category](#categories): 3 for `pro` keys, 1 for `free` keys, 5 for
+`enterprise` keys. The route stays out for its category's cooldown (30 seconds
+for `pro` and `free`, 60 for `enterprise`) and comes back on its own when the
+cooldown ends; the gateway looks at blocked routes every 5 seconds.
+
+Every minute the gateway also asks each provider for its model list with each
+active key. A key the provider refuses (401 or 403) or reports out of credit
+(402) is blocked for 15 minutes, before a user's call reaches it. You can also
+act by hand:
 
 | Action | Effect |
 | --- | --- |

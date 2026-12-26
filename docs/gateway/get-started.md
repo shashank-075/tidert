@@ -42,7 +42,8 @@ tide-gateway
 
 Then open `http://127.0.0.1:8002/dashboard/`. A gateway that listens beyond
 this machine serves the dashboard only with `TIDE_GATEWAY_DASHBOARD=on`
-([configuration](./configuration.md#server)).
+([configuration](./configuration.md#server)). To show your own name, logo
+and colour, see [The dashboard](./dashboard.md#put-your-brand-on-it).
 
 Two features are off by default. Turn them on before you go further, or
 the Traces page stays empty and the API Keys page says that keys are off.

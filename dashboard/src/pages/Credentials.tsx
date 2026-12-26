@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Activity, ChevronDown, ChevronRight, KeyRound, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from "lucide-react";
 import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -174,7 +173,7 @@ function NewCredentialForm({
             <SelectItem value="__none__">
               <div className="flex flex-col">
                 <span className="italic text-muted-foreground">uncategorised</span>
-                <span className="text-[10px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   reachable only by {catchAllPlans.length} catch-all plan
                   {catchAllPlans.length !== 1 && "s"}
                   {catchAllPlans.length > 0 && `: ${catchAllPlans.map((p) => p.name).join(", ")}`}
@@ -190,9 +189,9 @@ function NewCredentialForm({
                     <span>
                       <code className="font-mono text-xs mr-1">{c.slug}</code> {c.name}
                     </span>
-                    <span className="text-[10px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       {allPlansThatReach.length === 0 ? (
-                        <span className="text-amber-600 dark:text-amber-400">
+                        <span className="text-warning dark:text-warning">
                           ⚠ no plan whitelists this tier yet — key will be unreachable
                         </span>
                       ) : (
@@ -206,20 +205,20 @@ function NewCredentialForm({
           </SelectContent>
         </Select>
         {category === "" && catchAllPlans.length === 0 && (
-          <p className="mt-1 text-[10px] text-amber-700 dark:text-amber-300 font-medium">
+          <p className="mt-1 text-xs text-warning dark:text-warning font-medium">
             ⚠ No plan currently accepts uncategorised keys. This credential will
             not be picked by the router until you tag it OR set a plan's
             allowed_categories to null.
           </p>
         )}
         {category !== "" && plansForCat(category).length === 0 && (
-          <p className="mt-1 text-[10px] text-amber-700 dark:text-amber-300 font-medium">
+          <p className="mt-1 text-xs text-warning dark:text-warning font-medium">
             ⚠ Tier "{category}" is not in any plan's allowed_categories. Edit
             the target plan on the Plans page and tick "{category}" so users
             on that plan can dispatch through this key.
           </p>
         )}
-        <p className="mt-1 text-[10px] text-muted-foreground">
+        <p className="mt-1 text-xs text-muted-foreground">
           A tier is just a label. The plan→tier mapping (allowed_categories)
           is what actually routes traffic. Pick a tier that the right plans
           already whitelist.
@@ -342,7 +341,7 @@ function CategoryPicker({
           {current ? (
             <Badge
               variant="outline"
-              className="border-primary/30 bg-primary/10 text-primary font-mono text-[10px] hover:border-primary hover:bg-primary/20 transition"
+              className="border-primary/30 bg-primary/10 text-primary text-xs hover:border-primary hover:bg-primary/20 transition"
             >
               {current}
               <Pencil className="ml-1 h-2.5 w-2.5 opacity-60" />
@@ -350,7 +349,7 @@ function CategoryPicker({
           ) : (
             <Badge
               variant="outline"
-              className="border-muted-foreground/30 text-muted-foreground font-mono text-[10px] hover:border-foreground hover:text-foreground transition"
+              className="border-muted-foreground/30 text-muted-foreground text-xs hover:border-foreground hover:text-foreground transition"
             >
               uncategorized
               <Pencil className="ml-1 h-2.5 w-2.5 opacity-60" />
@@ -359,7 +358,7 @@ function CategoryPicker({
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-56 p-1">
-        <div className="px-2 py-1.5 text-[10px] uppercase tracking-wider font-mono text-muted-foreground">
+        <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
           Change tier
         </div>
         <button
@@ -371,10 +370,10 @@ function CategoryPicker({
           }`}
         >
           <span className="italic text-muted-foreground">uncategorized</span>
-          {!current && <span className="text-[10px]">✓</span>}
+          {!current && <span className="text-xs">✓</span>}
         </button>
         {rows.length === 0 && (
-          <div className="px-2 py-1.5 text-[10px] text-muted-foreground italic">
+          <div className="px-2 py-1.5 text-xs text-muted-foreground italic">
             No tiers defined yet. Create one on the Categories page.
           </div>
         )}
@@ -389,10 +388,10 @@ function CategoryPicker({
             }`}
           >
             <span>
-              <code className="font-mono text-[11px] mr-1">{cat.slug}</code>
+              <code className="font-mono text-xs mr-1">{cat.slug}</code>
               <span className="text-muted-foreground">{cat.name}</span>
             </span>
-            {current === cat.slug && <span className="text-[10px]">✓</span>}
+            {current === cat.slug && <span className="text-xs">✓</span>}
           </button>
         ))}
       </PopoverContent>
@@ -438,9 +437,9 @@ function CredentialRowItem({
         )}
         <span className="truncate">{c.provider_slug}</span>
       </button>
-      <div className="min-w-0">
-        <div className="text-sm font-medium truncate">{c.label}</div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="truncate text-sm font-medium">{c.label}</div>
+        <div className="flex flex-wrap items-center gap-1">
           <CategoryPicker
             current={c.category}
             onChange={async (next) => {
@@ -454,7 +453,7 @@ function CredentialRowItem({
           />
           {reachablePlans.length > 0 ? (
             <span
-              className="text-[10px] text-muted-foreground"
+              className="whitespace-nowrap text-xs text-muted-foreground"
               title={`Plans that can dispatch through this key:\n${reachablePlans.map((p) => p.name).join(", ")}`}
             >
               · used by{" "}
@@ -466,7 +465,7 @@ function CredentialRowItem({
             </span>
           ) : (
             <span
-              className="text-[10px] text-amber-700 dark:text-amber-300 font-medium"
+              className="whitespace-nowrap text-xs font-medium text-warning"
               title="No plan accepts this category. Add this category to a plan's allowed_categories on the Plans page."
             >
               · not reachable by any plan
@@ -564,7 +563,7 @@ function CredentialDrillPanel({
   return (
     <div className="border-t border-border bg-secondary/20 px-6 py-4 grid gap-4 md:grid-cols-[2fr_1fr]">
       <div>
-        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground mb-2">
+        <div className="text-xs font-medium text-muted-foreground mb-2">
           Routes bound to this credential ({routes.length})
         </div>
         {routes.length === 0 ? (
@@ -584,26 +583,26 @@ function CredentialDrillPanel({
               .map((r) => (
                 <div
                   key={r.id}
-                  className="grid grid-cols-[auto_1fr_auto] items-center gap-2 rounded border border-border bg-background px-2.5 py-1.5"
+                  className="grid grid-cols-[auto_1fr_auto] items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5"
                 >
                   <Badge
                     variant={r.priority === 0 ? "default" : "outline"}
-                    className="font-mono text-[10px] w-16 justify-center"
+                    className="font-mono text-xs w-16 justify-center"
                   >
                     {r.priority === 0 ? "PRIMARY" : `P${r.priority}`}
                   </Badge>
                   <div className="min-w-0">
-                    <div className="font-mono text-[11.5px] truncate">
+                    <div className="font-mono text-xs truncate">
                       {r.model_alias}
                     </div>
-                    <div className="font-mono text-[10px] text-muted-foreground truncate">
+                    <div className="font-mono text-xs text-muted-foreground truncate">
                       → {r.provider_slug} · {r.real_model_id}
                     </div>
                   </div>
                   {r.is_blocked ? (
                     <Badge
                       variant="outline"
-                      className="border-destructive/40 text-destructive font-mono text-[10px]"
+                      className="border-destructive/40 text-destructive font-mono text-xs"
                       title={r.last_error || "Marked unhealthy"}
                     >
                       blocked
@@ -611,12 +610,12 @@ function CredentialDrillPanel({
                   ) : r.consecutive_failures > 0 ? (
                     <Badge
                       variant="outline"
-                      className="border-warning/40 text-warning font-mono text-[10px]"
+                      className="border-warning/40 text-warning text-xs"
                     >
                       recovering ({r.consecutive_failures})
                     </Badge>
                   ) : (
-                    <Badge className="bg-success/15 text-success hover:bg-success/15 font-mono text-[10px]">
+                    <Badge className="bg-success/15 text-success hover:bg-success/15 font-mono text-xs">
                       healthy
                     </Badge>
                   )}
@@ -628,11 +627,11 @@ function CredentialDrillPanel({
 
       <div className="flex flex-col gap-3">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground mb-1.5">
+          <div className="text-xs font-medium text-muted-foreground mb-1.5">
             Routing health
           </div>
           {health ? (
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] font-mono">
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-mono">
               <dt className="text-muted-foreground">in-flight</dt>
               <dd className="tabular-nums">{health.inflight}</dd>
               <dt className="text-muted-foreground">dispatched</dt>
@@ -652,7 +651,7 @@ function CredentialDrillPanel({
               </dd>
             </dl>
           ) : (
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-xs text-muted-foreground">
               No health data yet (gateway just started, or credential never
               dispatched).
             </div>
@@ -681,7 +680,7 @@ function formatCount(n: number): string {
 function RoutingCell({ health }: { health: CredentialHealth | undefined }) {
   if (!health) {
     return (
-      <span className="font-mono text-[10px] text-muted-foreground">
+      <span className="text-xs text-muted-foreground">
         no data
       </span>
     );
@@ -692,7 +691,7 @@ function RoutingCell({ health }: { health: CredentialHealth | undefined }) {
       {health.is_429_blocked ? (
         <Badge
           variant="outline"
-          className="border-destructive/40 bg-destructive/10 text-destructive font-mono text-[10px] gap-1 self-start"
+          className="border-destructive/40 bg-destructive/10 text-destructive text-xs gap-1 self-start"
           title={`On 429 cooldown - ${health.consecutive_429s} consecutive rate-limit hit(s)`}
         >
           <Activity className="h-3 w-3" />
@@ -701,18 +700,18 @@ function RoutingCell({ health }: { health: CredentialHealth | undefined }) {
       ) : health.inflight > 0 ? (
         <Badge
           variant="outline"
-          className="border-primary/30 bg-primary/10 text-primary font-mono text-[10px] gap-1 self-start"
+          className="border-primary/30 bg-primary/10 text-primary font-mono text-xs gap-1 self-start"
           title="Requests currently in-flight on this credential"
         >
           <Activity className="h-3 w-3 animate-pulse" />
           {health.inflight} in-flight
         </Badge>
       ) : (
-        <span className="font-mono text-[10px] text-muted-foreground self-start">
+        <span className="font-mono text-xs text-muted-foreground self-start">
           idle
         </span>
       )}
-      <span className="font-mono text-[10px] text-muted-foreground tabular-nums truncate">
+      <span className="text-xs text-muted-foreground tabular-nums truncate">
         {dispatched} dispatched
         {health.consecutive_429s > 0 && !health.is_429_blocked
           ? ` · ${health.consecutive_429s} retry`
@@ -801,7 +800,8 @@ export default function Credentials() {
     <PageContainer>
       <SectionHeader
         title="Credentials"
-        description="Provider keys and tokens."
+        description="Provider keys and tokens, encrypted at rest."
+        docs="models-and-routing#credentials"
         action={
           <Dialog
             open={openNew}
@@ -841,28 +841,18 @@ export default function Credentials() {
         }
       />
 
-      <Alert>
-        <ShieldCheck className="h-4 w-4" />
-        <AlertTitle>Encrypted at rest, decrypted only in cache memory</AlertTitle>
-        <AlertDescription>
-          Each credential is wrapped per row with a unique data key, then
-          re-wrapped with the gateway master key (envelope encryption). The
-          dashboard receives masked previews only - never the plaintext.
-        </AlertDescription>
-      </Alert>
-
       {error ? (
-        <div className="surface rounded-lg p-6 text-sm text-destructive">
+        <div className="surface rounded-xl p-6 text-sm text-destructive">
           Failed to load: {String((error as Error).message)}
         </div>
       ) : isLoading ? (
-        <div className="surface rounded-lg p-6 text-sm text-muted-foreground">
+        <div className="surface rounded-xl p-6 text-sm text-muted-foreground">
           Loading...
         </div>
       ) : (
         <>
         <div className="mt-4 flex items-center gap-2">
-          <div className="surface flex flex-1 items-center gap-2 rounded-lg px-3 py-2">
+          <div className="surface flex flex-1 items-center gap-2 rounded-xl px-3 py-2">
             <Search className="h-3.5 w-3.5 text-muted-foreground" />
             <input
               type="search"
@@ -882,13 +872,13 @@ export default function Credentials() {
               </button>
             )}
           </div>
-          <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {search ? `${filteredCreds.length}/${allCreds.length}` : `${allCreds.length}`}
           </span>
         </div>
         <TableScroll maxHeight="70vh" className="mt-4">
           <div className="min-w-[1100px]">
-          <div className="sticky top-0 z-10 grid grid-cols-[1.1fr_1fr_2fr_0.7fr_1.3fr_auto] items-center gap-3 border-b border-border bg-secondary/95 px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground backdrop-blur">
+          <div className="sticky top-0 z-10 grid grid-cols-[1.1fr_1fr_2fr_0.7fr_1.3fr_auto] items-center gap-3 border-b border-border bg-secondary/95 px-4 py-2.5 text-xs font-medium text-foreground backdrop-blur">
             <div>Provider</div>
             <div>Label</div>
             <div>Masked fields</div>

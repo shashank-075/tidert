@@ -41,7 +41,7 @@ describe("StepCard tokens", () => {
 describe("StepCard prompt parts", () => {
   it("shows what the prompt was made of, counted with the model's tokenizer", () => {
     open(modelCall({ "gateway.context": { measured: true, tokens: { instructions: 800, tools: 300, user: 40 }, framing: 60, tool_list: [{ name: "crm_search", tokens: 300 }] } }));
-    expect(screen.getByText("What the prompt was made of")).toBeInTheDocument();
+    expect(screen.getByText("Prompt")).toBeInTheDocument();
     expect(screen.getByText("Instructions").parentElement).toHaveTextContent("800");
     expect(screen.getByText("Framing added by the provider").parentElement).toHaveTextContent("60");
     expect(screen.getByText("crm_search")).toBeInTheDocument();
@@ -49,6 +49,27 @@ describe("StepCard prompt parts", () => {
 
   it("says when a model's tokens can only be counted by its provider", () => {
     open(modelCall({ "gateway.context": { measured: false, pieces: { user: 2, tools: 3 } } }));
-    expect(screen.getByText(/Not measured/)).toHaveTextContent("3 tool definitions, 2 user messages");
+    expect(screen.getByText("3 tool definitions, 2 user messages")).toBeInTheDocument();
+  });
+});
+
+describe("StepCard for a compaction and a tool", () => {
+  const agent: TraceSpan = { trace_id: "t1", span_id: "a1", service: "tide", name: "agent turn", start_ns: 0, end_ns: 5e9, status_code: 0, is_error: false, cost_usd: 0, attributes: { "tide.agent_id": "support-agent", "tide.turn_id": "x" } };
+  function openStep(span: TraceSpan) {
+    const trace = buildTrace([agent, span]);
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><StepCard step={trace.steps.get(span.span_id)!} trace={trace} color="#7c8cff" running={false} onClose={vi.fn()} /></MemoryRouter></QueryClientProvider>);
+  }
+
+  it("says what a compaction did: tokens before and after, what it freed and dropped", () => {
+    openStep({ trace_id: "t1", span_id: "k1", parent_span_id: "a1", service: "tide", name: "context compacted", start_ns: 1e9, end_ns: 1e9, status_code: 0, is_error: false, cost_usd: 0, attributes: { "tide.compact.tokens_before": 3410, "tide.compact.tokens_after": 1240, "tide.compact.tokens_freed": 2170, "tide.compact.messages_dropped": 8 } });
+    expect(screen.getByText("Tokens before").parentElement).toHaveTextContent("3.4k");
+    expect(screen.getByText("Tokens after").parentElement).toHaveTextContent("1.2k");
+    expect(screen.getByText("Freed").parentElement).toHaveTextContent("2.2k");
+    expect(screen.getByText("Messages dropped").parentElement).toHaveTextContent("8");
+  });
+
+  it("shows no cost on a tool, which the gateway does not bill", () => {
+    openStep({ trace_id: "t1", span_id: "t9", parent_span_id: "a1", service: "tide", name: "tool billing.get_payment", start_ns: 1e9, end_ns: 2e9, status_code: 0, is_error: false, cost_usd: 0, attributes: { "tide.tool.name": "billing.get_payment" } });
+    expect(screen.queryByText("Cost")).toBeNull();
   });
 });

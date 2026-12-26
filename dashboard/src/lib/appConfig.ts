@@ -3,6 +3,7 @@
  * one build serves any gateway and any brand: edit the file, reload.
  */
 import { withBase } from "@/lib/base";
+import tidertMark from "@/assets/tidert-mark.svg";
 
 export interface OidcConfig {
   /** The identity provider's issuer URL; its discovery document is read. */
@@ -29,6 +30,8 @@ export interface AppConfig {
     favicon_url?: string;
     /** Main colour, as #rrggbb. */
     accent?: string;
+    /** Base of the "Docs" links on each page, an https: address; none hides them. */
+    docs_url?: string;
   };
   auth: {
     /** Sign in by pasting the gateway's admin key. */
@@ -38,11 +41,36 @@ export interface AppConfig {
   };
 }
 
+const DEFAULT_NAME = "TideRT";
+
 export const defaultConfig: AppConfig = {
   gateway_url: "",
-  brand: { name: "Gateway", tagline: "Administration" },
+  brand: {
+    name: DEFAULT_NAME,
+    tagline: "Gateway",
+    logo_url: tidertMark,
+    favicon_url: tidertMark,
+    docs_url: "https://tidert.dev/docs/gateway",
+  },
   auth: { admin_key: true },
 };
+
+function brandOf(raw: unknown): AppConfig["brand"] {
+  const given: Record<string, string> = {};
+  if (raw && typeof raw === "object") {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === "string" && v.trim()) given[k] = v;
+    }
+  }
+  if (given.docs_url && !/^https:\/\//.test(given.docs_url)) delete given.docs_url;
+  const brand = { ...defaultConfig.brand, ...given };
+  if (brand.name !== DEFAULT_NAME) {
+    if (!given.logo_url) delete brand.logo_url;
+    if (!given.favicon_url) delete brand.favicon_url;
+    if (!given.docs_url) delete brand.docs_url;
+  }
+  return brand;
+}
 
 let current: AppConfig = defaultConfig;
 
@@ -55,7 +83,7 @@ export function mergeConfig(raw: unknown): AppConfig {
   const oidc = r.auth?.oidc;
   return {
     gateway_url: typeof r.gateway_url === "string" ? r.gateway_url : defaultConfig.gateway_url,
-    brand: { ...defaultConfig.brand, ...(r.brand ?? {}) },
+    brand: brandOf(r.brand),
     auth: {
       admin_key: r.auth?.admin_key ?? defaultConfig.auth.admin_key,
       oidc: oidc && oidc.issuer && oidc.client_id ? oidc : undefined,
@@ -98,8 +126,10 @@ export function hexToHslVar(hex: string): string | null {
 /** Applies the brand: page title, favicon, main colour. */
 export function applyBrand(cfg: AppConfig): void {
   document.title = cfg.brand.name;
-  if (cfg.brand.favicon_url) {
-    let link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
+  let link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
+  if (!cfg.brand.favicon_url) {
+    link?.remove();
+  } else {
     if (!link) {
       link = document.createElement("link");
       link.rel = "icon";

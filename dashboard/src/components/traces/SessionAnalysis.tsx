@@ -13,9 +13,9 @@ const ROLE_LABEL: Record<string, string> = {
   compaction: "Summaries kept for compaction",
   session_title: "Session title",
 };
-const ROLE_COLOR: Record<string, string> = { worker: "#7c8cff", coordinator: "#7c8cff", specialist: "#b07cff", compaction: "#f5a524", session_title: "#5aa9ff" };
+const ROLE_COLOR: Record<string, string> = { worker: "hsl(var(--chart-1))", coordinator: "hsl(var(--chart-1))", specialist: "hsl(var(--chart-4))", compaction: "hsl(var(--chart-3))", session_title: "#5aa9ff" };
 const roleLabel = (r: string) => ROLE_LABEL[r] ?? r;
-const roleColor = (r: string) => ROLE_COLOR[r] ?? "#8b8b94";
+const roleColor = (r: string) => ROLE_COLOR[r] ?? "hsl(var(--chart-5))";
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const n = (v: number | string | undefined) => (typeof v === "number" ? v : Number(v ?? 0));
 
@@ -64,11 +64,11 @@ export function SessionAnalysis({ analysis: a, events }: { analysis: Analysis; e
               ))}
             </div>
             {unused && (
-              <div className="mt-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
+              <div className="mt-1 rounded-xl border border-success/30 bg-success/10 p-3">
                 <div className="text-xs text-muted-foreground">If summaries were prepared only when needed</div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">
                   {usd(a.cost_usd - n(unused.values.cost_usd))}
-                  <span className="ml-2 text-sm text-emerald-400">−{pct(n(unused.values.share))}</span>
+                  <span className="ml-2 text-sm text-success">−{pct(n(unused.values.share))}</span>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">Same session, same answers: the context never came near the compaction threshold, so these summaries were never used.</p>
               </div>
@@ -77,7 +77,7 @@ export function SessionAnalysis({ analysis: a, events }: { analysis: Analysis; e
           <ul className="grid content-start px-3 py-2">
             {notes.map((x, i) => {
               const C = x.tone === "good" ? CheckCircle2 : x.tone === "info" ? Info : AlertTriangle;
-              const color = x.tone === "good" ? "text-emerald-400" : x.tone === "info" ? "text-sky-400" : x.tone === "warn" ? "text-amber-400" : "text-amber-500";
+              const color = x.tone === "good" ? "text-success" : x.tone === "info" ? "text-info" : x.tone === "warn" ? "text-warning" : "text-warning";
               return (
                 <li key={i} className="grid grid-cols-[20px_minmax(0,1fr)] gap-2.5 border-b border-border px-1.5 py-2.5 last:border-b-0">
                   <C className={`mt-0.5 h-4 w-4 ${color}`} aria-hidden />
@@ -115,18 +115,18 @@ export function SessionAnalysis({ analysis: a, events }: { analysis: Analysis; e
                     {(perTurn.get(t.trace_id)?.compactions ?? 0) > 0 && (
                       <span
                         title={`${perTurn.get(t.trace_id)!.compactions} compaction(s)${perTurn.get(t.trace_id)!.empty ? `, ${perTurn.get(t.trace_id)!.empty} freed nothing` : ""}`}
-                        className={cn("inline-block h-2 w-2 rotate-45 rounded-[1px]", perTurn.get(t.trace_id)!.empty ? "bg-destructive" : "bg-[#f5a524]")}
+                        className={cn("inline-block h-2 w-2 rotate-45 rounded-[1px]", perTurn.get(t.trace_id)!.empty ? "bg-destructive" : "bg-chart-3")}
                       />
                     )}
                   </span>
-                  <span className="flex h-3 overflow-hidden rounded bg-muted/60" aria-hidden>
+                  <span className="flex h-3 overflow-hidden rounded-md bg-muted/60" aria-hidden>
                     <i style={{ width: `${(t.cost_usd / maxTurn) * 100}%`, background: roleColor("worker") }} />
                     <i style={{ width: `${(t.background_cost_usd / maxTurn) * 100}%`, background: roleColor("compaction") }} />
                   </span>
                   <span className="text-right text-sm tabular-nums">{usd(t.cost_usd + t.background_cost_usd)}</span>
                   <span className="text-right text-sm tabular-nums">
                     {t.calls}
-                    {t.background_calls > 0 && <span className="text-amber-400"> +{t.background_calls}</span>}
+                    {t.background_calls > 0 && <span className="text-warning"> +{t.background_calls}</span>}
                   </span>
                   <span className="hidden text-right text-sm tabular-nums sm:block">{tok(t.peak_prompt_tokens)}</span>
                   <span className="hidden text-right text-sm tabular-nums text-muted-foreground sm:block">{dur(new Date(t.end).getTime() - new Date(t.start).getTime())}</span>
@@ -171,10 +171,10 @@ function ContextChart({ analysis: a, events }: { analysis: Analysis; events: Usa
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold">Context sent on each call</h3>
         <div className="ml-auto flex flex-wrap gap-3 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5"><i className="h-[3px] w-3 rounded" style={{ background: roleColor("worker") }} />Answer call</span>
+          <span className="inline-flex items-center gap-1.5"><i className="h-[3px] w-3 rounded-md" style={{ background: roleColor("worker") }} />Answer call</span>
           <span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rotate-45 rounded-[2px]" style={{ background: roleColor("compaction") }} />Background call</span>
-          {measured.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-[2px] w-3 rounded bg-foreground/70" />Counted by the runtime</span>}
-          {compactions.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-3 w-[2px] rounded bg-[#f5a524]" />Compaction</span>}
+          {measured.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-[2px] w-3 rounded-md bg-foreground/70" />Counted by the runtime</span>}
+          {compactions.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-3 w-[2px] rounded-md bg-chart-3" />Compaction</span>}
           {a.window_tokens > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-0 w-3 border-t border-dashed border-destructive" />Model window</span>}
         </div>
       </header>
@@ -183,17 +183,17 @@ function ContextChart({ analysis: a, events }: { analysis: Analysis; events: Usa
           {ticks.map((v) => (
             <g key={v}>
               <line x1={m.l} x2={w - m.r} y1={Y(v)} y2={Y(v)} stroke="hsl(var(--border))" />
-              <text x={m.l - 8} y={Y(v) + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">{tok(v)}</text>
+              <text x={m.l - 8} y={Y(v) + 4} textAnchor="end" className="fill-muted-foreground text-xs">{tok(v)}</text>
             </g>
           ))}
           {a.window_tokens > 0 && (
             <g>
               <line x1={m.l} x2={w - m.r} y1={Y(a.window_tokens)} y2={Y(a.window_tokens)} stroke="hsl(var(--destructive))" strokeDasharray="4 4" opacity={0.8} />
-              <text x={w - m.r} y={Y(a.window_tokens) - 6} textAnchor="end" className="fill-destructive text-[11px]">window {tok(a.window_tokens)}</text>
+              <text x={w - m.r} y={Y(a.window_tokens) - 6} textAnchor="end" className="fill-destructive text-xs">window {tok(a.window_tokens)}</text>
             </g>
           )}
           {compactions.map((c, i) => (
-            <line key={`c${i}`} x1={X(c.t)} x2={X(c.t)} y1={m.t} y2={H - m.b} stroke={c.values["compact.tokens_freed"] === 0 ? "hsl(var(--destructive))" : "#f5a524"} strokeWidth={1.5} opacity={0.75}>
+            <line key={`c${i}`} x1={X(c.t)} x2={X(c.t)} y1={m.t} y2={H - m.b} stroke={c.values["compact.tokens_freed"] === 0 ? "hsl(var(--destructive))" : "hsl(var(--chart-3))"} strokeWidth={1.5} opacity={0.75}>
               <title>{c.values["compact.tokens_freed"] === 0 ? "Compaction freed nothing" : `Compaction freed ${tok(c.values["compact.tokens_freed"] ?? 0)}`}</title>
             </line>
           ))}
@@ -210,7 +210,7 @@ function ContextChart({ analysis: a, events }: { analysis: Analysis; events: Usa
           })}
         </svg>
         {tip && (
-          <div className="pointer-events-none absolute z-10 max-w-[240px] rounded-lg border border-border bg-card px-2.5 py-2 text-xs shadow-xl" style={{ left: Math.min(tip.x + 14, w - 250), top: Math.max(4, tip.y - 70) }}>
+          <div className="pointer-events-none absolute z-10 max-w-[240px] rounded-xl border border-border bg-card px-2.5 py-2 text-xs shadow-xl" style={{ left: Math.min(tip.x + 14, w - 250), top: Math.max(4, tip.y - 70) }}>
             <div className="font-semibold">{roleLabel(tip.e.agent_role || "worker")}</div>
             <div className="tabular-nums text-muted-foreground">In {tok(tip.e.prompt_tokens)} · cache {pct(tip.e.prompt_tokens ? (tip.e.cache_read_tokens ?? 0) / tip.e.prompt_tokens : 0)}</div>
             <div className="tabular-nums text-muted-foreground">Out {tok(tip.e.completion_tokens)} · {usd(tip.e.cost_usd)} · {dur(tip.e.latency_ms ?? 0)}</div>

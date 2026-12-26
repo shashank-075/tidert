@@ -17,9 +17,9 @@ function Rate({ errors, calls }: { errors: number; calls: number }) {
   return (
     <div className="flex items-center gap-2">
       <div className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
-        <div className={cn("h-full rounded-full", r >= 0.2 ? "bg-destructive" : r > 0 ? "bg-amber-400" : "bg-emerald-500")} style={{ width: `${Math.max(r * 100, r > 0 ? 4 : 0)}%` }} />
+        <div className={cn("h-full rounded-full", r >= 0.2 ? "bg-destructive" : r > 0 ? "bg-warning" : "bg-success")} style={{ width: `${Math.max(r * 100, r > 0 ? 4 : 0)}%` }} />
       </div>
-      <span className={cn("w-12 text-right tabular-nums", r >= 0.2 ? "text-destructive" : r > 0 ? "text-amber-400" : "text-muted-foreground")}>{Math.round(r * 100)}%</span>
+      <span className={cn("w-12 text-right tabular-nums", r >= 0.2 ? "text-destructive" : r > 0 ? "text-warning" : "text-muted-foreground")}>{Math.round(r * 100)}%</span>
     </div>
   );
 }
@@ -73,10 +73,10 @@ function StatsTable({ rows: input, kind, period }: { rows: StepStats[]; kind: "t
                 <td className="max-w-[360px] px-3 py-2.5">
                   {r.top_errors[0] ? (
                     <Link to={`/traces/${r.top_errors[0].trace_id}`} className="group block" title="Open a trace where it happened">
-                      <span className="mr-1.5 rounded-full bg-destructive/15 px-1.5 font-mono text-[11px] text-destructive">{r.top_errors[0].count}×</span>
+                      <span className="mr-1.5 rounded-full bg-destructive/15 px-1.5 font-mono text-xs text-destructive">{r.top_errors[0].count}×</span>
                       <span className="text-[13px] group-hover:underline">{r.top_errors[0].message}</span>
                       {r.top_errors.length > 1 && <span className="ml-1.5 text-xs text-muted-foreground">+{r.top_errors.length - 1} other</span>}
-                      {!!r.top_errors[0].last_ns && <span className="mt-0.5 block text-[11px] text-muted-foreground">last {when(r.top_errors[0].last_ns)} · {ago(r.top_errors[0].last_ns)}</span>}
+                      {!!r.top_errors[0].last_ns && <span className="mt-0.5 block text-xs text-muted-foreground">last {when(r.top_errors[0].last_ns)} · {ago(r.top_errors[0].last_ns)}</span>}
                     </Link>
                   ) : (
                     <span className="text-muted-foreground">—</span>

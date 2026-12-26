@@ -79,7 +79,7 @@ export default function SessionDetail() {
           <SummaryStrip events={events} messages={q.data?.analysis?.turns.length ?? 0} />
           {q.data?.analysis && <SessionAnalysis analysis={q.data.analysis} events={events} />}
           {q.data?.truncated && (
-            <p className="mb-3 mt-4 text-sm text-amber-400">This session has more calls than the gateway returns at once; the latest ones are not shown.</p>
+            <p className="mb-3 mt-4 text-sm text-warning">This session has more calls than the gateway returns at once; the latest ones are not shown.</p>
           )}
           <SessionConversation traceIds={(q.data?.analysis?.turns ?? []).map((t) => t.trace_id).filter(Boolean)} />
           <Calls events={events} />
@@ -177,13 +177,13 @@ function FlagsCell({ e }: { e: UsageEvent }) {
   const items: React.ReactNode[] = [];
   if (e.cache_hit)
     items.push(
-      <Badge key="ch" variant="default" className="font-mono text-[10px]">
+      <Badge key="ch" variant="default" className="font-mono text-xs">
         <Database className="mr-1 h-2.5 w-2.5" /> hit
       </Badge>,
     );
   if (e.attempts > 1)
     items.push(
-      <Badge key="fo" variant="secondary" className="font-mono text-[10px]">
+      <Badge key="fo" variant="secondary" className="font-mono text-xs">
         <Network className="mr-1 h-2.5 w-2.5" /> {e.attempts}× failover
       </Badge>,
     );
@@ -191,7 +191,7 @@ function FlagsCell({ e }: { e: UsageEvent }) {
   if (e.usage_source === "counted") items.push(<CountedBadge key="counted" />);
   if (e.truncated_dropped > 0)
     items.push(
-      <Badge key="tr" variant="secondary" className="font-mono text-[10px]">
+      <Badge key="tr" variant="secondary" className="font-mono text-xs">
         <Scissors className="mr-1 h-2.5 w-2.5" /> trim {e.truncated_dropped}
       </Badge>,
     );
@@ -201,7 +201,7 @@ function FlagsCell({ e }: { e: UsageEvent }) {
       <Badge
         key="er"
         variant="destructive"
-        className="font-mono text-[10px]"
+        className="font-mono text-xs"
         title={err.detail || undefined}
       >
         <AlertTriangle className="mr-1 h-2.5 w-2.5" /> {err.label}
@@ -215,7 +215,7 @@ function Loading() {
   return (
     <div className="space-y-2">
       {Array.from({ length: 8 }).map((_, i) => (
-        <div key={i} className="h-8 animate-pulse rounded bg-muted/40" />
+        <div key={i} className="h-8 animate-pulse rounded-md bg-muted/40" />
       ))}
     </div>
   );
@@ -231,7 +231,7 @@ function ErrorBox({ msg }: { msg: string }) {
 
 function EmptyState() {
   return (
-    <div className="rounded-md border border-border/30 bg-card/20 p-6 text-center font-mono text-xs text-muted-foreground">
+    <div className="rounded-md border border-border/30 bg-card/20 p-6 text-center text-xs text-muted-foreground">
       No events recorded for this session.
     </div>
   );

@@ -63,7 +63,7 @@ const baseGroups = [
   },
 ];
 
-const groups = baseGroups.map((g) => {
+export const groups = baseGroups.map((g) => {
   const items = [...g.items];
   for (const n of extensionNav.filter((x) => x.section === g.label)) {
     const at = items.findIndex((it) => it.title === n.after);
@@ -93,7 +93,7 @@ export function AppSidebar() {
           {!collapsed && (
             <div className="flex min-w-0 flex-col gap-1 leading-none">
               <span className="truncate text-sm font-semibold tracking-tight text-sidebar-accent-foreground">{appConfig().brand.name}</span>
-              <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">{appConfig().brand.tagline}</span>
+              <span className="truncate text-xs text-muted-foreground">{appConfig().brand.tagline}</span>
             </div>
           )}
         </div>
@@ -102,7 +102,7 @@ export function AppSidebar() {
       <SidebarContent>
         {groups.map((group) => (
           <SidebarGroup key={group.label} className="py-1">
-            <SidebarGroupLabel className="text-[10px] font-mono uppercase tracking-wider">{group.label}</SidebarGroupLabel>
+            <SidebarGroupLabel className="text-xs font-medium uppercase text-muted-foreground">{group.label}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {group.items.map((item) => (
@@ -117,7 +117,7 @@ export function AppSidebar() {
                         </span>
                         {!collapsed && <span className="text-[13px]">{item.title}</span>}
                         {!collapsed && item.url === '/alerts' && firing > 0 && (
-                          <span className="ml-auto rounded-full bg-destructive/15 px-1.5 text-[10px] font-medium text-destructive" title={`${firing} rule${firing === 1 ? '' : 's'} firing`}>
+                          <span className="ml-auto rounded-full bg-destructive/15 px-1.5 text-xs font-medium text-destructive" title={`${firing} rule${firing === 1 ? '' : 's'} firing`}>
                             {firing} firing
                           </span>
                         )}

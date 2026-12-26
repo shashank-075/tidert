@@ -45,6 +45,7 @@ export default function Plans() {
       <SectionHeader
         title="Plans"
         description="Tiers, and the default plan."
+        docs="plans-and-quotas"
         action={
           <Button onClick={() => setOpen({ kind: "create" })}>
             <Plus className="mr-1 h-4 w-4" /> New plan
@@ -62,7 +63,7 @@ export default function Plans() {
         <Paged rows={plans}>{(pageRows) => (
         <TableScroll maxHeight="70vh">
           <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground backdrop-blur">
+            <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-left text-xs font-medium text-foreground backdrop-blur">
               <tr>
                 <th className="px-4 py-3 min-w-[120px]">id</th>
                 <th className="px-4 py-3 min-w-[160px]">name</th>
@@ -78,7 +79,7 @@ export default function Plans() {
                     <div className="flex items-center gap-2">
                       <span>{p.id}</span>
                       {p.is_default && (
-                        <Badge variant="secondary" className="gap-1 px-1.5 py-0 font-mono text-[9px]">
+                        <Badge variant="secondary" className="gap-1 px-1.5 py-0 font-mono text-xs">
                           <Star className="h-2.5 w-2.5" /> default
                         </Badge>
                       )}
@@ -93,13 +94,13 @@ export default function Plans() {
                       {p.allowed_categories == null ? (
                         <Badge
                           variant="outline"
-                          className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300 font-mono text-[9px]"
+                          className="border-warning/40 bg-warning/10 text-warning dark:text-warning font-mono text-xs"
                           title="No allowlist: this plan accepts ANY active credential. The router will pick whatever has the best health score, NOT the keys you wanted. Edit and tick 'Restrict to specific credential tiers'."
                         >
                           ⚠ accepts any key
                         </Badge>
                       ) : p.allowed_categories.length === 0 ? (
-                        <Badge variant="outline" className="border-destructive/40 text-destructive font-mono text-[9px]">
+                        <Badge variant="outline" className="border-destructive/40 text-destructive text-xs">
                           locked (no key reachable)
                         </Badge>
                       ) : (
@@ -107,7 +108,7 @@ export default function Plans() {
                           <Badge
                             key={c}
                             variant="outline"
-                            className="border-primary/30 bg-primary/10 text-primary font-mono text-[9px]"
+                            className="border-primary/30 bg-primary/10 text-primary font-mono text-xs"
                           >
                             {c}
                           </Badge>
@@ -115,10 +116,10 @@ export default function Plans() {
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
+                  <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                     {summarizeQuota(p.quota_def)}
                   </td>
-                  <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
+                  <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
                     {p.updated_at ? new Date(p.updated_at).toLocaleString() : "—"}
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -157,7 +158,7 @@ export default function Plans() {
 
 function Loading() {
   return (
-    <div className="surface rounded-lg p-8 text-center font-mono text-xs text-muted-foreground">
+    <div className="surface rounded-xl p-8 text-center text-xs text-muted-foreground">
       loading plans…
     </div>
   );
@@ -165,8 +166,8 @@ function Loading() {
 
 function Empty({ onCreate }: { onCreate: () => void }) {
   return (
-    <div className="surface rounded-lg p-12 text-center">
-      <div className="mb-2 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+    <div className="surface rounded-xl p-12 text-center">
+      <div className="mb-2 text-xs font-medium text-muted-foreground">
         no plans yet
       </div>
       <p className="mb-4 text-sm text-muted-foreground">
@@ -190,8 +191,8 @@ function ErrorState({ err }: { err: unknown }) {
         ? err.message
         : String(err);
   return (
-    <div className="surface rounded-lg border border-destructive/40 bg-destructive/5 p-6">
-      <div className="font-mono text-xs uppercase tracking-wider text-destructive">
+    <div className="surface rounded-xl border border-destructive/40 bg-destructive/5 p-6">
+      <div className="text-xs font-medium text-destructive">
         gateway error
       </div>
       <pre className="mt-2 whitespace-pre-wrap break-all font-mono text-xs text-foreground">
@@ -330,7 +331,7 @@ function PlanDialog({
         <div className="space-y-3">
           {mode === "create" && (
             <div>
-              <Label htmlFor="plan-id" className="font-mono text-[11px] uppercase">id</Label>
+              <Label htmlFor="plan-id" className="text-xs font-medium">id</Label>
               <Input
                 id="plan-id"
                 value={id}
@@ -341,7 +342,7 @@ function PlanDialog({
             </div>
           )}
           <div>
-            <Label htmlFor="plan-name" className="font-mono text-[11px] uppercase">name</Label>
+            <Label htmlFor="plan-name" className="text-xs font-medium">name</Label>
             <Input
               id="plan-name"
               value={name}
@@ -350,7 +351,7 @@ function PlanDialog({
             />
           </div>
           <div>
-            <Label htmlFor="plan-desc" className="font-mono text-[11px] uppercase">description</Label>
+            <Label htmlFor="plan-desc" className="text-xs font-medium">description</Label>
             <Input
               id="plan-desc"
               value={description ?? ""}
@@ -363,7 +364,7 @@ function PlanDialog({
               type="checkbox"
               checked={isDefault}
               onChange={(e) => setIsDefault(e.target.checked)}
-              className="h-4 w-4 rounded border-border"
+              className="h-4 w-4 rounded-md border-border"
             />
             Default plan (assigned to new users automatically)
           </label>
@@ -371,26 +372,26 @@ function PlanDialog({
           <div className={`rounded-md border p-3 space-y-2 ${
             allowedCategoriesRestricted
               ? "border-border"
-              : "border-amber-500/40 bg-amber-500/5"
+              : "border-warning/40 bg-warning/5"
           }`}>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={allowedCategoriesRestricted}
                 onChange={(e) => setAllowedCategoriesRestricted(e.target.checked)}
-                className="h-4 w-4 rounded border-border"
+                className="h-4 w-4 rounded-md border-border"
               />
               <span className="font-medium">Restrict to specific credential tiers</span>
             </label>
             {!allowedCategoriesRestricted && (
-              <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+              <p className="text-xs text-warning dark:text-warning font-medium">
                 ⚠ This plan currently accepts ANY active credential. If you created
                 a dedicated key for this plan, the router will NOT necessarily pick
                 it — it scores all keys by health and picks the "best" one. Tick
                 the box above and select the tier(s) of keys this plan should use.
               </p>
             )}
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               When OFF, every active credential is reachable (catch-all).
               When ON, only credentials tagged with the categories below are
               dispatchable by users on this plan. Same model alias visible
@@ -405,7 +406,7 @@ function PlanDialog({
                       key={c.slug}
                       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs cursor-pointer transition ${
                         checked
-                          ? "border-primary bg-primary/15 text-primary"
+                          ? "border-foreground bg-accent text-foreground"
                           : "border-border bg-background hover:bg-secondary"
                       }`}
                       title={c.description}
@@ -432,7 +433,7 @@ function PlanDialog({
                   </span>
                 )}
                 {allowedCategoriesRestricted && allowedCategories.length === 0 && (
-                  <div className="text-[11px] text-warning">
+                  <div className="text-xs text-warning">
                     ⚠ Empty selection = no credential reachable. Users on this plan will get a 403.
                   </div>
                 )}
@@ -440,7 +441,7 @@ function PlanDialog({
             )}
           </div>
           <div>
-            <Label htmlFor="plan-quota" className="font-mono text-[11px] uppercase">
+            <Label htmlFor="plan-quota" className="text-xs font-medium">
               quota_def (JSON)
             </Label>
             <Textarea
@@ -451,7 +452,7 @@ function PlanDialog({
               className="font-mono text-xs"
             />
             {jsonError && (
-              <div className="mt-1 font-mono text-[11px] text-destructive">json: {jsonError}</div>
+              <div className="mt-1 text-xs text-destructive">json: {jsonError}</div>
             )}
           </div>
         </div>

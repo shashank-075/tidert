@@ -95,11 +95,11 @@ export function AllApiKeys() {
           {(error as Error).message}
         </div>
       ) : isLoading ? (
-        <div className="mt-4 font-mono text-xs text-muted-foreground">Loading...</div>
+        <div className="mt-4 text-sm text-muted-foreground">Loading...</div>
       ) : filtered.length === 0 ? (
-        <div className="surface mt-4 rounded-lg p-8 text-center">
+        <div className="surface mt-4 rounded-xl p-8 text-center">
           <KeyRound className="mx-auto mb-2 h-8 w-8 text-muted-foreground/50" />
-          <p className="font-mono text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {keys?.length === 0
               ? "No API keys on the platform yet."
               : `No keys match "${search}".`}
@@ -109,7 +109,7 @@ export function AllApiKeys() {
         <Paged rows={sorted}>{(pageRows) => (
         <TableScroll maxHeight="70vh" className="mt-4">
           <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground backdrop-blur">
+            <thead className="sticky top-0 z-10 border-b border-border bg-muted/95 text-left text-xs font-medium text-foreground backdrop-blur">
               <tr>
                 <th className="px-4 py-3 min-w-[220px]">user</th>
                 <th className="px-4 py-3 min-w-[140px]">name</th>
@@ -142,14 +142,14 @@ export function AllApiKeys() {
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1">
                         {k.scopes.map((s) => (
-                          <Badge key={s} variant="secondary" className="font-mono text-[9px]">
+                          <Badge key={s} variant="secondary" className="font-mono text-xs">
                             {s}
                           </Badge>
                         ))}
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <Badge variant={st.variant} className="font-mono text-[10px]">
+                      <Badge variant={st.variant} className="font-mono text-xs">
                         {st.label}
                       </Badge>
                     </td>

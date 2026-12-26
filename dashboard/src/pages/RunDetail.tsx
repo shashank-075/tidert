@@ -78,9 +78,9 @@ function SummaryCards({ summary }: { summary: any }) {
 
 function Timeline({ events }: { events: UsageEvent[] }) {
   return (
-    <section className="rounded-lg border border-border/40 bg-card/30">
+    <section className="rounded-xl border border-border/40 bg-card/30">
       <header className="border-b border-border/30 px-5 py-3">
-        <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+        <div className="text-xs font-medium text-muted-foreground">
           timeline
         </div>
         <h3 className="text-base font-semibold tracking-tight">
@@ -91,7 +91,7 @@ function Timeline({ events }: { events: UsageEvent[] }) {
       <TableScroll maxHeight="70vh" surface={false}>
         <table className="w-full text-xs">
           <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur">
-            <tr className="border-b border-border/30 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <tr className="border-b border-border/30 text-left text-xs font-medium text-foreground">
               <th className="px-3 py-2 font-normal min-w-[100px]" title="Event timestamp (local time)">ts</th>
               <th className="px-3 py-2 font-normal min-w-[120px]">app</th>
               <th className="px-3 py-2 font-normal min-w-[120px]">agent</th>
@@ -148,7 +148,7 @@ function Timeline({ events }: { events: UsageEvent[] }) {
                 <td className="px-3 py-1.5">{e.model || "-"}</td>
                 <td className="px-3 py-1.5">
                   {e.served_by === "cache" ? (
-                    <Badge variant="default" className="font-mono text-[10px]">
+                    <Badge variant="default" className="font-mono text-xs">
                       <Database className="mr-1 h-2.5 w-2.5" /> cache
                     </Badge>
                   ) : (
@@ -179,13 +179,13 @@ function FlagsCell({ e }: { e: UsageEvent }) {
   const items: React.ReactNode[] = [];
   if (e.cache_hit)
     items.push(
-      <Badge key="ch" variant="default" className="font-mono text-[10px]">
+      <Badge key="ch" variant="default" className="font-mono text-xs">
         <Database className="mr-1 h-2.5 w-2.5" /> hit
       </Badge>,
     );
   if (e.attempts > 1)
     items.push(
-      <Badge key="fo" variant="secondary" className="font-mono text-[10px]">
+      <Badge key="fo" variant="secondary" className="font-mono text-xs">
         <Network className="mr-1 h-2.5 w-2.5" /> {e.attempts}× failover
       </Badge>,
     );
@@ -193,7 +193,7 @@ function FlagsCell({ e }: { e: UsageEvent }) {
   if (e.usage_source === "counted") items.push(<CountedBadge key="counted" />);
   if (e.truncated_dropped > 0)
     items.push(
-      <Badge key="tr" variant="secondary" className="font-mono text-[10px]">
+      <Badge key="tr" variant="secondary" className="font-mono text-xs">
         <Scissors className="mr-1 h-2.5 w-2.5" /> trim {e.truncated_dropped}
       </Badge>,
     );
@@ -203,7 +203,7 @@ function FlagsCell({ e }: { e: UsageEvent }) {
       <Badge
         key="er"
         variant="destructive"
-        className="font-mono text-[10px]"
+        className="font-mono text-xs"
         title={err.detail || undefined}
       >
         <AlertTriangle className="mr-1 h-2.5 w-2.5" /> {err.label}
@@ -226,7 +226,7 @@ function Stat({
     <div className="rounded-md border border-border/30 bg-background/40 p-3">
       <div className="flex items-center gap-2">
         {Icon && <Icon className="h-3 w-3 text-muted-foreground" />}
-        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           {label}
         </span>
       </div>
@@ -240,7 +240,7 @@ function Loading() {
   return (
     <div className="space-y-2">
       {Array.from({ length: 8 }).map((_, i) => (
-        <div key={i} className="h-8 animate-pulse rounded bg-muted/40" />
+        <div key={i} className="h-8 animate-pulse rounded-md bg-muted/40" />
       ))}
     </div>
   );
@@ -256,7 +256,7 @@ function ErrorBox({ msg }: { msg: string }) {
 
 function EmptyState() {
   return (
-    <div className="rounded-md border border-border/30 bg-card/20 p-6 text-center font-mono text-xs text-muted-foreground">
+    <div className="rounded-md border border-border/30 bg-card/20 p-6 text-center text-xs text-muted-foreground">
       No events recorded for this run.
     </div>
   );

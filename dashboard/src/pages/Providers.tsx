@@ -5,7 +5,6 @@ import {
   ChevronRight, Copy, KeyRound, Loader2, Pencil, Plus, Search, Trash2, X,
 } from "lucide-react";
 import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
@@ -207,7 +206,7 @@ function ProviderForm({
               <SelectItem key={t.value} value={t.value}>
                 <div className="flex flex-col">
                   <span>{t.label}</span>
-                  <span className="text-[10px] opacity-60">{t.help}</span>
+                  <span className="text-xs opacity-60">{t.help}</span>
                 </div>
               </SelectItem>
             ))}
@@ -218,16 +217,16 @@ function ProviderForm({
           if (!meta || meta.preview.length === 0) return null;
           return (
             <div className="mt-2 rounded-md border border-border bg-secondary/30 px-3 py-2">
-              <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1.5">
+              <div className="text-xs font-medium text-muted-foreground mb-1.5">
                 Credential fields you'll fill in next
               </div>
               <ul className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
                 {meta.preview.map((f) => (
                   <li key={f.name} className="flex items-center gap-1.5">
                     {f.secret ? (
-                      <span className="font-mono text-[10px] opacity-60">[secret]</span>
+                      <span className="font-mono text-xs opacity-60">[secret]</span>
                     ) : (
-                      <span className="font-mono text-[10px] opacity-60">[text]</span>
+                      <span className="font-mono text-xs opacity-60">[text]</span>
                     )}
                     <span>{f.label}</span>
                     {!f.required && <span className="opacity-50">(optional)</span>}
@@ -239,7 +238,7 @@ function ProviderForm({
         })()}
       </div>
       <div>
-        <Label className="text-xs">Base URL (optional, openai-compat only)</Label>
+        <Label className="text-xs">Base URL (required for openai_compat)</Label>
         <Input
           value={form.base_url ?? ""}
           onChange={(e) => set("base_url", e.target.value || null)}
@@ -299,7 +298,7 @@ function ProviderForm({
             </span>
           </label>
         ))}
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Both are on automatically for ai-gateway.vercel.sh; cache markers also for openrouter.ai.
         </p>
       </div>
@@ -360,7 +359,8 @@ export default function Providers() {
     <PageContainer>
       <SectionHeader
         title="Providers"
-        description="Where calls can go. Changes apply live."
+        description="Where calls can go. Add the key on Credentials."
+        docs="models-and-routing#providers"
         action={
           <Dialog open={openNew} onOpenChange={setOpenNew}>
             <DialogTrigger asChild>
@@ -413,30 +413,18 @@ export default function Providers() {
       />
 
       {error ? (
-        <div className="surface rounded-lg p-6 text-sm text-destructive">
+        <div className="surface rounded-xl p-6 text-sm text-destructive">
           Failed to load providers: {String((error as Error).message)}
         </div>
       ) : isLoading ? (
-        <div className="surface rounded-lg p-6 text-sm text-muted-foreground">
+        <div className="surface rounded-xl p-6 text-sm text-muted-foreground">
           Loading providers...
         </div>
       ) : (
         <>
-        <Alert>
-          <KeyRound className="h-4 w-4" />
-          <AlertTitle>Two-step setup</AlertTitle>
-          <AlertDescription>
-            (1) Define a provider here (auth_type, compat, base URL). (2) Add the
-            actual key/token on the{" "}
-            <Link to="/credentials" className="underline">Credentials</Link>{" "}
-            page. The credential form there adapts its fields to the provider's
-            auth_type (Claude Code → 3 OAuth fields, basic_auth → user+password,
-            etc.).
-          </AlertDescription>
-        </Alert>
         {/* Search bar */}
         <div className="mt-4 flex items-center gap-2">
-          <div className="surface flex flex-1 items-center gap-2 rounded-lg px-3 py-2">
+          <div className="surface flex flex-1 items-center gap-2 rounded-xl px-3 py-2">
             <Search className="h-3.5 w-3.5 text-muted-foreground" />
             <input
               type="search"
@@ -456,7 +444,7 @@ export default function Providers() {
               </button>
             )}
           </div>
-          <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {search
               ? `${filteredRows.length}/${allRows.length}`
               : `${allRows.length}`}
@@ -465,7 +453,7 @@ export default function Providers() {
 
         <TableScroll maxHeight="70vh" className="mt-4">
           <div className="min-w-[900px]">
-          <div className="sticky top-0 z-10 grid grid-cols-[1.5fr_1fr_1fr_1fr_0.8fr_auto] items-center gap-3 border-b border-border bg-secondary/95 px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground backdrop-blur">
+          <div className="sticky top-0 z-10 grid grid-cols-[1.5fr_1fr_1fr_1fr_0.8fr_auto] items-center gap-3 border-b border-border bg-secondary/95 px-4 py-2.5 text-xs font-medium text-foreground backdrop-blur">
             <div>Name</div>
             <div>Slug</div>
             <div>Auth type</div>
@@ -490,14 +478,14 @@ export default function Providers() {
                       <span className="truncate text-sm font-medium">{p.name}</span>
                     </div>
                     <div className="font-mono text-xs text-muted-foreground">{p.slug}</div>
-                    <div className="font-mono text-[11px] truncate">
+                    <div className="font-mono text-xs truncate">
                       {p.auth_type}
                     </div>
-                    <div className="font-mono text-[11px]">{p.compat}</div>
+                    <div className="font-mono text-xs">{p.compat}</div>
                     <div className="text-right">
                       {p.configured ? (
                         <Badge className="bg-success/15 text-success hover:bg-success/15">
-                          {p.credential_count > 0 ? `${p.credential_count} keys` : "env"}
+                          {p.credential_count > 0 ? `${p.credential_count} ${p.credential_count === 1 ? "key" : "keys"}` : "env"}
                         </Badge>
                       ) : (
                         <Badge variant="outline" className="text-muted-foreground">

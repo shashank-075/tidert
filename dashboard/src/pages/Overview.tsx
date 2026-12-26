@@ -24,7 +24,8 @@ export default function Overview() {
   const control = usePeriod("30d");
   return (
     <PageContainer>
-      <SectionHeader title="Overview" description="Spend, users and trend." action={<PeriodControl control={control} presets={["7d", "30d", "90d", "1y", "all"]} />} />
+      <SectionHeader docs="monitor#overview"
+        title="Overview" description="Spend, users and trend." action={<PeriodControl control={control} presets={["7d", "30d", "90d", "1y", "all"]} />} />
       <SpendOverview period={control.period} afterStats={<OperationsCard />} />
     </PageContainer>
   );
@@ -59,7 +60,7 @@ function OperationsCard() {
           value: "anomalies",
           label: "Anomalies",
           badge: anomalies.data ? <TabCount value={anomalyCount} tone={anomalyCount > 0 ? "warning" : "muted"} /> : undefined,
-          action: <span className="font-mono text-[11px] text-muted-foreground">yesterday vs 14 days</span>,
+          action: <span className="text-xs text-muted-foreground">yesterday vs 14 days</span>,
           content: <AnomaliesPanel />,
         },
         {
@@ -118,7 +119,7 @@ function HealthCell({
       <div className="rounded-md border border-border/30 bg-background/40 p-3">
         <div className="flex items-center gap-2">
           <Icon className="h-3 w-3 text-muted-foreground" />
-          <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs font-medium text-muted-foreground">
             {label}
           </span>
         </div>
@@ -133,7 +134,7 @@ function HealthCell({
     <div className="rounded-md border border-border/30 bg-background/40 p-3">
       <div className="flex items-center gap-2">
         <Icon className={`h-3 w-3 ${tone}`} />
-        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           {label}
         </span>
       </div>
@@ -141,7 +142,7 @@ function HealthCell({
         {probe.ok ? `OK · ${probe.latency_ms}ms` : `${probe.status || 'ERR'} · ${probe.latency_ms}ms`}
       </div>
       {!probe.ok && typeof probe.detail === 'string' && (
-        <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
+        <div className="mt-1 truncate font-mono text-xs text-muted-foreground">
           {probe.detail}
         </div>
       )}
@@ -164,14 +165,14 @@ function CostCapPanel() {
   if (q.isLoading) {
     return (
       <div>
-        <div className="font-mono text-xs text-muted-foreground">Loading cost cap…</div>
+        <div className="text-xs text-muted-foreground">Loading cost cap…</div>
       </div>
     );
   }
   if (q.error || !q.data) {
     return (
       <div>
-        <div className="font-mono text-xs text-destructive">
+        <div className="text-xs text-destructive">
           Failed to load cost cap: {String((q.error as Error)?.message ?? "unknown")}
         </div>
       </div>
@@ -211,39 +212,39 @@ function CostCapPanel() {
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-md border border-border/30 bg-background/40 p-3">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             cap
           </div>
-          <div className="mt-1 font-mono text-lg font-semibold tabular-nums">
+          <div className="mt-1 text-lg font-semibold tabular-nums">
             {s.enforcement_on ? `$${s.cap_usd.toFixed(2)}` : "—"}
           </div>
-          <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+          <div className="mt-0.5 text-xs text-muted-foreground">
             per {s.period}
           </div>
         </div>
         <div className="rounded-md border border-border/30 bg-background/40 p-3">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             spent
           </div>
-          <div className="mt-1 font-mono text-lg font-semibold tabular-nums">
+          <div className="mt-1 text-lg font-semibold tabular-nums">
             ${s.spent_usd.toFixed(4)}
           </div>
           {s.enforcement_on && (
-            <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+            <div className="mt-0.5 text-xs text-muted-foreground">
               {s.used_percent.toFixed(1)}% used
             </div>
           )}
         </div>
         <div className="rounded-md border border-border/30 bg-background/40 p-3">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             period start
           </div>
-          <div className="mt-1 font-mono text-sm font-semibold tabular-nums">
+          <div className="mt-1 text-sm font-semibold tabular-nums">
             {new Date(s.period_start).toLocaleString()}
           </div>
         </div>
         <div className="rounded-md border border-border/30 bg-background/40 p-3">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <div className="text-xs font-medium text-muted-foreground">
             next request
           </div>
           <div className={`mt-1 font-mono text-sm font-semibold ${s.would_block_next ? "text-destructive" : "text-success"}`}>
@@ -313,9 +314,9 @@ function AnomaliesPanel() {
     <div>
 
       {a.isLoading ? (
-        <div className="font-mono text-xs text-muted-foreground">Loading...</div>
+        <div className="text-xs text-muted-foreground">Loading...</div>
       ) : !a.data || a.data.anomalies.length === 0 ? (
-        <div className="font-mono text-xs text-muted-foreground">
+        <div className="text-xs text-muted-foreground">
           No anomalies detected for {a.data?.yesterday_date ?? "yesterday"}.
         </div>
       ) : (
@@ -323,7 +324,7 @@ function AnomaliesPanel() {
         <TableScroll surface={false}>
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-border/30 text-left font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              <tr className="border-b border-border/30 text-left text-xs font-medium text-foreground">
                 <th className="pb-2 font-normal">user</th>
                 <th className="pb-2 font-normal">kind</th>
                 <th className="pb-2 text-right font-normal">z-score</th>
@@ -340,12 +341,12 @@ function AnomaliesPanel() {
                   </td>
                   <td className="py-2">
                     <span
-                      className={`inline-flex rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                      className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${
                         row.kind === "spike"
-                          ? "bg-amber-500/20 text-amber-500"
+                          ? "bg-warning/20 text-warning"
                           : row.kind === "idle"
                             ? "bg-muted text-muted-foreground"
-                            : "bg-blue-500/20 text-blue-500"
+                            : "bg-info/20 text-info"
                       }`}
                     >
                       {row.kind}

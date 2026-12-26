@@ -117,9 +117,10 @@ export default function Pivot() {
   };
 
   return (
-    <PageContainer className="max-w-[1600px]">
+    <PageContainer>
       <SectionHeader
-        title="Pivot table"
+        docs="operate#pivot"
+        title="Pivot"
         description="Cross any two dimensions."
         action={<PeriodControl control={control} presets={["24h", "7d", "30d", "90d", "1y", "all"]} />}
       />
@@ -132,7 +133,7 @@ export default function Pivot() {
             onClick={() => { setRow(p.row); setCol(p.col); setValue(p.value); }}
             className={`rounded-full border px-3 py-1 font-mono text-xs transition-colors ${
               row === p.row && col === p.col && value === p.value
-                ? "border-primary bg-primary/10 text-primary"
+                ? "border-foreground bg-accent text-foreground"
                 : "border-border/40 hover:border-border-strong hover:bg-muted/40"
             }`}
           >
@@ -165,7 +166,7 @@ export default function Pivot() {
       {/* Stats bar */}
       {q.data && (
         <div className="mb-4 flex flex-wrap items-center gap-4 rounded-md border border-border/30 bg-card/30 px-4 py-2 font-mono text-sm">
-          <span className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
+          <span className="text-xs font-medium text-muted-foreground">
             <Grid3x3 className="mr-1 inline h-3 w-3" />
             {q.data.row_keys.length} × {q.data.col_keys.length}
           </span>
@@ -186,7 +187,7 @@ export default function Pivot() {
       {q.isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="h-8 animate-pulse rounded bg-muted/40" />
+            <div key={i} className="h-8 animate-pulse rounded-md bg-muted/40" />
           ))}
         </div>
       ) : q.error ? (
@@ -194,18 +195,18 @@ export default function Pivot() {
           {(q.error as Error).message || "Failed to load pivot"}
         </div>
       ) : !q.data || q.data.row_keys.length === 0 ? (
-        <div className="rounded-md border border-border/30 bg-card/20 p-6 text-center font-mono text-sm text-muted-foreground">
+        <div className="rounded-md border border-border/30 bg-card/20 p-6 text-center text-sm text-muted-foreground">
           No data for this dimension combination in {period.id === "custom" ? period.label : `the ${period.label}`}.
         </div>
       ) : (
         <TableScroll
           surface={false}
-          className="rounded-lg border border-border/40 bg-card/30"
+          className="rounded-xl border border-border/40 bg-card/30"
         >
           <Paged rows={q.data.row_keys}>{(pageRows) => (
           <table className="min-w-full text-sm">
             <thead className="sticky top-0 z-10 bg-card">
-              <tr className="border-b border-border/30 text-left font-mono text-xs uppercase tracking-wider text-muted-foreground">
+              <tr className="border-b border-border/30 text-left text-xs font-medium text-foreground">
                 <th className="sticky left-0 z-20 bg-card px-3 py-3 font-semibold">
                   {dimLabel(q.data.row)} ↓ / {dimLabel(q.data.col)} →
                 </th>
@@ -282,11 +283,11 @@ function ControlSelect({
 }) {
   return (
     <div>
-      <div className="mb-1 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+      <div className="mb-1 text-xs font-medium text-muted-foreground">
         {label}
       </div>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-9 font-mono text-sm">
+        <SelectTrigger className="h-[34px] font-mono text-sm">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

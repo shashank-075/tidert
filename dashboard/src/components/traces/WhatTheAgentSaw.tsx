@@ -20,8 +20,8 @@ function Long({ text, limit = 400, mono }: { text: string; limit?: number; mono?
   const long = text.length > limit;
   return (
     <div>
-      <p className={cn("whitespace-pre-wrap break-words text-[12px] leading-5", mono && "font-mono text-[11.5px]")}>{long && !all ? `${text.slice(0, limit)}…` : text}</p>
-      {long && <button type="button" onClick={() => setAll((a) => !a)} className="text-[11px] text-primary hover:underline">{all ? "Show less" : `Show all (${text.length.toLocaleString()} characters)`}</button>}
+      <p className={cn("whitespace-pre-wrap break-words text-[13px] leading-5", mono && "font-mono text-xs")}>{long && !all ? `${text.slice(0, limit)}…` : text}</p>
+      {long && <button type="button" onClick={() => setAll((a) => !a)} className="text-xs text-primary hover:underline">{all ? "Show less" : `Show all (${text.length.toLocaleString()} characters)`}</button>}
     </div>
   );
 }
@@ -35,8 +35,8 @@ function pretty(args: string): string {
 }
 
 /** A tool's arguments, as the model asked for them, and the result the model then received. */
-export function ToolExchange({ trace, step }: { trace: Trace; step: Step }) {
-  const [open, setOpen] = useState(false);
+export function ToolExchange({ trace, step, defaultOpen = false }: { trace: Trace; step: Step; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const models = siblingsModels(trace, step);
   const request = [...models].reverse().find((m) => m.start <= step.start);
   const next = models.find((m) => m.start >= step.end - 1);
@@ -53,7 +53,36 @@ export function ToolExchange({ trace, step }: { trace: Trace; step: Step }) {
   return <ToolCallTabs def={def} issues={issues} args={ex.args} result={ex.result} hasNext={!!next} />;
 }
 
-const KIND = { added: "text-emerald-400", changed: "text-amber-400", removed: "text-destructive" } as const;
+const KIND = { added: "text-success", changed: "text-warning", removed: "text-destructive" } as const;
+
+/** What the user asked an agent in this turn and what the agent answered last, read from its first and last model calls. */
+export function AgentExchange({ trace, step }: { trace: Trace; step: Step }) {
+  const models = step.children.filter((c) => c.kind === "model").sort((a, b) => a.start - b.start);
+  const first = models[0];
+  const last = models[models.length - 1];
+  const a = useCallContent(trace.id, first?.id ?? "", !!first);
+  const b = useCallContent(trace.id, last?.id ?? "", !!last);
+  if (!first) return <p className="text-[13px] text-muted-foreground">This agent made no model call.</p>;
+  if (a.isLoading || b.isLoading) return <p className="text-[13px] text-muted-foreground">Loading…</p>;
+  if ((a.error instanceof GatewayApiError && a.error.status === 404) || (b.error instanceof GatewayApiError && b.error.status === 404)) return <p className="text-[13px] italic text-muted-foreground">{OFF}</p>;
+  const asked = [...(readInput(a.data?.input ?? "")?.messages ?? [])].reverse().find((m) => m.role === "user" && m.text);
+  const answered = readOutput(b.data?.output ?? "").find((m) => m.text);
+  return (
+    <ol className="space-y-2">
+      {asked && <Turn who={step.parentId ? "Task" : "User"} text={asked.text} tone="user" />}
+      {answered && <Turn who={step.label} text={answered.text} tone="agent" />}
+    </ol>
+  );
+}
+
+function Turn({ who, text, tone }: { who: string; text: string; tone: "user" | "agent" }) {
+  return (
+    <li className={cn("rounded-lg px-3 py-2.5", tone === "user" ? "bg-muted/70" : "border border-border")}>
+      <div className="mb-1 text-xs font-medium text-muted-foreground">{who}</div>
+      <Long text={text} limit={700} />
+    </li>
+  );
+}
 
 /** What changed in the messages this agent's model received since its previous call: what was added, shortened, rewritten or dropped. */
 export function ContextDiff({ trace, step }: { trace: Trace; step: Step }) {
@@ -79,7 +108,7 @@ export function ContextDiff({ trace, step }: { trace: Trace; step: Step }) {
       <ol className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
         {d.changes.map((c) => (
           <li key={`${c.kind}${c.index}`} className="rounded-md border border-border bg-background/50 px-2.5 py-2">
-            <div className="mb-1 flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-wider">
+            <div className="mb-1 flex items-center gap-2 text-xs font-medium">
               <span className={KIND[c.kind]}>{c.kind === "changed" && c.after < c.before ? "shortened" : c.kind}</span>
               <span className="text-muted-foreground">#{c.index + 1} {c.role}</span>
               <span className="ml-auto normal-case tracking-normal text-muted-foreground">
@@ -101,10 +130,10 @@ function ToolSchema({ def, issues }: { def: ToolDef | undefined; issues: Issue[]
   const flagged = new Set(issues.map((i) => i.path));
   return (
     <div>
-      <div className="mb-0.5 text-[11.5px] text-muted-foreground">{fields.filter((f) => f.depth === 0).length} parameters</div>
+      <div className="mb-0.5 text-xs text-muted-foreground">{fields.filter((f) => f.depth === 0).length} parameters</div>
       {fields.length > 0 ? (
         <Paged rows={fields}>{(page) => (
-        <table className="mt-1.5 w-full text-[11.5px]">
+        <table className="mt-1.5 w-full text-xs">
           <tbody>
             {page.map((f) => (
               <tr key={f.path} className={cn("border-t border-border/60 align-top", flagged.has(f.path) && "bg-destructive/10")}>
@@ -112,7 +141,7 @@ function ToolSchema({ def, issues }: { def: ToolDef | undefined; issues: Issue[]
                   {f.path.split(".").pop()}
                   {f.required && <span className="ml-1 text-destructive" title="required">*</span>}
                 </td>
-                <td className="whitespace-nowrap py-1 pr-2 font-mono text-sky-400/90">{f.enum ? f.enum.map((e) => JSON.stringify(e)).join(" | ") : f.type}</td>
+                <td className="whitespace-nowrap py-1 pr-2 font-mono text-info">{f.enum ? f.enum.map((e) => JSON.stringify(e)).join(" | ") : f.type}</td>
                 <td className="py-1 text-muted-foreground">{f.description}</td>
               </tr>
             ))}
@@ -132,16 +161,16 @@ function ResultShape({ text, open: always }: { text: string; open?: boolean }) {
   const open = always || opened;
   const shape = shapeOf(text);
   if (!shape?.length) return null;
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-1 text-[11px] text-primary hover:underline">Show the result's structure ({shape.length} fields)</button>;
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="mt-1 text-xs text-primary hover:underline">Show the result's structure ({shape.length} fields)</button>;
   return (
     <Paged rows={shape}>{(page) => (
-    <table className="mt-1.5 w-full text-[11.5px]">
+    <table className="mt-1.5 w-full text-xs">
       <tbody>
         {page.map((f, n) => (
           <tr key={n} className="border-t border-border/60 align-top">
             <td className="py-1 pr-2 font-mono" style={{ paddingLeft: f.depth * 12 }}>{f.path.split(".").pop()}</td>
-            <td className="whitespace-nowrap py-1 pr-2 font-mono text-sky-400/90">{f.type}</td>
-            <td className={cn("break-all py-1 font-mono", f.sample === "null" || f.sample === '""' ? "text-amber-400" : "text-muted-foreground")}>{f.sample}</td>
+            <td className="whitespace-nowrap py-1 pr-2 font-mono text-info">{f.type}</td>
+            <td className={cn("break-all py-1 font-mono", f.sample === "null" || f.sample === '""' ? "text-warning" : "text-muted-foreground")}>{f.sample}</td>
           </tr>
         ))}
       </tbody>
@@ -150,13 +179,13 @@ function ResultShape({ text, open: always }: { text: string; open?: boolean }) {
   );
 }
 
-type Tab = "input" | "output" | "schema";
+type Tab = "call" | "schema";
 
 function Toggle<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
-    <span role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-border p-0.5 text-[11px]">
+    <span role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-border p-0.5 text-xs">
       {options.map(([v, text]) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)} className={cn("rounded px-1.5 py-px", value === v ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>{text}</button>
+        <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)} className={cn("rounded-md px-1.5 py-px", value === v ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>{text}</button>
       ))}
     </span>
   );
@@ -179,7 +208,7 @@ function short(v: unknown): string {
 
 /** A tool call as three views, like a trace viewer's run panel: what went in, what came out, and the contract between them. */
 function ToolCallTabs({ def, issues, args, result, hasNext }: { def: ToolDef | undefined; issues: Issue[]; args?: string; result?: string; hasNext: boolean }) {
-  const [tab, setTab] = useState<Tab>("input");
+  const [tab, setTab] = useState<Tab>("call");
   const [inView, setInView] = useState<"json" | "table">("json");
   const [outView, setOutView] = useState<"json" | "text" | "shape">("json");
   const [schemaView, setSchemaView] = useState<"table" | "json">("table");
@@ -197,34 +226,34 @@ function ToolCallTabs({ def, issues, args, result, hasNext }: { def: ToolDef | u
   const flagged = new Set(issues.map((i) => i.path));
   const bad = issues.some((i) => i.kind !== "unknown");
   const fields = fieldsOf(def?.parameters ?? null);
-  const tabs: [Tab, string][] = [["input", "Input"], ["output", "Output"], ["schema", "Schema"]];
+  const tabs: [Tab, string][] = [["call", "Call"], ["schema", "Schema"]];
   return (
     <div className="space-y-2">
       <div role="tablist" aria-label="Tool call" className="flex items-center gap-3 border-b border-border text-[12px]">
         {tabs.map(([t, text]) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cn("-mb-px border-b-2 px-0.5 pb-1", tab === t ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
             {text}
-            {t === "input" && def && args != null && <span className={cn("ml-1 inline-block h-1.5 w-1.5 rounded-full align-middle", bad ? "bg-destructive" : "bg-emerald-400")} />}
+            {t === "call" && def && args != null && <span className={cn("ml-1 inline-block h-1.5 w-1.5 rounded-full align-middle", bad ? "bg-destructive" : "bg-success")} />}
           </button>
         ))}
       </div>
 
-      {tab === "input" && (
+      {tab === "call" && (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11.5px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               Arguments the model sent
-              {def && args != null && (bad ? <span className="ml-2 rounded border border-destructive/40 px-1.5 text-[10.5px] text-destructive">do not match the schema</span> : <span className="ml-2 rounded border border-emerald-500/40 px-1.5 text-[10.5px] text-emerald-400">match the schema</span>)}
+              {def && args != null && (bad ? <span className="ml-2 rounded-md border border-destructive/40 px-1.5 text-xs text-destructive">do not match the schema</span> : <span className="ml-2 rounded-md border border-success/40 px-1.5 text-xs text-success">match the schema</span>)}
             </span>
             {args != null && <Toggle<"json" | "table"> label="Input view" value={inView} onChange={setInView} options={[["json", "JSON"], ["table", "Table"]]} />}
           </div>
           {args == null ? (
             <p className="text-[12px] text-muted-foreground">Not found in the model's answer.</p>
           ) : inView === "json" ? (
-            argsOk ? <JsonView value={parsedArgs} label="Input" /> : <pre className="whitespace-pre-wrap break-all rounded bg-muted/60 p-2 font-mono text-[11px]">{args}</pre>
+            argsOk ? <JsonView value={parsedArgs} label="Input" openDepth={4} /> : <pre className="whitespace-pre-wrap break-all rounded-md bg-muted/60 p-2 font-mono text-xs">{args}</pre>
           ) : fields.length ? (
             <Paged rows={fields}>{(page) => (
-              <table className="w-full text-[11.5px]">
+              <table className="w-full text-xs">
                 <thead className="text-left text-muted-foreground"><tr><th className="py-1 pr-2 font-normal">Parameter</th><th className="py-1 pr-2 font-normal">Type</th><th className="py-1 font-normal">Sent</th></tr></thead>
                 <tbody>
                   {page.map((f) => {
@@ -232,7 +261,7 @@ function ToolCallTabs({ def, issues, args, result, hasNext }: { def: ToolDef | u
                     return (
                       <tr key={f.path} className={cn("border-t border-border/60 align-top", flagged.has(f.path) && "bg-destructive/10")}>
                         <td className="py-1 pr-2 font-mono" style={{ paddingLeft: f.depth * 12 }}>{f.path.split(".").pop()}{f.required && <span className="ml-1 text-destructive" title="required">*</span>}</td>
-                        <td className="whitespace-nowrap py-1 pr-2 font-mono text-sky-400/90">{f.enum ? f.enum.map((e) => JSON.stringify(e)).join(" | ") : f.type}</td>
+                        <td className="whitespace-nowrap py-1 pr-2 font-mono text-info">{f.enum ? f.enum.map((e) => JSON.stringify(e)).join(" | ") : f.type}</td>
                         <td className={cn("break-all py-1 font-mono", v.found ? "" : "text-muted-foreground")}>{v.found ? short(v.value) : "—"}</td>
                       </tr>
                     );
@@ -245,22 +274,22 @@ function ToolCallTabs({ def, issues, args, result, hasNext }: { def: ToolDef | u
           )}
           {issues.length > 0 && (
             <ul className="space-y-0.5">
-              {issues.map((i, n) => <li key={n} className={cn("text-[12px]", i.kind === "unknown" ? "text-amber-400" : "text-destructive")}>• {i.message}</li>)}
+              {issues.map((i, n) => <li key={n} className={cn("text-[12px]", i.kind === "unknown" ? "text-warning" : "text-destructive")}>• {i.message}</li>)}
             </ul>
           )}
         </div>
       )}
 
-      {tab === "output" && (
-        <div className="space-y-1.5">
+      {tab === "call" && (
+        <div className="space-y-1.5 pt-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11.5px] text-muted-foreground">Result the model received{result != null ? ` · ${result.length.toLocaleString()} characters` : ""}</span>
+            <span className="text-xs text-muted-foreground">Result the model received{result != null ? ` · ${result.length.toLocaleString()} characters` : ""}</span>
             {result != null && resultIsJson && <Toggle<"json" | "text" | "shape"> label="Output view" value={outEffective} onChange={setOutView} options={[["json", "JSON"], ["text", "Text"], ["shape", "Structure"]]} />}
           </div>
           {result == null ? (
             <p className="text-[12px] text-muted-foreground">{hasNext ? "Not found in the next call's messages." : "No later model call in this turn."}</p>
           ) : outEffective === "json" ? (
-            <JsonView value={parsedResult} label="Output" />
+            <JsonView value={parsedResult} label="Output" openDepth={4} />
           ) : outEffective === "shape" ? (
             <ResultShape text={result} open />
           ) : (
@@ -276,18 +305,18 @@ function ToolCallTabs({ def, issues, args, result, hasNext }: { def: ToolDef | u
           ) : (
             <>
               <div>
-                <div className="mb-0.5 text-[11.5px] text-muted-foreground">Description the model saw</div>
+                <div className="mb-0.5 text-xs text-muted-foreground">Description the model saw</div>
                 {def.description ? <Long text={def.description} limit={300} /> : <p className="text-[12px] italic text-muted-foreground">No description.</p>}
               </div>
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] text-muted-foreground">Input schema</span>
+                  <span className="text-xs text-muted-foreground">Input schema</span>
                   <Toggle<"table" | "json"> label="Input schema view" value={schemaView} onChange={setSchemaView} options={[["table", "Table"], ["json", "JSON"]]} />
                 </div>
                 {schemaView === "json" ? <JsonView value={def.parameters ?? {}} label="Input schema" openDepth={3} /> : <ToolSchema def={def} issues={issues} />}
               </div>
               <div className="space-y-1">
-                <div className="text-[11.5px] text-muted-foreground">
+                <div className="text-xs text-muted-foreground">
                   Output schema
                   <span className="ml-1.5">{def.output ? "· declared by the tool" : resultIsJson ? "· not declared by the tool, inferred from this result" : "· not declared by the tool"}</span>
                 </div>

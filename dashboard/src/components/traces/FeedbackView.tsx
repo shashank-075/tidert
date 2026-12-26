@@ -20,9 +20,9 @@ const FILTERS: { value: string; label: string; f: FeedbackFilter }[] = [
 ];
 
 export function Rating({ score, kind }: { score?: number; kind: Feedback["kind"] }) {
-  if (score != null && score > 0) return <ThumbsUp className="h-4 w-4 text-emerald-400" aria-label="Good" />;
+  if (score != null && score > 0) return <ThumbsUp className="h-4 w-4 text-success" aria-label="Good" />;
   if (score != null && score < 0) return <ThumbsDown className="h-4 w-4 text-destructive" aria-label="Bad" />;
-  return kind === "note" ? <MessageSquareText className="h-4 w-4 text-sky-400" aria-label="Note" /> : <span className="text-xs text-muted-foreground">—</span>;
+  return kind === "note" ? <MessageSquareText className="h-4 w-4 text-info" aria-label="Note" /> : <span className="text-xs text-muted-foreground">—</span>;
 }
 
 function LabelEditor({ f }: { f: Feedback }) {
@@ -40,7 +40,7 @@ function LabelEditor({ f }: { f: Feedback }) {
       onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
       placeholder="add a label"
       maxLength={64}
-      className="h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs hover:border-input focus:border-input focus:outline-none"
+      className="h-7 w-full rounded-md border border-transparent bg-transparent px-1.5 text-xs hover:border-input focus:border-input focus:outline-none"
     />
   );
 }
@@ -59,10 +59,10 @@ export function FeedbackView({ period }: { period: Period }) {
   const s = sum.data?.summary;
   const b = period.compare && previousKept(period, sum.data?.kept_from_ns) ? sumBefore.data?.summary : undefined;
   const tiles: { label: string; value?: number; before?: number; better: Better; tone: string }[] = [
-    { label: "Good", value: s?.positive, before: b?.positive, better: "up", tone: "text-emerald-400" },
+    { label: "Good", value: s?.positive, before: b?.positive, better: "up", tone: "text-success" },
     { label: "Bad", value: s?.negative, before: b?.negative, better: "down", tone: "text-destructive" },
-    { label: "Bad, not reviewed", value: s?.to_review, before: b?.to_review, better: "down", tone: s?.to_review ? "text-amber-400" : "" },
-    { label: "Reviewers' notes", value: s?.notes, before: b?.notes, better: "neutral", tone: "text-sky-400" },
+    { label: "Bad, not reviewed", value: s?.to_review, before: b?.to_review, better: "down", tone: s?.to_review ? "text-warning" : "" },
+    { label: "Reviewers' notes", value: s?.notes, before: b?.notes, better: "neutral", tone: "text-info" },
   ];
   const labels = Object.entries(s?.labels ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const items = q.data?.items ?? [];
@@ -89,7 +89,7 @@ export function FeedbackView({ period }: { period: Period }) {
           <div role="radiogroup" aria-label="Show" className="flex gap-1">
             {FILTERS.map((x) => (
               <button key={x.value} type="button" role="radio" aria-checked={filter === x.value} onClick={() => { setFilter(x.value); setCursors([]); }}
-                className={cn("rounded px-2 py-1", filter === x.value ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>
+                className={cn("rounded-md px-2 py-1", filter === x.value ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}>
                 {x.label}
               </button>
             ))}
@@ -120,7 +120,7 @@ export function FeedbackView({ period }: { period: Period }) {
                   <tr key={x.id} className="border-b border-border/60 align-top hover:bg-muted/30">
                     <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums">{new Date(x.created_at).toLocaleString()}</td>
                     <td className="px-3 py-2"><Rating score={x.score} kind={x.kind} /></td>
-                    <td className="px-3 py-2">{x.comment ? <span className="line-clamp-3 whitespace-pre-wrap">{x.comment}</span> : <span className="text-xs italic text-muted-foreground">no comment</span>}{x.span_id && <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">on step {x.span_id}</span>}</td>
+                    <td className="px-3 py-2">{x.comment ? <span className="line-clamp-3 whitespace-pre-wrap">{x.comment}</span> : <span className="text-xs italic text-muted-foreground">no comment</span>}{x.span_id && <span className="mt-0.5 block text-xs text-muted-foreground">on step {x.span_id}</span>}</td>
                     <td className="px-2 py-1.5"><LabelEditor key={`${x.id}:${x.label ?? ""}`} f={x} /></td>
                     <td className="px-3 py-2 text-xs">
                       <span className="block truncate">{x.kind === "note" ? `note by ${who(x.author)}` : "the application"}</span>

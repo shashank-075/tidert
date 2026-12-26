@@ -3,5 +3,5 @@
   "description": "Models, keys, costs and traces",
   "icon": "Waypoints",
   "root": true,
-  "pages": ["gateway-index", "get-started", "---Use it---", "monitor", "models-and-routing", "plans-and-quotas", "access", "operate", "---Reference---", "configuration"]
+  "pages": ["gateway-index", "get-started", "---Use it---", "dashboard", "monitor", "models-and-routing", "plans-and-quotas", "access", "operate", "---Reference---", "configuration"]
 }

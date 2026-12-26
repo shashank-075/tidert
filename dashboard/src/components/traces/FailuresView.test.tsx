@@ -97,10 +97,10 @@ describe("Each failure of a cause", () => {
     expect(within(list).getByText("conv-1::mail_writer#7")).toBeInTheDocument();
     expect(within(list).getByRole("link", { name: "Open the conversation" })).toHaveAttribute("href", "/sessions/conv-1");
 
-    fireEvent.click(within(list).getByRole("button", { name: "next →" }));
+    fireEvent.click(within(list).getByRole("button", { name: "Next →" }));
     expect(occurrencesAsked).toHaveBeenLastCalledWith(expect.objectContaining({ before: "123" }));
     expect(within(list).getAllByRole("row").slice(1)).toHaveLength(1);
-    fireEvent.click(within(list).getByRole("button", { name: "← previous" }));
+    fireEvent.click(within(list).getByRole("button", { name: "← Previous" }));
     fireEvent.click(within(within(list).getAllByRole("row")[1]).getByRole("button", { name: "Only this user" }));
     expect(occurrencesAsked).toHaveBeenLastCalledWith(expect.objectContaining({ user: "u-ada", before: undefined }));
     expect(within(list).getByRole("button", { name: /User ada@acme.test/ })).toBeInTheDocument();

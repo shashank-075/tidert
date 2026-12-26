@@ -44,9 +44,9 @@ describe("Experiments", () => {
       </MemoryRouter>,
     );
     const row = screen.getByText("Cost per message").closest("tr")!;
-    expect(within(row).getByText("−75%")).toHaveClass("text-emerald-400");
+    expect(within(row).getByText("−75%")).toHaveClass("text-success");
     const cache = screen.getByText("Read from cache").closest("tr")!;
-    expect(within(cache).getByText("+100%")).toHaveClass("text-emerald-400");
+    expect(within(cache).getByText("+100%")).toHaveClass("text-success");
     const ada = screen.getByText("ada").closest("tr")!;
     expect(within(ada).getByText("−75%")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "tree-on" }));

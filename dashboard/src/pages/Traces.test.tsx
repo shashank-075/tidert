@@ -93,8 +93,8 @@ describe("Traces list", () => {
     expect(screen.getByRole("link", { name: "agent turn" })).toHaveAttribute("href", `/traces/${T}`);
     expect(screen.getByRole("link", { name: "s1" })).toHaveAttribute("href", "/sessions/s1");
     expect(screen.getByText("$0.13")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /next/ })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /previous/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /next/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /previous/i })).toBeDisabled();
   });
 });
 
@@ -230,13 +230,11 @@ describe("What the agent saw", () => {
     let tree = screen.getByRole("tree", { name: "Trace steps" });
     fireEvent.click(within(tree).getByText("search_directory").closest("[role=treeitem]")!);
     let card = screen.getByRole("dialog", { name: "Step search_directory" });
-    fireEvent.click(within(card).getByText("Show its schema, its arguments and the result the model received"));
     const input = within(card).getByRole("tree", { name: "Input" });
     expect(input).toHaveTextContent('"q": "Lyon"');
     expect(within(card).getByText("match the schema")).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("radio", { name: "Table" }));
     expect(within(card).getByRole("table")).toHaveTextContent('q*string"Lyon"');
-    fireEvent.click(within(card).getByRole("tab", { name: "Output" }));
     expect(within(card).getByRole("tree", { name: "Output" })).toHaveTextContent('"count": 3');
     fireEvent.click(within(card).getByRole("radio", { name: "Structure" }));
     expect(within(card).getByText("array of 1")).toBeInTheDocument();
@@ -369,10 +367,9 @@ describe("Call content", () => {
     );
     fireEvent.click(within(screen.getByRole("tree", { name: "Trace steps" })).getByText("Model call").closest("[role=treeitem]")!);
     const card = screen.getByRole("dialog", { name: "Step Model call" });
-    fireEvent.click(within(card).getByText("Show what the model received and answered"));
     expect(within(card).getByText(/2 messages · 2 tools offered/)).toBeInTheDocument();
     expect(within(card).getByText("Confirm Lyon by mail")).toBeInTheDocument();
-    expect(within(card).getByText(/gmail_create_draft\(\{"to":"lyon@club.test"\}\)/)).toBeInTheDocument();
+    expect(within(card).getByText("gmail_create_draft").parentElement).toHaveTextContent('gmail_create_draft{"to":"lyon@club.test"}');
   });
 });
 
@@ -385,7 +382,7 @@ describe("Context growth in the waterfall", () => {
         <Routes><Route path="/traces/:traceId" element={<TraceDetail />} /></Routes>
       </MemoryRouter>,
     );
-    expect(screen.getAllByText(/ctx 61k/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/61k in context/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Context" }));
     const lanes = screen.getByRole("region", { name: "Context per agent" });
     expect(within(lanes).getByText("assistant")).toBeInTheDocument();

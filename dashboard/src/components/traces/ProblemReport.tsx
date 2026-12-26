@@ -4,7 +4,7 @@ import { dur } from "@/lib/traces/format";
 import type { Step, Trace } from "@/lib/traces/tree";
 
 export function SeverityBadge({ severity }: { severity: string }) {
-  return <span className={cn("rounded border px-1.5 font-mono text-[10.5px] uppercase tracking-wide", SEVERITY_TONE[severity] ?? "border-border text-muted-foreground")}>{severity || "unrated"}</span>;
+  return <span className={cn("rounded-md border px-1.5 text-xs font-medium", SEVERITY_TONE[severity] ?? "border-border text-muted-foreground")}>{severity || "unrated"}</span>;
 }
 
 /** A problem the agent reported itself: what it was doing, what stopped it and what would unblock it. */
@@ -25,7 +25,7 @@ export function ProblemReportDetails({ report }: { report: ProblemReport }) {
         {rows.filter(([, v]) => v).map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-muted-foreground">{k}</dt>
-            <dd className={cn("whitespace-pre-wrap break-words", k === "Tool involved" && "font-mono text-[11.5px]")}>{v}</dd>
+            <dd className={cn("whitespace-pre-wrap break-words", k === "Tool involved" && "font-mono text-xs")}>{v}</dd>
           </div>
         ))}
       </dl>
@@ -41,12 +41,12 @@ export function ReportedProblems({ step, trace, onOpen }: { step: Step; trace: T
     <ul className="space-y-1.5">
       {reports.map(({ step: r, report }) => (
         <li key={r.id}>
-          <button type="button" onClick={() => onOpen?.(r.id)} className="w-full rounded-md border border-amber-500/30 bg-amber-500/[0.06] px-2.5 py-1.5 text-left hover:bg-amber-500/10">
+          <button type="button" onClick={() => onOpen?.(r.id)} className="w-full rounded-md border border-warning/30 bg-warning/[0.06] px-2.5 py-1.5 text-left hover:bg-warning/10">
             <span className="flex items-baseline justify-between gap-2 text-[12px]">
               <span className="flex min-w-0 items-baseline gap-1.5"><SeverityBadge severity={report.severity} /><span className="truncate font-medium">{report.summary}</span></span>
-              <span className="flex-none font-mono text-[10.5px] text-muted-foreground">{agentOfStep(trace, r)} · +{dur(r.start)}</span>
+              <span className="flex-none font-mono text-xs text-muted-foreground">{agentOfStep(trace, r)} · +{dur(r.start)}</span>
             </span>
-            {report.blocker && <span className="mt-0.5 block max-h-8 overflow-hidden text-[11.5px] text-muted-foreground">{report.blocker}</span>}
+            {report.blocker && <span className="mt-0.5 block max-h-8 overflow-hidden text-xs text-muted-foreground">{report.blocker}</span>}
           </button>
         </li>
       ))}

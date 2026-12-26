@@ -3,7 +3,6 @@ import { useSearchParams } from "react-router-dom";
 import { Archive, ArchiveRestore, ChevronDown, ChevronRight, Group, Layers, List, Pencil, Plus, Search, Trash2, X, FileText } from "lucide-react";
 import { PageContainer, SectionHeader } from "@/components/admin/Primitives";
 import { ExportButton } from "@/components/admin/ExportButton";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -93,11 +92,11 @@ function humanizeUpstreamReason(reason: string): string {
 /** Color hint per modality — used by the Badge in the list. Matches
  *  the Tailwind palette via inline class. */
 const KIND_BADGE_CLASS: Record<ModelKind, string> = {
-  chat: "bg-blue-500/15 text-blue-600 dark:text-blue-300 border-blue-500/30",
-  audio: "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30",
+  chat: "bg-info/15 text-info dark:text-info border-info/30",
+  audio: "bg-warning/15 text-warning dark:text-warning border-warning/30",
   image: "bg-pink-500/15 text-pink-600 dark:text-pink-300 border-pink-500/30",
   video: "bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/30",
-  realtime: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30",
+  realtime: "bg-success/15 text-success dark:text-success border-success/30",
   embedding: "bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30",
 };
 
@@ -185,7 +184,7 @@ function ModelForm({
             {MODEL_KIND_OPTIONS.map((opt) => (
               <SelectItem key={opt.value} value={opt.value}>
                 <span className="font-mono text-[12px]">{opt.value}</span>
-                <span className="ml-2 text-muted-foreground text-[11px]">
+                <span className="ml-2 text-muted-foreground text-xs">
                   — {opt.help}
                 </span>
               </SelectItem>
@@ -220,7 +219,7 @@ function ModelForm({
           ))}
         </datalist>
         {upstream.data?.rows && upstream.data.rows.length > 0 && (
-          <p className="mt-1 text-[10px] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {upstream.data.rows.length} model
             {upstream.data.rows.length !== 1 && "s"} available from{" "}
             <span className="font-mono">{form.provider_slug}</span> · click the
@@ -228,7 +227,7 @@ function ModelForm({
           </p>
         )}
         {upstream.data && !upstream.data.rows?.length && upstream.data.reason && (
-          <p className="mt-1 text-[10px] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {humanizeUpstreamReason(upstream.data.reason)} · type the model id
             manually
           </p>
@@ -355,7 +354,7 @@ function ModelForm({
           />
         </div>
       </div>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {modelPricing?.help ??
           "Billed to your users = tokens × multiplier at these prices, plus audio and searches, or what the provider charged × multiplier."}
       </p>
@@ -460,15 +459,15 @@ function ModelForm({
                 <SelectContent>
                   <SelectItem value="effort">
                     <span className="font-mono text-[12px]">effort</span>
-                    <span className="ml-2 text-muted-foreground text-[11px]">— low/medium/high (OpenAI o-series, Grok)</span>
+                    <span className="ml-2 text-muted-foreground text-xs">— low/medium/high (OpenAI o-series, Grok)</span>
                   </SelectItem>
                   <SelectItem value="budget">
                     <span className="font-mono text-[12px]">budget</span>
-                    <span className="ml-2 text-muted-foreground text-[11px]">— token budget (Claude thinking, Gemini)</span>
+                    <span className="ml-2 text-muted-foreground text-xs">— token budget (Claude thinking, Gemini)</span>
                   </SelectItem>
                   <SelectItem value="builtin">
                     <span className="font-mono text-[12px]">builtin</span>
-                    <span className="ml-2 text-muted-foreground text-[11px]">— always on, no knob (DeepSeek R1, QwQ)</span>
+                    <span className="ml-2 text-muted-foreground text-xs">— always on, no knob (DeepSeek R1, QwQ)</span>
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -513,7 +512,7 @@ function ModelForm({
       </div>
       {previewResult && (
         <div
-          className={`rounded-md border p-3 font-mono text-[11px] ${
+          className={`rounded-md border p-3 font-mono text-xs ${
             previewResult.ok
               ? "border-border"
               : "border-destructive/40 bg-destructive/5"
@@ -522,7 +521,7 @@ function ModelForm({
           {previewResult.ok ? (
             <>
               <div className="mb-1 flex flex-wrap items-center gap-2">
-                <Badge variant="secondary" className="font-mono text-[9px]">
+                <Badge variant="secondary" className="font-mono text-xs">
                   OK
                 </Badge>
                 <span className="text-muted-foreground">{previewResult.latency_ms}ms</span>
@@ -540,16 +539,16 @@ function ModelForm({
           ) : (
             <>
               <div className="mb-1 flex flex-wrap items-center gap-2">
-                <Badge variant="destructive" className="font-mono text-[9px]">
+                <Badge variant="destructive" className="font-mono text-xs">
                   FAIL
                 </Badge>
                 {previewResult.upstream_status !== undefined && previewResult.upstream_status > 0 && (
-                  <Badge variant="outline" className="font-mono text-[9px]">
+                  <Badge variant="outline" className="text-xs">
                     HTTP {previewResult.upstream_status}
                   </Badge>
                 )}
                 {previewResult.error_class && (
-                  <Badge variant="outline" className="font-mono text-[9px]">
+                  <Badge variant="outline" className="font-mono text-xs">
                     {previewResult.error_class}
                   </Badge>
                 )}
@@ -728,7 +727,8 @@ export default function Models() {
     <PageContainer>
       <SectionHeader
         title="Models"
-        description="Aliases and their prices."
+        description="Aliases and their prices. Changes apply live."
+        docs="models-and-routing#models"
         action={
           <div className="flex items-center gap-2">
             <PriceCheckButton />
@@ -773,27 +773,18 @@ export default function Models() {
 
       <PriceAlertsBanner />
 
-      <Alert>
-        <FileText className="h-4 w-4" />
-        <AlertTitle>Live catalogue</AlertTitle>
-        <AlertDescription>
-          Edits take effect immediately on the gateway's in-memory cache - no
-          restart, no YAML editing. The DB is the source of truth.
-        </AlertDescription>
-      </Alert>
-
       {models.error ? (
-        <div className="surface rounded-lg p-6 text-sm text-destructive">
+        <div className="surface rounded-xl p-6 text-sm text-destructive">
           Failed to load: {String((models.error as Error).message)}
         </div>
       ) : models.isLoading ? (
-        <div className="surface rounded-lg p-6 text-sm text-muted-foreground">
+        <div className="surface rounded-xl p-6 text-sm text-muted-foreground">
           Loading...
         </div>
       ) : viewMode === "by-category" ? (
         <>
           <div className="mt-4 flex items-center gap-2">
-            <div className="surface flex flex-1 items-center gap-2 rounded-lg px-3 py-2 text-xs text-muted-foreground">
+            <div className="surface flex flex-1 items-center gap-2 rounded-xl px-3 py-2 text-xs text-muted-foreground">
               Grouped by credential category. Same alias can appear in multiple tiers.
             </div>
             <Button
@@ -811,7 +802,7 @@ export default function Models() {
       ) : (
         <>
         <div className="mt-4 flex items-center gap-2">
-          <div className="surface flex flex-1 items-center gap-2 rounded-lg px-3 py-2">
+          <div className="surface flex flex-1 items-center gap-2 rounded-xl px-3 py-2">
             <Search className="h-3.5 w-3.5 text-muted-foreground" />
             <input
               type="search"
@@ -831,7 +822,7 @@ export default function Models() {
               </button>
             )}
           </div>
-          <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {search ? `${filteredModels.length}/${allModels.length}` : `${allModels.length}`}
           </span>
           <Button
@@ -876,7 +867,7 @@ export default function Models() {
         </div>
         <TableScroll className="mt-4">
           <div className="min-w-[1280px]">
-          <div className="grid grid-cols-[2.4fr_0.9fr_1.6fr_0.7fr_0.7fr_0.7fr_0.7fr_0.8fr_0.5fr_0.7fr_auto] items-center gap-3 border-b border-border bg-secondary/40 px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          <div className="grid grid-cols-[2.4fr_0.9fr_1.6fr_0.7fr_0.7fr_0.7fr_0.7fr_0.8fr_0.5fr_0.7fr_auto] items-center gap-3 border-b border-border bg-secondary/40 px-4 py-2.5 text-xs font-medium text-muted-foreground">
             <div>Alias</div>
             <div>Provider</div>
             <div>Real model id</div>
@@ -922,14 +913,14 @@ export default function Models() {
                       {m.alias}
                     </span>
                     {m.is_custom && (
-                      <Badge variant="outline" className="text-[10px]">
+                      <Badge variant="outline" className="text-xs">
                         custom
                       </Badge>
                     )}
                     {m.archived_at && (
                       <Badge
                         variant="outline"
-                        className="text-[10px] text-muted-foreground border-muted-foreground/40"
+                        className="text-xs text-muted-foreground border-muted-foreground/40"
                         title={`Archived ${new Date(m.archived_at).toLocaleString()} — hidden from users, billing history kept`}
                       >
                         archived
@@ -941,14 +932,14 @@ export default function Models() {
                     {ok === false && (
                       <Badge
                         variant="outline"
-                        className="text-[10px] text-destructive border-destructive/40"
+                        className="text-xs text-destructive border-destructive/40"
                       >
                         no key
                       </Badge>
                     )}
                     <Badge
                       variant="outline"
-                      className={`text-[10px] font-mono border ${KIND_BADGE_CLASS[m.kind ?? "chat"]}`}
+                      className={`text-xs font-medium border ${KIND_BADGE_CLASS[m.kind ?? "chat"]}`}
                       title={`Modality: ${m.kind ?? "chat"}`}
                     >
                       {m.kind ?? "chat"}
@@ -956,7 +947,7 @@ export default function Models() {
                     {m.supports_reasoning && (
                       <Badge
                         variant="outline"
-                        className="text-[10px] font-mono border border-primary/40 text-primary"
+                        className="text-xs font-mono border border-primary/40 text-primary"
                         title={
                           m.reasoning_type === "effort" && m.reasoning_levels?.length
                             ? `Reasoning: effort (${m.reasoning_levels.join(", ")})`
@@ -1133,13 +1124,13 @@ export default function Models() {
                         <span className="font-mono text-[12px] font-medium">
                           {g.slug}
                         </span>
-                        <span className="font-mono text-[10px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                           {g.rows.length} model{g.rows.length !== 1 ? "s" : ""}
                         </span>
                         {ok === false && (
                           <Badge
                             variant="outline"
-                            className="text-[10px] text-destructive border-destructive/40"
+                            className="text-xs text-destructive border-destructive/40"
                           >
                             no active credential
                           </Badge>
@@ -1147,7 +1138,7 @@ export default function Models() {
                         {ok === true && (
                           <Badge
                             variant="outline"
-                            className="text-[10px] text-emerald-500 border-emerald-500/40"
+                            className="text-xs text-success border-success/40"
                           >
                             configured
                           </Badge>

@@ -12,8 +12,8 @@ function lookOf(c: FailureCause): Look {
       return { label: "Regressed", className: "border-destructive/50 bg-destructive/10 text-destructive", icon: TriangleAlert };
     case "resolved":
       return c.verified
-        ? { label: "Fix verified", className: "border-emerald-500/40 bg-emerald-500/10 text-emerald-500", icon: ShieldCheck }
-        : { label: "Watching the fix", className: "border-sky-500/40 bg-sky-500/10 text-sky-400", icon: Eye };
+        ? { label: "Fix verified", className: "border-success/40 bg-success/10 text-success", icon: ShieldCheck }
+        : { label: "Watching the fix", className: "border-info/40 bg-info/10 text-info", icon: Eye };
     case "archived":
       return { label: "Archived", className: "border-border bg-muted text-muted-foreground" };
     default:
@@ -54,7 +54,7 @@ export function FailureStatusBadge({ cause }: { cause: FailureCause }) {
             : undefined;
   const Icon = look.icon;
   return (
-    <span title={title} className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 text-[11px]", look.className)}>
+    <span title={title} className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-xs", look.className)}>
       {Icon && <Icon className="h-3 w-3" />}
       {look.label}
       {cause.status === "regressed" && !!cause.since_status && <span className="font-mono">+{cause.since_status}</span>}
@@ -69,7 +69,7 @@ function History({ events }: { events: FailureEvent[] }) {
     <ol className="relative ml-1 space-y-2 border-l border-border pl-4">
       {events.map((e, i) => (
         <li key={i} className="relative text-xs">
-          <span className={cn("absolute -left-[21px] top-1 h-2 w-2 rounded-full", e.status === "resolved" ? "bg-emerald-500" : e.status === "archived" ? "bg-muted-foreground" : "bg-amber-400")} />
+          <span className={cn("absolute -left-[21px] top-1 h-2 w-2 rounded-full", e.status === "resolved" ? "bg-success" : e.status === "archived" ? "bg-muted-foreground" : "bg-warning")} />
           <span className="font-medium">{EVENT[e.status]}</span> by {e.changed_by} · <span title={when(e.changed_ns)}>{ago(e.changed_ns)}</span>
           {e.note && <span className="text-muted-foreground"> · {e.note}</span>}
           {e.fix && <span className="ml-1.5"><FixRef fix={e.fix} /></span>}
@@ -85,23 +85,23 @@ function Effect({ cause }: { cause: FailureCause }) {
   return (
     <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
       <div>
-        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Before the fix</div>
+        <div className="text-xs font-medium text-muted-foreground">Before the fix</div>
         <div className="text-base font-semibold tabular-nums">{perDay(cause.rate_before)}<span className="ml-1 text-xs font-normal text-muted-foreground">a day</span></div>
       </div>
       <div>
-        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Since the fix</div>
-        <div className={cn("text-base font-semibold tabular-nums", failedAgain ? "text-destructive" : "text-emerald-500")}>{perDay(cause.rate_after ?? 0)}<span className="ml-1 text-xs font-normal text-muted-foreground">a day · {cause.since_status ?? 0} in all</span></div>
+        <div className="text-xs font-medium text-muted-foreground">Since the fix</div>
+        <div className={cn("text-base font-semibold tabular-nums", failedAgain ? "text-destructive" : "text-success")}>{perDay(cause.rate_after ?? 0)}<span className="ml-1 text-xs font-normal text-muted-foreground">a day · {cause.since_status ?? 0} in all</span></div>
       </div>
       <div>
-        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Failures avoided</div>
+        <div className="text-xs font-medium text-muted-foreground">Failures avoided</div>
         <div className="text-base font-semibold tabular-nums">{failedAgain ? "—" : (cause.avoided ?? 0).toLocaleString()}</div>
       </div>
       <div>
-        <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Verdict</div>
-        <div className={cn("text-sm font-medium", failedAgain ? "text-destructive" : cause.verified ? "text-emerald-500" : "text-sky-400")}>
+        <div className="text-xs font-medium text-muted-foreground">Verdict</div>
+        <div className={cn("text-sm font-medium", failedAgain ? "text-destructive" : cause.verified ? "text-success" : "text-info")}>
           {failedAgain ? "The fix did not hold" : cause.verified ? "The fix holds" : "Too early to tell"}
         </div>
-        {!failedAgain && !cause.verified && cause.status_ns && <div className="text-[11px] text-muted-foreground">fixed {ago(cause.status_ns)}</div>}
+        {!failedAgain && !cause.verified && cause.status_ns && <div className="text-xs text-muted-foreground">fixed {ago(cause.status_ns)}</div>}
       </div>
     </div>
   );
@@ -134,7 +134,7 @@ export function FailureStateBar({ cause }: { cause: FailureCause }) {
             <>
               <input aria-label="Resolution note" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} onClick={(e) => e.stopPropagation()} placeholder="What fixed it" className="h-7 w-48 rounded-md border border-border bg-background px-2 text-xs" />
               <input aria-label="Fix link" value={fix} maxLength={300} onChange={(e) => setFix(e.target.value)} onClick={(e) => e.stopPropagation()} placeholder="Pull request or commit link" className="h-7 w-56 rounded-md border border-border bg-background px-2 text-xs" />
-              <button type="button" disabled={set.isPending} onClick={() => set.mutate({ ...key, status: "resolved", note, fix }, { onSuccess: () => { setNote(""); setFix(""); } })} className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-500/40 px-2 text-emerald-500 hover:bg-emerald-500/10 disabled:opacity-50">
+              <button type="button" disabled={set.isPending} onClick={() => set.mutate({ ...key, status: "resolved", note, fix }, { onSuccess: () => { setNote(""); setFix(""); } })} className="inline-flex h-7 items-center gap-1 rounded-md border border-success/40 px-2 text-success hover:bg-success/10 disabled:opacity-50">
                 <CheckCircle2 className="h-3.5 w-3.5" /> Mark resolved
               </button>
             </>
@@ -154,7 +154,7 @@ export function FailureStateBar({ cause }: { cause: FailureCause }) {
       <Effect cause={cause} />
       {history.length > 0 && (
         <div>
-          <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">History</div>
+          <div className="mb-1.5 text-xs font-medium text-muted-foreground">History</div>
           <History events={history} />
         </div>
       )}

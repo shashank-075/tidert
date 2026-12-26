@@ -23,7 +23,7 @@ export function PeriodControl({
   const { period, setPreset, setRange, setCompare } = control;
   const [open, setOpen] = useState(false);
   const [range, setRangeDraft] = useState<DateRange | undefined>(period.id === "custom" ? { from: period.from, to: new Date(period.to.getTime() - 1) } : undefined);
-  const h = compact ? "h-7" : "h-8";
+  const h = compact ? "h-7" : "h-[34px]";
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div role="group" aria-label="Period" className={cn("inline-flex items-center rounded-md border border-border p-0.5", h)}>
@@ -33,7 +33,7 @@ export function PeriodControl({
             type="button"
             aria-pressed={period.id === p.id}
             onClick={() => setPreset(p.id)}
-            className={cn("h-full rounded px-2.5 font-mono text-xs", period.id === p.id ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground")}
+            className={cn("h-full rounded-md px-2.5 text-[13px] font-medium", period.id === p.id ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground")}
           >
             {p.label}
           </button>
@@ -43,7 +43,7 @@ export function PeriodControl({
             <button
               type="button"
               aria-pressed={period.id === "custom"}
-              className={cn("inline-flex h-full items-center gap-1.5 rounded px-2.5 font-mono text-xs", period.id === "custom" ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground")}
+              className={cn("inline-flex h-full items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium", period.id === "custom" ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground")}
             >
               <CalendarRange className="h-3.5 w-3.5" />
               {period.id === "custom" ? period.label : "Custom"}
@@ -63,7 +63,7 @@ export function PeriodControl({
                   setRange(range.from, range.to ?? range.from);
                   setOpen(false);
                 }}
-                className="rounded-md bg-primary px-3 py-1 font-medium text-primary-foreground disabled:opacity-40"
+                className="rounded-md bg-foreground px-3 py-1 font-medium text-background disabled:opacity-40"
               >
                 Apply
               </button>
@@ -72,8 +72,8 @@ export function PeriodControl({
         </Popover>
       </div>
       {period.id !== "all" && (
-        <label className={cn("inline-flex cursor-pointer select-none items-center gap-2 rounded-md border border-border px-2.5 font-mono text-xs", h, period.compare ? "text-foreground" : "text-muted-foreground")}>
-          <input type="checkbox" className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" checked={period.compare} onChange={(e) => setCompare(e.target.checked)} />
+        <label className={cn("inline-flex cursor-pointer select-none items-center gap-2 rounded-md border border-border px-2.5 text-xs", h, period.compare ? "text-foreground" : "text-muted-foreground")}>
+          <input type="checkbox" className="h-3.5 w-3.5 accent-[hsl(var(--foreground))]" checked={period.compare} onChange={(e) => setCompare(e.target.checked)} />
           vs previous
         </label>
       )}
@@ -81,7 +81,7 @@ export function PeriodControl({
   );
 }
 
-const TONE = { good: "text-emerald-500", bad: "text-destructive", neutral: "text-muted-foreground" } as const;
+const TONE = { good: "text-success", bad: "text-destructive", neutral: "text-muted-foreground" } as const;
 
 /** One line under a card's number: how it moved since the previous period, its colour saying whether that is good. */
 export function DeltaLine({ change, period, before, inline = false, compact = false }: { change: Change; period: Period; before?: string; inline?: boolean; compact?: boolean }) {
@@ -97,14 +97,14 @@ export function DeltaLine({ change, period, before, inline = false, compact = fa
       body = <span className="text-muted-foreground">too few to compare</span>;
       break;
     case "same":
-      body = <span className="inline-flex items-center gap-1 text-muted-foreground"><Minus className="h-3 w-3" />no change</span>;
+      body = <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground"><Minus className="h-3 w-3" />no change</span>;
       break;
     case "new":
-      body = <span className={cn("inline-flex items-center gap-1 font-medium", TONE[change.tone])}><ArrowUpRight className="h-3 w-3" />new</span>;
+      body = <span className={cn("inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium", TONE[change.tone])}><ArrowUpRight className="h-3 w-3" />new</span>;
       break;
     case "change": {
       const Arrow = change.up ? ArrowUpRight : ArrowDownRight;
-      body = <span className={cn("inline-flex items-center gap-0.5 whitespace-nowrap font-medium tabular-nums", TONE[change.tone])}><Arrow className="h-3 w-3" />{change.text}</span>;
+      body = <span className={cn("inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-medium tabular-nums", TONE[change.tone])}><Arrow className="h-3 w-3" />{change.text}</span>;
       break;
     }
   }

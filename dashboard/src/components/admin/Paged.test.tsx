@@ -18,17 +18,17 @@ describe("tables", () => {
     render(<Paged rows={rows}>{(page) => <ul>{page.map((r) => <li key={r}>{r}</li>)}</ul>}</Paged>);
     expect(screen.getAllByRole("listitem")).toHaveLength(20);
     expect(screen.getByText("row 1")).toBeTruthy();
-    fireEvent.click(screen.getByText("next →"));
-    fireEvent.click(screen.getByText("next →"));
+    fireEvent.click(screen.getByText("Next →"));
+    fireEvent.click(screen.getByText("Next →"));
     expect(screen.getAllByRole("listitem")).toHaveLength(5);
     expect(screen.getByText("row 45")).toBeTruthy();
-    fireEvent.click(screen.getByText("← previous"));
+    fireEvent.click(screen.getByText("← Previous"));
     expect(screen.getByText("row 21")).toBeTruthy();
   });
 
   it("show no pager when everything fits on one page", () => {
     render(<Paged rows={["a", "b"]}>{(page) => <ul>{page.map((r) => <li key={r}>{r}</li>)}</ul>}</Paged>);
-    expect(screen.queryByText("next →")).toBeNull();
+    expect(screen.queryByText("Next →")).toBeNull();
   });
 
   it("are all paged: a screen never lists rows without end", () => {

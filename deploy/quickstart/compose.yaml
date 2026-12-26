@@ -51,8 +51,8 @@ services:
     environment:
       DASHBOARD_LISTEN: 127.0.0.1:8080
       GATEWAY_URL: http://127.0.0.1:8002
-      BRAND_NAME: ${BRAND_NAME:-Gateway}
-      BRAND_TAGLINE: ${BRAND_TAGLINE:-Administration}
+      BRAND_NAME: ${BRAND_NAME:-TideRT}
+      BRAND_TAGLINE: ${BRAND_TAGLINE:-Gateway}
       BRAND_LOGO_URL: ${BRAND_LOGO_URL:-}
       BRAND_FAVICON_URL: ${BRAND_FAVICON_URL:-}
       BRAND_ACCENT: ${BRAND_ACCENT:-}

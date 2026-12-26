@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 out=/usr/share/nginx/html/config.json
-vars="GATEWAY_URL BRAND_NAME BRAND_TAGLINE BRAND_LOGO_URL BRAND_FAVICON_URL BRAND_ACCENT AUTH_ADMIN_KEY OIDC_ISSUER OIDC_CLIENT_ID OIDC_SCOPES OIDC_AUDIENCE OIDC_LABEL"
+vars="GATEWAY_URL BRAND_NAME BRAND_TAGLINE BRAND_LOGO_URL BRAND_FAVICON_URL BRAND_ACCENT BRAND_DOCS_URL AUTH_ADMIN_KEY OIDC_ISSUER OIDC_CLIENT_ID OIDC_SCOPES OIDC_AUDIENCE OIDC_LABEL"
 set_any=""
 for v in $vars; do
   eval "val=\${$v:-}"
@@ -20,7 +20,7 @@ if [ -n "${OIDC_ISSUER:-}" ] && [ -n "${OIDC_CLIENT_ID:-}" ]; then
   oidc=$(printf ', "oidc": {"issuer": "%s", "client_id": "%s", "scopes": "%s", "audience": "%s", "label": "%s"}' \
     "$(j "$OIDC_ISSUER")" "$(j "$OIDC_CLIENT_ID")" "$(j "${OIDC_SCOPES:-openid profile email}")" "$(j "${OIDC_AUDIENCE:-}")" "$(j "${OIDC_LABEL:-}")")
 fi
-printf '{\n  "gateway_url": "%s",\n  "brand": {"name": "%s", "tagline": "%s", "logo_url": "%s", "favicon_url": "%s", "accent": "%s"},\n  "auth": {"admin_key": %s%s}\n}\n' \
-  "$(j "${GATEWAY_URL:-}")" "$(j "${BRAND_NAME:-Gateway}")" "$(j "${BRAND_TAGLINE:-Administration}")" \
-  "$(j "${BRAND_LOGO_URL:-}")" "$(j "${BRAND_FAVICON_URL:-}")" "$(j "${BRAND_ACCENT:-}")" "$admin_key" "$oidc" > "$out"
-echo "config-from-env: wrote $out for ${BRAND_NAME:-Gateway}" >&2
+printf '{\n  "gateway_url": "%s",\n  "brand": {"name": "%s", "tagline": "%s", "logo_url": "%s", "favicon_url": "%s", "accent": "%s", "docs_url": "%s"},\n  "auth": {"admin_key": %s%s}\n}\n' \
+  "$(j "${GATEWAY_URL:-}")" "$(j "${BRAND_NAME:-TideRT}")" "$(j "${BRAND_TAGLINE:-Gateway}")" \
+  "$(j "${BRAND_LOGO_URL:-}")" "$(j "${BRAND_FAVICON_URL:-}")" "$(j "${BRAND_ACCENT:-}")" "$(j "${BRAND_DOCS_URL:-}")" "$admin_key" "$oidc" > "$out"
+echo "config-from-env: wrote $out for ${BRAND_NAME:-TideRT}" >&2

@@ -100,7 +100,7 @@ export default function TracesList() {
 
   return (
     <PageContainer>
-      <SectionHeader label="Traces" />
+      <SectionHeader title="Traces" description="Every turn, with the model and tool calls it caused." docs="monitor#traces" />
       <div className="mb-4 flex flex-wrap items-center gap-x-5 border-b border-border">
       <div role="tablist" aria-label="Traces views" className="flex gap-5">
         {VIEWS.map((v) => (
@@ -113,10 +113,10 @@ export default function TracesList() {
             className={cn("-mb-px inline-flex items-center gap-2 border-b-2 px-0 py-2.5 text-sm font-medium", view === v.value ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
           >
             {v.label}
-            {v.value === "tools" && failingTools > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 font-mono text-[10px] text-amber-400">{failingTools} failing</span>}
-            {v.value === "feedback" && toReview > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 font-mono text-[10px] text-amber-400">{toReview} to review</span>}
-            {v.value === "failures" && failedSteps > 0 && <span className="rounded-full bg-destructive/15 px-1.5 font-mono text-[10px] text-destructive">{failedSteps.toLocaleString()}</span>}
-            {v.value === "failures" && reportedProblems > 0 && <span title="Problems reported by agents" className="rounded-full bg-amber-500/15 px-1.5 font-mono text-[10px] text-amber-400">{reportedProblems.toLocaleString()}</span>}
+            {v.value === "tools" && failingTools > 0 && <span className="rounded-full bg-warning/15 px-1.5 text-xs text-warning">{failingTools} failing</span>}
+            {v.value === "feedback" && toReview > 0 && <span className="rounded-full bg-warning/15 px-1.5 text-xs text-warning">{toReview} to review</span>}
+            {v.value === "failures" && failedSteps > 0 && <span className="rounded-full bg-destructive/15 px-1.5 font-mono text-xs text-destructive">{failedSteps.toLocaleString()}</span>}
+            {v.value === "failures" && reportedProblems > 0 && <span title="Problems reported by agents" className="rounded-full bg-warning/15 px-1.5 font-mono text-xs text-warning">{reportedProblems.toLocaleString()}</span>}
           </button>
         ))}
       </div>
@@ -135,7 +135,7 @@ export default function TracesList() {
         <SearchPicker compact width="w-44" label="user" placeholder="Any user" options={userOptions} value={userId} onSelect={(v) => pick("user_id", v, ["session_id"])} />
         <SearchPicker compact width="w-44" label="app" placeholder="Any app" options={appOptions} value={appId} onSelect={(v) => pick("app_id", v, ["session_id"])} />
         <SearchPicker compact width="w-44" label="session" placeholder="Any session" options={sessionOptions} value={sessionId} onSelect={(v) => set("session_id", v)} />
-        <Button type="button" variant={errorsOnly ? "default" : "outline"} aria-pressed={errorsOnly} onClick={() => set("errors", errorsOnly ? "" : "true")} className="h-7 px-3 font-mono text-xs font-normal">
+        <Button type="button" variant={errorsOnly ? "default" : "outline"} aria-pressed={errorsOnly} onClick={() => set("errors", errorsOnly ? "" : "true")} className="h-7 px-3 text-xs font-normal">
           With errors
         </Button>
         <TraceSearchButton params={params} open={searchOpen} onToggle={() => setSearchOpen((o) => !o)} onClear={() => { const next = new URLSearchParams(params); for (const k of ["tool", "tool_failed", "model", "error", "min_cost", "min_duration_ms"]) next.delete(k); setParams(next, { replace: true }); setCursors([""]); }} />
@@ -177,7 +177,7 @@ export default function TracesList() {
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">{new Date(t.start_ns / 1e6).toLocaleString()}</td>
                     <td className="px-3 py-2">
                       <Link to={`/traces/${t.trace_id}`} className="text-primary hover:underline">{t.name}</Link>
-                      <span className="ml-2 font-mono text-[11px] text-muted-foreground">{t.trace_id.slice(0, 8)}</span>
+                      <span className="ml-2 font-mono text-xs text-muted-foreground">{t.trace_id.slice(0, 8)}</span>
                     </td>
                     <td className="px-3 py-2">{t.user_id ? <button type="button" onClick={() => pick("user_id", t.user_id!, ["session_id"])} className="max-w-[220px] truncate text-left hover:underline" title="Show only this user's traces">{users.data?.get(t.user_id)?.email || users.data?.get(t.user_id)?.display_name || t.user_id}</button> : "—"}</td>
                     <td className="px-3 py-2">{t.app_id ? <Link to={`/apps/${encodeURIComponent(t.app_id)}`} className="hover:underline">{t.app_id}</Link> : "—"}</td>

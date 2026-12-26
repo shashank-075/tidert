@@ -16,7 +16,7 @@ var embedded embed.FS
 
 const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
 
-const defaultConfig = `{"gateway_url":"","brand":{"name":"Gateway","tagline":"Administration"},"auth":{"admin_key":true}}`
+const defaultConfig = `{"gateway_url":"","auth":{"admin_key":true}}`
 
 type Options struct {
 	ConfigFile string
